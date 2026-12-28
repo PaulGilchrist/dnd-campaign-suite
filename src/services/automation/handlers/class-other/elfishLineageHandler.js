@@ -18,7 +18,7 @@ const LINEAGE_WIZARD_CANTRIP_KEY = '_elfishLineageWizardCantrip';
 // (_elfishLineageSelection — resolveElfishLineage's fallback channel, the
 // speed-bonus + Darkvision lanes) and the High Elf wizard-cantrip swap seed
 // (_elfishLineageWizardCantrip — the dormant swap seam keeps its disk-sourced
-// seed; changeElfisLineageCantrip/getElfisLineageWizardCantrip unchanged).
+// seed; changeElfisLineageCantrip unchanged).
 
 // CLA-118: race.subrace is the wizard-persisted authoritative channel; the
 // runtime _elfishLineageSelection keys go stale when the wizard edits the
@@ -174,12 +174,4 @@ export async function changeElfisLineageCantrip(playerStats, newCantrip, campaig
             description: `Wizard cantrip changed to ${newCantrip}.`,
         },
     };
-}
-
-export function getElfisLineageSelection(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_KEY, campaignName);
-}
-
-export function getElfisLineageWizardCantrip(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_WIZARD_CANTRIP_KEY, campaignName);
 }

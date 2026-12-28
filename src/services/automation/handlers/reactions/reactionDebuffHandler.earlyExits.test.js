@@ -126,6 +126,7 @@ import * as targetResolver from '../../common/targetResolver.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
+import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as damageRollback from '../../common/damageRollback.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
@@ -226,6 +227,19 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
     useRuntimeState.setRuntimeObject.mockResolvedValue(undefined);
     logService.addEntry.mockResolvedValue({});
     rangeCheck.isWithinRange.mockResolvedValue(true);
+    // The bardic range face parses through rangeToFeet (resolveBardicRangeFeet,
+    // validate-first before bardicRangeRefusal) — install the FAITHFUL
+    // scalar-band parse (the real rangeToFeet is pure; its own lane owns it —
+    // '60_ft' → 60, garbage/non-string → null = the resolver's corrupt face).
+    // Every leg in THIS lane refuses before the range seam, so the mock is
+    // never consulted here — it stays installed so the rig stays honest if a
+    // leg ever reaches it (a bare vi.fn() would silently refuse a healthy leg).
+    rangeValidation.rangeToFeet.mockImplementation((range) => {
+      if (typeof range === 'number') return range;
+      if (!range || typeof range !== 'string') return null;
+      const match = range.toLowerCase().trim().replace(/_/g, ' ').match(/^(-?\d+(?:\.\d+)?)\s*(feet|foot|ft\.?)?$/);
+      return match ? parseFloat(match[1]) : null;
+    });
     damageRollback.findLastAttack.mockResolvedValue(EMPTY_RESULT);
     // getCombatContext resolves undefined by default: if a gate ever regressed
     // past its seam, the leg lands on the no-combat-context refusal, never a

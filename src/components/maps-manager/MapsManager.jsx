@@ -1050,13 +1050,17 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                 />
             )}
 
+            {/* Settlement generator dock. Dismiss hygiene: the one-shot
+                deep-link intent (:420-421, :443-444) retires with the modal —
+                a later manual reopen opens unbound at the dock's defaults,
+                no stale pre-fill. */}
             <SettlementGenModalDock
                 campaignName={campaignName}
                 createName={createName}
                 intent={settlementGenIntent}
                 open={showSettlementModal}
                 isLocalhost={isLocalhost}
-                onClose={() => setShowSettlementModal(false)}
+                onClose={() => { setShowSettlementModal(false); setSettlementGenIntent(null); }}
                 onMapCreated={handleMapCreated}
             />
 

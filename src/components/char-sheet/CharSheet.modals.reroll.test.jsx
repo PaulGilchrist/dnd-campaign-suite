@@ -7,7 +7,7 @@
 // covered by DiceRollResult tests; handleReroll's body lives in
 // CharSheet.actionHandlers — don't duplicate those here.
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 
 import { renderPopup } from './CharSheet.modals.jsx';
 
@@ -36,14 +36,18 @@ function renderD20SavePopup(popupHtmlOverrides) {
 }
 
 describe('renderPopup — autoReroll wiring (CLA-195)', () => {
-  it('routes a reroll click to popupHandlers.onReroll with a fresh d20 and the reroll bonus in the total', () => {
+  // #12/#13 parity (the #814/:1124 template): the reroll click is async — the
+  // dispatch happens on click, the result row lands after the engine's verdict.
+  it('routes a reroll click to popupHandlers.onReroll with a fresh d20 and the reroll bonus in the total', async () => {
     const popupHandlers = renderD20SavePopup({
       autoReroll: true,
       autoRerollBonus: 18,
       autoRerollCondition: '',
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Reroll \(\+18\)/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Reroll \(\+18\)/ }));
+    });
 
     expect(popupHandlers.onReroll).toHaveBeenCalledTimes(1);
     const [[{ roll, total }]] = popupHandlers.onReroll.mock.calls;

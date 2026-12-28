@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-27 18:58:36
 //
 // Coverage ownership (per family delegation):
 //   - Class-based unarmored movement in the Speed row: Barbarian (fixture-driven
@@ -27,17 +27,19 @@
 //     speed assertions pin the exact span text with an absent-bonus check on
 //     negative paths, so broken rendering fails loudly.
 //
-// 2026-11-26 audit vs. current CharSummary.jsx / charSummaryCalc.js: 12 tests
-// kept, none prunable — each verifies a distinct branch (class_levels[level-1]
-// index, Barbarian vs. Monk `!hasArmorOrShield` guards, the armor
-// equipment_category vs. Shield baseName branches of computeHasArmorOrShield,
-// both major/subclass identifier branches of computeCircleFormsACOverride,
-// large_form vs. shape_shift, missing-Wisdom ?? 0, and the class-name and
-// no-buff gate negatives). No sibling file exercises these lanes. Known open
-// source bug CharSummary.jsx:306 (stray ')' in the descriptor row when
-// class.subclass is null) does NOT intersect: every assertion here scopes to
-// the Armor Class row or the speed span — re-check intersection if assertions
-// ever widen to the summary-text row.
+// 2026-12-27 re-audit vs. current CharSummary.jsx / charSummaryCalc.js: 12
+// tests kept, none prunable, none added — each verifies a distinct branch
+// (the #18 level-matching class_levels .find, Barbarian vs. Monk
+// `!hasArmorOrShield` guards, the armor equipment_category vs. Shield
+// baseName branches of computeHasArmorOrShield, both major/subclass
+// identifier branches of computeCircleFormsACOverride, large_form vs.
+// shape_shift, missing-Wisdom ?? 0, and the class-name and no-buff gate
+// negatives). Sibling scan re-confirmed sole ownership: CharClassFeatures.
+// monk.test.jsx owns the CLASS-FEATURES "Unarmored Movement" text row (a
+// different component); ft105/Remaining/PassiveEffects/etc. only neutralize
+// the classRules mock. The prior note about a stray ')' in the descriptor
+// row is retired — CharacterSummaryText (CharSummary.jsx:317-325) now
+// null-guards class.subclass with a ternary.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -128,8 +130,9 @@ const speedSpan = () => screen.getByText(/^\d+ ft\./);
 const armorClassLine = () => screen.getByText(/^Armor Class:/).parentElement;
 
 // ---------------------------------------------------------------------------
-// Barbarian unarmored movement — fixture class_levels[level - 1] adds a flat
-// speed bonus when nothing armor-like is equipped.
+// Barbarian unarmored movement — the level-matching class_levels row (read BY
+// LEVEL, #18 find idiom) adds a flat speed bonus when nothing armor-like is
+// equipped.
 // ---------------------------------------------------------------------------
 describe('CharSummary - Barbarian Unarmored Movement', () => {
     beforeEach(() => {
@@ -143,20 +146,20 @@ describe('CharSummary - Barbarian Unarmored Movement', () => {
         class: {
             name: 'Barbarian',
             major: { name: 'Barbarian' },
-            class_levels: [{ class_specific: { unarmored_movement: 10 } }],
+            class_levels: [{ level: 1, class_specific: { unarmored_movement: 10 } }],
         },
         inventory: { equipped: [] },
         equipment: [],
         ...over,
     });
 
-    it('adds the bonus from class_levels[level - 1] to base speed for an unarmored Barbarian', () => {
-        // level 2 with class_levels [35,10]: correct class_levels[level-1]
-        // reads 10 → 25+10=35; a hard-coded index 0 would render 60.
+    it('adds the bonus from the row matching the character level to base speed for an unarmored Barbarian', () => {
+        // level 2 with rows [lv1:35, lv2:10]: the level-matching row reads 10 →
+        // 25+10=35; a hard-coded first-row read would render 60.
         const stats = barbarian(2);
         stats.class.class_levels = [
-            { class_specific: { unarmored_movement: 35 } },
-            { class_specific: { unarmored_movement: 10 } },
+            { level: 1, class_specific: { unarmored_movement: 35 } },
+            { level: 2, class_specific: { unarmored_movement: 10 } },
         ];
         renderSummary(stats);
         expect(speedSpan()).toHaveTextContent(/^35 ft\.$/);
@@ -177,6 +180,30 @@ describe('CharSummary - Barbarian Unarmored Movement', () => {
         renderSummary(stats);
         expect(speedSpan()).toHaveTextContent(/^25 ft\.$/);
         expect(screen.queryByText(/35 ft/)).not.toBeInTheDocument();
+    });
+
+    // #18 loud gate + ruleset split: the 5e disk authors unarmored_movement on
+    // every Barbarian row (20/20, explicit 0s), so an absent face is a corrupt
+    // row — loud refusal + honest 0. The 2024 disk authors the field nowhere
+    // (the ruleset has no Unarmored Movement for the class) — honest 0, silent.
+    it('refuses loudly and keeps base speed when a 5e Barbarian row authors no unarmored_movement', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const stats = barbarian(5);
+        stats.class.class_levels = [{ level: 5 }];
+        renderSummary(stats);
+        expect(speedSpan()).toHaveTextContent(/^25 ft\.$/);
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('unarmored_movement'))).toBe(true);
+        errSpy.mockRestore();
+    });
+
+    it('stays silent for a 2024 Barbarian — the 2024 disk authors no unarmored movement for the class', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const stats = barbarian(5, { rules: '2024' });
+        stats.class.class_levels = [{ level: 5 }];
+        renderSummary(stats);
+        expect(speedSpan()).toHaveTextContent(/^25 ft\.$/);
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('unarmored_movement'))).toBe(false);
+        errSpy.mockRestore();
     });
 });
 

@@ -39,12 +39,16 @@ function makePlayerStats(overrides = {}) {
     ],
     class: {
       name: 'barbarian',
+      // fixpass#1259 twin shape (#18 family) paired pin: the token builder now
+      // reads the level-matching row BY LEVEL (fleet .find idiom — the retired
+      // index read found these rows positionally without a level field). The
+      // fixture is ladder-shaped with level fields, like every disk row is.
       class_levels: [
-        { rage_damage: 2, bardic_die: 6 },
-        { rage_damage: 2, bardic_die: 6 },
-        { rage_damage: 2, bardic_die: 6 },
-        { rage_damage: 2, bardic_die: 6 },
-        { rage_damage: 2, bardic_die: 6 },
+        { level: 1, rage_damage: 2, bardic_die: 6 },
+        { level: 2, rage_damage: 2, bardic_die: 6 },
+        { level: 3, rage_damage: 2, bardic_die: 6 },
+        { level: 4, rage_damage: 2, bardic_die: 6 },
+        { level: 5, rage_damage: 2, bardic_die: 6 },
       ],
     },
     ...overrides,
@@ -294,19 +298,21 @@ describe('resolveDiceExpression', () => {
   // martial-arts/psionic no-fallback idiom); an authored-but-corrupt die
   // refuses loudly instead of fabricating a d6.
   it('folds the 5e class_specific bardic_inspiration_die token from data', () => {
-    // pickClassLevelEntry is INDEX-based (classLevels[level-1]) — the die
-    // rides the level-5 entry of a dense ladder, as real character data does.
+    // The fleet .find idiom reads the row BY LEVEL (fixpass#1259 #18 family —
+    // the retired index read was classLevels[level-1]); the die rides the
+    // level-5 entry of a dense ladder, as real character data does (every disk
+    // row carries a level field).
     const stats = {
       proficiency: 4,
       level: 5,
       class: {
         name: 'Bard',
         class_levels: [
-          { class_specific: { bardic_inspiration_die: 6 } },
-          { class_specific: { bardic_inspiration_die: 6 } },
-          { class_specific: { bardic_inspiration_die: 6 } },
-          { class_specific: { bardic_inspiration_die: 6 } },
-          { class_specific: { bardic_inspiration_die: 10 } },
+          { level: 1, class_specific: { bardic_inspiration_die: 6 } },
+          { level: 2, class_specific: { bardic_inspiration_die: 6 } },
+          { level: 3, class_specific: { bardic_inspiration_die: 6 } },
+          { level: 4, class_specific: { bardic_inspiration_die: 6 } },
+          { level: 5, class_specific: { bardic_inspiration_die: 10 } },
         ],
       },
       abilities: [],
@@ -324,18 +330,19 @@ describe('resolveDiceExpression', () => {
       expect(resolveDiceExpression('bardic_inspiration_die', noDie, 1)).toBe('bardic_inspiration_die')
       expect(errSpy).not.toHaveBeenCalled()
       // authored-but-corrupt die: LOUD refusal, token verbatim — the corrupt
-      // face rides the level-5 entry (pickClassLevelEntry is index-based)
+      // face rides the level-5 entry (the fleet .find idiom reads the row BY
+      // LEVEL; the retired index read was classLevels[level-1])
       const corrupt = {
         proficiency: 4,
         level: 5,
         class: {
           name: 'Bard',
           class_levels: [
-            { bardic_die: 6 },
-            { bardic_die: 6 },
-            { bardic_die: 6 },
-            { bardic_die: 6 },
-            { bardic_die: 0 },
+            { level: 1, bardic_die: 6 },
+            { level: 2, bardic_die: 6 },
+            { level: 3, bardic_die: 6 },
+            { level: 4, bardic_die: 6 },
+            { level: 5, bardic_die: 0 },
           ],
         },
         abilities: [],

@@ -56,10 +56,10 @@ function buildPlayerStats(overrides = {}) {
   };
 }
 
-// Builds a rogue fixture whose class_levels array has `level` entries, with
-// classLevelData placed at the index the component actually reads
-// (level - 1), so fixtures exercise real class-level data rather than
-// index-juggling inside each test.
+// Builds a rogue fixture whose class_levels array has `level` entries; the
+// level-matching row carries classLevelData (the component reads the row BY
+// LEVEL — #18 find idiom), so fixtures exercise real class-level data rather
+// than index-juggling inside each test.
 function rogueStats(level, classLevelData = {}, options = {}) {
   const { major = {}, subclass = {} } = options;
   const class_levels = Array.from({ length: level }, (_, i) =>
@@ -160,6 +160,68 @@ describe('RogueFeatures', () => {
       expect(screen.queryByTestId('tracked-resource-psionicEnergy')).not.toBeInTheDocument();
       expect(section.textContent).not.toContain('Energy Dice');
       expect(section.textContent).not.toContain('Energy Die Type');
+    });
+
+    it('reads the level-matching row wherever it sits in a sparse ladder (#18: find-by-level, not positional index)', () => {
+      const stats = buildPlayerStats({
+        level: 5,
+        class: {
+          name: 'Rogue',
+          major: { name: 'Swashbuckler' },
+          subclass: {},
+          fightingStyles: [],
+          class_levels: [{ level: 2 }, { level: 5, energy: SWASHBUCKLER_ENERGY }],
+        },
+      });
+      const section = renderRogue(stats);
+      expect(screen.getByTestId('tracked-resource-psionicEnergy')).toHaveTextContent('Energy Dice: 4/4');
+      expect(section.textContent).toContain('Energy Die Type: d6');
+    });
+
+    // #18 family (index-read census SOURCE BUGS #1): the section renders only
+    // behind the hasEnergy gate, so an energy row that authors no
+    // energy_die_num is a CORRUPT row — loud refusal + honest 0.
+    it('refuses loudly and shows 0 when the energy row authors no energy_die_num', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const corruptEnergy = { required_major: 'Swashbuckler', energy_die_type: 6 };
+      const section = renderRogue(rogueStats(5, { energy: corruptEnergy }, { major: { name: 'Swashbuckler' } }));
+      expect(screen.getByTestId('tracked-resource-psionicEnergy'))
+        .toHaveTextContent('Energy Dice: 0/0');
+      expect(section.textContent).toContain('Energy Die Type: d6');
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Dice'))).toHaveLength(1);
+      errSpy.mockRestore();
+    });
+
+    // #23 die-TYPE sibling (Class C family extension, charter B4-1): an energy
+    // row that authors no/corrupt energy_die_type is a CORRUPT row (the disk
+    // census authors the field on all 36 2024 energy rows) — loud refusal +
+    // the honest 'unavailable' face, never the literal `dundefined` the raw
+    // `d{energy_die_type}` render emitted. energy_die_num stays VALID here so
+    // the count guard stays silent — the two refusals are independent.
+    it.each([
+      ['the key is absent', { required_major: 'Swashbuckler', energy_die_num: 4 }],
+      ['the value is null', { required_major: 'Swashbuckler', energy_die_num: 4, energy_die_type: null }],
+      ['the value is a non-numeric string', { required_major: 'Swashbuckler', energy_die_num: 4, energy_die_type: 'd12' }],
+      ['the value is zero', { required_major: 'Swashbuckler', energy_die_num: 4, energy_die_type: 0 }],
+    ])('refuses loudly and shows unavailable when energy_die_type is %s', (_label, corruptEnergy) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const section = renderRogue(rogueStats(5, { energy: corruptEnergy }, { major: { name: 'Swashbuckler' } }));
+      expect(section.textContent).toContain('Energy Die Type: unavailable');
+      expect(section.textContent).not.toContain('dundefined');
+      expect(screen.getByTestId('tracked-resource-psionicEnergy'))
+        .toHaveTextContent('Energy Dice: 4/4');
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Die Type'))).toHaveLength(1);
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Dice'))).toHaveLength(0);
+      errSpy.mockRestore();
+    });
+
+    it('stays silent when the character rule-definitely has no energy row', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      renderRogue(rogueStats(5, {}, { major: { name: 'Swashbuckler' } }));
+      expect(screen.queryByTestId('tracked-resource-psionicEnergy')).not.toBeInTheDocument();
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Dice'))).toHaveLength(0);
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Die Type'))).toHaveLength(0);
+      errSpy.mockRestore();
     });
   });
 

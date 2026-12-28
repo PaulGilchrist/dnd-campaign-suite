@@ -67,7 +67,7 @@
 - **Pin discipline:** flip pins to the STRONGEST form that encodes the ruling's end-state; NEVER delete-to-pass. A pin that documents a defect migrates with the fix; a pin that IS the regression gets annotated.
 - **Data Authority:** `public/data/**` is canonical and must match the books — when code and JSON disagree, JSON wins; when JSON and the textbook disagree, FIX THE JSON (cold migration, then code follows). Never patch code to paper over a data error; never leave a dual-reading compat branch (no-legacy law).
 - **No game timers:** strictly turn-based; durations are finite round counts (1 round = 6s) matured only at initiative seams, with the universal elapsed-time ladder + `until` markers; adjudication prompts wait indefinitely. (`node .opencode/plans/no-timers-guard.mjs`.)
-- **Subagent concurrency:** 2 LOCAL (no model param) + 1 REMOTE (`m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp`); a memory-error drop to 1 LOCAL is point-in-time and ANY /compact restores 2 LOCAL. The command file is the sole standing authority for the operating model.
+- **Subagent concurrency:** 2 LOCAL (no model param) + 1 REMOTE (`m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp`); MEMORY-DOWNGRADE LADDER (owner 2026-12-27): a memory-guard abort at 2 LOCAL drops to 1 LOCAL + 1 REMOTE; a FURTHER abort at 1 LOCAL drops to 0 LOCAL + 1 REMOTE (REMOTE-only floor); a memory-error drop is point-in-time and ANY /compact restores 2 LOCAL. The command file is the sole standing authority for the operating model.
 
 ## PRE-RESOLVED HEADS — QUEUE EXHAUSTED, TERMINAL (do NOT re-dispatch)
 

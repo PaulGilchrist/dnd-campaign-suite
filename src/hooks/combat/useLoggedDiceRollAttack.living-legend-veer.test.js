@@ -262,7 +262,7 @@ describe('createLogAndShow - Living Legend & Veer', () => {
 
     // ---------------------------------------------------------------------------
     // Veer (2024 Mount feat): rider forces an attack that hit their mount to
-    // hit them instead. 2024 feats.json "Veer" + incapacitated guards.
+    // hit them instead. 2024 feats.json "Veer" + the rider incapacitated gate.
     // ---------------------------------------------------------------------------
 
     describe('veer (mounted creature redirect)', () => {
@@ -343,11 +343,10 @@ describe('createLogAndShow - Living Legend & Veer', () => {
 
         // One row per runVeerRedirect early-return gate: no rider mounted,
         // veer not active (the consumption gate — veerActive is spent before
-        // the prompt), incapacitated mount, incapacitated rider.
+        // the prompt), incapacitated rider.
         it.each([
             { label: 'the mount has no rider', setup: () => mockVeerSetup({ riderName: null }) },
             { label: 'veer is not active on the rider', setup: () => mockVeerSetup({ veerActive: false }) },
-            { label: 'the mount is incapacitated', setup: () => mockVeerSetup({ mountConditions: [{ key: 'incapacitated' }] }) },
             { label: 'the rider is incapacitated', setup: () => mockVeerSetup({ riderConditions: [{ key: 'incapacitated' }] }) },
         ])('does not trigger veer when $label', async ({ setup }) => {
             setup();
@@ -355,6 +354,27 @@ describe('createLogAndShow - Living Legend & Veer', () => {
             await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Mount' });
 
             expectVeerNotTriggered();
+        });
+
+        // FLIP (adjudication 2026-12-27 #17): the mount-incapacitated face
+        // used to pin a mount gate the book does not have. 2024 feats.json
+        // "Veer": "if you don't have the Incapacitated condition" — the gate
+        // is the RIDER only (contrast Leap Aside in the same feat: "neither of
+        // you"). An incapacitated mount does NOT block the redirect.
+        it('redirects even when the mount is incapacitated — the gate is the rider only', async () => {
+            mockVeerSetup({ mountConditions: [{ key: 'incapacitated' }] });
+            await runAnsweringVeerPrompt(true);
+
+            expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+                abilityName: 'Veer',
+                characterName: 'Rider',
+                description: expect.stringContaining('redirects the attack'),
+            }));
+            expect(setRuntimeValue).toHaveBeenCalledWith('Rider', 'veerActive', null, 'test-campaign');
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+                hit: true,
+                isAutoMiss: false,
+            }));
         });
     });
 });

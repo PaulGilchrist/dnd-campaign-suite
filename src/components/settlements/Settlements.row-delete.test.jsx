@@ -126,6 +126,32 @@ describe('Settlements row-level delete (DeleteConfirmModal tier)', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  // Delete-leg failure face at the click site (adjudication 2026-12-27 item-5
+  // sibling — delete leg, #473 post-reboot follow-on): the row chip arms the
+  // delete with the editor CLOSED and the confirm tier closes on confirm, so a
+  // failed delete must surface as a row-level alert on the row it belongs to —
+  // the editor-scoped banner (.settlements-form-error renders inside
+  // SettlementModal only) never mounts in this lane (zero-feedback defect
+  // pre-fix). The editor-OPEN face (modal banner, server copy verbatim) is
+  // pinned by saveDelete.test.jsx / save-error-single-log.test.jsx — the
+  // console census for this arm lives in save-error-single-log.test.jsx.
+  it('a failed delete from the row chip with the editor closed surfaces a row-level alert', async () => {
+    settlementMockStore.items = [makeSettlement('Ironhaven')];
+    settlementMockStore.deleteItem.mockRejectedValue(new Error('Delete failed'));
+    render(<Settlements campaignName="test" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete "Ironhaven"' }));
+    fireEvent.click(dialogConfirm());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Delete failed');
+    expect(alert.closest('.settlements-row-error')).not.toBeNull();
+    // The confirm tier closed and the editor never opened — the row alert is
+    // the only feedback face, and the row survives with its chip re-armed.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Edit Settlement' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete "Ironhaven"' })).toBeInTheDocument();
+  });
+
   it('keyboard Enter on the row delete chip does not open the editor (propagation stopped)', () => {
     settlementMockStore.items = [makeSettlement('Ironhaven')];
     render(<Settlements campaignName="test" />);

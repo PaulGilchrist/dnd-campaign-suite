@@ -104,6 +104,33 @@ describe('Factions row-level delete (DeleteConfirmModal tier)', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
+  // Delete-leg failure face at the click site (adjudication 2026-12-27 item-5
+  // sibling — delete leg, #473 post-reboot follow-on; proven shape:
+  // Settlements.row-delete.test.jsx): the row chip arms the delete with the
+  // editor CLOSED and the confirm tier closes on confirm, so a failed delete
+  // must surface as a row-level alert on the row it belongs to — the
+  // editor-scoped banner (.factions-form-error renders inside the editor only)
+  // never mounts in this lane (zero-feedback defect pre-fix). The editor-OPEN
+  // face (modal banner, transport + server copy) is pinned by
+  // Factions.delete-error-single-log.test.jsx — the console census for both
+  // arms lives there.
+  it('a failed delete from the row chip with the editor closed surfaces a row-level alert', async () => {
+    factionsState.factions = [faction()];
+    factionsState.deleteFactionAction.mockRejectedValue(new Error('Delete failed'));
+    render(<Factions campaignName="test-campaign" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete "Iron Consortium"' }));
+    fireEvent.click(dialogConfirm());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Delete failed');
+    expect(alert.closest('.factions-row-error')).not.toBeNull();
+    // The confirm tier closed and the editor never opened — the row alert is
+    // the only feedback face, and the row survives with its chip re-armed.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Edit Faction' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete "Iron Consortium"' })).toBeInTheDocument();
+  });
+
   it('keyboard Enter on the row delete chip arms the dialog without opening the editor', () => {
     factionsState.factions = [faction()];
     render(<Factions campaignName="test-campaign" />);

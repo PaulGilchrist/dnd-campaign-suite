@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:04:06
 // Regression pin for bug-travel-pace-odds-fields-inert: the Slow/Fast pace chip
 // tooltips used to advertise stealth/perception mechanics the roll never applied
 // (the backing fields had ZERO consumers), while the effective-chance row read

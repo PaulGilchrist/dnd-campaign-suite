@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-27 14:05:24
 /*
  * useMapLoader — journey trail lane (map-campaign-weave §4).
  *
@@ -199,7 +199,20 @@ describe('useMapLoader — journey trail write lanes', () => {
             visitedHexes: [{ col: 2, row: 2 }],
             visitedPois: [],
         });
-        expect(result.current.journeyTrail.visitedHexes).toEqual([{ col: 2, row: 2 }]);
+        expect(result.current.journeyTrail).toEqual({
+            visitedHexes: [{ col: 2, row: 2 }],
+            visitedPois: [],
+        });
+
+        // The stamped bytes PERSIST: the save lane emits the trail-only
+        // object, not null (arrival sheds the trip but keeps the trail).
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        const [, , body] = mapsService.saveMapData.mock.calls[0];
+        expect(body.travelState).toEqual({
+            visitedHexes: [{ col: 2, row: 2 }],
+            visitedPois: [],
+        });
     });
 
     it('resetJourneyTrail clears the state and strips the keys — a trip-less doc returns to the pristine null', async () => {
@@ -229,6 +242,12 @@ describe('useMapLoader — journey trail write lanes', () => {
 
         expect(result.current.travelStateRef.current).toEqual(trip);
         expect(result.current.journeyTrail).toEqual({ visitedHexes: [], visitedPois: [] });
+
+        // The persisted bytes keep the trip fields with the trail keys gone.
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        const [, , body] = mapsService.saveMapData.mock.calls[0];
+        expect(body.travelState).toEqual(trip);
     });
 });
 

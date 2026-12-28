@@ -155,7 +155,30 @@ function SettlementMapPickerModal({ entry, onPick, onCancel }) {
     );
 }
 
-function SettlementListItem({ settlement, onEdit, onDelete, onOpenMap }) {
+// Click-site failure alerts (adjudication 2026-12-27 item 5 + its delete-leg
+// sibling, #473 post-reboot follow-on): each failure lane renders its message
+// INSIDE the row it belongs to — the editor banner (.settlements-form-error in
+// SettlementModal) never mounts in these lanes: the chips arm with the editor
+// CLOSED and the delete confirm tier closes on confirm.
+function RowErrorAlerts({ linkError, deleteError }) {
+  return (
+    <>
+      {/* Deep-link failure at the click site (fleet honest-feedback law): the
+          Open Map chip is clicked from the row with the editor CLOSED. */}
+      {linkError && (
+        <div className="settlements-row-error" role="alert">{linkError}</div>
+      )}
+      {/* Delete-leg failure at the click site: the row chip arms the delete
+          with the editor CLOSED and the confirm tier closes on confirm — the
+          open-editor face keeps the modal banner instead. */}
+      {deleteError && (
+        <div className="settlements-row-error" role="alert">{deleteError}</div>
+      )}
+    </>
+  );
+}
+
+function SettlementListItem({ settlement, onEdit, onDelete, onOpenMap, linkError, deleteError }) {
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       onEdit(settlement);
@@ -244,6 +267,7 @@ function SettlementListItem({ settlement, onEdit, onDelete, onOpenMap }) {
         </div>
         {preview && <p className="settlements-list-preview">{preview}</p>}
       </div>
+      <RowErrorAlerts linkError={linkError} deleteError={deleteError} />
     </li>
   );
 }
@@ -885,25 +909,51 @@ function Settlements({
   // settlementId (the server stamp), so no per-row whole-doc GET. 1 hit:
   // activate + open; >1: the picker; 0: offer the pre-filled Create lane.
   const [mapPickerEntry, setMapPickerEntry] = useState(null);
+  // Deep-link failure carried by the row it belongs to ({ name, message }) —
+  // the click-site feedback lane (adjudication 2026-12-27 item 5): the editor
+  // banner only mounts with the editor OPEN (modalOpen && formData), so a chip
+  // clicked from the closed list had ZERO user-visible feedback (console only).
+  // Cleared at the next chip click (mirrors the showError(null) lane-open
+  // idiom); set on either deep-link catch below.
+  const [mapLinkError, setMapLinkError] = useState(null);
+  // Delete-leg failure carried by the row it belongs to ({ name, message }) —
+  // the delete sibling of the item-5 click-site law (adjudication 2026-12-27,
+  // #473 post-reboot follow-on): the row chip arms the delete with the editor
+  // CLOSED and the confirm tier closes on confirm, so showError's editor
+  // banner (gated on modalOpen && formData) rendered NOWHERE in this lane —
+  // zero user-visible feedback. Cleared at the next delete arm (mirrors the
+  // handleOpenMap chip-click idiom); set by the requestSettlementDelete
+  // confirm catch ONLY on the closed-editor face — the open-editor face keeps
+  // the modal banner.
+  const [rowDeleteError, setRowDeleteError] = useState(null);
 
-  const openSettlementMap = async (mapRow) => {
+  // settlementName rides in so the failure attaches to the clicked ROW: the
+  // 1-hit caller has the record in hand, the picker resolves through
+  // entry.settlement — the explicit parameter keeps both callers honest.
+  const openSettlementMap = async (mapRow, settlementName) => {
     try {
       await mapsService.activateMap(campaignName, mapRow.slug);
       setMapPickerEntry(null);
       onOpenSettlementMap(mapRow);
     } catch (err) {
       console.error('Error activating settlement map:', err);
-      showError(err.message || 'Failed to open the settlement map');
+      // Click-site feedback: close the picker FIRST — an open picker overlay
+      // (z-index 1200) would hide the row alert behind it, re-creating the
+      // zero-feedback defect; closing returns the user to the clicked row
+      // where the alert now renders (retry = one more chip click).
+      setMapPickerEntry(null);
+      setMapLinkError({ name: settlementName, message: err.message || 'Failed to open the settlement map' });
     }
   };
 
   const handleOpenMap = async (settlement) => {
+    setMapLinkError(null);
     try {
       const result = await mapsService.loadMaps(campaignName);
       const matches = (result.maps || []).filter(
         (m) => m.type === 'settlement' && m.settlementId === settlement.name);
       if (matches.length === 1) {
-        await openSettlementMap(matches[0]);
+        await openSettlementMap(matches[0], settlement.name);
       } else if (matches.length > 1) {
         setMapPickerEntry({ settlement, matches });
       } else {
@@ -913,7 +963,7 @@ function Settlements({
       }
     } catch (err) {
       console.error('Error loading campaign maps:', err);
-      showError(err.message || 'Failed to load campaign maps');
+      setMapLinkError({ name: settlement.name, message: err.message || 'Failed to load campaign maps' });
     }
   };
 
@@ -967,6 +1017,7 @@ function Settlements({
   // very settlement being deleted.
   const requestSettlementDelete = (settlement) => {
     if (!settlement) return;
+    setRowDeleteError(null);
     requestDelete({
       label: settlement.name,
       confirm: () => {
@@ -989,7 +1040,20 @@ function Settlements({
             // server errors verbatim. The failure face is unchanged (editor
             // state unchanged, row survives, Delete re-armed). Census:
             // Settlements.save-error-single-log.test.jsx.
-            showError(err.message || 'Failed to delete settlement');
+            // Surface law (item-5 sibling, adjudication 2026-12-27): the modal
+            // banner only mounts with the editor OPEN on this settlement — the
+            // row-chip arm (editor closed, confirm tier closed on confirm) gets
+            // the row-level alert at the click site instead of showError's
+            // unreachable banner. The captured modalOpen/editingSettlement are
+            // the arm-time values; the stacked confirm tier blocks every lane
+            // that could move them before the confirm fires (same capture the
+            // .then() leg already rides).
+            const message = err.message || 'Failed to delete settlement';
+            if (modalOpen && editingSettlement?.name === settlement.name) {
+              showError(message);
+            } else {
+              setRowDeleteError({ name: settlement.name, message });
+            }
           })
           .finally(() => setDeleting(false));
       },
@@ -1078,6 +1142,12 @@ function Settlements({
               onOpenMap={onOpenSettlementMap && onCreateSettlementMap
                 ? handleOpenMap
                 : null}
+              linkError={mapLinkError && mapLinkError.name === settlement.name
+                ? mapLinkError.message
+                : null}
+              deleteError={rowDeleteError && rowDeleteError.name === settlement.name
+                ? rowDeleteError.message
+                : null}
             />
           ))}
         </ul>
@@ -1123,7 +1193,7 @@ function Settlements({
       {/* The >1-hit settlement-map picker (sibling tier above the editor). */}
       <SettlementMapPickerModal
         entry={mapPickerEntry}
-        onPick={openSettlementMap}
+        onPick={(mapRow) => openSettlementMap(mapRow, mapPickerEntry.settlement.name)}
         onCancel={() => setMapPickerEntry(null)}
       />
     </div>

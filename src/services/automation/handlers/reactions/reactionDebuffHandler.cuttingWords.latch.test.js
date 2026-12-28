@@ -103,6 +103,7 @@ import * as targetResolver from '../../common/targetResolver.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
+import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as damageRollback from '../../common/damageRollback.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
@@ -212,6 +213,18 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: attackerName } });
     targetResolver.resolveMapPositions.mockResolvedValue(null); // range-skip default
     rangeCheck.isWithinRange.mockResolvedValue(true);
+    // The bardic range face parses through rangeToFeet (resolveBardicRangeFeet,
+    // validate-first before bardicRangeRefusal) — install a FAITHFUL scalar-band
+    // parse (the real rangeToFeet is pure; its own lane owns it — '60 ft' → 60,
+    // '60_ft' → 60, garbage/non-string → null = the resolver's corrupt face). A
+    // bare vi.fn() here would hand the resolver undefined and silently refuse
+    // every healthy leg.
+    rangeValidation.rangeToFeet.mockImplementation((range) => {
+      if (typeof range === 'number') return range;
+      if (!range || typeof range !== 'string') return null;
+      const match = range.toLowerCase().trim().replace(/_/g, ' ').match(/^(-?\d+(?:\.\d+)?)\s*(feet|foot|ft\.?)?$/);
+      return match ? parseFloat(match[1]) : null;
+    });
     damageRollback.findLastAttack.mockResolvedValue({
       attackEvent: null,
       attackerName: null,
@@ -286,7 +299,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
       description: 'Bandit 1 is out of range.',
       reason: 'out_of_range', // fleet token (branches lane / countercharmHandler census)
       expectedReads: [[playerName, 'bardicInspirationUses']],
-      rangeCalls: [[playerName, attackerName, 60]], // '60 ft' parseInt + range checked vs attacker
+      rangeCalls: [[playerName, attackerName, 60]], // '60 ft' → rangeToFeet 60 + range checked vs attacker
       findLastAttackCalls: 0,
     },
     {
@@ -471,5 +484,82 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     } finally {
       errSpy.mockRestore();
     }
+  });
+
+  // Class A (ADJUDICATION BATCH 2026-12-27 item #1): the retired
+  // `auto.range ? parseInt(...) || 60 : 60` DOUBLE tail inside
+  // bardicRangeRefusal is GONE — every healthy producer authors the range
+  // (classes.json Cutting Words "60 ft", both rulesets), so a
+  // missing/unparseable face is corrupt-only: loud console.error + this
+  // lane's refusal face (the 'range_missing' machine token — the
+  // attacksVsAlly #1141 corrupt-range twin REUSED, same face semantics),
+  // ZERO fabricated writes (the stamp never bakes — "Nothing was spent." is
+  // true pre-spend). The gate consumes the validated face
+  // (resolveBardicRangeFeet, validate-first BEFORE the range gate — the
+  // #1141 placement law). The blank-'   ' face is NOT tabled: it takes the
+  // same `text == null` branch as undefined (the attacksVsAlly #1141 twin).
+  describe('corrupt range face — loud refusal, zero fabricated writes (2026-12-27 adjudication batch item #1)', () => {
+    it.each([
+      { title: 'no range declared', override: { range: undefined } },
+      { title: 'unparseable range', override: { range: 'somewhere' } },
+    ])('refuses with popup + range_missing row and commits nothing — $title', async ({ override }) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = { name: 'Cutting Words', automation: { ...makeCuttingWordsAction().automation, ...override } };
+      try {
+        const result = await handle(action, makeBardStats(), campaignName, mapName);
+
+        // Full-shape popup via the REAL builder (the automation echo carries
+        // the corrupt face).
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Cutting Words',
+            description: 'Cutting Words could not be used — its automation block carries no usable range. Nothing was spent.',
+            automation: action.automation,
+          },
+        });
+
+        // Loud developer face — the corrupt row is named in the console.error.
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[reactionDebuffHandler] Refusing Cutting Words — automation block carries no usable range; corrupt row, zero writes (never fabricate):',
+          action.automation,
+        );
+
+        // The refusal row (this lane's bardicRefuse canon), full-shape under
+        // the frozen clock — the 'range_missing' token, NOT out_of_range.
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+          type: 'automation',
+          characterName: playerName,
+          automationType: 'cutting_words_refused',
+          name: 'Cutting Words',
+          description: 'Cutting Words could not be used — its automation block carries no usable range. Nothing was spent.',
+          reason: 'range_missing',
+          timestamp: FROZEN_NOW,
+        });
+
+        // ZERO fabricated writes — the stamp, the spend, the dice and the heal
+        // all stay untouched (the retired `: 60` tail would have sailed these
+        // legs through on a fabricated 60-ft gate).
+        expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+        expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+        expect(diceRoller.rollDie).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+
+        // Gate ORDER: the guard sits AFTER the target gate (resolveTarget ran)
+        // and BEFORE the position/range channels + findLastAttack — the
+        // corrupt face never reaches the fabricated gate.
+        expect(targetResolver.resolveTarget).toHaveBeenCalledTimes(1);
+        expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
+        expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+        expect(damageRollback.findLastAttack).not.toHaveBeenCalled();
+        // The front-door budget probe is the only store read.
+        expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[playerName, 'bardicInspirationUses']]);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 });

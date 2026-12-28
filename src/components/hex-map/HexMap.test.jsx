@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 15:34:36
 // HexMap container lane — rendering/loading transition, toolbar wiring (name/back/panels/
 // viewport buttons), tool-conditional SVG pointer·context routing, background-click cleanup,
 // delete-dialog lifecycle, exact child prop forwarding + layer paint order, and
@@ -275,28 +275,15 @@ describe('HexMap', () => {
     });
 
     // ── Read-only description panel (backlog 2026-10-26; indoor twin pinned
-    // in Map.description-panel.test.jsx, panel internals in
-    // ../common/MapDescriptionPanel.test.jsx) ──
+    // in Map.description-panel.test.jsx; the panel's own empty/missing/absent
+    // null faces are pinned in ../common/MapDescriptionPanel.test.jsx — the
+    // container lane here owns only the loader→panel wiring) ──
     it('renders the header description panel when the loaded document has a description', () => {
         useMapLoader.mockReturnValue(makeMapLoader({ mapData: { description: '**frozen** pass' } }));
         renderMap();
 
         const panel = screen.getByTestId('map-description-panel');
         expect(panel.querySelector('.map-description-panel-body strong')?.textContent).toBe('frozen');
-    });
-
-    it('omits the description panel while loading and for empty/missing descriptions', () => {
-        useMapLoader.mockReturnValue(makeMapLoader({ loading: true }));
-        const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
-        expect(screen.queryByTestId('map-description-panel')).toBeNull();
-
-        useMapLoader.mockReturnValue(makeMapLoader({ mapData: { description: '' } }));
-        rerender(<HexMap campaignName="test" mapName="test-map" />);
-        expect(screen.queryByTestId('map-description-panel')).toBeNull();
-
-        useMapLoader.mockReturnValue(makeMapLoader({ mapData: { displayName: 'No Desc' } }));
-        rerender(<HexMap campaignName="test" mapName="test-map" />);
-        expect(screen.queryByTestId('map-description-panel')).toBeNull();
     });
 
     // ── POI delete dialog tier (backlog 2026-11-01 BA) ──
@@ -331,14 +318,26 @@ describe('HexMap', () => {
         confirmSpy.mockRestore();
     });
 
-    it('shows the formatted map name in the toolbar and routes the Back click to onBack', () => {
+    // The wheel no longer routes through the component: useZoomPan registers
+    // its own non-passive window listener (React's root wheel listener is
+    // passive, where preventDefault is ignored). This test owns the toolbar
+    // button routing; the wheel math is pinned in the hook's own test file.
+    it('wires the toolbar: formatted name, Back, and zoom/reset clicks to the container and zoom/pan hook', () => {
         mapsService.formatMapName.mockReturnValue('My Map');
+        const zp = makeZoomPan();
+        useZoomPan.mockReturnValue(zp);
         const onBack = vi.fn();
         renderMap({ onBack });
         expect(mapsService.formatMapName).toHaveBeenCalledWith('test-map');
         expect(screen.getByTestId('toolbar-name')).toHaveTextContent('My Map');
         fireEvent.click(screen.getByTestId('toolbar-back'));
         expect(onBack).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByTestId('toolbar-zoomin'));
+        expect(zp.zoomIn).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByTestId('toolbar-zoomout'));
+        expect(zp.zoomOut).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByTestId('toolbar-resetview'));
+        expect(zp.resetView).toHaveBeenCalledTimes(1);
     });
 
     it('opens and closes the POI and marching order panels from the toolbar', () => {
@@ -352,22 +351,6 @@ describe('HexMap', () => {
         expect(screen.getByTestId('marching-panel')).toBeInTheDocument();
         fireEvent.click(screen.getByTestId('marching-panel-close'));
         expect(screen.queryByTestId('marching-panel')).not.toBeInTheDocument();
-    });
-
-    // The wheel no longer routes through the component: useZoomPan registers
-    // its own non-passive window listener (React's root wheel listener is
-    // passive, where preventDefault is ignored). This test owns the toolbar
-    // button routing; the wheel math is pinned in the hook's own test file.
-    it('routes zoom and reset clicks to the zoom/pan hook', () => {
-        const zp = makeZoomPan();
-        useZoomPan.mockReturnValue(zp);
-        renderMap();
-        fireEvent.click(screen.getByTestId('toolbar-zoomin'));
-        expect(zp.zoomIn).toHaveBeenCalledTimes(1);
-        fireEvent.click(screen.getByTestId('toolbar-zoomout'));
-        expect(zp.zoomOut).toHaveBeenCalledTimes(1);
-        fireEvent.click(screen.getByTestId('toolbar-resetview'));
-        expect(zp.resetView).toHaveBeenCalledTimes(1);
     });
 
     // Full pointer-event routing lane: default tool pans, the toolbar-selected
@@ -570,13 +553,17 @@ describe('HexMap', () => {
     // R5 (Phase 2): a GM marker drag is a DELIBERATE reposition — the believed
     // position syncs ONLY while a trip is live (the key is a trip-lifetime
     // face: an idle drag must never mint one, and the exit retires it with the
-    // trip — quiet-cancel's census owns that leg).
-    it('the marker drag re-orients the believed position only while a trip is live', () => {
-        const ml = makeMapLoader();
+    // trip — quiet-cancel's census owns that leg). Render-lane ring law
+    // (owner ruling 2026-12-27): the marker RINGS the BELIEVED position while
+    // a trip is live and the ACTUAL one when idle (travelRenderPos).
+    it('the marker rings the believed position only while a trip is live and a drag re-orients it', () => {
+        const ml = makeMapLoader({ partyPosition: { col: 1, row: 1 } });
         useMapLoader.mockReturnValue(ml);
         const idle = makeTravelMgmt();
         useTravelManagement.mockReturnValue(idle);
         renderMap();
+        // Idle: no believed face — the ring is the actual position.
+        expect(childProps.party.position).toEqual({ col: 1, row: 1 });
         childProps.party.onPositionChange({ col: 3, row: 3 });
         expect(ml.setPartyPosition).toHaveBeenCalledWith({ col: 3, row: 3 });
         expect(idle.setBelievedPosition).not.toHaveBeenCalled();
@@ -587,6 +574,8 @@ describe('HexMap', () => {
         });
         useTravelManagement.mockReturnValue(live);
         renderMap();
+        // Live: the ring is the BELIEVED face, not the actual one.
+        expect(childProps.party.position).toEqual({ col: 10, row: 5 });
         childProps.party.onPositionChange({ col: 4, row: 4 });
         expect(ml.setPartyPosition).toHaveBeenCalledWith({ col: 4, row: 4 });
         expect(live.setBelievedPosition).toHaveBeenCalledWith({ col: 4, row: 4 });

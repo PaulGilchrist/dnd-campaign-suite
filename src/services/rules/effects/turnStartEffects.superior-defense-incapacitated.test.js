@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 17:56:29
 // SD lane (fixpass#1134): the TURN-START incapacitated face of Superior
 // Defense (2024 Warrior lv18). 2024 classes.json row, verbatim: "At start of
 // your turn, expend 3 Focus Points for Resistance to all damage except Force
@@ -16,6 +16,10 @@
 //      Incapacitated condition itself is never touched).
 //   2. zero writes / zero logs when the holder is not incapacitated, and
 //      when the buff is not active (real-shaped buff/queue bait survives).
+// NO queue-tolerance row (unlike the SF2/EA siblings, which read
+// pendingExpirations behind an Array.isArray guard): this watcher NEVER
+// reads the queue, so the EA-shaped clock below is bait proving the lane
+// leaves foreign clocks byte-identical — not a surface to tolerate.
 // Lane borders: activation (focus spend + buff write) is owned by the
 // superiorDefenseHandler tests; the initiative-roll wipe (new combat) by
 // useInitiativeEffects.buffClearing tests; the long-rest self-buff clear by
@@ -23,14 +27,14 @@
 // display-only metadata (#1128 governing ruling — watcher-only, NO data edits).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock surface = the direct imports of turnStartEffects.js EXCEPT one that
-// runs for real: guardianOfFaithHandler (inert — characters=[] yields no
-// holders; EA fu5 template). The watcher under test touches no other
-// collaborator; every other collaborator is inert.
+// Mock surface = turnStartEffects.js's side-effecting imports;
+// guardianOfFaithHandler runs for real (inert — characters=[] yields no
+// holders; EA fu5 template), rangeValidation/isRageActive/
+// targetEffectsBucket are pure (no mock needed). The watcher under test
+// touches no other collaborator; every other collaborator is inert.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
-  getRuntimeValue: vi.fn(() => null),
-  setRuntimeValue: vi.fn(() => Promise.resolve()),
+    getRuntimeValue: vi.fn(() => null),
+    setRuntimeValue: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../../automation/handlers/buffs/tempHpService.js', () => ({
@@ -91,7 +95,7 @@ vi.mock('../../ui/storage.js', () => ({
 }));
 
 import { applyTurnStartEffects } from './turnStartEffects.js';
-import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 
 const campaignName = 'test-campaign';
@@ -116,8 +120,9 @@ const PROTECTION_BUFF = { name: 'Protection from Energy', effect: 'damage_resist
 const NEAR_MISS_BUFF = { name: 'Superior Defense Enhanced', effect: 'unrelated_effect' };
 
 // Queue bait: an EA-shaped clock (the family's only clock shape). The SD lane
-// arms NO clock, so ANY queue entry is foreign to this watcher — it must
-// survive byte-identical with zero writes (no fabricated cancel leg).
+// arms NO clock and reads NO queue, so ANY queue entry is foreign to this
+// watcher — it must survive byte-identical with zero writes (no fabricated
+// cancel leg).
 const foreignClock = {
     target: holder,
     effects: [
@@ -143,7 +148,6 @@ function stubStore({ conditions = [], buffs = [], queue = null } = {}) {
         else store[prop] = value;
         return Promise.resolve();
     });
-    deleteRuntimeKey.mockImplementation(() => Promise.resolve());
     return store;
 }
 
@@ -222,42 +226,5 @@ describe('SD endSuperiorDefenseIfIncapacitated turn-start lane', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
         expect(store.activeBuffs).toEqual(buffs);
-    });
-
-    it('writes only the buff strip when the buff is the sole surface (no blind queue/condition/focus writes)', async () => {
-        const store = stubStore({
-            conditions: ['incapacitated'],
-            buffs: [SD_BUFF],
-            queue: [],
-        });
-
-        await applyTurnStartEffects(holder, { turnStartEffects: [] }, campaignName, []);
-
-        // Exactly ONE write — the strip to []; the empty queue is never
-        // written, the condition array is never rewritten, focus is never
-        // refunded.
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith(holder, 'activeBuffs', [], campaignName);
-        expect(setRuntimeValue).not.toHaveBeenCalledWith(holder, 'pendingExpirations', expect.anything(), campaignName);
-        expect(store.activeConditions).toEqual(['incapacitated']);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-    });
-
-    it('tolerates a corrupt (null) clock queue: Superior Defense still ends, no fabricated queue write', async () => {
-        const store = stubStore({
-            conditions: ['incapacitated'],
-            buffs: [SD_BUFF],
-            queue: null,
-        });
-
-        await applyTurnStartEffects(holder, { turnStartEffects: [] }, campaignName, []);
-
-        // The lane arms no clock — the watcher never reads the queue, so a
-        // null queue cannot skip the end: still exactly ONE write.
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith(holder, 'activeBuffs', [], campaignName);
-        expect(setRuntimeValue).not.toHaveBeenCalledWith(holder, 'pendingExpirations', expect.anything(), campaignName);
-        expect(store.activeBuffs).toEqual([]);
-        expect(addEntry).toHaveBeenCalledTimes(1);
     });
 });

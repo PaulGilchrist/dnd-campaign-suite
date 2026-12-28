@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 18:11:30
 // charmImmunity — the 5e charm-clause oracle (B2-4 charm-immunity-service-law).
 // Extracted from the W12(a) precedent (sleepService.js isSleepImmune charm
 // face; owner ruling test-maintain-gated.md SESSION 25 Wave 12 :161). This lane
@@ -133,14 +133,11 @@ describe('isCharmedImmune — monster face (monsters.json condition_immunities, 
         expect(await isCharmedImmune({ name: CHARM_IMMUNE_MONSTER.name, type: 'npc' }, [])).toBe(true);
     });
 
-    it('a real charm-VULNERABLE disk row is not immune', async () => {
+    it('negative faces: a charm-VULNERABLE disk row, a row with NO condition_immunities key, and a name that resolves to NO monster are all not immune', async () => {
         expect(CHARM_VULNERABLE_MONSTER, 'disk canon: a Humanoid row without charmed immunity must exist').toBeTruthy();
         expect(ciHas(CHARM_VULNERABLE_MONSTER, 'charmed')).toBe(false);
         getMonsterData.mockResolvedValue(CHARM_VULNERABLE_MONSTER);
         expect(await isCharmedImmune({ name: CHARM_VULNERABLE_MONSTER.name, type: 'npc' }, [])).toBe(false);
-    });
-
-    it('a monster row with NO condition_immunities key, and a name that resolves to NO monster, are both not immune', async () => {
         getMonsterData.mockResolvedValue({ name: 'NoImmunes' });
         expect(await isCharmedImmune({ name: 'NoImmunes', type: 'npc' }, [])).toBe(false);
         getMonsterData.mockResolvedValue(null);
@@ -179,15 +176,14 @@ describe('isConditionImmune2024 — the ruling-5.7 2024 general condition-immuni
         vi.resetAllMocks();
     });
 
-    it('a 2024 character with sheet-declared charmed immunity is immune (the row immunities channel — real face)', async () => {
-        const roster = [{ name: 'PC2024', rules: '2024', immunities: ['charmed'] }];
+    it('a 2024 character with declared charmed immunity is immune on BOTH declared surfaces — the row immunities channel and the case-insensitive computedStats channel', async () => {
+        const roster = [
+            { name: 'PC2024', rules: '2024', immunities: ['charmed'] },
+            { name: 'PCStats', rules: '2024', computedStats: { immunities: ['Charmed'] } },
+        ];
         expect(await isConditionImmune2024({ name: 'PC2024', type: 'player' }, roster, 'charmed')).toBe(true);
+        expect(await isConditionImmune2024({ name: 'PCStats', type: 'player' }, roster, 'charmed')).toBe(true);
         expect(getMonsterData).not.toHaveBeenCalled();  // players never hit the bestiary lane
-    });
-
-    it('the computedStats channel reads case-insensitively (synthetic face)', async () => {
-        const roster = [{ name: 'PC2024', rules: '2024', computedStats: { immunities: ['Charmed'] } }];
-        expect(await isConditionImmune2024({ name: 'PC2024', type: 'player' }, roster, 'charmed')).toBe(true);
     });
 
     it('the oracle is GENERAL — any declared condition, not just charmed', async () => {
@@ -215,16 +211,12 @@ describe('isConditionImmune2024 — the ruling-5.7 2024 general condition-immuni
         expect(await isConditionImmune2024({ name: 'PCAbsent', type: 'player' }, roster, 'charmed')).toBe(false);
     });
 
-    it('a roster MISS — including an explicit player row — is not immune and never consults the bestiary', async () => {
+    it('a roster MISS — explicit player row OR a real charm-immune MONSTER name — is not immune and never consults the bestiary (zero fetches)', async () => {
         expect(await isConditionImmune2024({ name: 'Ghost', type: 'player' }, [], 'charmed')).toBe(false);
         expect(await isConditionImmune2024({ name: 'Ghost', type: 'player' }, undefined, 'charmed')).toBe(false);
-        expect(getMonsterData).not.toHaveBeenCalled();
-    });
-
-    it('a monster (no roster hit) is not immune here — the bestiary stays the 5e-clause lane (zero fetches)', async () => {
         expect(CHARM_IMMUNE_MONSTER, 'disk canon: at least one charm-immune monster row must exist').toBeTruthy();
         expect(await isConditionImmune2024({ name: CHARM_IMMUNE_MONSTER.name, type: 'npc' }, [], 'charmed')).toBe(false);
-        expect(getMonsterData).not.toHaveBeenCalled();
+        expect(getMonsterData).not.toHaveBeenCalled();  // the bestiary stays the 5e-clause lane
     });
 
     it('guard rails: null/nameless creature, missing condition — false, consults nothing', async () => {
@@ -290,31 +282,32 @@ describe('feature-sourced conditional immunity (ledger #28 F-5.7-B) — Mindless
         expect(await isConditionImmune2024({ name: PC, type: 'player' }, roster, 'poisoned')).toBe(false);
     });
 
-    it('a NON-raging barbarian is NOT immune (the gate is Rage-conditional) — empty list or absent key', async () => {
+    it('the Rage gate stays CLOSED when Rage is not active — empty activeBuffs, absent key, or a mismatched requiresActive name', async () => {
         const roster = rosterWith('5e', [extractedMindlessRage(MINDLESS_RAGE_5E)]);
         const roster2024 = rosterWith('2024', [extractedMindlessRage(MINDLESS_RAGE_2024)]);
         seedBuffs([]);
         expect(await isCharmedImmune({ name: PC, type: 'player' }, roster)).toBe(false);
         expect(await isConditionImmune2024({ name: PC, type: 'player' }, roster2024, 'charmed')).toBe(false);
+        // requiresActive mismatch — Rage active but the named buff ('Reckless Attack') absent
+        const mismatched = rosterWith('5e', [{ name: 'Synthetic Ward', immunities: ['charmed'], requiresActive: 'Reckless Attack' }]);
+        seedBuffs([{ name: 'Rage' }]);
+        expect(await isCharmedImmune({ name: PC, type: 'player' }, mismatched)).toBe(false);
         // absent activeBuffs key entirely (never seeded) — getRuntimeValue returns null
         clearRuntimeState(PC);
         expect(await isCharmedImmune({ name: PC, type: 'player' }, roster)).toBe(false);
         expect(await isConditionImmune2024({ name: PC, type: 'player' }, roster2024, 'charmed')).toBe(false);
     });
 
-    it('a raging barbarian WITHOUT Mindless Rage is NOT immune (no feature channel)', async () => {
+    it('a raging barbarian WITHOUT the feature channel is NOT immune — empty list, absent channel key, or computedStats-less row', async () => {
         seedBuffs([{ name: 'Rage' }]);
         expect(await isCharmedImmune({ name: PC, type: 'player' }, rosterWith('5e', []))).toBe(false);
         expect(await isConditionImmune2024({ name: PC, type: 'player' }, rosterWith('2024', []), 'charmed')).toBe(false);
         // computedStats present but the channel key absent — same honest false
         const noChannel = [{ name: PC, rules: '2024', computedStats: { immunities: [] } }];
         expect(await isConditionImmune2024({ name: PC, type: 'player' }, noChannel, 'charmed')).toBe(false);
-    });
-
-    it('requiresActive mismatch — the named buff absent keeps the gate closed', async () => {
-        seedBuffs([{ name: 'Rage' }]);
-        const roster = rosterWith('5e', [{ name: 'Synthetic Ward', immunities: ['charmed'], requiresActive: 'Reckless Attack' }]);
-        expect(await isCharmedImmune({ name: PC, type: 'player' }, roster)).toBe(false);
+        // unhydrated row (computedStats-less fallback identity) — declared-only, no feature channel
+        const unhydrated = [{ name: PC, rules: '5e', immunities: ['poisoned'] }];
+        expect(await isCharmedImmune({ name: PC, type: 'player' }, unhydrated)).toBe(false);
     });
 
     it('empty requiresActive grants unconditionally (the automationImmunities.conditionalImmunityMatches mirror)', async () => {
@@ -327,11 +320,5 @@ describe('feature-sourced conditional immunity (ledger #28 F-5.7-B) — Mindless
         seedBuffs([{ name: 'rage' }]);
         const roster = rosterWith('2024', [{ name: 'Mindless Rage', immunities: ['Charmed'], requiresActive: 'RAGE' }]);
         expect(await isConditionImmune2024({ name: PC, type: 'player' }, roster, 'charmed')).toBe(true);
-    });
-
-    it('an unhydrated row (computedStats-less fallback identity) has no feature channel — declared-only', async () => {
-        seedBuffs([{ name: 'Rage' }]);
-        const roster = [{ name: PC, rules: '5e', immunities: ['poisoned'] }];
-        expect(await isCharmedImmune({ name: PC, type: 'player' }, roster)).toBe(false);
     });
 });

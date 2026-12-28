@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 16:49:12
 /**
  * ElementalAttunementModal — NO-PROMPT census (fixpass#1058 flip).
  *
@@ -13,7 +13,10 @@
  * The book-true inverse, pinned here:
  *   1. no save listeners arm — on mount AND across the commit (the fabrication's
  *      save-result/save-dismissed drain never mounts);
- *   2. Activate sends ZERO prompts and writes only the player's own keys;
+ *   2. Activate sends ZERO save prompts and deals ZERO damage, and the commit writes
+ *      ONLY the player's own keys (a live combat with other creatures on offer gets no
+ *      writes). The exact TWO-write args + spend/flag→clock order are owned by
+ *      .deactivation.test.jsx — not re-walked here;
  *   3. a save-result event dispatched AFTER the commit is inert — no listener, no writes
  *      (the orphaned-prompt stranding family this lane used to fix has no prompts to
  *      strand: the lane produces none).
@@ -21,6 +24,7 @@
  * Ownership map (siblings, do not duplicate):
  * - .npc-save.test.jsx — the NPC-side census (no combat reads, no damage, no dice).
  * - .phase-flow.test.jsx — the commit writes' exact args + double-tap.
+ * - .deactivation.test.jsx — the exact write census (exactly TWO writes, exact args, order).
  * - .save-dismissed.test.jsx — the dismissed-lane deadness.
  */
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -121,18 +125,29 @@ describe('ElementalAttunementModal — activation prompts no saves', () => {
         expect(addSpy).not.toHaveBeenCalledWith('save-dismissed', expect.any(Function));
     });
 
-    it('Activate sends ZERO prompts and writes only the player keys — the 1-FP spend + the flag', () => {
+    it('Activate sends ZERO save prompts and deals ZERO damage — with a live combat on offer, writes go ONLY to the player keys', () => {
+        // The mocks SERVE the fabricated prompts/damage's raw material — a live combat
+        // with another creature in it — so any re-introduced prompt/damage dependency
+        // gets non-empty data and trips the zero-call pins below.
         seedFocusPoints(5);
         combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'Paladin1', type: 'player' }] });
-        render(<ElementalAttunementModal {...makeProps()} />);
+        const props = makeProps();
+        render(<ElementalAttunementModal {...props} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
 
+        // The commit actually landed: a completed self-imbue, not a silent refusal.
+        expect(props.onClose).toHaveBeenCalledTimes(1);
+
+        // The book-true activation prompts no saves and deals no damage.
         expect(sendSavePrompt).not.toHaveBeenCalled();
         expect(applyDamageToTarget).not.toHaveBeenCalled();
-        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2);
-        expect(runtime.setRuntimeValue).toHaveBeenNthCalledWith(1, PLAYER, 'focusPoints', 4, CAMPAIGN);
-        expect(runtime.setRuntimeValue).toHaveBeenNthCalledWith(2, PLAYER, 'elementalAttunementActive', true, CAMPAIGN);
+
+        // Player-only write census: EVERY store write names the player — no other
+        // creature (the combat's Paladin1 included) is ever written, and the commit
+        // writes at least once.
+        expect(new Set(runtime.setRuntimeValue.mock.calls.map(([name]) => name)))
+            .toEqual(new Set([PLAYER]));
     });
 
     it('a save-result event after the commit is INERT — no listener, zero additional writes', () => {

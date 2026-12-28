@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 17:03:21
 // Lane: 2014 Potent Cantrip — the SAVE-ONLY half of the 2014 Evoker lv6 disk
 // row (fixpass#1117 / S48; Class B data correction; SUPERSEDES #1035's
 // STOP+REPORT — the over-grant risk is gated by #1114's edition gate, which
@@ -286,23 +286,19 @@ describe('Potent Cantrip — save lane (edition-blind, the book-true half)', () 
         vi.clearAllMocks();
     });
 
-    it('a 2014 Evoker lv6 taking a successful save takes HALF the cantrip damage', async () => {
-        const playerStats = collectedEvoker2014(6);
-        await runSave(playerStats, true);
+    // The halving MATH is owned by the fixture-stat siblings
+    // (handleNpcSaveDamage.metamagic/player-targets); what is unique here is
+    // that the REAL disk-collected playerStats drives the REAL handler — one
+    // table pins the 2014 half, the failed-save full-damage boundary, and the
+    // 2024 control (the save face is edition-blind: both editions grant it).
+    it.each([
+        ['2014 Evoker lv6, successful save', () => collectedEvoker2014(6), true, 5],
+        ['2014 Evoker lv6, failed save (the half is save-success only)', () => collectedEvoker2014(6), false, 10],
+        ['2024 Evoker lv3, successful save (the lane is edition-blind)', () => collectedEvoker2024(3), true, 5],
+    ])('save lane over the real collection: %s takes %i damage', async (_label, collect, success, expected) => {
+        await runSave(collect(), success);
         // applyPotentCantripHalfDamage: floor(adjustedTotal / 2) = floor(10/2).
-        expect(applyDamageToTarget.mock.calls[0][2]).toBe(5);
-    });
-
-    it('a 2014 Evoker lv6 taking a failed save takes the FULL damage (half is save-success only)', async () => {
-        const playerStats = collectedEvoker2014(6);
-        await runSave(playerStats, false);
-        expect(applyDamageToTarget.mock.calls[0][2]).toBe(10);
-    });
-
-    it('a 2024 Evoker lv3 save-success half is unchanged (the save lane is edition-blind)', async () => {
-        const playerStats = collectedEvoker2024(3);
-        await runSave(playerStats, true);
-        expect(applyDamageToTarget.mock.calls[0][2]).toBe(5);
+        expect(applyDamageToTarget.mock.calls[0][2]).toBe(expected);
     });
 });
 

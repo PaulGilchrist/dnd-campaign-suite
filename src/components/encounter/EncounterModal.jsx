@@ -308,7 +308,7 @@ function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRen
           </div>
 
           <div className="ct-modal-body">
-            {error && <div className="encounter-modal-error">{error}</div>}
+            {error && <div className="encounter-modal-error" role="alert">{error}</div>}
 
             {/* .ct-* kit convergence (tranche 1): save/rename fields ride the kit
                 tiers (.ct-label/.ct-input/.ct-btn); the wrapper divs stay as the

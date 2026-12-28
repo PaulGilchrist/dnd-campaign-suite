@@ -417,7 +417,11 @@ function gateBless({ spell, campaignName, cfSetPending, playerStats, setPopupHtm
   if (!range) return refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml);
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
-    cfSetPending('bless', makePending('bless', spell, { range, maxTargets: 3, creatureTargets }));
+    // SP-011 bless twin of gateBane: upcast-aware cap (RAW +1 target per slot
+    // above 1st) — extractMaxTargets reads the disk upcast_at_slot_level ladder;
+    // the || 3 tail is the book's "up to three creatures" base for ladder-less
+    // rows (the 2024 Bless row) — the same pinned-contract tail gateBane carries.
+    cfSetPending('bless', makePending('bless', spell, { range, maxTargets: extractMaxTargets(spell) || 3, creatureTargets }));
     return true;
   }
   return false;

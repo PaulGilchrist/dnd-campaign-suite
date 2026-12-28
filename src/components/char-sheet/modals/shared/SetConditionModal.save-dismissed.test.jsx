@@ -75,6 +75,9 @@ function getDismissSeam() {
         campaignName='test-campaign'
         mapData={null}
         monsters={[]}
+        // rangeFeet is a REQUIRED producer prop (no component default — batch
+        // #475): the default Abjure Foes lane's real range ('60 ft').
+        rangeFeet={60}
         onClose={vi.fn()}
         characters={[]}
     />);

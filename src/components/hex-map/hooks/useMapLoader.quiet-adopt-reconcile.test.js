@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 15:12:38
 /*
  * useMapLoader — quiet-adopt stale-bytes window (backlog 2026-10-27-M).
  *
@@ -217,9 +217,13 @@ describe('useMapLoader — quiet-adopt reconcile-at-adopt (store trip vs stale f
         seedStore(STORE_TRIP);
         const result = await renderLoadedMap(null);
 
-        // Nothing to reconcile: the trip-less baseline/ref pair stays quiet
-        // (the trip reaches the file through the publisher's normal lane).
+        // Nothing to reconcile: no travelInit, the save ref starts CLEAN
+        // (syncTrailIntoTravelState(null, no-trail) ⇒ null — the store's live
+        // trip never seeds it), and the trip-less baseline/ref pair stays
+        // quiet (the trip reaches the file through the publisher's normal
+        // lane).
         expect(result.current.travelInit).toBeNull();
+        expect(result.current.travelStateRef.current).toBeNull();
         await settleAutosave();
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });

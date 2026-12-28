@@ -1,6 +1,6 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import DiceRollResult from './DiceRollResult.jsx';
 
 // Trance of Order (d20Floor10) lane of the DiceRollResult family: the floored
@@ -83,7 +83,7 @@ describe('DiceRollResult — Trance of Order d20 floor', () => {
         ${'lands above 9 (20)'}    | ${0.95}     | ${20}  | ${'23'}
     `(
         'auto-reroll $scenario — the floor re-applies to the total only when the new die is 9 or lower',
-        ({ randomValue, reroll, expectedTotal }) => {
+        async ({ randomValue, reroll, expectedTotal }) => {
             randomSpy = vi.spyOn(Math, 'random');
             randomSpy.mockReturnValue(randomValue);
             const { container } = renderRoll({
@@ -94,7 +94,11 @@ describe('DiceRollResult — Trance of Order d20 floor', () => {
                 autoReroll: true,
             });
 
-            fireEvent.click(screen.getByRole('button', { name: 'Reroll' }));
+            // #12/#13 parity (the #814/:1124 template): the reroll click is
+            // async — the result row lands after the engine's verdict.
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: 'Reroll' }));
+            });
 
             expect(screen.getByText(new RegExp(`Rerolled: ${reroll}`))).toBeInTheDocument();
             // ≤ 9: the floor re-applies to the rerolled die (10 + 3). Above 9:

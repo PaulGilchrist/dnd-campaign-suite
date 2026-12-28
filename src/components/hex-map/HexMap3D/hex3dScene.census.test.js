@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 15:56:29
 /* global HTMLCanvasElement */
 // Lane: the dev-only hex census (Hex3DScene.getCensus) — twin of
 // ./map3dScene.census.test.js for the outdoor diorama (backlog 2026-11-10 HD).
@@ -105,6 +105,7 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
     // "clear weather" ("clear") without a DOM/weather-row probe.
     it('weather stamps the doc condition verbatim; the visual bucket is the honest fallback', async () => {
         const scene = await builtScene();
+        const buildSpy = vi.spyOn(scene, 'buildMap');
         const weather = (w) => {
             scene.setWeather(w);
             return scene.getCensus().weather;
@@ -126,6 +127,9 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         // Non-string condition: treated as absent, getter never throws.
         expect(weather({ condition: 42, icon: 'snowflake' })).toBe('snow');
         expect(weather({ condition: 42 })).toBeNull();
+        // The whole ladder above is patch-only: no weather state ever triggers
+        // a rebuild (the file's stated live-patch contract covers both lanes).
+        expect(buildSpy).not.toHaveBeenCalled();
     });
 
     // bug-river-branches-dropped-by-orderHexPath: a branching river builds one

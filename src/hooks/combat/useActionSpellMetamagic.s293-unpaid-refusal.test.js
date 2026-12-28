@@ -1,15 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
-// S293 / SP-005 family completion — the ATTACK-SPELL lane's unpaid-refusal gate
-// (useActionSpellMetamagic.castKnownSpell, the non-sorcerer immediate path —
-// the 2024 Tiefling Ray of Sickness / Ray of Enfeeblement flow). An honest
-// slotConsumed:false from prepareSpellCast refuses before executeSpellCast:
-// no cast, no effects, zero slot bytes. The paid face stays byte-identical
-// (no narrowing). The sorcerer queued-action lane had no prepareSpellCast seam
-// when this gate was filed (cited in the S293 report) — S304 BUILT that seam
-// (payQueuedActionSpellCast + the same SP-005 refusal face on both queued
-// actions); its refusal semantics are pinned in the sibling confirm/attackClick
-// suites, this file stays the non-sorcerer lane's authority.
+// @maintained-by-ai 2026-12-27 18:36:28
+// S293 / SP-005 family completion — the non-sorcerer IMMEDIATE faces' unpaid-refusal
+// gate, on BOTH immediate lanes of useActionSpellMetamagic:
+//   • handleSpellAttackClick → castSpellAttackWithoutMetamagic (attack lane —
+//     the 2024 Tiefling Ray of Sickness / Ray of Enfeeblement flow),
+//   • handleActionSpellDamageClick → castKnownSpell (damage lane).
+// An honest slotConsumed:false from prepareSpellCast refuses before
+// executeSpellCast: no cast, no effects, zero slot bytes — the automation_info
+// popup plus ONE `<spell>_refused` audit row. The shared gate leaves
+// (resolveUnpaidConfirmRefusal / addUnpaidCastRefusalRow) are pinned
+// exhaustively at their hub (useConfirmableFlow.unpaid-confirm.test.js);
+// this file pins the LANE WIRING: the gate consults prepareSpellCast's
+// RESULT metaCtx, and the free-cast exemption rides through it. The
+// sorcerer queued-action faces (S304 payQueuedActionSpellCast) are pinned in
+// the sibling confirm/attackClick suites; the PAID faces of these two lanes
+// are pinned there too (castClick / attackClick immediate-cast tests) —
+// not re-tested here.
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useActionSpellMetamagic } from './useActionSpellMetamagic.js';
@@ -49,35 +55,39 @@ vi.mock('../../services/rules/spells/spellCastService.js', () => ({
 
 const { executeSpellCast } = await import('../../services/rules/spells/spellCastService.js');
 const { prepareSpellCast } = await import('../../services/rules/spells/spellPreparationService.js');
+const { addEntry } = await import('../../services/ui/logService.js');
 
 const SPELL = 'Ray of Sickness';
-
-async function clickAttack(propsOverrides = {}, attackOverrides = {}) {
-  const props = makeHookProps(propsOverrides);
-  const attack = makeAttack({ name: SPELL, spellLevel: 1, ...attackOverrides });
-  const { result } = renderHook(() => useActionSpellMetamagic(props));
-
-  await act(async () => {
-    await result.current.handleSpellAttackClick(attack);
-  });
-
-  return { props, attack };
-}
 
 const nonSorcererWithSpell = () => ({
   playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell({ name: SPELL, level: 1 })] } }),
 });
 
-describe('useActionSpellMetamagic — S293 / SP-005 unpaid attack-spell refusal', () => {
+// Renders the hook and drives one of the two non-sorcerer immediate entry points.
+async function clickNonSorcererCast(handler, attackOverrides = {}) {
+  const props = makeHookProps(nonSorcererWithSpell());
+  const attack = makeAttack({ name: SPELL, spellLevel: 1, ...attackOverrides });
+  const { result } = renderHook(() => useActionSpellMetamagic(props));
+
+  await act(async () => {
+    await result.current[handler](attack);
+  });
+
+  return props;
+}
+
+describe('useActionSpellMetamagic — S293 / SP-005 non-sorcerer immediate unpaid refusal', () => {
   setupBeforeEach();
 
-  it('an honest slotConsumed:false REFUSES before executeSpellCast — popup + audit row, no cast', async () => {
+  it.each([
+    ['attack lane (handleSpellAttackClick → castSpellAttackWithoutMetamagic)', 'handleSpellAttackClick'],
+    ['damage lane (handleActionSpellDamageClick → castKnownSpell)', 'handleActionSpellDamageClick'],
+  ])('an honest slotConsumed:false REFUSES before executeSpellCast — %s: popup + one audit row, no cast', async (_label, handler) => {
     prepareSpellCast.mockResolvedValue({
       modifiedSpell: { name: SPELL },
       metaCtx: { slotConsumed: false },
-      slotConsumed: false,
     });
-    const { props } = await clickAttack(nonSorcererWithSpell());
+    const props = await clickNonSorcererCast(handler);
 
     expect(executeSpellCast).not.toHaveBeenCalled();
     expect(props.setPopupHtml).toHaveBeenCalledWith({
@@ -86,7 +96,6 @@ describe('useActionSpellMetamagic — S293 / SP-005 unpaid attack-spell refusal'
       automationType: 'unpaid_cast_refused',
       description: 'No spell slot available at level 1 — Ray of Sickness refused.',
     });
-    const { addEntry } = await import('../../services/ui/logService.js');
     const rows = addEntry.mock.calls.map(c => c[1]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -97,26 +106,14 @@ describe('useActionSpellMetamagic — S293 / SP-005 unpaid attack-spell refusal'
     });
   });
 
-  it('NO NARROWING: the paid face (slotConsumed:true) executes byte-identically', async () => {
-    prepareSpellCast.mockResolvedValue({
-      modifiedSpell: { name: SPELL },
-      metaCtx: { slotConsumed: true },
-      slotConsumed: true,
-    });
-    const { props } = await clickAttack(nonSorcererWithSpell());
-
-    expect(executeSpellCast).toHaveBeenCalledTimes(1);
-    expect(props.setPopupHtml).not.toHaveBeenCalledWith(expect.objectContaining({ automationType: 'unpaid_cast_refused' }));
-  });
-
-  it('free-cast stamps stay exempt (freeCastUsed executes despite the slotless face)', async () => {
+  it('free-cast stamps stay exempt — freeCastUsed executes through the lane (no refusal, no audit row)', async () => {
     prepareSpellCast.mockResolvedValue({
       modifiedSpell: { name: SPELL },
       metaCtx: { slotConsumed: false, freeCastUsed: true },
-      slotConsumed: false,
     });
-    await clickAttack(nonSorcererWithSpell());
+    await clickNonSorcererCast('handleSpellAttackClick');
 
     expect(executeSpellCast).toHaveBeenCalledTimes(1);
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });

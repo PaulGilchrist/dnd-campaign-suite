@@ -23,6 +23,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 
 vi.mock('../../common/damageRollback.js', () => ({
     findLastAttack: vi.fn(),
@@ -51,6 +52,19 @@ vi.mock('../../../rules/combat/rangeCheck.js', () => ({
 vi.mock('../../../dice/diceRoller.js', () => ({
     rollD20: vi.fn(),
 }));
+
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// commit face can pin call args + the double-burn count WITHOUT replacing the
+// real latch — the passthrough keeps the ordered both-latch write censuses
+// (instance stamp + round stamp via setRuntimeValue) intact. The round latch
+// is the ONLY markOncePerTurn burn; the instance latch is a direct write.
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        markOncePerTurn: vi.fn(actual.markOncePerTurn),
+    };
+});
 
 const APPLIED_ATTACK_KEY = '_ShadowyDodge_appliedAttack';
 const USED_ROUND_KEY = '_ShadowyDodge_usedRound';
@@ -116,8 +130,9 @@ describe('shadowyDodgeHandler', () => {
         );
         damageRollback.rollbackDamage.mockResolvedValue(10);
         const action = makeAction();
+        const playerStats = makePlayerStats();
 
-        const result = await handle(action, makePlayerStats(), CAMPAIGN, null);
+        const result = await handle(action, playerStats, CAMPAIGN, null);
 
         expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
         expect(result).toEqual({
@@ -142,6 +157,11 @@ describe('shadowyDodgeHandler', () => {
             [PLAYER, APPLIED_ATTACK_KEY, '7000', CAMPAIGN],
             [PLAYER, USED_ROUND_KEY, { round: 1, activeCreature: PLAYER }, CAMPAIGN],
         ]);
+        // Latch-count pin (double-burn face — family doctrine, #478 shape): the
+        // commit burns the round latch EXACTLY once via the canonical writer
+        // with the action's feature name (the instance latch is a direct write).
+        expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Shadowy Dodge', USED_ROUND_KEY, playerStats, CAMPAIGN);
+        expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
         expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
             type: 'ability_use',
             characterName: PLAYER,
@@ -246,6 +266,9 @@ describe('shadowyDodgeHandler', () => {
         expect(damageRollback.rollbackDamage.mock.calls).toEqual([]);
         expect(logService.addEntry.mock.calls).toEqual([]);
         expect(setRuntimeValue.mock.calls).toEqual([]);
+        // Latch-refusal face (family doctrine): every gate refusal (including
+        // both latch rows) returns before the markOncePerTurn burn — zero burns.
+        expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
     });
 
     it.each([

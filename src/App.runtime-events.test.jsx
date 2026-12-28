@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 15:24:16
 /**
  * App-level contract for SSE runtime events and the character lifecycle.
  *
@@ -7,44 +7,47 @@
  *
  *  1. The SSE dispatch table (App.jsx → handleRuntimeEvent, captured from
  *     the mocked Subscriber): which event keys mutate what state.
- *     - `character-*` one test covers the whole row: update replaces a
- *       roster entry by name and swaps the active sheet only when the
- *       updated character is active; create appends the new character to
+ *     - `character-*` one test covers the whole update/create row: update
+ *       replaces a roster entry by name and swaps the active sheet only when
+ *       the updated character is active; create appends the new character to
  *       every client's roster (deduped by name so the creating tab's own
  *       refetch + SSE echo never doubles it — bug-character-create-no-live-
- *       mirror); delete (own describe, own roster)
- *       removes a roster entry by its underscore-sanitized file name AND,
- *       when the deleted character is the one open in the sheet, reassigns
- *       the active character to the next remaining one (or null when the
- *       roster empties) — mirroring the local-delete lane's fallback —
- *       while the API is never re-called.
+ *       mirror); delete (own describe, own roster) removes a roster entry
+ *       by its underscore-sanitized file name AND, when the deleted
+ *       character is the one open in the sheet, reassigns the active
+ *       character to the next remaining one (or null when the roster
+ *       empties) — mirroring the local-delete lane's fallback — while the
+ *       API is never re-called.
  *     - `change-<campaign>-<key>` routes campaign keys (isCampaignKey) to
- *       the campaign store: SET on an object/array/scalar echo, key REMOVE
- *       on a null cleared-key echo (declared defaults win — never a raw
- *       null in the mirror), one notify('campaign') wake either way, never
- *       a ghost store named after the key, never a re-POST. One
- *       parameterized test per branch covers every key family that
- *       historically mis-routed (registered exact-match keys, the dynamic
- *       underscore-prefix lane, the travel family). For character keys a
- *       non-null echo adopts via replaceRuntimeObject (full-bucket REPLACE;
- *       eviction semantics owned by useRuntimeState.replaceRuntimeObject.test.js).
- *     - `pipeline-<campaign>-<key>` (removed milestone lane 2026-11-18) and
- *       malformed events (null key, foreign campaigns, non-null scalar data
- *       on character keys) are ignored — one parameterized test.
- *     - Character-key null cleared-bucket echoes and corrupt scalar noise
- *       are NOT re-pinned here: App.bucket-null-echo.test.jsx owns that
- *       lane against the real store (bystander/404 legs).
- *  2. Character CRUD through the App shell: landing after campaign
- *     selection, wizard cancel-then-create lifecycle, edit-wizard seeding,
- *     and confirmed delete — asserted as observable UI outcomes (roster +
- *     active sheet), with campaignService stubbed at the network boundary.
+ *       the campaign store: SET on an object/scalar echo, key REMOVE on a
+ *       null cleared-key echo (declared defaults win — never a raw null in
+ *       the mirror), one notify('campaign') wake either way, never a ghost
+ *       store named after the key, never a re-POST. The App side is
+ *       KEY-NAME-AGNOSTIC — isCampaignKey(storeKey) decides the lane — so
+ *       WHICH keys are campaign keys is owned by campaignKeys.*.test.js;
+ *       the rows here pin the two structurally distinct echo shapes
+ *       (object echo, scalar echo) plus one null cleared-key row. For
+ *       character keys a non-null echo adopts via replaceRuntimeObject
+ *       (full-bucket REPLACE; eviction semantics owned by
+ *       useRuntimeState.replaceRuntimeObject.test.js).
+ *     - Malformed events (null key, undefined data on a character key —
+ *       corrupt noise that must NEVER ride the cleared-bucket lane) and
+ *       the removed `pipeline-<campaign>-<key>` milestone lane (2026-11-18)
+ *       are ignored — one parameterized test.
+ *  2. Character CRUD through the App shell: wizard cancel-then-create
+ *     lifecycle, edit-wizard mode + cancel-never-persists, and confirmed
+ *     delete — asserted as observable UI outcomes (roster + active sheet),
+ *     with campaignService stubbed at the network boundary.
  *
  * Deliberately NOT re-tested here:
+ *  - campaign-select landing + sidebar sheet switching → App.sheet-deeplink
+ *    .test.jsx (first roster entry opens) / App.sheet-swap-remount.test.jsx
  *  - zero-character wizard doctrine (presets AND plain campaigns — the
  *    select seam is name-blind, App.jsx runEnter) → App.no-auto-wizard.test.jsx;
  *    empty-state card wiring → App.empty-campaign-state.test.jsx
- *  - character-bucket null-echo / scalar-noise self-heal →
- *    App.bucket-null-echo.test.jsx
+ *  - character-bucket null-echo / corrupt scalar noise self-heal →
+ *    App.bucket-null-echo.test.jsx (real store, bystander/404 legs)
+ *  - foreign-campaign change-key rejection → App.combat-summary-cache.test.jsx
  *  - combatSummary cache sync → App.combat-summary-cache.test.jsx
  *  - map-activate SSE auto-open → App.map-activate.test.jsx
  *  - Maps-click routing / back stack → App.map-navigation.test.jsx
@@ -52,7 +55,11 @@
  *  - view/theme reset transitions → App.state-transitions.test.jsx
  *  - post-rollback carry-over → App.post-restore.test.jsx
  *  - wizard alert/refresh internals on failure → useCharacterWizard.test.js
- *  - delete confirm/callback state → useCharacterManagement.test.js
+ *  - edit-wizard seed-follows-click + close → App.campaign-switch-wizards.test.jsx
+ *  - delete confirm dialog bytes / single-confirm doctrine →
+ *    CharSummary-DeleteConfirm.test.jsx
+ *  - delete filename recipe + hook-level roster/fallback state →
+ *    useCharacterManagement.test.js / useCharacterManagement.delete-filename.test.js
  *  - HTTP semantics of campaignService → campaignService.test.js
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -340,24 +347,6 @@ describe('App - Runtime Events & State Management', () => {
     vi.restoreAllMocks();
   });
 
-  describe('Campaign selection landing', () => {
-    it('lands on the first character sheet, lists the whole roster, and switches sheets on sidebar clicks', async () => {
-      await renderInCampaign([...PARTY, { name: 'Gimli', level: 3 }]);
-
-      expect(screen.getByTestId('char-btn-Aragorn')).toBeInTheDocument();
-      expect(screen.getByTestId('char-btn-Legolas')).toBeInTheDocument();
-      expect(screen.getByTestId('char-btn-Gimli')).toBeInTheDocument();
-      expect(screen.getByTestId('character-name')).toHaveTextContent('Aragorn');
-      expect(screen.getByTestId('character-level')).toHaveTextContent('1');
-
-      fireEvent.click(screen.getByTestId('char-btn-Gimli'));
-      await waitFor(() => {
-        expect(screen.getByTestId('character-name')).toHaveTextContent('Gimli');
-        expect(screen.getByTestId('character-level')).toHaveTextContent('3');
-      });
-    });
-  });
-
   describe('Character creation wizard', () => {
     it('cancels without creating, then creates on complete and refreshes the roster from the server', async () => {
       await renderInCampaign();
@@ -458,16 +447,14 @@ describe('App - Runtime Events & State Management', () => {
 
       fireEvent.click(screen.getByText('Delete Char'));
 
-      // Single dialog, exact leaf bytes (fix#36 queue: hook guard removed —
-      // the name used to appear only in the retired second stacked hook
-      // prompt; 2026-10-28-P: the leaf prompt itself now names the character
-      // — the dispatched name is also pinned on the deleteCharacter call).
-      expect(window.confirm).toHaveBeenCalledTimes(1);
-      expect(window.confirm).toHaveBeenCalledWith('Delete character "Aragorn"? This action is irreversible.');
-      expect(window.confirm).not.toHaveBeenCalledWith(expect.stringContaining('Legolas'));
+      // The confirm-dialog bytes / single-confirm doctrine and the filename
+      // recipe are owned elsewhere (CharSummary-DeleteConfirm.test.jsx,
+      // useCharacterManagement.delete-filename.test.js) — asserting them here
+      // would only re-read this file's own double. What is unique at the App
+      // level: the wiring reaches the service with campaign + canonical
+      // name, the roster UI reflects the delete, the active sheet falls
+      // back to the next character, and success raises no alert.
       await waitFor(() => {
-        // Case-preserved canonical recipe ('Aragorn' → 'Aragorn.json'), NOT the
-        // old lowercase guess (bug-character-delete-sanitizer-mismatch).
         expect(campaignService.deleteCharacter).toHaveBeenCalledWith('test-campaign', 'Aragorn.json');
       });
       await waitFor(() => {
@@ -572,34 +559,18 @@ describe('App - Runtime Events & State Management', () => {
       expect(writesFor('Aragorn')).toHaveLength(0);
     });
 
-    // The change-<campaign>-<key> adoption law, one row per key family that
-    // historically mis-routed to a ghost CHARACTER store (the registration
-    // fixes are pinned in campaignKeys.*.test.js; these rows pin the App-side
-    // mirror): registered exact-match keys (targetEffects; the victory stamp
-    // bug-victory-stamp-not-sse-adopted-missing-campaign-key; the OA markers
-    // bug-pending-oas-key-not-registered-echo-misroutes; lastAttack
-    // bug-lastattack-not-a-campaign-key-celebrates-clears-silently), the
-    // dynamic underscore-prefix automation-flag lane (_fleshToStone_*), and
-    // plain scalar value updates (travel-*). Every row must SET the key in
-    // the campaign store, wake its listeners, never touch or create a store
+    // The change-<campaign>-<key> adoption law. The App side is
+    // KEY-NAME-AGNOSTIC — isCampaignKey(storeKey) decides the lane — so
+    // WHICH keys are registered is owned by campaignKeys.*.test.js (the
+    // historical mis-route fixes: victory stamp, OA markers, lastAttack,
+    // the underscore-prefix automation lane — all pinned at the source).
+    // What the App side must pin is the two structurally distinct echo
+    // shapes and the no-ghost law: every row must SET the key in the
+    // campaign store, wake its listeners, never touch or create a store
     // named after the key, and never route through the character-bucket
     // replace lane (memory-only skipSync law — an echo never re-POSTs).
     it.each([
-      ['registered array echo', 'targetEffects', [{ target: 'Goblin', effect: 'bless' }]],
-      ['registered victory-stamp echo', 'lastCombatResult', {
-        stamp: 1793657677511, rounds: 1, foes: 1, defeated: 1,
-        survivors: 13, partySize: 13, wipe: false,
-      }],
-      ['registered OA-marker echo', 'pendingOAs', {
-        Goblin: { defender: 'Goblin', mover: 'EvasiveFighter', promptId: 'probe-1' },
-      }],
-      ['registered last-attack echo', 'lastAttack', {
-        attackerName: 'FixtureFighter5e', targetName: 'Goblin',
-        hit: true, attackName: 'Longsword', total: 19,
-      }],
-      ['dynamic underscore-prefix flag echo', '_fleshToStone_Goblin', {
-        casterName: 'ElderPaladin', targetName: 'Goblin', dc: 14,
-      }],
+      ['registered object echo', 'targetEffects', [{ target: 'Goblin', effect: 'bless' }]],
       ['scalar travel-message echo', 'travel-lastMessage', 'Party has arrived.'],
     ])('mirrors a %s into the campaign store, never a ghost character store', async (_label, key, data) => {
       const stores = new Map();
@@ -626,24 +597,17 @@ describe('App - Runtime Events & State Management', () => {
     // null — declared defaults win and typed readers never crash
     // (bug-hex-arrival-null-echo-blank-screen: a stored null blank-screened
     // the SPA on travel arrival; resolved travel EventDialogs stayed open and
-    // actionable on every other client when the echo was dropped). Rows cover
-    // each eviction lane the law rescues: victory-stamp clears, the pendingOAs
-    // drain-to-evict (writePendingOas deletes the last row with a key DELETE),
-    // Admin clear-change-data sweeps (lastAttack), and travel arrival cleanup
-    // (resolved prompt + the typed COMPLETED_TRIP_KEYS). Character-key null
+    // actionable on every other client when the echo was dropped). The App
+    // side is KEY-NAME-AGNOSTIC, so one registered-key row pins the whole
+    // lane — WHICH keys are registered is owned by campaignKeys.*.test.js,
+    // and the consumer-side eviction lanes (victory-stamp clears, the
+    // pendingOAs drain-to-evict, Admin clear-change-data sweeps, travel
+    // arrival cleanup) are owned by their hook tests. Character-key null
     // bucket echoes are NOT re-pinned here — App.bucket-null-echo.test.jsx
     // owns that lane against the real store.
-    it.each([
-      ['lastCombatResult', { stamp: 1, rounds: 1 }],
-      ['pendingOAs', { Goblin: { defender: 'Goblin', mover: 'EvasiveFighter', promptId: 'probe-1' } }],
-      ['lastAttack', { attackerName: 'FixtureFighter5e', hit: true }],
-      ['travel-pendingEvent', { title: 'Wolves on the Hunt', type: 'combat' }],
-      ['travel-destination', { q: 20, r: 10 }],
-      // travel-path / travel-pathIndex are GONE with the manual-step model
-      // (owner ruling 2026-12-27): unregistered keys have no campaign-eviction
-      // lane to rescue, so their null-echo rows died with the feature.
-    ])('removes %s from the campaign store on a null cleared-key echo', async (key, seed) => {
-      const stores = new Map([['campaign', new Map([[key, seed]])]]);
+    it('removes a registered campaign key on a null cleared-key echo, never storing null', async () => {
+      const key = 'lastCombatResult';
+      const stores = new Map([['campaign', new Map([[key, { stamp: 1, rounds: 1 }]])]]);
       getStore.mockImplementation((name) => {
         if (!stores.has(name)) stores.set(name, new Map());
         return stores.get(name);
@@ -661,12 +625,19 @@ describe('App - Runtime Events & State Management', () => {
       expect(stores.has(key)).toBe(false);
     });
 
+    // Malformed / removed-lane events are dropped without touching state: a
+    // null key never reaches the dispatch table; undefined data on a
+    // character key is corrupt noise that must NEVER ride the cleared-bucket
+    // lane (handleChangeKeyEvent's strict `event.data === null` check — an
+    // undefined payload is not an eviction); and the removed
+    // `pipeline-<campaign>-<key>` milestone lane (2026-11-18) stays gone.
+    // Corrupt SCALAR noise on character keys is owned by
+    // App.bucket-null-echo.test.jsx (real store); foreign-campaign change
+    // keys are pinned by App.combat-summary-cache.test.jsx.
     it.each([
       ['null key', { key: null, data: { hp: 1 } }],
       ['undefined data', { key: 'change-test-campaign-Aragorn', data: undefined }],
-      ['non-object data', { key: 'change-test-campaign-Aragorn', data: 'corrupt' }],
       ['own-campaign pipeline echo (milestone lane removed 2026-11-18)', { key: 'pipeline-test-campaign-damage:rolled', data: { total: 14, critical: false } }],
-      ['another campaign pipeline key', { key: 'pipeline-other-campaign-damage:rolled', data: { total: 1 } }],
     ])('ignores runtime events with %s without crashing or touching state', async (_label, event) => {
       const campaignStore = new Map();
       getStore.mockImplementation(() => campaignStore);

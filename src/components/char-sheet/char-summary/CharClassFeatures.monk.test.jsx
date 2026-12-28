@@ -111,14 +111,18 @@ describe('MonkFeatures', () => {
   describe('extra attacks', () => {
     // fix bug-5e-fighter-extra-attacks-second-wind-zeroed (census leg): the
     // 5e monk table carries no extra_attacks column — 5e grants a single
-    // Extra Attack at level 5. The 2024 branch reads class_levels[level - 1]
-    // exactly — never searches other entries.
+    // Extra Attack at level 5. The 2024 branch reads the level-matching row
+    // BY LEVEL (#18 find idiom, never a positional index) — never searches
+    // other entries.
     it.each([
       ['5e below level 5', '5e', 4, [{ level: 4 }], 0],
       ['5e at level 5', '5e', 5, [{ level: 5 }], 1],
-      ['2024 reads the level row\'s extra_attacks column', '2024', 5, [null, null, null, null, { level: 5, extra_attacks: 2 }], 2],
-      ['2024 row without the column', '2024', 5, [null, null, null, null, { level: 5 }], 0],
-      ['2024 never searches other entries', '2024', 10, [null, { level: 2, extra_attacks: 1 }], 0],
+      // The 2024 fixtures carry no positional null-padding: the component reads
+      // the level-matching row BY LEVEL (#18 find idiom), so position is
+      // irrelevant — the rows are level-keyed only.
+      ['2024 reads the level row\'s extra_attacks column', '2024', 5, [{ level: 5, extra_attacks: 2 }], 2],
+      ['2024 row without the column', '2024', 5, [{ level: 5 }], 0],
+      ['2024 never searches other entries', '2024', 10, [{ level: 2, extra_attacks: 1 }], 0],
     ])('%s renders Extra Attacks: %i', (_label, rules, level, class_levels, expected) => {
       const stats = monkStats(level, {
         rules,
@@ -126,6 +130,33 @@ describe('MonkFeatures', () => {
       });
       const section = renderMonk(stats);
       expect(section.textContent).toContain(`Extra Attacks: ${expected}`);
+    });
+
+    // #18 loud gate: an absent authored field on a FOUND row is a corrupt row,
+    // not a grant — loud console.error + honest 0 (the display face is unchanged).
+    it('refuses loudly when the 2024 level row authors no extra_attacks', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const section = renderMonk(monkStats(5, {
+        rules: '2024',
+        class: { name: 'Monk', major: {}, subclass: {}, fightingStyles: [], class_levels: [{ level: 5 }] },
+      }));
+      expect(section.textContent).toContain('Extra Attacks: 0');
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('[CharClassFeatures] Refusing'))).toHaveLength(1);
+      errSpy.mockRestore();
+    });
+
+    it('reads the level-matching row wherever it sits in a sparse ladder (#18: find-by-level, not positional index)', () => {
+      const section = renderMonk(monkStats(5, {
+        rules: '2024',
+        class: {
+          name: 'Monk',
+          major: {},
+          subclass: {},
+          fightingStyles: [],
+          class_levels: [{ level: 2 }, { level: 5, extra_attacks: 2 }],
+        },
+      }));
+      expect(section.textContent).toContain('Extra Attacks: 2');
     });
   });
 

@@ -22,17 +22,37 @@ export function computeFinalRoll(mode, safeRolls) {
     return r1;
 }
 
-function computeDisplayRoll({ luckyRerolled, luckyRerollValue, strokeResult, rerollResult, bardicInspirationResult, finalRoll }) {
+// #24 (adjudication 2026-12-27 — completing bug-stroke-of-luck-natural-20-
+// no-crit-damage): the 5e Stroke of Luck attack conversion is "turn the miss
+// into a hit" — the d20 FACE does NOT become a 20 (the computeConvertedNat20
+// ledger's 5e intent: no face-20 → never crits), so a 5e attack conversion
+// keeps the rolled face and the "Natural 20!" notice never fires. The 2024
+// wording ("turn the roll into a 20") and the 5e ability-check clause ("treat
+// the d20 roll as a 20") DO turn the face into a 20 — the same ruleset split
+// computeConvertedNat20 gates the crit channel on, complemented.
+// #24 follow-on: the split is computed ONCE here and read by the display
+// helpers, the click stamp (DiceRollResult handleStrokeOfLuckClick), and the
+// conversion verdict below — never re-derived at a call site.
+function computeStrokeKeepsRolledFace({ rollType, playerStats }) {
+    return rollType === 'attack' && playerStats?.rules === '5e';
+}
+
+function computeDisplayRoll({ luckyRerolled, luckyRerollValue, strokeResult, rerollResult, bardicInspirationResult, finalRoll, strokeKeepsRolledFace }) {
     if (luckyRerolled) return luckyRerollValue;
-    if (strokeResult !== null) return 20;
+    if (strokeResult !== null) return strokeKeepsRolledFace ? finalRoll : 20;
     if (rerollResult !== null) return rerollResult.roll;
     if (bardicInspirationResult !== null) return bardicInspirationResult.d20Roll;
     return finalRoll;
 }
 
-function computeDisplayTotal({ luckyRerolled, luckyRerollValue, bonus, modifier, strokeResult, rerollResult, bardicInspirationResult, originalTotal }) {
+// #24 follow-on: the stroke total reads the DISPLAYED face (displayRoll is
+// computeDisplayRoll's output — the rolled face for a 5e attack, 20 for the
+// 2024 all-D20-Test and 5e ability-check clauses), so the total can never
+// claim a natural 20 the face doesn't show. The pre-fix hardcoded
+// 20 + bonus + modifier was the deferred book-false surface.
+function computeDisplayTotal({ luckyRerolled, luckyRerollValue, bonus, modifier, strokeResult, rerollResult, bardicInspirationResult, originalTotal, displayRoll }) {
     if (luckyRerolled) return luckyRerollValue + bonus + modifier;
-    if (strokeResult !== null) return 20 + bonus + modifier;
+    if (strokeResult !== null) return displayRoll + bonus + modifier;
     if (rerollResult !== null) return rerollResult.total;
     if (bardicInspirationResult !== null) return bardicInspirationResult.total;
     return originalTotal;
@@ -91,6 +111,21 @@ function computeComputedHit({ isAutoMiss, targetName, hit, effectiveAc, finalTot
 // strokeResult — all three stay byte-unchanged.
 function computeConvertedNat20({ strokeResult, rollType, playerStats }) {
     return strokeResult !== null && rollType === 'attack' && playerStats?.rules === '2024';
+}
+
+// bug-boon-nat1-conversion-keeps-critical-miss-banner: a miss→hit
+// conversion (the FT-007 channels — host AttackResultPopup's
+// `missToHitApplied` prop, a standalone Boon-offer click's `boonUsed` state,
+// or — #24 follow-on — a standalone 5e attack Stroke click) removes the
+// miss, so the natural-1 fumble notice must not survive on the converted
+// face beside "✓ HIT" (mirror of the e923a05ef convertedNat20 suppression
+// that replaced the "Natural 20!" face). An unconverted natural-1 miss keeps
+// its "Critical Miss!" banner byte-unchanged. The 5e attack leg is the
+// authoritative "turn the miss into a hit" on the honest rolled-face total
+// (the pre-fix popup only "hit" because the dishonest 20+ total cleared it);
+// the 2024 attack face-20 verdict lane is byte-unchanged.
+function computeMissToHitConversion({ missToHitApplied, boonUsed, strokeUsed, strokeKeepsRolledFace }) {
+    return missToHitApplied || boonUsed || (strokeUsed && strokeKeepsRolledFace);
 }
 
 function computeD20TestFailed({ waitingForPlayerSave, computedHit, isAutoMiss, saveResult, success }) {
@@ -172,8 +207,9 @@ export function useDiceRollState(props) {
     const finalRoll = isD20 ? computeFinalRoll(mode, safeRolls) : safeRolls.reduce((sum, r) => sum + r, 0);
 
     const originalTotal = (isDamageType || isHealType) ? total : (finalRoll + bonus + modifier);
-    const displayRoll = computeDisplayRoll({ luckyRerolled, luckyRerollValue, strokeResult, rerollResult, bardicInspirationResult, finalRoll });
-    const displayTotal = computeDisplayTotal({ luckyRerolled, luckyRerollValue, bonus, modifier, strokeResult, rerollResult, bardicInspirationResult, originalTotal });
+    const strokeKeepsRolledFace = computeStrokeKeepsRolledFace({ rollType, playerStats: props.playerStats });
+    const displayRoll = computeDisplayRoll({ luckyRerolled, luckyRerollValue, strokeResult, rerollResult, bardicInspirationResult, finalRoll, strokeKeepsRolledFace });
+    const displayTotal = computeDisplayTotal({ luckyRerolled, luckyRerollValue, bonus, modifier, strokeResult, rerollResult, bardicInspirationResult, originalTotal, displayRoll });
     const { appliesReplace, strReplaceApplied, finalDisplayTotal } = computeStrReplace({ strSaveReplace, strCheckReplace, rollType, displayTotal, strScore });
     const { wisBonus, wisCheckApplies, wisDisplayTotal } = computeWisTotals({ wisCheckReplace, wisCheckMinBonus, bonus, modifier, rollType, finalRoll, displayTotal });
     const { reliableTalentTotal, d20Floor10Total, starryDragonFloorTotal } = computeFloorTotals({ reliableTalent, d20Floor10, starryDragonFloor, displayRoll, bonus, modifier, rollType });
@@ -188,15 +224,7 @@ export function useDiceRollState(props) {
     // instead of the pre-conversion face.
     const precisionDieAdded = computePrecisionDieAdded(rollType, props.superiorityDieAdded);
     const finalTotal = baseTotal + (homingStrikesApplied ? Number(homingStrikesBonus) : 0) + precisionDieAdded;
-    // bug-boon-nat1-conversion-keeps-critical-miss-banner: a miss→hit
-    // conversion (the FT-007 channels — host AttackResultPopup's
-    // `missToHitApplied` prop, or a standalone Boon-offer click's `boonUsed`
-    // state) removes the miss, so the natural-1 fumble notice must not
-    // survive on the converted face beside "✓ HIT" (mirror of the e923a05ef
-    // convertedNat20 suppression that replaced the "Natural 20!" face). An
-    // unconverted natural-1 miss keeps its "Critical Miss!" banner
-    // byte-unchanged.
-    const missToHitConversion = missToHitApplied || boonUsed;
+    const missToHitConversion = computeMissToHitConversion({ missToHitApplied, boonUsed, strokeUsed, strokeKeepsRolledFace });
     const showFumble = isNatural1 && rollType === 'attack' && !missToHitConversion;
 
     // SP-105: trust the resolver's authoritative effectiveAc when forwarded
@@ -239,5 +267,6 @@ export function useDiceRollState(props) {
         appliesReplace, strReplaceApplied, finalDisplayTotal, wisBonus, wisDisplayTotal,
         reliableTalentTotal, d20Floor10Total, starryDragonFloorTotal, finalTotal, showFumble,
         effectiveAc, computedHit, isNatural1, homingStrikesApplied, precisionDieAdded, d20TestFailed, convertedNat20,
+        strokeKeepsRolledFace,
     };
 }

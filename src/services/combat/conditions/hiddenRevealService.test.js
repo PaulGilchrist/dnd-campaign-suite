@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 19:09:54
 /* ------------------------------------------------------------------ */
 /*  S302 — hiddenRevealService: the event-driven reveal seams (attack  */
 /*  / spell-cast / damage-taken END the hidden state). Faces:          */
@@ -78,23 +78,16 @@ describe('the 2014 hidden-te leg', () => {
         }));
     });
 
-    it('evicts the bucket outright (deleteRuntimeKey) when the hidden row was the only one', () => {
+    it.each([
+        ['made an attack roll', (name) => revealHiddenOnAttackRoll(name, CAMPAIGN)],
+        ['cast a spell', (name) => revealHiddenOnSpellCast(name, CAMPAIGN)],
+        ['took damage', (name) => revealHiddenOnDamageTaken(CAMPAIGN, name, 7)],
+    ])('every seam evicts the bucket outright (deleteRuntimeKey) when the hidden row was the only one — and logs the "%s" reason', (reason, fire) => {
         seedStore({ targetEffects: [{ target: ROGUE, effect: 'hidden', source: 'Hide' }] });
-        const result = revealHiddenOnSpellCast(ROGUE, CAMPAIGN);
-        expect(result).toBe(true);
+        expect(fire(ROGUE)).toBe(true);
         expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            reason: 'Hidden ends (cast a spell)',
-        }));
-    });
-
-    it('the damage seam removes the hidden te and logs the damage reason', () => {
-        seedStore({ targetEffects: [{ target: ROGUE, effect: 'hidden', source: 'Hide' }] });
-        const result = revealHiddenOnDamageTaken(CAMPAIGN, ROGUE, 7);
-        expect(result).toBe(true);
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            reason: 'Hidden ends (took damage)',
+            reason: `Hidden ends (${reason})`,
         }));
     });
 });
@@ -118,9 +111,12 @@ describe('the 2024 Hide-granted Invisible leg', () => {
 });
 
 describe('the positive-marker gate — spell / GI invisibility is NEVER touched', () => {
-    it('a spell Invisibility (no Hide marker) survives every seam — zero writes, zero logs', () => {
+    it('spell Invisibility AND Greater Invisibility (which does NOT end on a hostile action) survive every seam — zero writes, zero logs', () => {
         seedStore({
-            activeBuffs: [{ name: 'Invisibility', effect: 'invisible' }],
+            activeBuffs: [
+                { name: 'Invisibility', effect: 'invisible' },
+                { name: 'GreaterInvisibility', effect: 'invisible' },
+            ],
             activeConditions: ['invisible'],
             targetEffects: [{ target: ROGUE, effect: 'invisible', source: 'Invisibility' }],
         });
@@ -129,16 +125,6 @@ describe('the positive-marker gate — spell / GI invisibility is NEVER touched'
         expect(revealHiddenOnDamageTaken(CAMPAIGN, ROGUE, 7)).toBe(false);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(deleteRuntimeKey).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('Greater Invisibility (which does NOT end on a hostile action) survives every seam', () => {
-        seedStore({
-            activeBuffs: [{ name: 'GreaterInvisibility', effect: 'invisible' }],
-            activeConditions: ['invisible'],
-        });
-        expect(revealHiddenOnAttackRoll(ROGUE, CAMPAIGN)).toBe(false);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
 });

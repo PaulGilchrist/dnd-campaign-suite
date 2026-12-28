@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 20:29:06
 // S298 (owner ruling 2026-12-23 — Class C family-extension of S296/S287, #1351):
 // Magical Ambush condition-only-AoE pins. S296 threaded the signal into the
 // SaveAttackAoeModal picker lane; THE SAME bug family persisted here —
@@ -29,18 +29,24 @@
 // render + picker clicks consume ZERO draws; the dice draws inside
 // resolveAllSaves' loop are consecutive; React's task-scheduler consumption
 // lands AFTER the loop). The alternating stream hands every consecutive pair
-// one 0.95 (→20) and one 0.05 (→2). The armed branch draws BOTH dice and
-// keeps min() → ALWAYS 2 regardless of pair-boundary parity (the two draws
+// one 0.95 (→20) and one 0.05 (→2). The disadvantaged branch draws BOTH dice
+// and keeps min() → ALWAYS 2 regardless of pair-boundary parity (the two draws
 // are consecutive). The normal branch keeps its SINGLE first draw — so
 // consecutive normal-branch targets ALTERNATE with the draw index (this lane's
 // lazy ternary draws one die; S296's picker lane always drew two). The pins
 // therefore place every normal-branch face at an EVEN draw index (first draw
-// of the flow, or the third draw after an armed pair): a mutant that un-threads
-// the signal flips a covered target to the single-die branch (20-pass where 2-
-// fail is expected) and reddens the pins; a mutant that folds on armed:false
-// reddens the disarmed control (its min(20,2) → 2 fails where 20 passes); the
-// PC disarmed prompt face (RNG-free machine truth) reddens any always-fold
-// mutant.
+// of the flow, or the third draw after a disadvantaged pair): a mutant that
+// un-threads the signal flips a covered target to the single-die branch
+// (20-pass where 2-fail is expected) and reddens the pins; an always-fold or
+// any-signal-fold mutant reddens the UNCOVERED negatives (the hidden-from-cover
+// goblin's normal leg and the uncovered player's false prompt).
+//
+// Pin-set scope (2026-12-27 trim): the signal-shape FOLDS (armed vs armed:false
+// vs hiddenFromAll vs hiddenFrom list vs null) are unit-pinned in
+// hiddenStateService.test.js — this lane pins only the modal-level THREADING of
+// the signal into both legs (resolveNpcTarget + the player-prompt builder), one
+// shape per leg plus the no-signal control; the disarmed/hiddenFromAll shapes
+// add no modal-level mutant coverage beyond the uncovered negatives.
 
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -107,10 +113,10 @@ const combatSummary = {
 };
 
 // S287 signal shapes (produced by the execution/index.js resolver
-// discriminant; consumed here pure — zero store reads).
+// discriminant; consumed here pure — zero store reads). The disarmed and
+// hiddenFromAll shapes are fold-unit-pinned in hiddenStateService.test.js;
+// only the threading shapes are rendered here.
 const INVISIBLE_ARMED = { mode: 'invisible', armed: true, hiddenFromAll: false, hiddenFrom: [] };
-const INVISIBLE_DISARMED = { mode: 'invisible', armed: false, hiddenFromAll: false, hiddenFrom: [] };
-const HIDDEN_FROM_ALL = { mode: 'hidden', armed: false, hiddenFromAll: true, hiddenFrom: [] };
 const hiddenFrom = (...names) => ({ mode: 'hidden', armed: false, hiddenFromAll: false, hiddenFrom: names });
 
 function makeProps(overrides = {}) {
@@ -204,12 +210,6 @@ afterEach(() => randomSpy.mockRestore());
 // ── Tests ──
 
 describe('AOEConditionModal - Magical Ambush condition-only lane (S298)', () => {
-    it('NPC face, 2024 armed (single target): the disadvantage flips a would-be save (20) to a failing 2 — min kept, condition applied', async () => {
-        render(<AOEConditionModal {...makeProps({ magicalAmbush: INVISIBLE_ARMED })} />);
-        await pick('Goblin One');
-        expectDisadvantagedNPC('Goblin One');
-    });
-
     it('NPC face, no signal (single target): byte-inert control — first die (20) kept, the save passes, no condition', async () => {
         render(<AOEConditionModal {...makeProps()} />);
         await pick('Goblin One');
@@ -218,20 +218,6 @@ describe('AOEConditionModal - Magical Ambush condition-only lane (S298)', () => 
 
     it('NPC face, 2024 armed (multi target): EVERY creature in the area is disadvantaged — both goblins keep the min', async () => {
         render(<AOEConditionModal {...makeProps({ magicalAmbush: INVISIBLE_ARMED })} />);
-        await pick('Goblin One', 'Goblin Two');
-        expectDisadvantagedNPC('Goblin One');
-        expectDisadvantagedNPC('Goblin Two');
-    });
-
-    it('NPC face, 2024 disarmed: armed:false is byte-inert — both goblins stay on the first-die (normal) branch', async () => {
-        render(<AOEConditionModal {...makeProps({ magicalAmbush: INVISIBLE_DISARMED })} />);
-        await pick('Goblin One', 'Goblin Two');
-        expectNormalNPC('Goblin One');
-        expectNormalNPC('Goblin Two');
-    });
-
-    it('NPC face, 2014 hidden-from-all: the GM-stamped universal hidden row disadvantages EVERY creature', async () => {
-        render(<AOEConditionModal {...makeProps({ magicalAmbush: HIDDEN_FROM_ALL })} />);
         await pick('Goblin One', 'Goblin Two');
         expectDisadvantagedNPC('Goblin One');
         expectDisadvantagedNPC('Goblin Two');
@@ -249,13 +235,6 @@ describe('AOEConditionModal - Magical Ambush condition-only lane (S298)', () => 
         await pick('Player One', 'Player Two');
         expect(promptFor('Player One').disadvantage).toBe(true);
         expect(promptFor('Player Two').disadvantage).toBe(true);
-    });
-
-    it('PC face, 2024 disarmed: prompts stay byte-inert disadvantage:false', async () => {
-        render(<AOEConditionModal {...makeProps({ magicalAmbush: INVISIBLE_DISARMED })} />);
-        await pick('Player One', 'Player Two');
-        expect(promptFor('Player One').disadvantage).toBe(false);
-        expect(promptFor('Player Two').disadvantage).toBe(false);
     });
 
     it("PC face, 2014 hidden-from-cover: only the covered player's prompt carries disadvantage:true", async () => {

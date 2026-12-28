@@ -20,8 +20,8 @@ import spells2024 from '../../../../../../public/data/2024/spells.json';
 /*     laneGz's; the consumed-lane undefined face is pinned here).       */
 /*   - endSanctuaryOnCast filter — sole owner of the POSITIVE           */
 /*     sanctuary face (every other file pins times(0) only).            */
-/*   - auto-miss dc-gate FALSE branch (no-dc spell skips the save       */
-/*     lane; the dc auto-miss face + roll bytes: cla389).               */
+/*   - auto-miss no-save face (out-of-range = no effect — the save lane  */
+/*     never runs, dc or not; the dc face + roll bytes: cla389).         */
 /*   - runDispelMagicFallback dispatch + case-insensitive name gate.    */
 /*   - rider self-catch console census (the UNGUARDED applyHexEffects   */
 /*     throw leg RETIRED with the deleted dead :747-749 post-cast call  */
@@ -514,12 +514,12 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
   });
 
   /* ---------------------------------------------------------------- */
-  /*  Auto-miss dc-gate FALSE branch (merge census + dc auto-miss:     */
+  /*  Auto-miss no-save face (merge census + dc auto-miss:             */
   /*  cla389; duel hook: compelledDuelExpiry.test.js).                 */
   /* ---------------------------------------------------------------- */
 
-  it('auto-miss without dc: zero-damage roll, save lane skipped by the dc gate, merged post-cast block still runs (slot paid), result null', async () => {
-    const spell = { ...guidingBolt2024 }; // no dc on disk -> gate declines the save lane
+  it('auto-miss without dc: zero-damage roll, save lane never runs (out-of-range = no effect, dc or not), merged post-cast block still runs (slot paid), result null', async () => {
+    const spell = { ...guidingBolt2024 }; // no dc on disk — the no-dc face of the auto-miss lane
     const playerStats = makePlayerStats({ rules: '2024' });
     resolveSpellDamageWithTypes.mockReturnValue({ formula: '4d6', primaryType: 'Radiant' });
     computeRange.mockReturnValue({ isAutoMiss: true, rangeReason: 'out of range' });
@@ -542,7 +542,7 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
     // with the dc-present auto-miss variant in cla389 :1483).
     expect(rollDamage).toHaveBeenCalledTimes(1);
     expect(rollDamage).toHaveBeenCalledWith(expect.objectContaining({ total: 0 }));
-    expect(mockHandleSavePath).toHaveBeenCalledTimes(0); // no dc on disk -> gate declines
+    expect(mockHandleSavePath).toHaveBeenCalledTimes(0); // out-of-range = no effect — the auto-miss lane never dispatches the save path, dc or not (adjudication 2026-12-27 #23)
     expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0); // auto-miss returns before the dc gate
     // slot-paid proof: the merged post-cast block ran its gate once.
     expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);

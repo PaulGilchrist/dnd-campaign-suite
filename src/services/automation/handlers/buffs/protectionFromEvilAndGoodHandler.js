@@ -7,7 +7,6 @@ import { getCombatSummary } from '../../../../services/encounters/combatData.js'
 import { rangeToFeet } from '../../../../services/rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
-import { logFeatureRefusal } from '../../common/refusalLog.js'
 
 const PROTECTION_FROM_EVIL_AND_GOOD_KEY = 'protectionFromEvilAndGoodWardedTypes';
 const WARDED_CREATURE_TYPES = ['Aberration', 'Celestial', 'Elemental', 'Fey', 'Fiend', 'Undead'];
@@ -68,27 +67,35 @@ function resolveProtectionRange(spell) {
     return typeof range === 'string' && range.trim() !== '' ? range : null;
 }
 
-// §45-hoist: the missing-range refusal shared by handle() AND
-// applyProtectionFromEvilAndGood() (validate-first guard + loud console.error +
-// logFeatureRefusal + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
-// twin. Returns the refusal popup for the caller. Unlike the duration face's
-// picker-only leg, range ALSO rides the activation buff row (:146 family) — so
-// the guard covers BOTH entry points and the validated face threads into
-// activateProtection as a bare pass-through (the #1074 faces idiom).
-function refuseMissingProtectionRange(action, playerStats, campaignName) {
+// §45-hoist → 2026-12-27 no-false-claim extension (ADJUDICATION BATCH
+// 2026-12-27 #3 — the refuseMissingProtectionDuration twin, #1078/#1163
+// precedent): the missing-range refusal, re-shaped to the POST-SPEND doctrine.
+// applyProtectionFromEvilAndGood runs AFTER the gated confirm lane pays BOTH
+// the Flask of Holy Water material AND the slot (useSimpleSpellHandlers
+// consumeThenApply → createConfirmHandler → prepareSpellCast BEFORE applyFn —
+// the SIMPLE_SPELL_SPECS protectionFromEvilAndGood spec), so the W13=A refusal
+// row (logFeatureRefusal — its "Nothing spent." tail at refusalLog.js:44 is
+// TRUE only BEFORE a spend) would be a FALSE claim here (the lane is DOUBLY
+// paid), and refusalLog.js:7-8 keeps data-hole guards console-only. NO payment
+// is lost on the live lane: the gate validates the range BEFORE arming the
+// picker (spellGates gateProtectionFromEvilAndGood → refuseMissingGateRange,
+// #1110 — a corrupt row refuses UNPAID; the slot is only spent at picker
+// confirm, which never opens), so this guard is the corrupt-shape backstop.
+// Loud console.error + honest popup carrying NO spend claim + ZERO writes —
+// the #1153 post-spend reference shape. Shared by handle() (the picker lane) +
+// applyProtectionFromEvilAndGood() (the post-spend confirm lane); both call
+// sites take the console-only shape (one row class → one shape). Range ALSO
+// rides the activation buff row — so the guard covers BOTH entry points and
+// the validated face threads into activateProtection as a bare pass-through
+// (the #1074 faces idiom).
+function refuseMissingProtectionRange(action) {
     console.error('[protectionFromEvilAndGoodHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: SPELL_NAME,
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the spell row's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${SPELL_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+            description: `${SPELL_NAME} refused: the spell row's range could not be resolved — zero writes.`,
         },
     };
 }
@@ -103,11 +110,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const duration = resolveProtectionDuration(spell);
     if (!duration) return refuseMissingProtectionDuration(action);
 
-    // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto the
-    // picker popup as a fabricated 'Touch'.
+    // Class A #1110 (S35) → 2026-12-27 no-false-claim extension: validate-first
+    // — a corrupt/missing range refuses here (loud + honest popup, NO spend
+    // claim — zero writes), never laundered onto the picker popup as a
+    // fabricated 'Touch'.
     const range = resolveProtectionRange(spell);
-    if (!range) return refuseMissingProtectionRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingProtectionRange(action);
 
     const rangeFt = rangeToFeet(range);
 
@@ -152,12 +160,14 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     const duration = resolveProtectionDuration(spell);
     if (!duration) return refuseMissingProtectionDuration(action);
 
-    // Class A #1110 (S35): validate-first — the fabricated range never launders
-    // into the activation buff row (range rides the buff row — the #1092 twin;
-    // zero writes on refusal). The validated face threads into activateProtection
-    // as a bare pass-through (the #1074 faces idiom).
+    // Class A #1110 (S35) → 2026-12-27 no-false-claim extension: validate-first
+    // — the fabricated range never launders into the activation buff row (range
+    // rides the buff row — the #1092 twin; zero writes + NO spend claim on
+    // refusal — the post-spend confirm lane is DOUBLY paid). The validated face
+    // threads into activateProtection as a bare pass-through (the #1074 faces
+    // idiom).
     const range = resolveProtectionRange(spell);
-    if (!range) return refuseMissingProtectionRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingProtectionRange(action);
 
     const combatSummary = getCombatSummary(campaignName);
 

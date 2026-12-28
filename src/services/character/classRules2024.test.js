@@ -250,6 +250,26 @@ describe('classRules2024 (2024)', () => {
       const stars = { class: { name: 'Druid', major: { name: 'Circle of the Stars' }, class_levels: diskLevels('Druid') }, level: 8 };
       expect(classRules.getDruidMaxWildShapeChallengeRating(stars)).toBe(1);
     });
+
+    it('corrupt row (no beast_max_cr on the level row) → loud console.error + honest zero; a corrupt MOON row still logs but the level-keyed book formula overrides', () => {
+      // fixpass#18 family twin shape paired pin: the 2024 disk authors
+      // beast_max_cr on EVERY Druid row (20/20, explicit 0 at lv1), so an
+      // absent face is a corrupt row — loud console.error + honest zero.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const corrupt = { class: { name: 'Druid', class_levels: [{ level: 3 }] }, level: 3 };
+        expect(classRules.getDruidMaxWildShapeChallengeRating(corrupt)).toBe(0);
+        // continuation shape: the Moon override is a BOOK formula keyed on
+        // level (not on the field) — a corrupt Moon row logs AND gets floor(6/3)
+        const corruptMoon = { class: { name: 'Druid', major: { name: 'Circle of the Moon' }, class_levels: [{ level: 6 }] }, level: 6 };
+        expect(classRules.getDruidMaxWildShapeChallengeRating(corruptMoon)).toBe(2);
+        expect(errSpy).toHaveBeenCalledTimes(2);
+        expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getDruidMaxWildShapeChallengeRating: refusing to fabricate');
+        expect(errSpy.mock.calls[1][0]).toContain('[classRules2024] getDruidMaxWildShapeChallengeRating: refusing to fabricate');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
   });
 
   describe('getDruidWildShapeUses', () => {
@@ -264,6 +284,21 @@ describe('classRules2024 (2024)', () => {
       const playerStats = { class: { name: 'Druid', class_levels: diskLevels('Druid') }, level };
       expect(classRules.getDruidWildShapeUses(playerStats)).toBe(expected);
     });
+
+    it('corrupt row (no wild_shape on the level row) → loud console.error + honest zero', () => {
+      // fixpass#18 family twin shape paired pin: the 2024 disk authors
+      // wild_shape on EVERY Druid row (20/20, explicit 0 at lv1), so an absent
+      // face is a corrupt row — loud console.error + honest zero.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const playerStats = { class: { name: 'Druid', class_levels: [{ level: 2 }] }, level: 2 };
+        expect(classRules.getDruidWildShapeUses(playerStats)).toBe(0);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getDruidWildShapeUses: refusing to fabricate');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
   });
 
   describe('getDruidBeastKnownForms', () => {
@@ -275,6 +310,21 @@ describe('classRules2024 (2024)', () => {
     ])('reads disk beast_known_forms verbatim at level %i', (level, expected) => {
       const playerStats = { class: { name: 'Druid', class_levels: diskLevels('Druid') }, level };
       expect(classRules.getDruidBeastKnownForms(playerStats)).toBe(expected);
+    });
+
+    it('corrupt row (no beast_known_forms on the level row) → loud console.error + honest zero', () => {
+      // fixpass#18 family twin shape paired pin: the 2024 disk authors
+      // beast_known_forms on EVERY Druid row (20/20, explicit 0 at lv1), so an
+      // absent face is a corrupt row — loud console.error + honest zero.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const playerStats = { class: { name: 'Druid', class_levels: [{ level: 4 }] }, level: 4 };
+        expect(classRules.getDruidBeastKnownForms(playerStats)).toBe(0);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getDruidBeastKnownForms: refusing to fabricate');
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 
@@ -374,6 +424,21 @@ describe('classRules2024 (2024)', () => {
         const playerStats = { class: { name: 'Fighter', class_levels: diskLevels('Fighter') }, level };
         expect(classRules.getSecondWind(playerStats)).toBe(expected);
       });
+
+      it('corrupt row (no second_wind on the level row) → loud console.error + honest zero', () => {
+        // fixpass#18 family twin shape paired pin: the 2024 disk authors
+        // second_wind on EVERY Fighter row (20/20, starting at 2 — never 0),
+        // so an absent face is a corrupt row — loud console.error + honest zero.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const playerStats = { class: { name: 'Fighter', class_levels: [{ level: 5 }] }, level: 5 };
+          expect(classRules.getSecondWind(playerStats)).toBe(0);
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getSecondWind: refusing to fabricate');
+        } finally {
+          errSpy.mockRestore();
+        }
+      });
     });
 
     describe('getWeaponMastery', () => {
@@ -386,6 +451,21 @@ describe('classRules2024 (2024)', () => {
       ])('reads disk weapon_mastery verbatim at level %i', (level, expected) => {
         const playerStats = { class: { name: 'Fighter', class_levels: diskLevels('Fighter') }, level };
         expect(classRules.getWeaponMastery(playerStats)).toBe(expected);
+      });
+
+      it('corrupt row (no weapon_mastery on the level row) → loud console.error + honest zero', () => {
+        // fixpass#18 family twin shape paired pin: the 2024 disk authors
+        // weapon_mastery on EVERY Fighter row (20/20, starting at 3 — never 0),
+        // so an absent face is a corrupt row — loud console.error + honest zero.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const playerStats = { class: { name: 'Fighter', class_levels: [{ level: 5 }] }, level: 5 };
+          expect(classRules.getWeaponMastery(playerStats)).toBe(0);
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getWeaponMastery: refusing to fabricate');
+        } finally {
+          errSpy.mockRestore();
+        }
       });
     });
 
@@ -436,6 +516,21 @@ describe('classRules2024 (2024)', () => {
         const playerStats = { class: { name: 'Monk', class_levels: diskLevels('Monk') }, level };
         expect(classRules.getFocusPoints(playerStats)).toBe(expected);
       });
+
+      it('corrupt row (no focus_points on the level row) → loud console.error + honest zero', () => {
+        // fixpass#18 family twin shape paired pin: the 2024 disk authors
+        // focus_points on EVERY Monk row (20/20, explicit 0 at lv1), so an
+        // absent face is a corrupt row — loud console.error + honest zero.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const playerStats = { class: { name: 'Monk', class_levels: [{ level: 5 }] }, level: 5 };
+          expect(classRules.getFocusPoints(playerStats)).toBe(0);
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getFocusPoints: refusing to fabricate');
+        } finally {
+          errSpy.mockRestore();
+        }
+      });
     });
 
     describe('getUnarmoredMovementIncrease', () => {
@@ -448,6 +543,22 @@ describe('classRules2024 (2024)', () => {
       ])('reads disk unarmored_movement_increase verbatim at level %i', (level, expected) => {
         const playerStats = { class: { name: 'Monk', class_levels: diskLevels('Monk') }, level };
         expect(classRules.getUnarmoredMovementIncrease(playerStats)).toBe(expected);
+      });
+
+      it('finds the row BY LEVEL — a level-1 Monk whose only row is labeled level 12 gets the loud honest refusal, never the positional read', () => {
+        // fixpass#1259 twin shape (#18 family) paired pin: the 2024 disk authors
+        // unarmored_movement_increase on EVERY Monk row (20/20), so an absent
+        // face is a corrupt row — loud console.error + honest zero. (An explicit
+        // authored 0 — the disk's lv1 face — is NOT corrupt and stays silent.)
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const playerStats = { class: { name: 'Monk', class_levels: [{ level: 12, unarmored_movement_increase: 20 }] }, level: 1 };
+          expect(classRules.getUnarmoredMovementIncrease(playerStats)).toBe(0);
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getUnarmoredMovementIncrease: refusing to fabricate');
+        } finally {
+          errSpy.mockRestore();
+        }
       });
     });
 
@@ -462,6 +573,21 @@ describe('classRules2024 (2024)', () => {
       ])('reads disk favored_enemy verbatim at level %i', (level, expected) => {
         const playerStats = { class: { name: 'Ranger', class_levels: diskLevels('Ranger') }, level };
         expect(classRules.getFavoredEnemy(playerStats)).toBe(expected);
+      });
+
+      it('finds the row BY LEVEL — a level-1 Ranger whose only row is labeled level 20 gets the loud honest refusal, never the positional read', () => {
+        // fixpass#1259 twin shape (#18 family) paired pin: the 2024 disk authors
+        // favored_enemy on EVERY Ranger row (20/20), so an absent face is a
+        // corrupt row — loud console.error + honest zero.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const playerStats = { class: { name: 'Ranger', class_levels: [{ level: 20, favored_enemy: 6 }] }, level: 1 };
+          expect(classRules.getFavoredEnemy(playerStats)).toBe(0);
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getFavoredEnemy: refusing to fabricate');
+        } finally {
+          errSpy.mockRestore();
+        }
       });
     });
 
@@ -479,17 +605,27 @@ describe('classRules2024 (2024)', () => {
         expect(classRules.getRogueSneakAttack(playerStats)).toEqual(expected);
       });
 
-      it('indexes class_levels positionally at level-1 — NOT find-by-level (quirk: a level-1 character reads index 0 even when that row is labeled level 9)', () => {
-        // Discriminating fixture (fixed 2026-12-24): positional read takes
-        // index 0 → 5d6; a find-by-level impl (level === 1) would find nothing
-        // → {0,6}. The old level-5 fixture returned {0,6} under BOTH impls.
-        const playerStats = { class: { class_levels: [{ level: 9, sneak_attack_num_d6: 5 }] }, level: 1 };
-        expect(classRules.getRogueSneakAttack(playerStats)).toEqual({ dice_count: 5, dice_value: 6 });
+      it('finds the row BY LEVEL — a level-1 character whose only row is labeled level 9 gets the loud honest refusal, never the positional read', () => {
+        // fixpass#1259 twin shape (#18 family) paired pin — INVERTED 2026-12-27:
+        // this fixture once pinned the RETIRED positional read (index 0 → the
+        // level-9 row → a fabricated 5d6 for a level-1 character; the 2026-12-24
+        // audit made it discriminating between the two impls). The fleet .find
+        // idiom discovers the row BY LEVEL: no level-1 row → loud console.error
+        // + honest zero, never fabricated dice.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const playerStats = { class: { class_levels: [{ level: 9, sneak_attack_num_d6: 5 }] }, level: 1 };
+          expect(classRules.getRogueSneakAttack(playerStats)).toEqual({ dice_count: 0, dice_value: 6 });
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getRogueSneakAttack: refusing to fabricate sneak attack dice');
+        } finally {
+          errSpy.mockRestore();
+        }
       });
     });
 
     describe('getEldritchInvocations', () => {
-      // disk Warlock eldritch_invocations verbatim (same index-based access).
+      // disk Warlock eldritch_invocations verbatim (same find-by-level access).
       // Canonical invocation ladder for this module — getWarlockFeatures
       // delegates here, so its own ladder census was cut as redundant.
       it.each([
@@ -680,6 +816,27 @@ describe('classRules2024 (2024)', () => {
         expect(classRules.getWizardFeatures({ ...base, automation: { passives: [] } }).arcaneWard).toBe(false);
         expect(classRules.getWizardFeatures(base).arcaneWard).toBe(false);
       });
+
+      it('corrupt row (no class_specific.arcane_recovery_levels on the level row) → loud console.error + honest zero in the full shape', () => {
+        // fixpass#18 family twin shape paired pin: the 2024 disk authors
+        // class_specific.arcane_recovery_levels on EVERY Wizard row (20/20,
+        // explicit 1 at lv1), so an absent face is a corrupt row — loud
+        // console.error + honest zero (continuation shape: the other aggregate
+        // fields are independent).
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const playerStats = { class: { name: 'Wizard', class_levels: [{ level: 7 }] }, level: 7 };
+          expect(classRules.getWizardFeatures(playerStats)).toEqual({
+            showWizardFeatures: true,
+            arcaneRecoveryLevels: 0,
+            arcaneWard: false,
+          });
+          expect(errSpy).toHaveBeenCalledTimes(1);
+          expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getWizardFeatures: refusing to fabricate');
+        } finally {
+          errSpy.mockRestore();
+        }
+      });
     });
 
     describe('getMonkFeatures', () => {
@@ -694,7 +851,10 @@ describe('classRules2024 (2024)', () => {
 
       // fixpass#935 (owner ruling 2026-12-21 THEME 1.3): getMartialArtsDie's d4
       // default is deleted — the delegator passes the validate-first refusal
-      // null through; the other fields keep their 0 defaults.
+      // null through; the other fields keep their 0 defaults. Migrated with the
+      // #18-family twin shape: getUnarmoredMovementIncrease AND getFocusPoints
+      // are now loud too on a missing class_levels row, so the aggregate logs
+      // THREE times (die + movement + focus).
       it('refuses honestly when class_levels is missing — the die is null, the other fields keep their 0 defaults', () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         expect(classRules.getMonkFeatures({ class: {}, level: 5 })).toEqual({
@@ -703,7 +863,10 @@ describe('classRules2024 (2024)', () => {
           maxFocusPoints: 0,
           wisdomBonus: 0,
         });
-        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy).toHaveBeenCalledTimes(3);
+        expect(String(errSpy.mock.calls[0][0])).toContain('getMartialArtsDie: refusing to fabricate');
+        expect(String(errSpy.mock.calls[1][0])).toContain('getUnarmoredMovementIncrease: refusing to fabricate');
+        expect(String(errSpy.mock.calls[2][0])).toContain('getFocusPoints: refusing to fabricate');
         errSpy.mockRestore();
       });
     });

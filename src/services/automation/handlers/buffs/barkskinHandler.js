@@ -206,7 +206,7 @@ function processBarkskinTarget({ targetName, targetCharacter, casterName, durati
         type: 'ability_use',
         characterName: casterName,
         abilityName: BARKSKIN_BUFF_NAME,
-        description: `${casterName} cast ${BARKSKIN_BUFF_NAME} on ${targetName}. Target's AC becomes ${acFloor}.`,
+        description: `${casterName} cast ${BARKSKIN_BUFF_NAME} on ${targetName}. Target's AC can't be less than ${acFloor}.`,
     }).catch((e) => { console.error('[barkskin] Error logging:', e); });
 
     return true;

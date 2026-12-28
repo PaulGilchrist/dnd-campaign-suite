@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 16:42:16
 /**
  * ElementalAttunementModal — NO-NPC-EFFECT census (fixpass#1058 flip).
  *
@@ -10,19 +10,20 @@
  * None of that exists in the book: the book-true Elemental Attunement (PHB 2024,
  * Warrior of the Elements, pp. 106-107) is a SELF-IMBUE — it targets NO creature.
  *
- * The book-true inverse, pinned here:
- *   1. the write census — Activate writes ONLY the player's own keys (the 1-FP spend +
- *      the active flag); no creature name appears in ANY store write;
- *   2. the dead-lane zero-call census — combat state is never read, no dice are rolled,
- *      no damage is applied, no save prompts are sent (the mocks stay armed as
- *      regression guards: re-adding any fabricated dependency trips these pins);
- *   3. no save listeners armed (the fabrication's save-result drain never mounts);
- *   4. the armed clock's effects touch only the player's keys + the sibling buff names.
+ * The book-true inverse, pinned here (single census):
+ *   - the dead-lane zero-call census — with a live combat AND an affected-creature list
+ *     on offer through the mocks, the commit reads no combat state, enumerates no
+ *     targets, rolls no dice, applies no damage, and sends no save prompts (the mocks
+ *     stay armed as regression guards: re-adding any fabricated dependency trips this
+ *     pin), while the commit itself still lands (onClose proves a completed
+ *     self-imbue, not a silent refusal — a refusal would also show zero calls).
  *
  * Ownership map (siblings, do not duplicate):
  * - .phase-flow.test.jsx — the commit writes' exact args + double-tap.
  * - .deactivation.test.jsx — the exact CLA-113 arm payload + write ORDER.
- * - .player-save.test.jsx — the player-side prompt/p Listener census.
+ * - .player-save.test.jsx — the player-side prompt/listener census + the exact
+ *   player-only write census (no creature name in any store write).
+ * - .save-dismissed.test.jsx — the dismissed-lane deadness.
  */
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -43,7 +44,7 @@ vi.mock('../../../services/rules/effects/expirations.js', () => ({
 
 // Dead-lane regression guards: the fabricated manifestation's dependencies. The book-true
 // modal imports NONE of them — these mocks stay armed so re-introducing any read/roll/
-// damage/prompt dependency trips the zero-call pins below.
+// damage/prompt dependency trips the zero-call pin below.
 vi.mock('../../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
     setCombatSummaryCache: vi.fn(),
@@ -126,78 +127,29 @@ afterEach(() => {
 
 describe('ElementalAttunementModal — activation touches no NPC', () => {
 
-    it('Activate writes ONLY the player keys — the 1-FP spend + the active flag; no creature name in ANY store write', () => {
+    it('the dead lanes stay dead — with a live combat + an affected-creature list on offer, the commit reads no combat state, rolls no dice, applies no damage, sends no prompts', () => {
+        // The mocks SERVE the fabricated dependencies' raw material — a live combat with
+        // the NPC in it and an affected-creature list containing it — so any re-introduced
+        // read/enumeration gets non-empty data and trips the zero-call pin below.
+        combatData.getCombatSummary.mockReturnValue(combatFixture);
+        aoeService.getAffectedCreatures.mockReturnValue([{ creature: combatFixture.creatures[0] }]);
         runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 5 : null));
         const props = makeProps();
         render(<ElementalAttunementModal {...props} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
 
-        // Exact write census: two writes, both the player's own keys.
-        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2);
-        expect(runtime.setRuntimeValue).toHaveBeenNthCalledWith(1, PLAYER, 'focusPoints', 4, CAMPAIGN);
-        expect(runtime.setRuntimeValue).toHaveBeenNthCalledWith(2, PLAYER, 'elementalAttunementActive', true, CAMPAIGN);
-        // No write anywhere names a creature: the fabrication wrote 'activeConditions'
-        // (speed_reduction) and 'push' te effects onto NPC stores — none of it exists.
-        for (const call of runtime.setRuntimeValue.mock.calls) {
-            expect(call[0]).toBe(PLAYER);
-            expect(call[0]).not.toBe(NPC);
-        }
-    });
+        // The commit actually landed: the census below pins a COMPLETED self-imbue, not a
+        // silent refusal (a refusal path would also show zero calls to every dependency).
+        expect(props.onClose).toHaveBeenCalledTimes(1);
 
-    it('the dead lanes stay dead — combat state unread, no dice rolled, no damage applied, no prompts sent', () => {
-        combatData.getCombatSummary.mockReturnValue(combatFixture);
-        aoeService.getAffectedCreatures.mockReturnValue([{ creature: combatFixture.creatures[0] }]);
-        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 5 : null));
-        render(<ElementalAttunementModal {...makeProps()} />);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
-
-        // The book-true activation is a SELF-IMBUE: it never enumerates targets, never
-        // rolls a save or a damage die, never writes HP, never prompts.
+        // The book-true activation is a SELF-IMBUE: it never reads combat state, never
+        // enumerates targets, never rolls a save or a damage die, never writes damage,
+        // never prompts. The fabricated manifestation's whole dependency set stays cold.
         expect(combatData.getCombatSummary).not.toHaveBeenCalled();
         expect(aoeService.getAffectedCreatures).not.toHaveBeenCalled();
         expect(rollExpression).not.toHaveBeenCalled();
         expect(applyDamageToTarget).not.toHaveBeenCalled();
         expect(sendSavePrompt).not.toHaveBeenCalled();
-    });
-
-    it('no save listeners arm — the fabrication\'s save-result drain never mounts, even across the commit', () => {
-        const addSpy = vi.spyOn(window, 'addEventListener');
-        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 5 : null));
-        render(<ElementalAttunementModal {...makeProps()} />);
-
-        expect(addSpy).not.toHaveBeenCalledWith('save-result', expect.any(Function));
-        expect(addSpy).not.toHaveBeenCalledWith('save-dismissed', expect.any(Function));
-
-        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
-
-        expect(addSpy).not.toHaveBeenCalledWith('save-result', expect.any(Function));
-        expect(addSpy).not.toHaveBeenCalledWith('save-dismissed', expect.any(Function));
-    });
-
-    it('the armed clock\'s effects touch only the player keys + the sibling buff names — no creature-targeted effect', () => {
-        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 5 : null));
-        render(<ElementalAttunementModal {...makeProps()} />);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
-
-        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        const arm = expirations.addExpiration.mock.calls[0][0];
-        // The clock is owner-anchored (attacker + target both the player)...
-        expect(arm.attackerName).toBe(PLAYER);
-        expect(arm.targetName).toBe(PLAYER);
-        // ...and every effect is a player-key clear or a named sibling buff — the
-        // fabrication's NPC-side effect writes (speed_reduction / push) have no analogue.
-        for (const effect of arm.effects) {
-            if (effect.type === 'clear_runtime_value') {
-                expect(effect.creatureName).toBe(PLAYER);
-            } else {
-                expect(effect.type).toBe('remove_active_buff');
-                expect(typeof effect.buffName).toBe('string');
-            }
-        }
-        // No 'activeConditions' write anywhere (the speed-reduction condition lane).
-        expect(runtime.setRuntimeValue.mock.calls.some(([, key]) => key === 'activeConditions')).toBe(false);
     });
 });

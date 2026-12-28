@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 15:27:14
 // Regression (bug-forced-march-refusal-still-logs-march): handleForcedMarch
 // must gate the forced_march travel-log row on forcedMarch()'s boolean.
 // The hook returns false on BOTH refusal paths (party at max exhaustion OR
@@ -149,11 +149,14 @@ function makeTravelMgmt(overrides = {}) {
     };
 }
 
-/** Renders HexMap with an active travel session and the given forcedMarch()
- * return value; returns the travel-mgmt mock + log spy. Positions use the
- * app's real col/row shape; the refusal path never reads them (the gate
- * returns before the position fallback), they only keep the fixture honest. */
-function renderFM(forcedMarchReturn) {
+/** Renders HexMap with an active travel session whose forcedMarch() refuses
+ * (returns false — both refusal paths share that single return); returns the
+ * travel-mgmt mock + log spy. Positions use the app's real col/row shape;
+ * the refusal path never reads them (the gate returns before the position
+ * fallback), they only keep the fixture honest. The success side
+ * (returns true → one forced_march row) is owned by
+ * HexMap.additional.test.jsx — nothing here renders true. */
+function renderFM() {
     useMapLoader.mockReturnValue(makeMapLoader({ partyPosition: { col: 10, row: 5 }, weather: { label: 'Storm' } }));
     useZoomPan.mockReturnValue({ svgWidth: 1039, svgHeight: 519, zoomIn: vi.fn(), zoomOut: vi.fn(), resetView: vi.fn(), clampPan: vi.fn((z, x, y) => ({ x, y })), centerView: vi.fn(() => ({ x: 0, y: 0 })), panning: false, handlePanStart: vi.fn(), handlePanMove: vi.fn(), handlePanEnd: vi.fn(), handleWheel: vi.fn() });
     useHexHover.mockReturnValue({ hoveredHex: null, setHoveredHex: vi.fn(), getHexFromEvent: vi.fn(), handleHexHover: vi.fn() });
@@ -162,7 +165,7 @@ function renderFM(forcedMarchReturn) {
     useEncounterGeneration.mockReturnValue({ generateMonsterPlacements: vi.fn(), handleStartEncounter: vi.fn() });
     useHexMapSSESync.mockReturnValue({ handleSSEEvent: vi.fn() });
     useMonstersData.mockReturnValue({ monsters: [], loading: false, error: null });
-    const forcedMarch = vi.fn(() => forcedMarchReturn);
+    const forcedMarch = vi.fn(() => false);
     const tm = makeTravelMgmt({ isTravelActive: true, forcedMarch, currentPosition: { col: 15, row: 8 } });
     useTravelManagement.mockReturnValue(tm);
     const addEntry = vi.fn();
@@ -179,7 +182,7 @@ describe('HexMap forced-march refusal gate', () => {
     it('refused march (forcedMarch() returns false) writes no travel log row', () => {
         // Both refusal paths (max exhaustion, zero budget) return the SAME
         // false — the gate below is position- and reason-blind by design.
-        const { tm, addEntry } = renderFM(false);
+        const { tm, addEntry } = renderFM();
         fireEvent.click(screen.getByTestId('btn-forced-march'));
         // The press still reaches the hook — it owns the refusal copy. This
         // anchor is load-bearing: without it the zero-row assertion below

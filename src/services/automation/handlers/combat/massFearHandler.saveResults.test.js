@@ -1,13 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 17:47:22
 // Lane: save-prompt emission config + saveResults processing (condition writes
 // incl. dedupe, expiration write shape, mixed results) for resolveMassFear,
 // PLUS the fixpass#1100 (S8) ruling #34(i) per-target condition-immunity gate
 // (immune target → no prompt, no condition write, save_result auto-success row;
-// roster-miss degrades through the oracle, no fabricated immunity).
+// roster-miss degrades through the oracle, no fabricated immunity), PLUS the
+// Class A #1115 corrupt-range refusal — the zero-write pre-prompt guard the
+// sibling lanes' headers cross-reference but NEITHER pins (verified 2026-12-27;
+// this lane owns it: the negative face of prompt emission, same shape as the
+// immunity gate above).
 // Sibling lanes: massFearHandler.test.js owns target selection;
 // massFearHandler.summary.test.js owns popup summary text + buildSaveDc/option
-// defaults (its single-target test pins the defaulted listener config).
+// defaults + the per-target announcement row SHAPE (this lane pins only the
+// announcement MULTIPLICITY: every prompted target gets its own row).
 // The expiration DRAIN/maturity matrix is deliberately NOT re-tested here:
 // the engine lanes own it (parkedSitesG3DrainMatrix.test.js sub-minute rung,
 // expirationQueue.test.js 'class never affects count maturity'); this lane
@@ -108,25 +113,31 @@ function casterAndGoblin() {
   ]);
 }
 
+// Single arming routine for every describe — they previously shared
+// byte-identical beforeEach bodies apart from the default save result.
+// vi.clearAllMocks() keeps mock IMPLEMENTATIONS (the core-lane idiom), so
+// every face is re-armed explicitly each time — a per-test
+// isConditionImmune2024.mockResolvedValue(true) can never leak forward.
+function armMocks(saveResult) {
+  vi.clearAllMocks();
+  vi.mocked(isConditionImmune2024).mockResolvedValue(false);
+  savePrompt.buildSaveDc.mockReturnValue(14);
+  savePrompt.createSaveListener.mockImplementation(() => ({
+    promptId: 'mass-fear-prompt',
+    promise: Promise.resolve({ success: saveResult }),
+  }));
+  runtimeState.getRuntimeValue.mockReturnValue(undefined);
+  runtimeState.setRuntimeValue.mockResolvedValue(undefined);
+  logService.addEntry.mockResolvedValue({});
+  expirations.addExpiration.mockReturnValue(undefined);
+}
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('massFearHandler.resolveMassFear - save prompts', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // Re-arm the immunity-oracle default (clearAllMocks keeps implementations —
-    // the core-lane idiom) so a per-test true never leaks forward.
-    vi.mocked(isConditionImmune2024).mockResolvedValue(false);
-    savePrompt.buildSaveDc.mockReturnValue(14);
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
-      return { promptId: 'mass-fear-prompt', promise: Promise.resolve({ success: true }) };
-    });
-    runtimeState.getRuntimeValue.mockReturnValue(undefined);
-    runtimeState.setRuntimeValue.mockResolvedValue(undefined);
-    logService.addEntry.mockResolvedValue({});
-    expirations.addExpiration.mockReturnValue(undefined);
-  });
+  beforeEach(() => armMocks(true));
 
-  it('creates a save listener per in-range target with exact config', async () => {
+  it('creates a save listener per in-range target with exact config, and announces each target once', async () => {
     const cs = makeCombatSummary([
       { name: 'TestCaster', type: 'player' },
       { name: 'Goblin', type: 'monster' },
@@ -144,10 +155,16 @@ describe('massFearHandler.resolveMassFear - save prompts', () => {
     expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(2, campaignName, {
       targetName: 'Orc', saveType: 'WIS', saveDc: 14, dcSuccess: 'none', condition: 'frightened',
     });
+    // Every prompted target also gets its own 'uses Mass Fear!' announcement
+    // row (exact row shape — promptId included — is pinned in the summary
+    // lane): 2 per-target announcements + 1 summary row.
+    expect(logService.addEntry).toHaveBeenCalledTimes(3);
+    expect(logService.addEntry.mock.calls[0][1].description).toContain('Goblin must make a WIS save');
+    expect(logService.addEntry.mock.calls[1][1].description).toContain('Orc must make a WIS save');
   });
 
   // Option → save-listener config passthrough. Defaulted config (WIS/frightened)
-  // is pinned above and by the summary lane's single-target exact config pin.
+  // is pinned above.
   it.each([
     ['saveType', { saveType: 'CON' }, 'CON', 'frightened'],
     ['condition', { condition: 'charmed' }, 'WIS', 'charmed'],
@@ -160,52 +177,10 @@ describe('massFearHandler.resolveMassFear - save prompts', () => {
       targetName: 'Goblin', saveType, saveDc: 14, dcSuccess: 'none', condition,
     });
   });
-
-  it('logs ability_use for each target with promptId', async () => {
-    const cs = makeCombatSummary([
-      { name: 'TestCaster', type: 'player' },
-      { name: 'Goblin', type: 'monster' },
-      { name: 'Orc', type: 'monster' },
-    ]);
-    damageUtils.getCombatContext.mockResolvedValue(cs);
-    rangeCheck.isWithinRange.mockResolvedValue(true);
-
-    await resolve({ saveType: 'WIS' });
-
-    // 2 target log entries + 1 summary log entry = 3 total
-    expect(logService.addEntry).toHaveBeenCalledTimes(3);
-    expect(logService.addEntry).toHaveBeenNthCalledWith(1, campaignName, {
-      type: 'ability_use',
-      characterName: 'TestCaster',
-      abilityName: 'Mass Fear',
-      description: 'TestCaster uses Mass Fear! Goblin must make a WIS save (DC 14) or become Frightened.',
-      promptId: 'mass-fear-prompt',
-    });
-    expect(logService.addEntry).toHaveBeenNthCalledWith(2, campaignName, {
-      type: 'ability_use',
-      characterName: 'TestCaster',
-      abilityName: 'Mass Fear',
-      description: 'TestCaster uses Mass Fear! Orc must make a WIS save (DC 14) or become Frightened.',
-      promptId: 'mass-fear-prompt',
-    });
-  });
 });
 
 describe('massFearHandler.resolveMassFear - save results (failed saves)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // Re-arm the immunity-oracle default (clearAllMocks keeps implementations).
-    vi.mocked(isConditionImmune2024).mockResolvedValue(false);
-    savePrompt.buildSaveDc.mockReturnValue(14);
-    // Default: all saves fail
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
-      return { promptId: 'mass-fear-prompt', promise: Promise.resolve({ success: false }) };
-    });
-    runtimeState.getRuntimeValue.mockReturnValue(undefined);
-    runtimeState.setRuntimeValue.mockResolvedValue(undefined);
-    logService.addEntry.mockResolvedValue({});
-    expirations.addExpiration.mockReturnValue(undefined);
-  });
+  beforeEach(() => armMocks(false));
 
   it.each([
     ['no stored conditions', undefined, ['frightened']],
@@ -257,7 +232,7 @@ describe('massFearHandler.resolveMassFear - save results (failed saves)', () => 
     let callIndex = 0;
     const results = [false, true, false]; // Goblin fails, Orc succeeds, Skeleton fails
 
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
+    savePrompt.createSaveListener.mockImplementation(() => {
       const idx = callIndex++;
       return {
         promptId: `prompt-${idx}`,
@@ -291,19 +266,7 @@ describe('massFearHandler.resolveMassFear - save results (failed saves)', () => 
 describe('massFearHandler.resolveMassFear - condition immunity (ruling #34(i))', () => {
   const immuneRoster = [{ name: 'Goblin', rules: '2024', immunities: ['frightened'] }];
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(isConditionImmune2024).mockResolvedValue(false);
-    savePrompt.buildSaveDc.mockReturnValue(14);
-    // Default: all saves fail (the immune face must never reach this)
-    savePrompt.createSaveListener.mockImplementation((_camp, _cfg) => {
-      return { promptId: 'mass-fear-prompt', promise: Promise.resolve({ success: false }) };
-    });
-    runtimeState.getRuntimeValue.mockReturnValue(undefined);
-    runtimeState.setRuntimeValue.mockResolvedValue(undefined);
-    logService.addEntry.mockResolvedValue({});
-    expirations.addExpiration.mockReturnValue(undefined);
-  });
+  beforeEach(() => armMocks(false)); // default: all saves fail (the immune face must never reach this)
 
   it('immune target: no prompt, no announcement, no condition write, no expiration — the save_result auto-success row is the record, counted as saved', async () => {
     damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
@@ -373,24 +336,68 @@ describe('massFearHandler.resolveMassFear - condition immunity (ruling #34(i))',
     expect(result.payload.description).toBe('Mass Fear: 1 creature(s) affected — Orc. 1 creature(s) saved.');
   });
 
-  it('roster miss degrades through the oracle — an empty roster is threaded as-is and the save lane proceeds (no fabricated immunity)', async () => {
+  // A caller without a roster (the stalkersFlurry pipeline face — face (c)
+  // threading is owner-scale) must degrade through the oracle's pinned
+  // roster-miss face: the roster rides through AS-IS (no normalization, no
+  // fabricated immunity) and the save lane proceeds.
+  it.each([
+    ['an empty roster is threaded as-is', []],
+    ['an undefined roster (the stalkersFlurry pipeline face) is consulted as undefined', undefined],
+  ])('roster miss degrades through the oracle — %s, the save lane proceeds (no fabricated immunity)', async (_label, roster) => {
     damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
 
-    await resolve({ saveType: 'WIS' }, []);
+    await resolve({ saveType: 'WIS' }, roster);
 
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'frightened');
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, roster, 'frightened');
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('undefined roster (the stalkersFlurry pipeline face — face (c) threading is owner-scale) consults the oracle as undefined and the save lane proceeds', async () => {
-    damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
+// Class A #1115 (S43) — validate-first guard on the option range (the #1092
+// range-guard fleet twin): the only authored row (2024/classes.json Mass Fear)
+// authors range '10_ft'; a corrupt/missing option.range refuses LOUDLY with
+// ZERO writes — never laundered into the fear-target collection as a
+// fabricated '10_ft' radius (the retired `option.range || '10_ft'` tail).
+describe('massFearHandler.resolveMassFear - corrupt-range refusal (Class A #1115)', () => {
+  beforeEach(() => armMocks(false));
 
-    await resolve({ saveType: 'WIS' });
+  it.each([
+    ['the option carries no range', { range: undefined }],
+    ['the option range is an empty string', { range: '' }],
+  ])('%s: refuses with popup + refusal row, zero prompts and zero writes', async (_label, optionOverride) => {
+    // The guard is LOUD by contract (console.error + refusal row + popup).
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    // The family-pinned undefined-roster consult shape (openHandTechnique
-    // lane's twin): no roster → no immunity determination → no fabricated
-    // immunity → the save lane is byte-unchanged.
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, undefined, 'frightened');
-    expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+    const result = await resolve(optionOverride);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Mass Fear',
+        description: "Mass Fear refused: the option's range could not be resolved. Nothing spent.",
+      },
+    });
+    // Refusal row via logFeatureRefusal: `${featureName} refused: ${why}
+    // Nothing spent.` — the #1092 range-refusal family's `why` carries NO
+    // trailing period (family-wide convention: the popup text has it, the log
+    // row does not — pinned as-is, reported to the orchestrator).
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+      type: 'automation',
+      automationType: 'mass_fear_refused',
+      reason: 'range_missing',
+      characterName: 'TestCaster',
+      abilityName: 'Mass Fear',
+      description: "Mass Fear refused: the option's range could not be resolved Nothing spent.",
+      timestamp: expect.any(Number),
+    });
+    expect(errSpy).toHaveBeenCalled();
+    // All-or-nothing: no prompt, no condition write, no clock — and the
+    // combat context is never even fetched (the refusal precedes it).
+    expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
+    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 });

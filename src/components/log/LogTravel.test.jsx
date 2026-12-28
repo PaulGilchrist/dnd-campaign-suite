@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-27 14:38:12
 // TRAVEL ENTRY content lane — owns the rendered bytes of TravelEntry (LogTravelEntry.jsx).
 // Render-vs-service split (cite-owner convention):
 //   routing travel→TravelEntry .log-travel .... owned by #879 container dispatch (LogEntryRendering.test.jsx) — cut here
@@ -15,6 +15,12 @@
 // eventType gates on eventTitle only; authored message line verbatim; timestamp bytes by
 // family /\d{2}:\d{2}:\d{2}/ convention (#876 fixed-ts fixture). Exact bytes over regex
 // (#829); falsy survivors exact (#842).
+// old->new map (2026-12-27 pass): matrix gains the R7 placed_fired row (the
+// only config action left uncovered — HexMap mints it, nothing rendered it in
+// any test); lost-detail gains the RIGHT-drift row (completes the direction
+// ternary in lostLineCopy); the message test's duplicate action-label assert
+// trimmed (the matrix already pins route_committed's label — that test owns
+// the message leg only).
 // old->new map (2026-12-11 pass): matrix extended with the travel-events-expansion rows
 // (challenge_opened/roll/resolved + event_provoke — their rendering was covered nowhere;
 // siblings cover only row minting/narration); knowledge-row message test folded into the
@@ -55,6 +61,9 @@ describe('TravelEntry (Log)', () => {
     ['challenge_roll', 'Challenge roll', 'fa-dice-d20'],
     ['challenge_resolved', 'Challenge resolved at', 'fa-flag-checkered'],
     ['event_provoke', 'Event provoked at', 'fa-bullhorn'],
+    // R7 (hex-crawl-travel-rework Phase 3): the placed-encounter fire row
+    // (HexMap mints `placed_fired` at the traveled hex).
+    ['placed_fired', 'Placed encounter fired at', 'fa-crosshairs'],
     ['not_a_real_action', 'Advanced to', 'fa-person-walking'],
   ])('action %s renders exact label "%s" with icon .%s', (action, label, icon) => {
     setup(Log, [travel({ action })]);
@@ -122,7 +131,6 @@ describe('TravelEntry (Log)', () => {
       routeName: 'Bleak Expanse',
       message: 'Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).',
     })]);
-    expect(q('.log-travel-action').textContent).toBe('Route committed');
     expect(q('.log-travel-message')).toBeInTheDocument();
     expect(q('.log-travel-message').textContent)
       .toBe('Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).');
@@ -163,6 +171,11 @@ describe('TravelEntry (Log)', () => {
       'a failing check names the coin side and the landed hex',
       { who: 'Tracker', roll: 2, dc: 8, pass: false, direction: 'left', driftedTo: { col: 3, row: 5 } },
       'Survival check (Tracker rolled 2 vs DC 8) — LOST: drifted LEFT to (3, 5).',
+    ],
+    [
+      'the right-side coin face is named too',
+      { who: 'Tracker', roll: 2, dc: 8, pass: false, direction: 'right', driftedTo: { col: 4, row: 5 } },
+      'Survival check (Tracker rolled 2 vs DC 8) — LOST: drifted RIGHT to (4, 5).',
     ],
     [
       'a refused drift says so loudly instead of inventing a position',

@@ -41,6 +41,20 @@ vi.mock('../../common/damageRollback.js', () => ({
     })),
 }));
 
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so this
+// lane (the latch owner per the steady-state sibling's marker) can pin call
+// args + the double-burn count WITHOUT replacing the real latch — the
+// passthrough keeps the setRuntimeValue { round, activeCreature } stamp pins
+// below intact. resetAllMocks-safe: vi.fn(impl) restores the original
+// implementation on mockReset (vitest 5.x resetToMockImplementation).
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        markOncePerTurn: vi.fn(actual.markOncePerTurn),
+    };
+});
+
 beforeEach(() => { vi.resetAllMocks(); });
 import { describe, it, expect } from 'vitest';
 import {
@@ -53,6 +67,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { makePlayerStats } from './giantAncestry.test.setup.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 
 const directAction = {
     name: "Stone's Endurance",
@@ -85,6 +100,8 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
         expect(result.payload.description).toContain('Reaction is spent');
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(applyHealingToTarget).not.toHaveBeenCalled();
+        // Zero-burn guard: the same-round latch refusal never re-stamps.
+        expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
             type: 'automation',
             automationType: 'stones_endurance_refused',
@@ -134,6 +151,8 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
             expect(applyHealingToTarget).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
+            // Zero-burn guard: the corrupt-latch fail-closed guard never stamps.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         } finally {
             consoleErrorSpy.mockRestore();
         }
@@ -142,7 +161,8 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
     it('stamps the round latch on a successful use (fallback round 1 when combat context is unavailable) and marks the committed use', async () => {
         mockState({ uses: 3, usedRound: null });
 
-        const result = await handleStonesEnduranceDirect(directAction, makePlayerStats(), 'campaign');
+        const playerStats = makePlayerStats();
+        const result = await handleStonesEnduranceDirect(directAction, playerStats, 'campaign');
 
         // The heal body + exact popup text are byte-pinned by the sibling
         // giantAncestry-stonesEndurance.test.js on the SAME default fixtures
@@ -154,6 +174,12 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stonesEnduranceUses', 2, 'campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_Stones_Endurance_usedRound', { round: 1, activeCreature: 'TestHero' }, 'campaign');
         expect(result.resolved).toBe(true);
+        // Family-doctrine latch pins (Class C #478 shape): the commit face burns
+        // the latch exactly once with the canonical (featureName, latch key,
+        // holder, campaign) args — the passthrough spy keeps the
+        // setRuntimeValue stamp pin above intact.
+        expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith("Stone's Endurance", '_Stones_Endurance_usedRound', playerStats, 'campaign');
+        expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
     });
 
     it('re-arms on a LATER round: fresh combat-context round 2 passes a round-1 stamp and re-stamps round 2', async () => {

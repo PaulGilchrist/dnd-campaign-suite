@@ -120,8 +120,18 @@ const classRules = {
        },
     getDruidMaxWildShapeChallengeRating(playerStats) {
              // 2024 Rules: Use beast_max_cr from class_levels
+             // fixpass#18 family twin shape: the 2024 disk authors beast_max_cr on
+             // EVERY Druid row (20/20 — explicit 0 at lv1), so an absent face is a
+             // CORRUPT row, not a grant: loud console.error + honest zero. The zero
+             // FALLS THROUGH (the getClericFeatures continuation shape) so the
+             // rule-derived Moon override below — a book formula keyed on level,
+             // not on this field — still fires for a corrupt Moon row.
         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-        let maxWildShapeChallengeRating = classLevel?.beast_max_cr || 0;
+        const authoredCR = classLevel?.beast_max_cr;
+        if (authoredCR == null) {
+            console.error('[classRules2024] getDruidMaxWildShapeChallengeRating: refusing to fabricate beast_max_cr — the level-matching class_levels entry authors no beast_max_cr (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredCR, ')');
+        }
+        let maxWildShapeChallengeRating = authoredCR ?? 0;
 
         const isMoonDruid = playerStats.class?.major?.name === 'Circle of the Moon';
         if (isMoonDruid && playerStats.level > 1) {
@@ -135,13 +145,30 @@ const classRules = {
         },
     getDruidWildShapeUses(playerStats) {
           // 2024 Rules: Use wild_shape from class_levels
+          // fixpass#18 family twin shape: the 2024 disk authors wild_shape on EVERY
+          // Druid row (20/20 — explicit 0 at lv1), so an absent face is a CORRUPT
+          // row, not a grant: loud console.error + honest zero, never fabricated
+          // uses. (An explicit authored 0 — the disk's lv1 face — stays silent.)
         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-        return classLevel?.wild_shape || 0;
+        const authoredUses = classLevel?.wild_shape;
+        if (authoredUses == null) {
+            console.error('[classRules2024] getDruidWildShapeUses: refusing to fabricate — the level-matching class_levels entry authors no wild_shape (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredUses, ')');
+            return 0;
+        }
+        return authoredUses;
         },
     getDruidBeastKnownForms(playerStats) {
            // 2024 Rules: Use beast_known_forms from class_levels
+           // fixpass#18 family twin shape: the 2024 disk authors beast_known_forms
+           // on EVERY Druid row (20/20 — explicit 0 at lv1), so an absent face is
+           // a CORRUPT row, not a grant: loud console.error + honest zero.
         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-        return classLevel?.beast_known_forms || 0;
+        const authoredForms = classLevel?.beast_known_forms;
+        if (authoredForms == null) {
+            console.error('[classRules2024] getDruidBeastKnownForms: refusing to fabricate — the level-matching class_levels entry authors no beast_known_forms (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredForms, ')');
+            return 0;
+        }
+        return authoredForms;
         },
      getDruidBeastFlySpeed(playerStats) {
             // 2024 Rules: Use beast_fly_speed from class_levels ("Yes" or "No")
@@ -189,20 +216,32 @@ const classRules = {
               },
     getSecondWind: (playerStats) => {
             // 2024 Rules: Get second wind uses for Fighter
+            // fixpass#18 family twin shape: the 2024 disk authors second_wind on
+            // EVERY Fighter row (20/20, starting at 2 — never 0), so an absent
+            // face is a CORRUPT row, not a grant: loud console.error + honest
+            // zero, never fabricated uses.
         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-        if (!classLevel) {
+        const authoredUses = classLevel?.second_wind;
+        if (authoredUses == null) {
+            console.error('[classRules2024] getSecondWind: refusing to fabricate — the level-matching class_levels entry authors no second_wind (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredUses, ')');
             return 0;
-           }
-        return classLevel.second_wind || 0;
+        }
+        return authoredUses;
        },
     getWeaponMastery: (playerStats) => {
              // 2024 Rules: Get weapon mastery count for Fighter and Barbarian
+             // fixpass#18 family twin shape: the 2024 disk authors weapon_mastery
+             // on EVERY Fighter row (20/20, starting at 3 — never 0), so an absent
+             // face is a CORRUPT row, not a grant: loud console.error + honest
+             // zero, never fabricated weapon choices.
              const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-            if (!classLevel) {
-                return 0;
-            }
-            return classLevel.weapon_mastery || 0;
-        },
+             const authoredCount = classLevel?.weapon_mastery;
+             if (authoredCount == null) {
+                 console.error('[classRules2024] getWeaponMastery: refusing to fabricate — the level-matching class_levels entry authors no weapon_mastery (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredCount, ')');
+                 return 0;
+             }
+             return authoredCount;
+         },
         getMartialArtsDie: (playerStats) => {
              // 2024 Rules: Get martial arts die for Monk. Validate-first (owner
              // ruling 2026-12-21 THEME 1.3 — Class A / B5-13): the pinned-on-purpose
@@ -227,48 +266,88 @@ const classRules = {
          },
         getFocusPoints: (playerStats) => {
              // 2024 Rules: Get focus points (formerly ki points) for Monk
+             // fixpass#18 family twin shape: the 2024 disk authors focus_points on
+             // EVERY Monk row (20/20 — explicit 0 at lv1), so an absent face is a
+             // CORRUPT row, not a grant: loud console.error + honest zero, never
+             // fabricated focus. (An explicit authored 0 — the disk's lv1 face —
+             // stays silent.)
              const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-            if (!classLevel) {
-                return 0;
-            }
-            return classLevel.focus_points || 0;
-        },
+             const authoredPoints = classLevel?.focus_points;
+             if (authoredPoints == null) {
+                 console.error('[classRules2024] getFocusPoints: refusing to fabricate — the level-matching class_levels entry authors no focus_points (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredPoints, ')');
+                 return 0;
+             }
+             return authoredPoints;
+         },
         getUnarmoredMovementIncrease: (playerStats) => {
                        // 2024 Rules: Get unarmored movement increase for Monk
+                       // fixpass#1259 twin shape (#18 family): fleet .find row-by-level
+                       // discovery; the 2024 disk authors unarmored_movement_increase on
+                       // EVERY Monk row (20/20 — explicit 0 at lv1, 10 at lv2+), so an
+                       // absent face is a CORRUPT row, not a grant: loud console.error +
+                       // honest zero, never fabricated movement. (Consumer is class-gated:
+                       // charSummaryCalc.js Monk-only + getMonkFeatures.)
                      const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-                    if (!classLevel) {
-                        return 0;
+                     const authoredIncrease = classLevel?.unarmored_movement_increase;
+                     if (authoredIncrease == null) {
+                         console.error('[classRules2024] getUnarmoredMovementIncrease: refusing to fabricate — the level-matching class_levels entry authors no unarmored_movement_increase (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredIncrease, ')');
+                         return 0;
                      }
-                    return classLevel.unarmored_movement_increase || 0;
+                     return authoredIncrease;
                  },
                 getFavoredEnemy: (playerStats) => {
-                                      // 2024 Rules: Get favored enemy count for Ranger
-                                    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-                                     if (!classLevel) {
+                                       // 2024 Rules: Get favored enemy count for Ranger
+                                       // fixpass#1259 twin shape (#18 family): fleet .find row-by-level
+                                       // discovery; the 2024 disk authors favored_enemy on EVERY Ranger
+                                       // row (20/20: lv1-4=2, lv5-8=3, lv9-12=4, lv13-16=5, lv17-20=6),
+                                       // so an absent face is a CORRUPT row, not a grant: loud
+                                       // console.error + honest zero, never fabricated enemies.
+                                     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+                                     const authoredEnemies = classLevel?.favored_enemy;
+                                     if (authoredEnemies == null) {
+                                         console.error('[classRules2024] getFavoredEnemy: refusing to fabricate — the level-matching class_levels entry authors no favored_enemy (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredEnemies, ')');
                                          return 0;
-                                        }
-                                     return classLevel.favored_enemy || 0;
+                                     }
+                                     return authoredEnemies;
                                   },
                                 getRogueSneakAttack: (playerStats) => {
                                                                        // 2024 Rules: Get sneak attack dice count for Rogue
-                                                                    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-                                                                    if (!classLevel) {
+                                                                        // fixpass#1259 twin shape (#18 family): the fleet .find idiom
+                                                                        // reads the row BY LEVEL (the index read missed it on sparse
+                                                                        // shapes); absent authorship is a corrupt row, not a grant —
+                                                                        // loud console.error + honest zero, never fabricated dice.
+                                                                    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+                                                                    const authoredDice = classLevel?.sneak_attack_num_d6;
+                                                                    if (authoredDice == null) {
+                                                                        console.error('[classRules2024] getRogueSneakAttack: refusing to fabricate sneak attack dice — the level-matching class_levels entry authors no sneak_attack_num_d6 (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredDice, ')');
                                                                         return { dice_count: 0, dice_value: 6 };
                                                                        }
-                                                                    return { dice_count: classLevel.sneak_attack_num_d6 || 0, dice_value: 6 };
+                                                                    return { dice_count: authoredDice, dice_value: 6 };
                                                                    },
                                                                 getEldritchInvocations: (playerStats) => {
                                                                        // 2024 Rules: Get eldritch invocations count for Warlock
-                                                                    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-                                                                    if (!classLevel) {
+                                                                        // fixpass#1259 twin shape (#18 family): fleet .find row-by-level
+                                                                        // discovery; absent authorship is a corrupt row — loud
+                                                                        // console.error + honest zero, never fabricated invocations.
+                                                                    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+                                                                    const authoredInvocations = classLevel?.eldritch_invocations;
+                                                                    if (authoredInvocations == null) {
+                                                                        console.error('[classRules2024] getEldritchInvocations: refusing to fabricate — the level-matching class_levels entry authors no eldritch_invocations (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredInvocations, ')');
                                                                         return 0;
                                                                        }
-                                                                    return classLevel.eldritch_invocations || 0;
+                                                                    return authoredInvocations;
                                                                      },
       getClericFeatures: (playerStats) => {
           // 2024 Rules: Get Cleric features
-          const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-          const maxChannelDivinity = classLevel?.channel_divinity || 0;
+          // fixpass#1259 twin shape (#18 family): fleet .find row-by-level discovery;
+          // absent authorship is a corrupt row, not a grant — loud console.error +
+          // honest zero (the resolveMaxChannelDivinityCharges twin shape).
+          const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+          const authoredCharges = classLevel?.channel_divinity;
+          if (authoredCharges == null) {
+              console.error('[classRules2024] getClericFeatures: refusing to fabricate Channel Divinity max — the level-matching class_levels entry authors no channel_divinity (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredCharges, ')');
+          }
+          const maxChannelDivinity = authoredCharges ?? 0;
           return {
               maxChannelDivinity,
               destroyUndeadCR: null
@@ -288,8 +367,15 @@ const classRules = {
           };
        },
         getPaladinFeatures(playerStats) {
-            const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-            const maxChannelDivinity = classLevel?.channel_divinity || 0;
+            // fixpass#1259 twin shape (#18 family): fleet .find row-by-level discovery;
+            // absent authorship is a corrupt row, not a grant — loud console.error +
+            // honest zero (the resolveMaxChannelDivinityCharges twin shape).
+            const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+            const authoredCharges = classLevel?.channel_divinity;
+            if (authoredCharges == null) {
+                console.error('[classRules2024] getPaladinFeatures: refusing to fabricate Channel Divinity max — the level-matching class_levels entry authors no channel_divinity (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredCharges, ')');
+            }
+            const maxChannelDivinity = authoredCharges ?? 0;
             const extraAttacks = playerStats.level > 4 ? 1 : 0;
             return {
                 maxChannelDivinity,
@@ -298,8 +384,15 @@ const classRules = {
             };
         },
         getSorcererFeatures(playerStats) {
-            const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-            const maxSorceryPoints = classLevel?.sorcery_points || 0;
+            // fixpass#1259 twin shape (#18 family): fleet .find row-by-level discovery;
+            // absent authorship is a corrupt row, not a grant — loud console.error +
+            // honest zero (the resolveMaxChannelDivinityCharges twin shape).
+            const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+            const authoredSorceryPoints = classLevel?.sorcery_points;
+            if (authoredSorceryPoints == null) {
+                console.error('[classRules2024] getSorcererFeatures: refusing to fabricate — the level-matching class_levels entry authors no sorcery_points (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredSorceryPoints, ')');
+            }
+            const maxSorceryPoints = authoredSorceryPoints ?? 0;
             let metamagicKnown = 0;
             if (playerStats.level >= 17) {
                 metamagicKnown = 6;
@@ -333,8 +426,18 @@ const classRules = {
             };
         },
           getWizardFeatures(playerStats) {
+                // fixpass#18 family twin shape: the 2024 disk authors
+                // class_specific.arcane_recovery_levels on EVERY Wizard row
+                // (20/20 — explicit 1 at lv1), so an absent face is a CORRUPT
+                // row, not a grant: loud console.error + honest zero (the
+                // getClericFeatures continuation shape — the aggregate's other
+                // fields are independent of this read).
                 const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-                const arcaneRecoveryLevels = classLevel?.class_specific?.arcane_recovery_levels || 0;
+                const authoredArcaneRecoveryLevels = classLevel?.class_specific?.arcane_recovery_levels;
+                if (authoredArcaneRecoveryLevels == null) {
+                    console.error('[classRules2024] getWizardFeatures: refusing to fabricate — the level-matching class_levels entry authors no class_specific.arcane_recovery_levels (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredArcaneRecoveryLevels, ')');
+                }
+                const arcaneRecoveryLevels = authoredArcaneRecoveryLevels ?? 0;
                 const hasArcaneWard = (playerStats.automation?.passives ?? []).some(p => p.type === 'arcane_ward' || (p.type === 'passive_rule' && p.effect === 'arcane_ward'));
                 return {
                     showWizardFeatures: true,
@@ -368,8 +471,15 @@ const classRules = {
            },
            getBardFeatures: (playerStats) => {
          // 2024 Rules: Get Bard features
-         const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-         const bardicDie = classLevel?.bardic_die || 0;
+         // fixpass#1259 twin shape (#18 family): fleet .find row-by-level discovery;
+         // absent authorship is a corrupt row, not a grant — loud console.error +
+         // honest zero (the resolveMaxChannelDivinityCharges twin shape).
+         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+         const authoredBardicDie = classLevel?.bardic_die;
+         if (authoredBardicDie == null) {
+             console.error('[classRules2024] getBardFeatures: refusing to fabricate — the level-matching class_levels entry authors no bardic_die (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredBardicDie, ')');
+         }
+         const bardicDie = authoredBardicDie ?? 0;
          const magicalSecrets = classLevel?.class_specific?.magical_secrets ?? null;
          let subclassMagicalSecrets = 0;
          // 2024 has no Additional Magical Secrets for subclasses

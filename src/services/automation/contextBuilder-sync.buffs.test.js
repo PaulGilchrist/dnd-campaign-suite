@@ -178,42 +178,66 @@ describe('contextBuilder-sync: innate sorcery bonus', () => {
 
 describe('contextBuilder-sync: activeBuffs — stance damage (rage)', () => {
   it('accumulates stance damage from multiple rage buffs and uses class_levels rage_damage value', async () => {
+    // fixpass#1259 twin shape (#18 family) paired pin: the retired index read
+    // found this row POSITIONALLY (index 3 = level 4, padded with undefined
+    // holes); the fleet .find idiom discovers the level-matching row BY LEVEL —
+    // the fixture is now the canonical level-carrying row shape.
     const stats = {
       ...mockStats,
       level: 4,
       class: {
-        class_levels: [undefined, undefined, undefined, { rage_damage: 5 }],
+        class_levels: [{ level: 4, rage_damage: 5 }],
       },
     };
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'activeBuffs') return [
-        { damageBonusExpression: 'rage_damage' },
-        { damageBonusExpression: 'rage_damage' },
-      ];
-      return undefined;
-    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (key === 'activeBuffs') return [
+          { damageBonusExpression: 'rage_damage' },
+          { damageBonusExpression: 'rage_damage' },
+        ];
+        return undefined;
+      });
 
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
+      const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
 
-    expect(result.autoDamageFormula).toBe('1d8+4 plus 10');
+      expect(result.autoDamageFormula).toBe('1d8+4 plus 10');
+      // The authored row resolves — no missing-authorship refusal may fire.
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
-  it('defaults to 2 for rage_damage when class_levels entry is undefined', async () => {
+  it('refuses LOUDLY with no bonus when no class_levels row matches — never a fabricated +2', async () => {
+    // fixpass#1259 twin shape (#18 family) paired pin — INVERTED 2026-12-27:
+    // this was 'defaults to 2 for rage_damage when class_levels entry is
+    // undefined', pinning the retired `?? 2` fabrication. Absent authorship is
+    // a corrupt row, not a grant: loud console.error + NO bonus applied.
     const stats = {
       ...mockStats,
       class: {
-        class_levels: [undefined, undefined, undefined],
+        class_levels: [],
       },
       level: 4,
     };
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'activeBuffs') return [{ damageBonusExpression: 'rage_damage' }];
-      return undefined;
-    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (key === 'activeBuffs') return [{ damageBonusExpression: 'rage_damage' }];
+        return undefined;
+      });
 
-    const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
+      const result = await buildAttackContextSync(mockAttack, stats, 'camp', 'normal');
 
-    expect(result.autoDamageFormula).toBe('1d8+4 plus 2');
+      expect(result.autoDamageFormula).toBe('1d8+4');
+      expect(errSpy).toHaveBeenCalledWith(
+        '[contextBuilder-sync] Refusing rage damage bonus — class row authors no rage damage:',
+        'Fighter1', 4,
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('ignores non-rage_damage damageBonusExpression', async () => {

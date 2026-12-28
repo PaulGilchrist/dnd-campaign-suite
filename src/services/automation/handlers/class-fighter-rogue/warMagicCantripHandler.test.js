@@ -72,6 +72,19 @@ vi.mock('../../../rules/features/psychicVeilService.js', () => ({
     endPsychicVeil: vi.fn(),
 }))
 
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// latch-commit face can pin call args + the double-burn count WITHOUT replacing
+// the real latch — the passthrough keeps the ordered latch-before-resolution pin
+// (the 'latch' → 'apply' order via setRuntimeValue) intact. resetAllMocks-safe:
+// vi.fn(impl) restores the original implementation on mockReset.
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+    const actual = await importOriginal()
+    return {
+        ...actual,
+        markOncePerTurn: vi.fn(actual.markOncePerTurn),
+    }
+})
+
 const mockCampaignName = 'test-campaign'
 
 const fireBolt = {
@@ -159,6 +172,7 @@ async function mods() {
         createSaveListener: (await import('../../common/savePrompt.js')).createSaveListener,
         endInvisibilityOnHostileAction: (await import('../../../rules/features/invisibilityService.js')).endInvisibilityOnHostileAction,
         endPsychicVeil: (await import('../../../rules/features/psychicVeilService.js')).endPsychicVeil,
+        markOncePerTurn: (await import('../../common/oncePerTurn.js')).markOncePerTurn,
     }
 }
 
@@ -308,6 +322,9 @@ describe('warMagicCantripHandler', () => {
             expect(sawRefusal(m.addEntry)).toBe(true)
             // CLA-381 gate runs before the chooser loads its spell list
             expect(m.loadSpellData.mock.calls).toEqual([])
+            // Latch-refusal face (family doctrine): the stamped-round refusal
+            // returns before any burn — zero burns.
+            expect(m.markOncePerTurn).not.toHaveBeenCalled()
         })
     })
 
@@ -380,6 +397,10 @@ describe('warMagicCantripHandler', () => {
             expect(sawRefusal(m.addEntry)).toBe(true)
             expect(m.setRuntimeValue.mock.calls).toEqual([])
             expect(m.applyDamageToTarget.mock.calls).toEqual([])
+            // Latch-refusal face (family doctrine): every pre-commit refusal
+            // (including the same-round latch row) returns before the
+            // markOncePerTurn burn — zero burns on every row.
+            expect(m.markOncePerTurn).not.toHaveBeenCalled()
         })
 
         it('resolves a spell-attack cantrip end-to-end with full-shape logs and popup', async () => {
@@ -574,10 +595,15 @@ describe('warMagicCantripHandler', () => {
                 return { finalDamage: raw }
             })
 
-            await confirmWarMagicCantrip(makeAction({ name: 'Improved War Magic' }), makePlayerStats(), mockCampaignName, 'Fire Bolt')
+            const playerStats = makePlayerStats()
+            await confirmWarMagicCantrip(makeAction({ name: 'Improved War Magic' }), playerStats, mockCampaignName, 'Fire Bolt')
 
             // CLA-371 lesson: awaited latch stamp at the TRIGGER precedes resolution
             expect(order).toEqual(['latch', 'apply'])
+            // Latch-count pin (double-burn face — family doctrine, #478 shape): the
+            // commit burns the latch EXACTLY once with the action's name as feature.
+            expect(m.markOncePerTurn).toHaveBeenCalledWith('Improved War Magic', '_War_Magic_usedRound', playerStats, mockCampaignName)
+            expect(m.markOncePerTurn).toHaveBeenCalledTimes(1)
             expect(m.addEntry).toHaveBeenCalledWith(mockCampaignName, {
                 type: 'ability_use',
                 characterName: 'TestFighter',

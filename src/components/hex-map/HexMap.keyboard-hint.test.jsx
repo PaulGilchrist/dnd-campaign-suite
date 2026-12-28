@@ -1,16 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
-// ─── Lane: keyboard-camera hint chip copy (run-BO hint clarity, 2026-12-07) ─
+// @maintained-by-ai 2026-12-27 15:28:41
+// ─── Lane: keyboard-camera hint chip copy + pan-clause dim wiring ─
 // The chip's `Shift 2×` clause used to sit bare between the pan and reset
-// clauses and read as a ZOOM modifier — but on the hex board Shift only
-// doubles the keyboard-PAN step (useZoomPan keyPanStep); wheel and toolbar
-// zoom honestly ignore it. This test pins the clarified copy at the full-mount
-// seam (same self-contained mock harness as HexMap.mount-fit.test.jsx), in the
-// spirit of the Map3D/HexMap3D hint toBe pins. The chip's SECOND behavioral
-// lane lives here too: the pan clause's pinned-dim class, wired from live zoom
-// (pure predicate pinned in hexViewMath.test.js; this file owns the wiring).
-// Copy-only law applies to the chip copy: no pan/zoom behavior here — those
-// lanes are pinned in hooks/useZoomPan tests.
+// clauses and read as a ZOOM modifier — on the hex board Shift only doubles
+// the keyboard-PAN step, so the copy must say `Shift 2× pan` (full-string pin,
+// Map3D.test.jsx hint precedent). Second lane: the pan clause's pinned-dim
+// class wired from live zoom (pure predicate pinned in hexViewMath.test.js;
+// this file owns the WIRING only). Copy-only law: no pan/zoom behavior here —
+// those lanes are pinned in hooks/useZoomPan tests.
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -176,7 +173,7 @@ describe('HexMap keyboard-hint chip copy', () => {
         // carries the pinned class from live zoom.
         setupMocks({ zoom: 0.5 });
         const { container } = render(<HexMap campaignName="test" mapName="hint-map" />);
-        expect(container.querySelector('.hex-map-hint-pan').className).toContain('hex-map-hint-pan-pinned');
+        expect(container.querySelector('.hex-map-hint-pan').className).toBe('hex-map-hint-pan hex-map-hint-pan-pinned');
 
         // Zoomed in past fit (default fixture zoom 3): the pan axes free up
         // and the clause un-dims.

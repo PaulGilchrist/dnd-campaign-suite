@@ -53,7 +53,15 @@ function computePlayerAc(creature, stats, lookupName, characters) {
     // sourceCharacter → the roster) — 5e 16 / 2024 17, never a hardcoded 17.
     const barkskinBuff = Array.isArray(activeBuffs) ? activeBuffs.find(b => b && b.effect === 'barkskin') : null
     const circleFormsAC = creature.wildShapeSource ? (getRuntimeValue(creature.name, 'circleFormsAC') ?? null) : null
-    return circleFormsAC ?? (barkskinBuff ? resolveBarkskinAcFloor(barkskinBuff, characters) : (stats?.armorClass ?? 10) + shieldOfFaithBonus + wardingBondBonus)
+    const baseAc = (stats?.armorClass ?? 10) + shieldOfFaithBonus + wardingBondBonus
+    // Item #11 (adjudication 2026-12-27): barkskin is a FLOOR, not a replace —
+    // 5e "the target's AC can't be less than 16" / 2024 "an Armor Class of 17
+    // if its AC is lower than that." Mirrors the enforcement idiom
+    // (targetAcComputation.js:86 Math.max): the floor folds ON TOP of the full
+    // base AC (armorClass + shield/warding folds), never replacing the base
+    // with the raw floor — an AC-18 character displayed 16 while attacks
+    // adjudicated 18+.
+    return circleFormsAC ?? (barkskinBuff ? Math.max(baseAc, resolveBarkskinAcFloor(barkskinBuff, characters)) : baseAc)
 }
 
 /**

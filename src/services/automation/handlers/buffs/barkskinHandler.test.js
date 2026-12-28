@@ -218,7 +218,7 @@ describe('barkskinHandler.applyBarkskin', () => {
         // Owner duration law: the disk duration 'Up to 1 hour' is ≥1 hour ⇒
         // FINITE hours×600 = 600 rounds + the ladder class until:'rest'.
         expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Ally1', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Barkskin' })]), campaignName, rounds: 600, until: 'rest' });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining(`TestWizard cast Barkskin on Ally1. Target's AC becomes ${floor}.`) });
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining(`TestWizard cast Barkskin on Ally1. Target's AC can't be less than ${floor}.`) });
     });
 
     it.each([

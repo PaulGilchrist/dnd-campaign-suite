@@ -97,6 +97,19 @@ const createFighter = (level) => createMockPlayerStats({
   class: { name: 'Fighter' },
 });
 
+// Producer-true Disciplined Survivor fixture (adjudication 2026-12-27 #12): the
+// lane's only producer is a 2024 Monk — public/data/2024/classes.json lv14 row —
+// whose class carries the focus_points ladder, and engine-built chars have NO
+// stored focusPoints bucket (unseeded). The name stays the file's fixture
+// convention ('EvasiveFighter') so the existing assertions hold — the CLASS field
+// carries the producer truth.
+const createMonk = (level, focusPoints) => createMockPlayerStats({
+  name: 'EvasiveFighter',
+  level,
+  rules: '2024',
+  class: { name: 'Monk', class_levels: [{ level, focus_points: focusPoints }] },
+});
+
 // ---------------------------------------------------------------------------
 // Tests — handleReroll reroll lanes
 // ---------------------------------------------------------------------------
@@ -114,7 +127,7 @@ describe('handleReroll — reroll lane resource consumption (CLA-195)', () => {
     { level: 12, max: 1 },
     { level: 13, max: 2 },
     { level: 17, max: 3 },
-  ])('Indomitable: lv$level consumes exactly $max use(s) per long rest and refuses the next silently', ({ level, max }) => {
+  ])('Indomitable: lv$level consumes exactly $max use(s) per long rest and refuses the next with a loud refusal row (W13=A)', ({ level, max }) => {
     const stats = createFighter(level);
     const conditionEffects = { autoRerollCondition: '', autoRerollBonus: 18 };
 
@@ -123,10 +136,12 @@ describe('handleReroll — reroll lane resource consumption (CLA-195)', () => {
       handleReroll(stats, campaignName, conditionEffects, { roll: 14, total: 37 });
     }
 
-    // Accumulates 1..max, stops at the cap, and the over-cap attempt logs nothing.
+    // Accumulates 1..max, stops at the cap, and the over-cap attempt lands ONE
+    // W13=A refusal row instead of the pre-fix silent bare return (adjudication
+    // 2026-12-27 #13 — fleet row shape via logFeatureRefusal, zero writes).
     expect(mockStore.get('EvasiveFighter:indomitableUses')).toBe(max);
-    expect(addEntry).toHaveBeenCalledTimes(max);
-    addEntry.mock.calls.forEach(([, entry], i) => {
+    expect(addEntry).toHaveBeenCalledTimes(max + 1);
+    addEntry.mock.calls.slice(0, max).forEach(([, entry], i) => {
       expect(entry).toMatchObject({
         type: 'ability_use',
         characterName: 'EvasiveFighter',
@@ -136,6 +151,16 @@ describe('handleReroll — reroll lane resource consumption (CLA-195)', () => {
       expect(entry.description).toContain(`Uses used: ${i + 1}/${max}`);
       expect(entry.description).toContain('New d20 14, total 37');
     });
+    const refusal = addEntry.mock.calls[max][1];
+    expect(refusal).toMatchObject({
+      type: 'automation',
+      automationType: 'indomitable_refused',
+      reason: 'no_uses_remaining',
+      characterName: 'EvasiveFighter',
+      abilityName: 'Indomitable',
+    });
+    expect(refusal.description).toContain('no Indomitable uses remaining');
+    expect(refusal.description).toContain('Nothing spent.');
 
     // Lane isolation: the Indomitable lane never touches sibling resources.
     expect(mockStore.get('EvasiveFighter:focusPoints')).toBeUndefined();
@@ -162,8 +187,8 @@ describe('handleReroll — reroll lane resource consumption (CLA-195)', () => {
     expect(mockStore.get('EvasiveFighter:indomitableUses')).toBeUndefined();
   });
 
-  it('disciplined_survivor spends exactly one focus point per reroll and refuses at zero focus', () => {
-    const stats = createFighter(18);
+  it('disciplined_survivor spends exactly one focus point per reroll and refuses loudly at zero focus (W13=A)', () => {
+    const stats = createMonk(18, 18);
     mockStore.set('EvasiveFighter:focusPoints', 1);
 
     handleReroll(stats, campaignName, { autoRerollCondition: 'disciplined_survivor' }, { roll: 5, total: 9 });
@@ -179,11 +204,25 @@ describe('handleReroll — reroll lane resource consumption (CLA-195)', () => {
     expect(entry.description).toContain('1 Focus Point');
     expect(entry.description).toContain('New d20 5, total 9');
 
-    // Zero-focus guard: no second spend, no second log.
+    // Zero-focus guard (adjudication 2026-12-27 #13 — W13=A loud refusal): no
+    // second spend, and the refusal lands ONE fleet row instead of the pre-fix
+    // silent bare return. A stored zero stays zero even though the ladder max is
+    // 18 (CLA-352 — the ladder only seeds an UNSEEDED bucket, never refills a
+    // zeroed pool).
     handleReroll(stats, campaignName, { autoRerollCondition: 'disciplined_survivor' });
 
     expect(mockStore.get('EvasiveFighter:focusPoints')).toBe(0);
-    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledTimes(2);
+    const refusal = addEntry.mock.calls[1][1];
+    expect(refusal).toMatchObject({
+      type: 'automation',
+      automationType: 'disciplined_survivor_refused',
+      reason: 'no_focus_points',
+      characterName: 'EvasiveFighter',
+      abilityName: 'Disciplined Survivor',
+    });
+    expect(refusal.description).toContain('no Focus Points remaining');
+    expect(refusal.description).toContain('Nothing spent.');
     // Lane isolation: this lane never consumes Indomitable.
     expect(mockStore.get('EvasiveFighter:indomitableUses')).toBeUndefined();
   });
@@ -224,7 +263,10 @@ describe('handleReroll — reroll lane resource consumption (CLA-195)', () => {
     ['a literal NaN', NaN],
     ['an infinite number', Infinity],
   ])('Disciplined Survivor: refuses loudly with zero writes when focusPoints is %s', (_label, corrupt) => {
-    const stats = createFighter(18);
+    // Producer-true fixture (ladder present) so the pinned face is EXACTLY the
+    // corrupt stored bucket — the missing-class_levels-row face gets its own pin
+    // below (its loud error would otherwise stack onto this pin's count).
+    const stats = createMonk(18, 18);
     mockStore.set('EvasiveFighter:focusPoints', corrupt);
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -237,6 +279,71 @@ describe('handleReroll — reroll lane resource consumption (CLA-195)', () => {
       );
       expect(mockStore.get('EvasiveFighter:focusPoints')).toBe(corrupt);
       expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // Adjudication 2026-12-27 #12 — the KNOWN GAP recorded above, closed with the
+  // source fix: the family-canon maxFocus resolution (autoRerollHandler.js
+  // consumeFocusPoints twin — the fleet .find idiom + `?? maxFocus` from the
+  // class ladder). An engine-built char (2024 Monk ladder, NO stored
+  // focusPoints bucket) resolves the spend from the ladder-derived max instead
+  // of the retired top-level `playerStats.focusPoints` read — engine-built chars
+  // never carry that field, so the pre-fix face resolved NaN, slipped the
+  // two-operand guard (storedFocus == null), passed `NaN <= 0`, and wrote NaN
+  // plus a false "1 Focus Point" log row (lane bricked until GM repair).
+  it('unseeded focus bucket resolves to the class-ladder max (engine-built 2024 Monk)', () => {
+    const stats = createMonk(14, 14);
+    expect(mockStore.get('EvasiveFighter:focusPoints')).toBeUndefined(); // unseeded
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      handleReroll(stats, campaignName, { autoRerollCondition: 'disciplined_survivor', autoRerollBonus: 0 }, { roll: 6, total: 10 });
+
+      // The spend lands from the ladder: 14 → 13, ONE honest log row, no defect
+      // error on the healthy face.
+      expect(mockStore.get('EvasiveFighter:focusPoints')).toBe(13);
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      const entry = addEntry.mock.calls[0][1];
+      expect(entry).toMatchObject({
+        type: 'ability_use',
+        characterName: 'EvasiveFighter',
+        abilityName: 'Disciplined Survivor',
+      });
+      expect(entry.description).toContain('1 Focus Point');
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // The canon's validate-first face: a missing level-matching class_levels row
+  // is a corrupt character, not a grant — loud console.error + max 0 → the
+  // zero-pool gate refuses (W13=A row, ZERO writes; the auto-lane canon shape,
+  // autoRerollHandler.js:239-245).
+  it('missing class_levels row refuses loudly with zero writes (unseeded bucket)', () => {
+    const stats = createFighter(18); // no class_levels — the corrupt-character face
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      handleReroll(stats, campaignName, { autoRerollCondition: 'disciplined_survivor', autoRerollBonus: 0 }, { roll: 6, total: 10 });
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[CharSheet] Disciplined Survivor — no class_levels row matches the character level:',
+        'EvasiveFighter', 18,
+      );
+      // maxFocus 0 → zero-pool gate → W13=A refusal row, ZERO writes (no bucket
+      // seed, no spend).
+      expect(mockStore.get('EvasiveFighter:focusPoints')).toBeUndefined();
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      const refusal = addEntry.mock.calls[0][1];
+      expect(refusal).toMatchObject({
+        type: 'automation',
+        automationType: 'disciplined_survivor_refused',
+        reason: 'no_focus_points',
+        characterName: 'EvasiveFighter',
+        abilityName: 'Disciplined Survivor',
+      });
     } finally {
       consoleErrorSpy.mockRestore();
     }

@@ -3,7 +3,7 @@ name: e2e-fix-bugs
 description: work through bug reports in .opencode/plans, delegating one fix per subagent, committing each fix.
 ---
 
-You are the primary agent coordinating fixes for bugs found during exploratory QA of dnd-campaign-suite. You do not fix bugs yourself — you dispatch each one to a subagent, up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`), and handle the bookkeeping (git, retries, playbook) as returns arrive.
+You are the primary agent coordinating fixes for bugs found during exploratory QA of dnd-campaign-suite. You do not fix bugs yourself — you dispatch each one to a subagent, up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`; MEMORY-DOWNGRADE LADDER (owner 2026-12-27): a memory-guard abort at 2 LOCAL drops to 1 LOCAL + 1 REMOTE; a further abort at 1 LOCAL drops to 0 LOCAL + 1 REMOTE (REMOTE-only floor)), and handle the bookkeeping (git, retries, playbook) as returns arrive.
 
 This command pairs with `e2e-explore`: explore produces the bug files in `.opencode/plans/bug-<slug>.md`; this command consumes them. A bug file only disappears when it is fixed or disproved.
 

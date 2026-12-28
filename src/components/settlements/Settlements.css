@@ -229,6 +229,21 @@
   white-space: nowrap;
 }
 
+/* Row-level deep-link failure alert (adjudication 2026-12-27 item 5, fleet
+   honest-feedback law): renders INSIDE the clicked row — the editor banner
+   (.settlements-form-error) only mounts with the editor open, so a chip
+   clicked from the closed list needs its own visible feedback at the click
+   site. Mirrors the .settlements-form-error error tokens. */
+.settlements-row-error {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-error-border);
+  border-radius: 4px;
+  background-color: var(--background-color-error);
+  color: var(--color-error-light);
+  font-size: 13px;
+}
+
 /* The >1-hit picker (the ct-modal family chrome): a compact list of the
    settlement's maps — click activates + opens, backdrop/Escape cancels. */
 .settlements-map-picker-overlay {

@@ -628,8 +628,16 @@ function CharSheetContent({
         conditionEffects.luckyDisadvantage = true;
     }
 
+    // #12/#13 parity (the B6-5 drop-return family — handleDarkOnesLuckWrapped
+    // twin below): the `return` forwards the engine's refusal payload (#13's
+    // W13=A loud-refusal work — zero Indomitable uses / Focus Points returns
+    // the infoPopup) so the consuming wrapper (DiceRollResult.handlers.js
+    // handleReroll) can tell a refusal from a spend. The engine is synchronous
+    // (unlike the async handleDarkOnesLuck the twin wraps), so the wrapper
+    // stays synchronous — the consumer awaits either face. The spend path
+    // returns nothing.
     const handleRerollWrapped = React.useCallback((rerollInfo) => {
-        handleReroll(playerStats, campaignName, conditionEffects, rerollInfo);
+        return handleReroll(playerStats, campaignName, conditionEffects, rerollInfo);
     }, [playerStats, campaignName, conditionEffects]);
 
     const handleStrokeOfLuckWrapped = React.useCallback((featureKey) => {

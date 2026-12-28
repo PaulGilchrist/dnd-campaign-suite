@@ -319,16 +319,23 @@ describe('combatStanceHandler - resource exhaustion', () => {
                 'TestBarbarian:activeBuffs:TestCampaign': [],
                 'TestBarbarian:customResource:TestCampaign': 'abc',
             },
+            // fixpass#1259 twin shape (#18 family) paired pin: the rage-point
+            // pool's max now resolves through the fleet .find idiom + a loud
+            // missing-authorship gate (resolveMaxRage). The fixture row must
+            // AUTHOR rage_count like every 5e Barbarian disk row does — a row
+            // without it is a corrupt row and logs the loud max-refusal on top
+            // of the NaN gate this pin owns.
+            stats: { class: { class_levels: [{ level: 5, class_specific: { rage_count: 2 } }] } },
             automation: { effect: 'stance', options: [], resourceKey: 'customResource' },
             refusal: 'No Rage uses remaining.',
             errorPrefix: '[combatStanceHandler] Refusing resource spend — stored bucket is not a finite number:',
             errorArgs: ['TestBarbarian', 'customResource', 'abc'],
         },
-    ])('blocks activation loudly with zero writes when the stored $gate is corrupt — no refusal row', async ({ mocks, automation, refusal, errorPrefix, errorArgs }) => {
+    ])('blocks activation loudly with zero writes when the stored $gate is corrupt — no refusal row', async ({ mocks, automation, refusal, errorPrefix, errorArgs, stats }) => {
         setupRuntimeMocks(mocks);
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-            const result = await handle(makeAction(automation), makePlayerStats(), campaignName);
+            const result = await handle(makeAction(automation), makePlayerStats(stats), campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe(refusal);

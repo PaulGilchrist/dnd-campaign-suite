@@ -118,6 +118,7 @@ import * as targetResolver from '../../common/targetResolver.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
+import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as damageRollback from '../../common/damageRollback.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
@@ -228,6 +229,18 @@ describe('reactionDebuffHandler — default path: attack-roll content + gate ref
     damageUtils.getCombatContext.mockResolvedValue({ round: 1, creatures: [] });
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: attackerName } });
     targetResolver.resolveMapPositions.mockResolvedValue(null); // range-skip default
+    // The bardic range face parses through rangeToFeet (resolveBardicRangeFeet,
+    // validate-first before bardicRangeRefusal) — install a FAITHFUL scalar-band
+    // parse (the real rangeToFeet is pure; its own lane owns it — '60_ft' → 60,
+    // garbage/non-string → null = the resolver's corrupt face). A bare vi.fn()
+    // here would hand the resolver undefined and silently refuse every healthy
+    // leg.
+    rangeValidation.rangeToFeet.mockImplementation((range) => {
+      if (typeof range === 'number') return range;
+      if (!range || typeof range !== 'string') return null;
+      const match = range.toLowerCase().trim().replace(/_/g, ' ').match(/^(-?\d+(?:\.\d+)?)\s*(feet|foot|ft\.?)?$/);
+      return match ? parseFloat(match[1]) : null;
+    });
     damageRollback.findLastAttack.mockResolvedValue(EMPTY_RESULT);
     // ARG-DERIVED sync clamp (source seam is unawaited). Every kept leg here is
     // zero-heal; the clamp keeps that honest if a fixture ever drifts.

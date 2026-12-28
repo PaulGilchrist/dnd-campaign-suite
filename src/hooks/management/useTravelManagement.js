@@ -561,6 +561,20 @@ function gateStepMove({
   return { ring, tileTerrain, cost, day, newAccrued };
 }
 
+// Exhaustion-lane roster-name seam (module helper — validate-first, the
+// no-fallback law, family #2's proven shape): BOTH exhaustion seams key every
+// runtime read/write by char.name, so an entry without a usable non-empty
+// string name is refused loudly and skipped — the old `char.name || char`
+// fallback leaked the raw object as a store key. One corrupt entry never
+// bricks the lane: the seam skips it and the named entries proceed.
+function usableRosterName(char, lane) {
+  if (!char || typeof char.name !== 'string' || char.name.trim() === '') {
+    console.error(`[useTravelManagement] ${lane} skipping a roster entry without a usable name — the exhaustion lane keys every runtime read/write by a non-empty char.name:`, char);
+    return null;
+  }
+  return char.name;
+}
+
 export default function useTravelManagement({
   hexCols, hexRows, terrain, partyPosition, onPartyMove, weather,
   monsters, playerLevels, roads = [], rivers = [], characters = [], campaignName = '',
@@ -1258,7 +1272,10 @@ export default function useTravelManagement({
 
   const partyHasMaxExhaustion = useCallback(() => {
     return characters.some(char => {
-      const name = char.name || char;
+      // Validate-first (no-fallback law): a nameless entry has no store key to
+      // read — it is loudly skipped, never keyed by its raw object.
+      const name = usableRosterName(char, 'partyHasMaxExhaustion');
+      if (name === null) return false;
       const level = getRuntimeValue(name, 'exhaustionLevel');
       return (typeof level === 'number' ? level : 0) >= EXHAUSTION_LEVELS;
     });
@@ -1266,7 +1283,10 @@ export default function useTravelManagement({
 
   const addExhaustionToAll = useCallback(() => {
     characters.forEach(char => {
-      const name = char.name || char;
+      // Validate-first (no-fallback law): a nameless entry is loudly skipped
+      // with ZERO writes — its raw object is never a store key.
+      const name = usableRosterName(char, 'addExhaustionToAll');
+      if (name === null) return;
       const hasSR = hasSelfRestoration(char.computedStats || char);
       if (hasSR) return;
       const current = getRuntimeValue(name, 'exhaustionLevel');

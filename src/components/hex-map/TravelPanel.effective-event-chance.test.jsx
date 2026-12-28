@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:00:40
 // Display side of bug-event-chance-label-ignores-mods: the active Events row
 // must render the SHARED effectiveEventChance total (roll reads the same
 // formula) with every non-zero modifier attributed, the chip tooltips keep the
@@ -10,7 +10,7 @@
 // committed-route archetype attribution in TravelPanel.route-picker.test.jsx.
 // Equality: the matrix test re-derives every displayed number from the REAL
 // service — display and roll reading different math fails there.
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
 import { effectiveEventChance } from '../../services/campaign/randomEventService.js';
@@ -107,9 +107,14 @@ describe('TravelPanel effective event chance', () => {
     expect(descText()).toBe('1-in-6 climbing (d6)');
   });
 
-  it('chip tooltips carry the per-frequency DIE copy while the active row shows the effective total', () => {
-    // R13 (owner 2026-12-27): the chips are GM-only — the tooltip lane rides the GM face.
-    render(<TravelPanel {...makeProps({ weather: RAIN, isLocalhost: true })} />);
+  it('GM chip face: every chip tooltip carries the per-frequency DIE copy and only the active frequency is marked', () => {
+    // R13 (owner 2026-12-27): the chips are GM-only — the tooltip lane AND the
+    // active-chip class ride the GM face. TravelPanel.test.jsx delegates the
+    // tooltip bytes here (it pins only the dispatch payload) and the active
+    // LABEL span there (its READOUT matrix covers all four frequencies);
+    // what stays here is the chip face itself. The tooltip die copy is stable
+    // per frequency (the terrain leg is not), so weather does not touch it.
+    render(<TravelPanel {...makeProps({ weather: RAIN, eventFrequency: 'frequent', isLocalhost: true })} />);
     const chips = [...document.querySelectorAll('.travel-frequency-btn')];
     expect(chips.map((b) => b.getAttribute('title'))).toEqual([
       'None: no rolls',
@@ -117,6 +122,10 @@ describe('TravelPanel effective event chance', () => {
       'Normal: 1-in-6 climbing (d6)',
       'Frequent: 1-in-4 climbing (d4)',
     ]);
+    // ONLY the active frequency's chip carries the class — a blanket-active
+    // chip row would still show the right label but lie about the setting.
+    expect(chips.find((b) => b.textContent === 'Frequent')).toHaveClass('active');
+    expect(chips.find((b) => b.textContent === 'Normal')).not.toHaveClass('active');
   });
 
   it('displayed percent equals the roll threshold for every modded surface combination', () => {
@@ -141,14 +150,5 @@ describe('TravelPanel effective event chance', () => {
         }
       }
     }
-  });
-
-  it('keeps the active frequency label span intact', () => {
-    // R13 (owner 2026-12-27): the active-CHIP face is GM-only — the pin rides
-    // the GM face. The label span itself stays every-origin (pinned on the
-    // visitor face by TravelPanel.test.jsx's R13 gate describe).
-    render(<TravelPanel {...makeProps({ weather: RAIN, eventFrequency: 'frequent', isLocalhost: true })} />);
-    expect(document.querySelector('.travel-frequency-active')).toHaveTextContent('Frequent');
-    expect(screen.getByRole('button', { name: 'Frequent' })).toHaveClass('active');
   });
 });

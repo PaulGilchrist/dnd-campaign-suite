@@ -17,6 +17,7 @@ import * as storageService from '../../services/ui/storage.js'
 import { addEntry } from '../../services/ui/logService.js'
 import { isProficientSkillOrToolCheck } from '../../services/rules/psiBolsteredKnack.js'
 import { computeSecondWindMax } from '../../services/rules/trackedResources.js'
+import { getClassFeatures } from '../../services/character/classFeatures.js'
 import { markBoonOfCombatProwessUsed } from '../../services/rules/features/boonOfCombatProwess.js'
 import { clearInitiativeArrival } from '../../services/combat/creaturePresence.js'
 import { computeFinalRoll } from './DiceRollResult.computed.js'
@@ -36,34 +37,18 @@ export function handleReroll(playerStats, campaignName, conditionEffects, reroll
             timestamp: Date.now(),
         }).catch((e) => { console.error('[CharSheet] Error logging Fanatical Focus reroll:', e); });
     } else if (conditionEffects.autoRerollCondition === 'disciplined_survivor') {
-        const storedFocus = getRuntimeValue(playerStats.name, 'focusPoints', campaignName);
-        const currentFocus = Number(storedFocus ?? playerStats.focusPoints);
-        // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
-        // corrupt focusPoints bucket coerces to NaN through the ?? selector (which only
-        // catches null/undefined — the class-data default leg is finite, but 'abc'/{}
-        // sail past it), and `NaN <= 0` is FALSE — the gate below would PASS and spend
-        // NaN−1 into the bucket (the PP130 root-cause shape). Two-operand: the absent
-        // face legitimately falls back to class data. Refuse loudly naming the defect,
-        // the leg's own no-reroll shape (identical to the exhausted `return`), ZERO
-        // writes, no W13=A refusal row. Finite faces (numeric strings included)
-        // untouched — this checks finiteness, not typeof.
-        if (storedFocus != null && !Number.isFinite(currentFocus)) {
-            console.error('[CharSheet] Refusing reroll spend — stored focusPoints bucket is not a finite number:', playerStats.name, storedFocus);
-            return;
-        }
-        if (currentFocus <= 0) {
-            return;
-        }
-        setRuntimeValue(playerStats.name, 'focusPoints', currentFocus - 1, campaignName);
-        addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: playerStats.name,
-            abilityName: 'Disciplined Survivor',
-            description: `${playerStats.name} used Disciplined Survivor (1 Focus Point) to reroll a failed saving throw.${rollDetail}`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[CharSheet] Error logging Disciplined Survivor reroll:', e); });
+        // #360/#361 complexity ratchet extraction (the applyIndomitableReroll
+        // twin): the leg moved out VERBATIM once the family-canon resolver + the
+        // W13=A loud refusal pushed handleReroll past the complexity:15 ceiling;
+        // the baseline is NEVER raised. The return forwards the refusal payload
+        // (the #814/#B6-5 contract — the spend path returns nothing).
+        return applyDisciplinedSurvivorReroll(playerStats, campaignName, rollDetail);
     } else {
-        applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDetail);
+        // The #814/#B6-5 executor contract: the refusal payload flows OUT (the
+        // spend path returns nothing) so a consuming wrapper can tell a refusal
+        // from a spend — the handleDarkOnesLuck twin's shape (adjudication
+        // 2026-12-27 #13).
+        return applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDetail);
     }
 }
 
@@ -71,7 +56,9 @@ export function handleReroll(playerStats, campaignName, conditionEffects, reroll
 // family complexity ratchet, #360/#361 precedent — the two corrupt-bucket guards
 // pushed handleReroll past the complexity:15 ceiling; the baseline is NEVER raised).
 // The leg's bytes — guard comment, guard, max ladder, exhaustion gate, write and
-// log row — moved verbatim; handleReroll's else branch is a plain call.
+// log row — moved verbatim; handleReroll's else branch forwards the return (the
+// #814/#B6-5 refusal-payload contract — adjudication 2026-12-27 #13: the
+// exhaustion gate now returns the infoPopup payload, not a bare undefined).
 function applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDetail) {
     const storedUses = getRuntimeValue(playerStats.name, 'indomitableUses', campaignName);
     const current = Number(storedUses ?? 0);
@@ -81,15 +68,25 @@ function applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDeta
     // exhaustion gate below would PASS and spend NaN+1 into the bucket (the #361
     // illusorySelf shape). Single-operand: the ?? 0 default leg is provably finite,
     // so non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the
-    // defect, the leg's own no-reroll shape (identical to the exhausted `return`),
-    // ZERO writes, no W13=A refusal row. Finite faces untouched.
+    // defect, ZERO writes, no W13=A refusal row (a data hole, not a player-facing
+    // rules refusal — refusalLog.js law; the exhausted-use face below IS a
+    // player-facing refusal and carries its W13=A row). Finite faces untouched.
     if (!Number.isFinite(current)) {
         console.error('[CharSheet] Refusing reroll spend — stored indomitableUses bucket is not a finite number:', playerStats.name, storedUses);
         return;
     }
     const max = (playerStats.level || 0) >= 17 ? 3 : (playerStats.level || 0) >= 13 ? 2 : 1;
     if (current >= max) {
-        return;
+        // W13=A loud refusal (owner ruling 2026-11-30 fleet law; adjudication
+        // 2026-12-27 #13): the over-cap click used to `return` SILENTLY — no trace
+        // anywhere. Mirror the handleDarkOnesLuck zero-uses leg: one
+        // '<feature>_refused' row (fleet token no_uses_remaining — the
+        // tacticalMindHandler.js:44 twin) + the infoPopup return contract. Recharge
+        // copy is book-verified both rulesets: "you can't use this feature again
+        // until you finish a long rest" (5e classes.json Indomitable lv9; 2024
+        // classes.json lv9/13/17). ZERO writes.
+        logFeatureRefusal(campaignName, { featureName: 'Indomitable', characterName: playerStats.name, reason: 'no_uses_remaining', why: 'no Indomitable uses remaining (recharges on a Long Rest).' });
+        return infoPopup('Indomitable', 'Indomitable has no uses remaining. Recharges on a Long Rest.');
     }
     setRuntimeValue(playerStats.name, 'indomitableUses', current + 1, campaignName);
     addEntry(campaignName, {
@@ -99,6 +96,69 @@ function applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDeta
         description: `${playerStats.name} used Indomitable to reroll a failed saving throw${rerollBonus ? ` (+${rerollBonus})` : ''}. Uses used: ${current + 1}/${max}.${rollDetail}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[CharSheet] Error logging Indomitable reroll:', e); });
+}
+
+// #360/#361 complexity ratchet extraction (the applyIndomitableReroll twin —
+// adjudication 2026-12-27 #12/#13): the Disciplined Survivor leg moved out of
+// handleReroll VERBATIM once the family-canon resolver + the W13=A loud refusal
+// pushed the parent past the complexity:15 ceiling; the baseline is NEVER raised.
+// Returns the infoPopup refusal payload on the refuse faces (the #814/#B6-5
+// contract); the spend path returns nothing.
+function applyDisciplinedSurvivorReroll(playerStats, campaignName, rollDetail) {
+    const storedFocus = getRuntimeValue(playerStats.name, 'focusPoints', campaignName);
+    // Family-canon maxFocus resolution (autoRerollHandler.js consumeFocusPoints
+    // — fixpass#1259 twin shape; adjudication 2026-12-27 #12): the retired
+    // `playerStats.focusPoints` TOP-LEVEL read was a field engine-built chars
+    // never carry (focus lives on the class-level focus_points ladder — the
+    // 2024 Monk, this lane's only producer), so an UNSEEDED bucket resolved to
+    // NaN: the two-operand guard below skipped (storedFocus == null), `NaN <= 0`
+    // was FALSE, and the spend wrote NaN−1 plus a false "1 Focus Point" log row —
+    // the lane bricked until GM repair. The fleet .find idiom reads the row BY
+    // LEVEL; a missing row is a corrupt character, not a grant — loud
+    // console.error + max 0 → the zero-pool gate below refuses. ?? honors an
+    // authored focus_points: 0 over the getClassFeatures face (the
+    // channel_divinity twin's #1259 shape); the getClassFeatures rung still
+    // covers a row that exists but omits focus_points.
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    if (!classLevel) {
+        console.error('[CharSheet] Disciplined Survivor — no class_levels row matches the character level:', playerStats.name, playerStats.level);
+    }
+    const maxFocus = classLevel?.focus_points ?? getClassFeatures(playerStats)?.maxFocusPoints ?? 0;
+    const currentFocus = Number(storedFocus ?? maxFocus);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+    // corrupt focusPoints bucket coerces to NaN through the ?? selector (which only
+    // catches null/undefined — the ladder default leg is class-derived), and
+    // `NaN <= 0` is FALSE — the gate below would PASS and spend NaN−1 into the
+    // bucket (the PP130 root-cause shape). Two-operand: the absent face
+    // legitimately falls back to the class ladder. Refuse loudly naming the
+    // defect, ZERO writes, no W13=A refusal row (a data hole, not a player-facing
+    // rules refusal — refusalLog.js law). Finite faces (numeric strings included)
+    // untouched — this checks finiteness, not typeof.
+    if (storedFocus != null && !Number.isFinite(currentFocus)) {
+        console.error('[CharSheet] Refusing reroll spend — stored focusPoints bucket is not a finite number:', playerStats.name, storedFocus);
+        return;
+    }
+    if (currentFocus <= 0) {
+        // W13=A loud refusal (owner ruling 2026-11-30 fleet law; adjudication
+        // 2026-12-27 #13): this leg used to `return` SILENTLY — the reroll click
+        // at zero focus left no trace anywhere, unlike the auto lane's identical
+        // gate. Mirror the handleDarkOnesLuck zero-uses leg below + the auto-lane
+        // no_focus_points canon (autoRerollHandler.js:260-264 — same fleet reason
+        // token): one '<feature>_refused' row + the infoPopup return contract.
+        // ZERO writes. (The reroll trigger button carries NO remaining-pool offer
+        // gate — DiceRollResult.jsx TRIGGER_BUTTON_SPECS — so this refusal is the
+        // lane's only visible feedback.)
+        logFeatureRefusal(campaignName, { featureName: 'Disciplined Survivor', characterName: playerStats.name, reason: 'no_focus_points', why: 'no Focus Points remaining.' });
+        return infoPopup('Disciplined Survivor', 'Disciplined Survivor has no Focus Points remaining.');
+    }
+    setRuntimeValue(playerStats.name, 'focusPoints', currentFocus - 1, campaignName);
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerStats.name,
+        abilityName: 'Disciplined Survivor',
+        description: `${playerStats.name} used Disciplined Survivor (1 Focus Point) to reroll a failed saving throw.${rollDetail}`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[CharSheet] Error logging Disciplined Survivor reroll:', e); });
 }
 
 // QA 2026-11-06: one shape for "miss→hit converted" log copy — both

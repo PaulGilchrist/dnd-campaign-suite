@@ -163,7 +163,7 @@ const fetchSpy = vi.fn();
 /*  M10 saveType chain fullSpell→spell→'DEX' (:80/:138)  → T1,T7       */
 /*  M11 dcSuccess ?? chain — undefined falls the rung (:84; explicit-  */
 /*      null precedence owned by savePath-aoe-meta:381)  → T7          */
-/*  M12 unguarded spell.dc deref console-untouched (:80)  → T8          */
+/*  M12 dc-less cast → #1494 loud-guard decline (:115 deref surface) → T8 */
 /*  M13 rangeToFeet chain fullSpell.range||spell.range (:184) → T1,T6  */
 /*  M14 attacker name→targetName lookup (:181)            → T3-r4      */
 /*  M15 overlayTargetId prefix gate (:42-43)              → T3-r2/3    */
@@ -429,20 +429,26 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
   });
 
   /* ---------------------------------------------------------------- */
-  /*  T8 — golden unguarded deref (#1360 family; savePath.js:80/:84    */
-  /*  spell.dc twin). The single-target lane got the #1494 guard        */
-  /*  (:268); this arm still crashes raw — honest pin, reported.        */
+  /*  T8 — #1494 guard-first decline on the AoE arm (adjudication       */
+  /*  2026-12-27 #22 — the handleSingleTargetSave twin guard shape, at  */
+  /*  the AoE dispatch seam): a dc-less cast declines loudly (null),    */
+  /*  never a raw TypeError. The fixture carries the spell's level so   */
+  /*  the #1080 slot-level entry guard passes — THIS pin owns the dc    */
+  /*  face (M12), which the slot-level guard does not cover.            */
   /* ---------------------------------------------------------------- */
 
-  it('rejects with a raw TypeError when spell.dc is absent — console untouched, no fallback rescue', async () => {
-    // #1080 Class A: the fixture carries the spell's level so the new
-    // handleSavePath slot-level entry guard passes — THIS pin owns the dc-deref
-    // crash face (M12), which the slot-level guard does not cover.
-    await expect(handleSavePath(makeSavePathArgs({
+  it('#1494 guard-first decline: a spell.dc-absent cast refuses loudly (null) — no TypeError, no popup, no combat-context/overlay work', async () => {
+    const result = await handleSavePath(makeSavePathArgs({
       fullSpell: { ...DISK_FIREBALL_5E, dc: null },
-      spell: { level: 3 },
-    }))).rejects.toBeInstanceOf(TypeError);
-    expect(consoleSpy).not.toHaveBeenCalled(); // crash is loud at the caller, silent in the span
+      spell: { name: 'Fireball', level: 3 },
+    }));
+    expect(result).toBeNull(); // house decline shape: falsy → hub falls through to post-cast triggers
+    expect(consoleSpy).toHaveBeenCalledTimes(1); // guard must be loud BEFORE refusing
+    expect(consoleSpy.mock.calls[0][0]).toMatch(/no save dc on spell or fullSpell/);
+    expect(consoleSpy.mock.calls[0][1]).toBe('Fireball');
+    // Guard precedes every AoE side effect — no combat context, no overlay fetch.
+    expect(getCombatContext).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   // #1080 Class A (B5-13 no-fallback law — slot-level family): the retired
@@ -451,7 +457,8 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
   // handleSavePath entry guard now refuses a level-less spell row LOUDLY
   // (null — the #1494 seam shape) before any trigger/popup build. The old
   // `spell: {}` face crashed raw at the dc deref instead; the T8 pin above
-  // keeps that crash face honest for a level-carrying row.
+  // now covers the level-carrying dc-less row with the same loud #1494
+  // decline (no raw-crash face remains).
   it('#1080 slot-level guard: a level-less spell row refuses loudly (null) with zero trigger/popup writes', async () => {
     const result = await handleSavePath(makeSavePathArgs({
       fullSpell: { ...DISK_FIREBALL_5E, dc: null },

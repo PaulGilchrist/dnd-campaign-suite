@@ -186,15 +186,22 @@ describe('Settlements delete-failure console census (one line per failure, lane-
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
 
     // Honest failure face: the confirm dialog closes, the editor never opened,
-    // and the row survives for a retry. The delete catch now raises the
-    // banner (owner ruling 2026-12-14 — silent-delete-banner family), but the
-    // panel's banner surface is EDITOR-SCOPED, so on this row-chip arm with
-    // the editor closed the visible face remains row survival — the copy
-    // renders on the editor-footer leg below (surface law pinned here).
+    // and the row survives for a retry. The delete catch raises the failure at
+    // the click site (adjudication 2026-12-27 item-5 sibling — delete leg):
+    // the panel's banner surface is EDITOR-SCOPED, so the row-chip arm (editor
+    // closed, confirm tier closed on confirm) renders the copy as a row-level
+    // alert on the row it belongs to; the editor-scoped banner copy is pinned
+    // on the footer leg below (surface law pinned here).
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByRole('heading', { name: 'Edit Settlement' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete "Ironhaven"' })).toBeInTheDocument();
-    expect(screen.queryByText(DELETE_FAILED_COPY)).not.toBeInTheDocument();
+    const rowAlert = screen.getByText(DELETE_FAILED_COPY);
+    expect(rowAlert.closest('.settlements-row-error')).not.toBeNull();
+    expect(rowAlert).toHaveAttribute('role', 'alert');
+    // The plain-English swap law holds on this leg too: the raw transport
+    // string never surfaces (the funnel's plainDeleteError swap rides outside
+    // the logError gate, so the component only ever sees the family copy).
+    expect(document.body.textContent).not.toContain('Failed to fetch');
 
     // Exactly ONE red line, lane-honest settlement wording — the service site
     // ('Error deleting settlement:') is the canon survivor (save lane, improve

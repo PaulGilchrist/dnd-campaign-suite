@@ -185,11 +185,3 @@ export async function confirmFiendishLegacy(playerStats, chosenLegacy, chosenAbi
         },
     };
 }
-
-export function getFiendishLegacySelection(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LEGACY_KEY, campaignName);
-}
-
-export function getFiendishLegacyAbility(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LEGACY_ABILITY_KEY, campaignName);
-}

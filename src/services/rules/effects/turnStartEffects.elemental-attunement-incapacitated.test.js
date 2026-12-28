@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 17:52:37
 // EA fu5 lane (fixpass#1128): the TURN-START incapacitated face of Elemental
 // Attunement. 2024 classes.json EA row, verbatim: "The energy lasts for
 // 10 minutes or until you have the Incapacitated condition." (PHB 2024,
@@ -9,7 +9,8 @@
 // Draconic Flight CLA-096 / Starry Form SF2 precedent family):
 //   1. incapacitated holder → primary flag nulled + the six dependent keys
 //      clear-if-set + the three EA-derived buffs stripped by NAME + the
-//      armed attunement clock CANCELLED (foreign entries survive
+//      armed attunement clock CANCELLED (own-creature EA clocks only — a
+//      foreign-monk EA clock AND a same-holder non-EA clock survive
 //      byte-identical) + one exact end log — then idempotent silence on the
 //      next turn start.
 //   2. zero writes / zero logs when the holder is not incapacitated, and
@@ -157,6 +158,21 @@ describe('EA fu5 endElementalAttunementIfIncapacitated turn-start lane', () => {
 
   it('ends the attunement at turn start: flag + dependent keys + EA buffs stripped, own clock cancelled, foreign entries survive, exact end log', async () => {
     const foreignClock = eaClock('OtherMonk');
+    // Real foreign shape on the SAME holder: the Clairvoyant Combatant clock
+    // (ClairvoyantCombatantModal.jsx addExpiration) clears a different key on
+    // the same queue — the matcher's key leg must not cancel it.
+    const clairvoyantClock = {
+      target: holder,
+      effects: [
+        { type: 'remove_target_effect', effectKey: 'clairvoyant_combatant', source: holder, target: 'Orc' },
+        { type: 'remove_active_buff', buffName: 'Clairvoyant Combatant' },
+        { type: 'clear_runtime_value', creatureName: holder, key: 'clairvoyantCombatantTarget' },
+      ],
+      appliedRound: 1,
+      expiryRounds: 10,
+      expireOnCreatureName: null,
+      until: 'combat',
+    };
     const ownClock = eaClock(holder);
     // Capitalised condition pins the guard's case-normalising read.
     const store = stubStore({
@@ -171,7 +187,7 @@ describe('EA fu5 endElementalAttunementIfIncapacitated turn-start lane', () => {
         destructiveStrideDamageType: 'Fire',
         _Destructive_Stride_usedRound: { round: 3, targets: ['Goblin'] },
       },
-      queue: [foreignClock, ownClock],
+      queue: [foreignClock, ownClock, clairvoyantClock],
     });
 
     await applyTurnStartEffects(holder, { turnStartEffects: [] }, campaignName, []);
@@ -188,11 +204,12 @@ describe('EA fu5 endElementalAttunementIfIncapacitated turn-start lane', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith(holder, 'destructiveStrideDamageType', null, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(holder, '_Destructive_Stride_usedRound', null, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(holder, 'activeBuffs', [UNRELATED_BUFF], campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith(holder, 'pendingExpirations', [foreignClock], campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith(holder, 'pendingExpirations', [foreignClock, clairvoyantClock], campaignName);
     expect(store.elementalAttunementActive).toBeNull();
     expect(store.activeBuffs).toEqual([UNRELATED_BUFF]);
-    expect(store.queue).toEqual([foreignClock]);
+    expect(store.queue).toEqual([foreignClock, clairvoyantClock]);
     expect(store.queue[0]).toBe(foreignClock); // byte-identical survivor
+    expect(store.queue[1]).toBe(clairvoyantClock); // same-holder, different key — survivor
 
     // Exact log bytes of the Incapacitated end text.
     expect(addEntry).toHaveBeenCalledTimes(1);

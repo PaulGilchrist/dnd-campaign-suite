@@ -83,8 +83,26 @@ function applyClassSpeedBonuses(playerStats, speed, hasArmorOrShield) {
         }
     }
     if (playerStats.class.name === 'Barbarian') {
-        const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1]
-        const unarmoredMovement = classLevel?.class_specific?.unarmored_movement || 0
+        // #18 family (adjudication 2026-12-27): the index read class_levels[level-1]
+        // MISSED the level-matching row on sparse shapes — a healthy 5e Barbarian's
+        // Unarmored Movement silently vanished from the Speed row. The fleet .find
+        // idiom reads the row BY LEVEL. The 5e disk authors
+        // class_specific.unarmored_movement on every Barbarian row (20/20, explicit
+        // 0s at lv1-4 / 10 at lv5+), so an absent face on a 5e row is a CORRUPT
+        // row, not a grant: loud console.error + honest 0. The 2024 disk authors
+        // the field NOWHERE (the 2024 ruleset has no Unarmored Movement for the
+        // class — 0 hits across public/data/2024/classes.json), so its absence is
+        // rule-defined: honest 0, no sound.
+        const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level)
+        let unarmoredMovement = 0
+        if (playerStats.rules !== '2024') {
+            const authored = classLevel?.class_specific?.unarmored_movement
+            if (authored == null) {
+                console.error('[charSummaryCalc] Refusing Barbarian unarmored movement — 5e class row authors no unarmored_movement:', playerStats.name, playerStats.level)
+            } else {
+                unarmoredMovement = authored
+            }
+        }
         if (!hasArmorOrShield) speed += unarmoredMovement
     }
     return speed

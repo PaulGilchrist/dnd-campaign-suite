@@ -114,8 +114,12 @@ function describeBendFateEvent(lastAttack, attackerName, isAttack, isCheck, isSa
     }
 
     const originalTotal = (lastAttack.d20 || 0) + (lastAttack.bonus || 0);
-    const hitStatus = isAttack && lastAttack.targetAc != null
-        ? (originalTotal >= lastAttack.targetAc ? 'Hit' : 'Miss')
+    // effectiveAc-precedence (item #15): the modal's Hit/Miss face must judge the
+    // SAME resolved AC the reversal adjudicates (shiftAttackOutcome) — effective
+    // AC first (cover/slow/warding folded), targetAc as base fallback.
+    const ac = lastAttack.effectiveAc ?? lastAttack.targetAc;
+    const hitStatus = isAttack && ac != null
+        ? (originalTotal >= ac ? 'Hit' : 'Miss')
         : null;
     const saveStatus = isSave && lastAttack.saveDc != null
         ? (originalTotal >= lastAttack.saveDc ? 'Success' : 'Failure')
@@ -210,13 +214,15 @@ function attackOutcomeTail(oldHit, newHit) {
 
 async function shiftAttackOutcome({ action, cs, lastAttack, playerName, attackerName, shift, campaignName }) {
     const { originalTotal, newTotal, modifier, diceValue, mode } = shift;
-    // ?? not || — a legal targetAc: 0 is an authoritative AC and must NOT fall
-    // through to effectiveAc (substituted-AC fabrication); nullish falls through
-    // ONLY when targetAc is genuinely absent, and the tri-state below then renders
-    // the honest AC-unknown face.
-    const targetAc = lastAttack.targetAc ?? lastAttack.effectiveAc;
-    const oldHit = lastAttack.hit ?? (targetAc != null ? originalTotal >= targetAc : null);
-    const newHit = targetAc != null ? newTotal >= targetAc : null;
+    // effectiveAc-precedence (item #15 unification): the reversal re-adjudicates
+    // the SAME effective AC the attack faced (cover/slow/warding folded in — the
+    // resolver's adjudicated AC); targetAc is the base fallback when no effective
+    // value is present. ?? not || — a legal 0 is a VALUE on either field and never
+    // falls through on falsiness; the tri-state below then renders the honest
+    // AC-unknown face when both are nullish.
+    const ac = lastAttack.effectiveAc ?? lastAttack.targetAc;
+    const oldHit = lastAttack.hit ?? (ac != null ? originalTotal >= ac : null);
+    const newHit = ac != null ? newTotal >= ac : null;
 
     const updatedLastAttack = {
         ...lastAttack,
@@ -291,10 +297,11 @@ async function shiftSaveOutcome(lastAttack, shift, campaignName) {
 
 function describeAttackShift(lastAttack, rollInfo, outcomeNote) {
     const { newTotal, d20, bonus, modifierLabel } = rollInfo;
-    // ?? not || — same legal-0 discipline as shiftAttackOutcome: an authoritative
-    // targetAc: 0 displays as 0; the '—' placeholder renders ONLY for a genuinely
-    // absent AC (nullish), never for a real 0.
-    const acValue = lastAttack.targetAc ?? lastAttack.effectiveAc;
+    // effectiveAc-precedence (item #15) — same resolved-AC discipline as
+    // shiftAttackOutcome: the display must show the SAME AC the verdict
+    // adjudicated. ?? not || — a legal 0 on either field displays as 0; the '—'
+    // placeholder renders ONLY when both are genuinely absent (nullish).
+    const acValue = lastAttack.effectiveAc ?? lastAttack.targetAc;
     const ac = acValue ?? '—';
     // AC unknown → no HIT/MISS verdict (newTotal >= undefined would falsely read
     // MISS); the outcomeNote carries the honest not-recomputed face instead.
@@ -455,10 +462,15 @@ function hasEquippedFinesseWeapon(playerStats) {
 }
 
 async function resolveAcBonusMissDescription(buffName, attackResult, prof, campaignName, playerName) {
-    const { d20, bonus, targetAc, rawDamage, attackerName } = attackResult.attackEvent;
+    const { d20, bonus, targetAc, effectiveAc, rawDamage, attackerName } = attackResult.attackEvent;
     const rollTotal = d20 + bonus;
-    const newAc = targetAc != null ? targetAc + prof : null;
-    const wouldMiss = targetAc != null && (rollTotal < newAc);
+    // effectiveAc-precedence (item #15, gloriousDefenseHandler sibling canon): the
+    // buff stacks on the AC the attack actually faced — the EFFECTIVE AC (cover/
+    // warding folded), targetAc as base fallback — never on the base AC alone,
+    // which would judge the buffed AC lower than the book's.
+    const ac = effectiveAc ?? targetAc;
+    const newAc = ac != null ? ac + prof : null;
+    const wouldMiss = ac != null && (rollTotal < newAc);
 
     let description = `${buffName} activated — +${prof} AC until start of your next turn.`;
     let healAmount = 0;
@@ -482,8 +494,9 @@ async function resolveAcBonusMissDescription(buffName, attackResult, prof, campa
         description += ` The attack still hits. (Roll ${rollTotal} >= AC ${newAc})`;
     } else {
         // run2#1877 discipline (this file's own attackOutcomeTail law): a nullish
-        // targetAc means the outcome CANNOT be judged — "still hits" is reserved
-        // for a COMPUTED hit, never an unknown AC (the reachable producer: save-lane
+        // resolved AC (effectiveAc AND targetAc both absent) means the outcome
+        // CANNOT be judged — "still hits" is reserved for a COMPUTED hit, never
+        // an unknown AC (the reachable producer: save-lane
         // lastAttack records carry NO targetAc and findAttackRollAgainstTarget does
         // not filter rollType). Honest face per the fleet idiom — the '—' AC
         // placeholder (describeAttackShift; sibling gloriousDefenseHandler

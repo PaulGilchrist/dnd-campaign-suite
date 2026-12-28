@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 15:07:23
 /*
  * TravelPanel — spent-day budget-context hint (backlog 2026-10-27-M).
  *
@@ -121,9 +121,9 @@ describe('TravelPanel — spent-day budget-context hint', () => {
 
     it('stacks with the sibling max-exhaustion hint lane without clobbering it', () => {
       renderPanel({ accruedCost: 3.4, dayExhausted: true, partyHasMaxExhaustion: true });
-      // Max-exhaustion hint + budget hint + the always-on step-hint row.
-      const hints = [...document.querySelectorAll('.travel-panel-hint')];
-      expect(hints).toHaveLength(3);
+      // Both hint lanes render side by side — neither replaces the other
+      // (presence/text assertions only; the total hint-row count is not this
+      // lane's contract and would break on any unrelated hint addition).
       expect(screen.getByText('A party member is at maximum exhaustion — rest required')).toBeInTheDocument();
       expect(hintText()).toBe(`3.4 / 4 used today${CARRY_SUFFIX}`);
     });

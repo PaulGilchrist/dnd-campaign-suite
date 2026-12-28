@@ -11,6 +11,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './superiorHunterDefenseHandler.js';
 import * as damageRollback from '../../common/damageRollback.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -37,6 +38,19 @@ vi.mock('../../../rules/combat/applyHealing.js', () => ({
 vi.mock('../../../encounters/combatData.js', () => ({
     getCurrentCombatRound: vi.fn(() => 1),
 }));
+
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// commit faces can pin call args + the double-burn count WITHOUT replacing the
+// real latch — the passthrough keeps the armedRuntime store simulation (the
+// CLA-371 write→read race) and the setRuntimeValue latch-order pins intact.
+// clearAllMocks-safe: vi.fn(impl) restores the original implementation.
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        markOncePerTurn: vi.fn(actual.markOncePerTurn),
+    };
+});
 
 const { getRuntimeValue, setRuntimeValue, setRuntimeObject } = await import('../../../../hooks/runtime/useRuntimeState.js');
 const { addEntry } = await import('../../../ui/logService.js');
@@ -106,6 +120,8 @@ describe('superiorHunterDefenseHandler', () => {
             expect(result.resolved).toBeUndefined(); // refusal — not a committed use
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(setRuntimeObject).not.toHaveBeenCalled();
+            // Zero-burn guard: trigger-gate refusals never stamp the latch.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'automation',
                 automationType: 'superior_hunters_defense_refused',
@@ -134,6 +150,8 @@ describe('superiorHunterDefenseHandler', () => {
             expect(result.payload.description).toContain('can only be used shortly after taking damage');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(setRuntimeObject).not.toHaveBeenCalled();
+            // Zero-burn guard: trigger-gate refusals never stamp the latch.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'automation',
                 automationType: 'superior_hunters_defense_refused',
@@ -169,6 +187,8 @@ describe('superiorHunterDefenseHandler', () => {
             expect(setRuntimeObject).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(applyHealingToTarget).not.toHaveBeenCalled();
+            // Zero-burn guard: trigger-gate refusals never stamp the latch.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         });
 
         // fixpass#1142 (S80 face [b]) FLIP — the old pin blessed the
@@ -196,6 +216,8 @@ describe('superiorHunterDefenseHandler', () => {
             // the latch is NOT stamped (refusals do not charge).
             expect(setRuntimeObject).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // Zero-burn guard: trigger-gate refusals never stamp the latch.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('no damage type');
             expect(result.payload.description).not.toContain('untyped');
@@ -298,6 +320,8 @@ describe('superiorHunterDefenseHandler', () => {
             expect(setRuntimeObject).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(store._Superior_Hunters_Defense_usedRound).toBeNull();
+            // Zero-burn guard: the hit-gate refusals never stamp the latch.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         });
 
         it('on a HIT: halves exactly once and stamps the latch BEFORE any spend', async () => {
@@ -305,7 +329,8 @@ describe('superiorHunterDefenseHandler', () => {
             applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 97, newHp: 100 });
             damageRollback.findLastAttack.mockResolvedValue(hitAttack(7));
 
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+            const playerStats = makePlayerStats();
+            const result = await handle(makeAction(), playerStats, 'test-campaign');
 
             expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 3, 'test-campaign');
             expect(result.payload.description).toContain('Retroactively healed for 3 HP');
@@ -321,6 +346,11 @@ describe('superiorHunterDefenseHandler', () => {
             // is a 2024-lane artifact, pinned in the CLA-345 describe below).
             expect(setRuntimeObject).not.toHaveBeenCalled();
             expect(latchOrder[latchIdx]).toBeLessThan(applyHealingToTarget.mock.invocationCallOrder[0]);
+            // Family-doctrine latch pins (Class C #478 shape): the commit face
+            // burns the latch exactly once with the canonical
+            // (featureName, fixed latch key, holder, campaign) args.
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith("Superior Hunter's Defense", '_Superior_Hunters_Defense_usedRound', playerStats, 'test-campaign');
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
         });
 
         it('second same-turn click after a HIT spend is refused (no double-spend)', async () => {
@@ -350,6 +380,10 @@ describe('superiorHunterDefenseHandler', () => {
             expect(setRuntimeObject).not.toHaveBeenCalled();
             // latch stamped once (first click) — the refusal re-click does not re-stamp
             expect(setRuntimeValue.mock.calls.filter(c => c[1] === '_Superior_Hunters_Defense_usedRound')).toHaveLength(1);
+            // Family-doctrine double-burn guard (Class C latch-count family): the
+            // first click burns the latch once; the same-round refusal re-click
+            // must NOT re-burn it (the latch check refuses before the stamp).
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
         });
 
         it('re-arms next round: hit + cleared latch spends again and stamps the fresh-context round', async () => {

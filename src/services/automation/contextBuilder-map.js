@@ -197,11 +197,6 @@ function resolveTargetPosition(mapData, cs, attackerName, attackerPlayer) {
     return null;
 }
 
-function hasProtectionEffectAgainst(targetName) {
-    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    return storedEffects.some(te => te.effect === 'protection' && te.target === targetName);
-}
-
 // When the target has no map position, aura checks fall back to skipRangeCheck mode.
 async function accumulateAuraCounts(base, playerStats, campaignName, mapData, targetPos) {
     let mapAdv = 0;
@@ -237,9 +232,15 @@ async function accumulateAuraCounts(base, playerStats, campaignName, mapData, ta
     if (lionResult.disadvantage) {
         mapDis++;
     }
-    if (base.targetName && hasProtectionEffectAgainst(base.targetName)) {
-        mapDis++;
-    }
+    // NOTE: Protection (te.effect === 'protection') is deliberately NOT
+    // accumulated here. The sync lane owns it: resolveAttackModeResolvers
+    // (contextBuilder-sync.js) runs FIRST and sets forcedMode whenever a
+    // protection te targets the target, which skips this whole accumulate pass
+    // (the forcedMode-undefined guard above). A second read here could only
+    // ever duplicate or contradict that authoritative first-match-wins
+    // decision — the dead map-lane twin was deleted (Class E, adjudication
+    // batch 2026-12-27 item #14); live coverage is pinned at
+    // contextBuilder-sync.target-effects.test.js.
     // NOTE: Corona of Light is intentionally NOT counted here. RAW: "Disadvantage
     // on saving throws against spells that deal Fire or Radiant damage" — a
     // SAVE-lane effect. Its consumers live in handleNpcSaveDamage/handlePlayerSaveDamage/

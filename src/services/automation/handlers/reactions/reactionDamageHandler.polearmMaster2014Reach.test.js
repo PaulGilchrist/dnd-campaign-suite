@@ -1,6 +1,7 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23: S312 Face 2 — deterministic full-mock lane
-// over the 2014 Polearm Master reach-reaction gate/latch/economy contracts.
+// @maintained-by-ai 2026-12-27 19:03:47
+// S312 Face 2 — deterministic full-mock lane over the 2014 Polearm Master
+// reach-reaction gate/latch/economy contracts.
 // S312 Face 2: the 2014 PHB p.168 reach-entry reaction clause ("While you
 // are wielding a glaive, halberd, pike, quarterstaff, or spear, other
 // creatures provoke an opportunity attack from you when they enter the reach
@@ -159,14 +160,6 @@ describe('S312 Face 2: 2014 Polearm Master reach-reaction lane', () => {
         expect(findLastAttack).not.toHaveBeenCalled();
     });
 
-    it('uses the wielded 2014-list weapon attack row (Glaive 1d10+4 Slashing) as the RAW dice source', async () => {
-        const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
-
-        expect(result.payload.attack).toMatchObject({
-            name: 'Glaive', hitBonus: 8, damage: '1d10+4', damageType: 'Slashing',
-        });
-    });
-
     it('ACCEPTS Pike — the 2014 reaction clause INCLUDES Pike (the bonus-action clause excludes it), and the 2024 isPolearmWeapon predicate is NEVER consulted (edition separation)', async () => {
         const fighter = polearmFighter({
             inventory: { equipped: ['Pike'] },
@@ -205,10 +198,13 @@ describe('S312 Face 2: 2014 Polearm Master reach-reaction lane', () => {
         expect(addEntry.mock.calls.every(([, e]) => e.type !== 'ability_use')).toBe(true);
     });
 
-    it('derives the reach from the WIELDIED weapon\'s OWN range (Glaive 10 ft — "the reach you have with that weapon"), never a row-declared fixed range', async () => {
+    it('derives BOTH reach and RAW dice from the wielded weapon\'s OWN attack row (Glaive: 10 ft reach, 1d10+4 Slashing — "the reach you have with that weapon"), never a row-declared fixed range', async () => {
         const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
 
         expect(result.type).toBe('attack_roll');
+        expect(result.payload.attack).toMatchObject({
+            name: 'Glaive', hitBonus: 8, damage: '1d10+4', damageType: 'Slashing',
+        });
         expect(isWithinRange).toHaveBeenCalledWith('EvasiveFighter', 'Bandit 1', 10);
     });
 
@@ -248,7 +244,7 @@ describe('S312 Face 2: 2014 Polearm Master reach-reaction lane', () => {
         }
     });
 
-    it('resolves an enhancement-suffixed equipped name via the base-name strip (Glaive +1 → the Glaive row)', async () => {
+    it('resolves an enhancement-suffixed equipped weapon (equipped "Glaive +1" passes the 2014-list gate via the base-name strip; its own suffixed row is the dice source)', async () => {
         const fighter = polearmFighter({
             inventory: { equipped: ['Glaive +1'] },
             attacks: [
@@ -308,12 +304,14 @@ describe('S312 Face 2: 2014 Polearm Master reach-reaction lane', () => {
     // coerces to NaN, `NaN === currentRound` is FALSE and the round latch
     // FAILS OPEN. The guard FAILS CLOSED: loud console.error, defect-naming
     // popup, ZERO writes, NO refusal row (a corrupt store is NOT an
-    // already-used row).
+    // already-used row). Two shapes cover the family: a non-record latch
+    // (`.round` reads undefined → NaN) and a record with a non-finite round
+    // field (Infinity reaches the guard as itself). Every other corrupt
+    // shape ({} / NaN / Infinity as the whole latch) coerces through the
+    // SAME undefined→NaN path — no distinct branch (the twin's trim law).
     it.each([
-        ['a non-numeric string', 'abc'],
-        ['an object', {}],
-        ['a literal NaN', NaN],
-        ['an infinite number', Infinity],
+        ['a non-record latch', 'abc'],
+        ['a record with a non-finite round', { round: Infinity }],
     ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
         runtimeStore[`EvasiveFighter.${LATCH_KEY}`] = stored;
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -345,48 +343,46 @@ describe('S312 Face 2: 2014 Polearm Master reach-reaction lane', () => {
         expect(result.payload.description).not.toContain('requires you to be wielding');
     });
 
-    it('refuses without an armed target, nothing spent', async () => {
-        resolveTarget.mockResolvedValue(null);
+    // Target-identity refusals (the shared reactiveStrikeTargetRefusal helper,
+    // wired to THIS lane's refuse callback): missing / self / downed armed
+    // target. Every face: defect copy, a polearm_master_refused row, ZERO
+    // spend, and feature-name-agnostic copy (the helper's old wording named
+    // the 2024 Reactive Strike benefit; a 2014 character has none).
+    it.each([
+        ['no armed target', () => resolveTarget.mockResolvedValue(null), 'requires a target'],
+        ['a self-armed target', () => armedTarget('EvasiveFighter'), 'cannot attack yourself'],
+        ['a downed entering creature', () => csRound(1, [{ name: 'Bandit 1', currentHp: 0 }]), 'already defeated'],
+    ])('refuses %s — popup + polearm_master_refused row, nothing spent', async (_label, arm, expectedCopy) => {
+        arm();
 
         const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('requires a target');
+        expect(result.payload.description).toContain(expectedCopy);
+        expect(result.payload.description).not.toContain('Reactive Strike');
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(refusalEntries()).toHaveLength(1);
         expect(refusalEntries()[0]).toEqual(expect.objectContaining({
+            type: 'automation',
             automationType: 'polearm_master_refused',
         }));
-    });
-
-    it('refuses a self-armed target', async () => {
-        armedTarget('EvasiveFighter');
-
-        const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('cannot attack yourself');
-    });
-
-    it('refuses a downed entering creature with the feature-name-agnostic copy (the shared target-identity face)', async () => {
-        csRound(1, [{ name: 'Bandit 1', currentHp: 0 }]);
-
-        const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('already defeated');
-        expect(result.payload.description).not.toContain('Reactive Strike');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry.mock.calls.every(([, e]) => e.type !== 'ability_use')).toBe(true);
     });
 
     it('prefers the melee row over a same-name thrown ranged row (Spear)', async () => {
         const fighter = polearmFighter({
             inventory: { equipped: ['Spear'] },
             attacks: [
-                { name: 'Spear', type: 'Action', range: 5, hitBonus: 8, damage: '1d6+4', damageType: 'Piercing' },
+                // Thrown row FIRST on purpose — the melee-preference leg
+                // (find(range === MELEE_REACH_FEET)) must still rescue the
+                // melee row when it is not listed first.
                 { name: 'Spear', type: 'Action', range: 20, hitBonus: 8, damage: '1d6+4', damageType: 'Piercing' },
+                { name: 'Spear', type: 'Action', range: 5, hitBonus: 8, damage: '1d6+4', damageType: 'Piercing' },
             ],
         });
 
         const result = await handle(makeAction(), fighter, campaignName, null, []);
+        expect(result.type).toBe('attack_roll');
         expect(result.payload.attack.range).toBe(5);
     });
 });

@@ -156,7 +156,7 @@ const TOUCH_TARGET_SPELLS = [
   // carries no rules field, which defaults to the 5e floor of 16
   // (rulesFactory.js:27); the 2024 face is pinned by the dedicated test below.
   { name: 'Haste', pending: 'actionPendingHaste', confirm: 'actionHandleHasteConfirm', skip: 'actionHandleHasteSkip', pick: 'array', description: 'speed doubles', liveHp: null },
-  { name: 'Barkskin', pending: 'actionPendingBarkskin', confirm: 'actionHandleBarkskinConfirm', skip: 'actionHandleBarkskinSkip', pick: 'array', description: 'AC becomes 16', liveHp: null },
+  { name: 'Barkskin', pending: 'actionPendingBarkskin', confirm: 'actionHandleBarkskinConfirm', skip: 'actionHandleBarkskinSkip', pick: 'array', description: "AC can't be less than 16", liveHp: null },
   { name: 'Mage Armor', pending: 'actionPendingMageArmor', confirm: 'actionHandleMageArmorConfirm', skip: 'actionHandleMageArmorSkip', pick: 'array', description: '13 + Dexterity modifier', liveHp: null },
   { name: 'Heal', pending: 'actionPendingHeal', confirm: 'actionHandleHealConfirm', skip: 'actionHandleHealSkip', pick: 'object', description: '70 hit points', liveHp: { current: '30', max: '40' } },
   { name: 'Cure Wounds', pending: 'actionPendingCureWounds', confirm: 'actionHandleCureWoundsConfirm', skip: 'actionHandleCureWoundsSkip', pick: 'object', description: 'touch range', liveHp: { current: '30', max: '40' } },
@@ -219,7 +219,24 @@ describe('CharActionSpellPopups - SecondaryTargetModal Spells', () => {
       />
     );
     expect(screen.getByTestId('secondary-modal-Barkskin')).toBeInTheDocument();
-    expect(screen.getByTestId('description')).toHaveTextContent('AC becomes 17');
+    expect(screen.getByTestId('description')).toHaveTextContent("AC can't be less than 17");
+  });
+
+  // Retired-claim guard (Class C family extension of the barkskin badge-copy
+  // floor wording — mirrors the registry retired-claim guard in
+  // targetEffectDefinitions.test.js #8B): barkskin is a FLOOR (5e "the
+  // target's AC can't be less than 16"); the replace-era "AC becomes/set to
+  // <floor>" framing is book-false for a target already above the floor and
+  // must never return to the popup copy.
+  it('the replace-era AC-becomes claim stays out of the Barkskin popup copy', () => {
+    render(
+      <CharActionSpellPopups
+        {...createBaseProps({ actionPendingBarkskin: { creatureTargets: ['Ally1'] } })}
+      />
+    );
+    const description = screen.getByTestId('description').textContent;
+    expect(description).not.toContain('AC becomes');
+    expect(description).not.toContain('AC set to');
   });
 });
 

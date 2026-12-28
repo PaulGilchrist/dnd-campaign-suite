@@ -112,7 +112,13 @@ function GenerateSettlementMapModal({
         try {
             const result = await generateSettlementMap({
                 gridSize: typedGridSize,
-                seed: seedInput.seed,
+                // Blank normalizes to undefined (the terrain-twin `?? undefined`
+                // handoff law): the parse's null would ride past the generator's
+                // `seed !== undefined` guard as a VALID seed (mulberry32(null)
+                // ≡ seed 0 — every unseeded town identical). The generator then
+                // draws its OWN random seed and reports it back as result.seed
+                // (SD 2026-11-12); a typed seed (0 included) passes verbatim.
+                seed: seedInput.seed ?? undefined,
                 sizeClass,
             });
             await mapsService.createMap(campaignName, name, {

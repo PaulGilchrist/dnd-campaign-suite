@@ -59,12 +59,25 @@ vi.mock('../../common/damageRollback.js', () => ({
   rollbackSpellEffects: vi.fn(),
 }));
 
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// latch-stamp face can pin call args + the double-burn count WITHOUT replacing
+// the real latch — the passthrough keeps the real-latch pins (the setRuntimeValue
+// re-stamp census + the refusal-path zero-latch-write pins) intact.
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    markOncePerTurn: vi.fn(actual.markOncePerTurn),
+  };
+});
+
 import { handle } from './counterSpellHandler.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { createSaveListener } from '../../common/savePrompt.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack, rollbackSpellEffects } from '../../common/damageRollback.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 
 const campaignName = 'test-campaign';
 const LATCH_KEY = '_Counterspell_usedRound';
@@ -309,6 +322,9 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'TestCaster', `spell_slots_level_${expectedLevel}`, expectedRefund, campaignName);
       expect(getRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, campaignName);
+      // Latch-refusal face (family doctrine): the same-round refusal returns
+      // before the markOncePerTurn burn — zero burns.
+      expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
     });
 
   it('does not return a slot for a refused free cast', async () => {
@@ -325,6 +341,8 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
       'TestCaster', LATCH_KEY, expect.anything(), campaignName);
     expect(createSaveListener).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
+    // Latch-refusal face (family doctrine): the refused free cast never burns.
+    expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
   });
 
   // Latch stamp lifecycle (consolidated from the standalone "fresh round"
@@ -335,9 +353,10 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
   // test above (a broken null leg throws on .round).
   it('stamps the reaction-spent latch at the round seam — re-arms when the round advances (turn-based, never a clock)', async () => {
     armHappyPath({ usedRound: { round: 3, activeCreature: 'TestCaster' }, round: 4 });
+    const playerStats = makePlayerStats();
 
     const { result, savedCallback, addEventListenerSpy, removeEventListenerSpy } =
-      await armListener(makeAction(), makePlayerStats());
+      await armListener(makeAction(), playerStats);
 
     expect(result.type).toBe('popup');
     // Round 3 spent does not refuse round 4: latch re-stamped to current,
@@ -345,6 +364,10 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, { round: 4, activeCreature: 'TestCaster' }, campaignName);
     expect(setRuntimeValue).not.toHaveBeenCalledWith(
       'TestCaster', LATCH_KEY, expect.objectContaining({ round: 3 }), campaignName);
+    // Latch-count pin (double-burn face — family doctrine, #478 shape): the
+    // commit burns the latch EXACTLY once with the handler's feature name.
+    expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Counterspell', LATCH_KEY, playerStats, campaignName);
+    expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
     expect(createSaveListener).toHaveBeenCalled();
     expect(saveSlotCalls()).toHaveLength(0);
 
@@ -388,6 +411,9 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
         'TestCaster', LATCH_KEY, expect.anything(), campaignName);
       expect(createSaveListener).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
+      // Latch-refusal face (family doctrine): the corrupt-latch refusal never
+      // burns — the latch key is never written (pinned above) and never marked.
+      expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
     }

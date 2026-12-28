@@ -231,8 +231,9 @@ describe('MapToolbar', () => {
             ['erase', 'Erase'],
             ['select', 'Select'],
             // MarkerPlacementToggle: same binary idiom and dispatch bytes
-            // (TOOL_MARKER === 'marker'), the only canvas-arming toggle whose
-            // button carries no ruler interlock — do not pin interlock here.
+            // (TOOL_MARKER === 'marker'), and it carries the paint-family
+            // ruler disarm too — interlock dispatch stays owned by
+            // Map.tool-interlock.test.jsx; do not pin it here.
             ['marker', 'Add marker'],
         ])('%s: arm/disarm dispatch with mirrored pressed+active bytes', (tool, label) => {
             const setTool = vi.fn();

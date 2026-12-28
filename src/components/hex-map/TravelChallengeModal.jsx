@@ -219,14 +219,38 @@ function ChallengeAdjudicateRow({ challenge, isLocalhost, onResolve }) {
   );
 }
 
+// The roster derivation (validate-first, the no-fallback law — family #2's
+// proven shape): the roster IS the pick-identity lane, so every pick option
+// must be a usable non-empty string name. The old `c?.name || c` fallback
+// leaked a nameless entry's raw object into the options — rendered as
+// `[object Object]` and dispatchable BY REFERENCE as the roller name. A
+// nameless entry is dropped loudly; the roster simply refuses it (the
+// existing empty-roster face covers the all-dropped outcome).
+function rosterNames(characters) {
+  const names = [];
+  for (const c of Array.isArray(characters) ? characters : []) {
+    if (!c || typeof c.name !== 'string' || c.name.trim() === '') {
+      console.error('[TravelChallengeModal] roster dropping a character entry without a usable name — the roller identity lane requires a non-empty char.name:', c);
+      continue;
+    }
+    names.push(c.name);
+  }
+  return names;
+}
+
 function TravelChallengeModal({ challenge, characters, localCharacterName, isLocalhost, onRoll, onResolve }) {
   // The roster-pick fallback state (per-client UI, never game state): only
-  // used when this device's selected character is not in the roster.
+  // used when this device's selected character is not in the roster — and
+  // only while the pick itself is still in the roster (validate-first at the
+  // derivation: a roster change that removes the picked character re-arms the
+  // select, so a roll can never dispatch for a removed character).
   const [pickedRoller, setPickedRoller] = useState(null);
   if (!challenge || typeof challenge !== 'object' || !Array.isArray(challenge.approaches)) return null;
 
-  const roster = (Array.isArray(characters) ? characters : []).map((c) => c?.name || c).filter(Boolean);
-  const roller = roster.includes(localCharacterName) ? localCharacterName : pickedRoller;
+  const roster = rosterNames(characters);
+  const roller = roster.includes(localCharacterName)
+    ? localCharacterName
+    : (roster.includes(pickedRoller) ? pickedRoller : null);
 
   return (
     <div className="travel-challenge-overlay">

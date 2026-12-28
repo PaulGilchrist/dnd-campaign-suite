@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 20:20:39
 /* ------------------------------------------------------------------ */
 /*  savePath.js — S317 Psychic Veil FORCED-SAVE ender wiring at the  */
 /*  spell-cast save-dispatch seam.                                    */
@@ -18,12 +18,17 @@
 /*  handleNoSavePath and never lands here — the ender is save-gated,   */
 /*  never cast-gated.                                                   */
 /*                                                                      */
-/*  OWNED HERE: the endPsychicVeil call itself — a veiled caster's save */
-/*  cast strips the veil buff + invisible condition and logs the honest */
-/*  end row; a NON-veiled caster is inert (zero writes / zero logs).    */
+/*  OWNED HERE: the endPsychicVeil WIRING at this seam — a veiled       */
+/*  caster's save cast strips the veil buff + invisible condition and   */
+/*  logs the honest end row carrying THIS seam's forced-save reason.    */
 /*  psychicVeilService is deliberately NOT mocked: the REAL ender runs, */
 /*  so this suite proves the full end (not merely that it was called).  */
-/*  The ender's own contract is pinned in psychicVeilService.test.js.   */
+/*  The ender's own contract — the inert NON-veiled face, the no-latch  */
+/*  rule, change-gating, validate-first — is pinned in                  */
+/*  psychicVeilService.test.js. This seam adds no new observable there: */
+/*  handleSavePath performs zero store writes of its own on this lane,  */
+/*  and a wrong-ender miswire fails the buff-strip assertion below      */
+/*  (endInvisibility keys on 'Invisibility', not the veil's row).       */
 /*                                                                      */
 /*  MOCKS: useRuntimeState (the store the ender reads/writes),          */
 /*  logService.addEntry (the end row), diceRoller + postCastRiderSvc + */
@@ -129,11 +134,11 @@ function makeArgs(overrides = {}) {
   };
 }
 
-// Store stub: veil-bearing caster unless overridden.
-function stubStore({ buffs = [VEIL, OTHER_BUFF], conditions = ['invisible', 'poisoned'] } = {}) {
+// Store stub: veil-bearing caster (an unrelated buff + condition survive).
+function stubStore() {
   getRuntimeValue.mockImplementation((name, key) => {
-    if (key === 'activeBuffs') return buffs;
-    if (key === 'activeConditions') return conditions;
+    if (key === 'activeBuffs') return [VEIL, OTHER_BUFF];
+    if (key === 'activeConditions') return ['invisible', 'poisoned'];
     return undefined;
   });
 }
@@ -154,25 +159,13 @@ describe('savePath.js — S317 Psychic Veil forced-save ender (spell-cast save-d
     expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'activeBuffs', [OTHER_BUFF], CAMPAIGN);
     // The invisible condition is stripped; the unrelated condition survives.
     expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'activeConditions', ['poisoned'], CAMPAIGN);
-    // The honest end row carries the forced-save reason.
+    // The honest end row carries THIS seam's forced-save reason — the
+    // wiring-specific claim (the string savePath.js passes to the ender).
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       type: 'ability_use',
       characterName: 'TestWizard',
       abilityName: 'Psychic Veil',
       description: 'Psychic Veil ends for TestWizard: target forced a creature to make a saving throw.',
     }));
-    // The veil is NOT the Invisibility spell: the ender never writes the
-    // campaign `_activeInvisibility_` latch (it never arms it either).
-    const campaignWrites = setRuntimeValue.mock.calls.filter(call => call[0] === 'campaign');
-    expect(campaignWrites).toEqual([]);
-  });
-
-  it('inert: a NON-veiled caster forcing a saving throw → zero writes, zero logs', async () => {
-    stubStore({ buffs: [OTHER_BUFF], conditions: ['poisoned'] });
-
-    await handleSavePath(makeArgs());
-
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
   });
 });

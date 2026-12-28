@@ -169,6 +169,35 @@ describe('autoRerollHandler - attack reroll seam (handleAttackRoll popup via rer
         expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
+    // Item #15 unification (effectiveAc-precedence): the reroll verdict faces the
+    // EFFECTIVE AC the attack faced (cover/slow/warding folded), targetAc as base
+    // fallback. Cover-differing fixture: base 12, effective 18 — the modified
+    // total 15 beats the base but LOSES to the effective AC, so the verdict is
+    // STILL a miss (the retired targetAc-only read claimed "Miss turned into a
+    // hit!" against 12). Full-string pin owns the AC on BOTH the original and
+    // modified faces; the zero-side-effect assertions own the damage gate (the
+    // miss→hit damage leg never fires — modifiedHit is false).
+    it('adjudicates against the effective AC — cover-differing base 12 / effective 18 keeps the miss', async () => {
+        mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 12, effectiveAc: 18, hit: false });
+
+        const action = makeAction({ automation: { type: 'auto_reroll', bonus: 5 } });
+        const result = await handle(action, makePlayerStats(), 'test-campaign', 'map');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe('Test Auto Reroll');
+        expect(result.payload.description).toBe(
+            '<b>Test Auto Reroll</b><br/>' +
+            'Bonus: +5<br/>' +
+            'Attack roll: d20(5) + 5 = 10 vs AC 18 → <b>MISS</b><br/>' +
+            'Modified: d20(10) + 5 = 15 vs AC 18 → <b>MISS</b><br/>' +
+            '<br/><i>Still a miss.</i>'
+        );
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(getCombatContext).not.toHaveBeenCalled();
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+    });
+
     it('delegates miss→hit damage exactly once through rerollAttackLeg (skipDamageRoll guard)', async () => {
         vi.mocked(rollExpression).mockReturnValue({ total: 8, rolls: [6, 2], modifier: 0 });
         vi.mocked(getCombatContext).mockResolvedValue({ creatures: [] });

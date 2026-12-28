@@ -233,6 +233,10 @@ describe('attackRiderHandler', () => {
             // alias branch (Slasher's literal `_Hamstring_usedRound` is pinned below).
             expect(checkOncePerTurn).toHaveBeenCalledWith('Cunning Strike', '_CunningStrike_usedRound', 'TestHero', 'campaign');
             expect(markOncePerTurn).toHaveBeenCalledWith('Cunning Strike', '_CunningStrike_usedRound', stats, 'campaign');
+            // Latch-count pin (double-burn face): the single-option commit
+            // burns the latch EXACTLY once — toHaveBeenCalledWith alone would
+            // pass a duplicate burn (markAndApplySingleRiderOption's gate).
+            expect(markOncePerTurn).toHaveBeenCalledTimes(1);
             expect(teWrites()).toHaveLength(1);
         });
 
@@ -860,6 +864,10 @@ describe('attackRiderHandler', () => {
 
             // Non-alias usedKey branch: literal space-slugged latch, burned once.
             expect(markOncePerTurn).toHaveBeenCalledWith('Hamstring', '_Hamstring_usedRound', stats, 'campaign');
+            // Latch-count pin (double-burn face): the slashing commit burns the
+            // latch EXACTLY once — toHaveBeenCalledWith alone would pass a
+            // duplicate burn (markAndApplySingleRiderOption's gate).
+            expect(markOncePerTurn).toHaveBeenCalledTimes(1);
 
             // Automated use logged to the campaign log — ordered exact census:
             // commit-face use row (#925 canon, #1017 — this face burns the latch

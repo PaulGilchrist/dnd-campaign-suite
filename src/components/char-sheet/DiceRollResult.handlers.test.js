@@ -146,7 +146,7 @@ describe('createDiceRollHandlers - handleReroll', () => {
         };
         props = {
             bonus: 5,
-            onReroll: vi.fn(),
+            onReroll: vi.fn().mockResolvedValue(undefined),
         };
     });
 
@@ -154,30 +154,63 @@ describe('createDiceRollHandlers - handleReroll', () => {
         randomSpy?.mockRestore();
     });
 
+    // #12/#13 parity (the #814/:1124 template): the reroll click is async —
+    // the fresh roll is dispatched FIRST and the result row + used-latch land
+    // only on the engine's non-refusal verdict (it returns nothing on the
+    // spend path), mirroring handleDarkOnesLuck below.
     it.each([
         ['with autoRerollBonus added to the total', { autoRerollBonus: 2 }, { roll: 20, total: 27 }],
         ['without autoRerollBonus the bonus alone is applied', {}, { roll: 20, total: 25 }],
-    ])('d20 reroll reports the fresh roll %s', (_label, override, expected) => {
+    ])('d20 reroll reports the fresh roll %s', async (_label, override, expected) => {
         randomSpy = rollMax();
         Object.assign(props, override);
 
         const handlers = createDiceRollHandlers(props, state);
-        handlers.handleReroll();
+        await handlers.handleReroll();
 
         expect(state.setRerollResult).toHaveBeenCalledWith(expected);
         expect(state.setRerollUsed).toHaveBeenCalledWith(true);
         expect(props.onReroll).toHaveBeenCalledWith(expected);
     });
 
-    it('still updates state when no onReroll callback is provided', () => {
+    it('still updates state when no onReroll callback is provided', async () => {
         randomSpy = rollMax();
         delete props.onReroll;
 
         const handlers = createDiceRollHandlers(props, state);
-        handlers.handleReroll();
+        await handlers.handleReroll();
 
         expect(state.setRerollResult).toHaveBeenCalledWith({ roll: 20, total: 25 });
         expect(state.setRerollUsed).toHaveBeenCalledWith(true);
+    });
+
+    // #12/#13 parity (the #814/:1124 template — the handleDarkOnesLuck refusal
+    // pin below): the engine (CharSheet.handlers.handleReroll, the W13=A loud-
+    // refusal contract) refuses at zero Indomitable uses / Focus Points by
+    // RETURNING an infoPopup payload (zero spends, refusal logged). The click
+    // path must CONSUME that refusal: no result row, no used-latch — the
+    // pre-fix shape set both BEFORE the dispatch and displayed the reroll face
+    // on an engine refusal.
+    it('a refusal payload from the engine lands NO reroll face — no result row, no used-latch', async () => {
+        randomSpy = rollMax();
+        props.onReroll = vi.fn().mockResolvedValue({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Indomitable',
+                description: 'Indomitable has no uses remaining. Recharges on a Long Rest.',
+            },
+        });
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handleReroll();
+
+        // The fresh roll is still dispatched (the engine needs it on the spend
+        // path; the refusal is the engine's verdict on the call, not a silent
+        // skip).
+        expect(props.onReroll).toHaveBeenCalledWith({ roll: 20, total: 25 });
+        expect(state.setRerollResult).not.toHaveBeenCalled();
+        expect(state.setRerollUsed).not.toHaveBeenCalled();
     });
 });
 

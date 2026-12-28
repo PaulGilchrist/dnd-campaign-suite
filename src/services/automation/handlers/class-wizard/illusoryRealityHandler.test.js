@@ -12,6 +12,7 @@ import {
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../../services/rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -25,6 +26,19 @@ vi.mock('../../../../services/rules/combat/damageUtils.js', () => ({
 vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn(),
 }));
+
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// confirm commit face can pin call args + the double-burn count WITHOUT
+// replacing the real latch — the passthrough keeps the setRuntimeValue
+// latch-stamp effect pins in the confirm describe intact. clearAllMocks-safe:
+// vi.fn(impl) restores the original implementation on mockReset.
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    markOncePerTurn: vi.fn(actual.markOncePerTurn),
+  };
+});
 
 const campaignName = 'TestCampaign';
 
@@ -125,10 +139,13 @@ describe('illusoryRealityHandler.confirmIllusoryReality', () => {
     expect(result.payload.automation).toEqual(makeAction().automation);
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
+    // Zero-burn guard: the invalid selection refuses BEFORE the latch stamp.
+    expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
   });
 
   it('stores trimmed object name, marks used round, and returns success popup', async () => {
-    const result = await confirmIllusoryReality(makeAction(), makePlayerStats(), campaignName, '  Ladder  ');
+    const playerStats = makePlayerStats();
+    const result = await confirmIllusoryReality(makeAction(), playerStats, campaignName, '  Ladder  ');
 
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
@@ -147,6 +164,12 @@ describe('illusoryRealityHandler.confirmIllusoryReality', () => {
       { round: 1, activeCreature: 'TestWizard' },
       campaignName,
     );
+    // Family-doctrine latch pins (Class C #478 shape): the commit face burns
+    // the latch exactly once with the canonical (featureName, key, holder,
+    // campaign) args — the passthrough spy keeps the setRuntimeValue stamp
+    // pin above intact.
+    expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Illusory Reality', 'illusoryRealityUsedRound', playerStats, campaignName);
+    expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
   });
 
   it('logs an ability_use entry with the trimmed object name', async () => {

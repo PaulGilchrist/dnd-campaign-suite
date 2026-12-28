@@ -96,6 +96,13 @@ async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multi
     featureDescription: `When you cast ${spell.name}, you can target a second creature within ${multiTargetSpread.range || '10 ft'} of the first target.`,
     description: 'Select a second creature to also be affected by the spell.',
     onTargetSelected: async (secondTargetName) => {
+      // ADJUDICATION BATCH 2026-12-27 item #10 (Class D no-false-claim law): the
+      // cast row is written ONLY AFTER the spend resolves — a rejected spend
+      // previously left a phantom type:'spell' row for a cast that never happened
+      // (no onExecute, no slot row). Rejection still propagates (unchanged
+      // contract, #519); zero rows, zero writes on reject. Mirrors
+      // spendPowerWordSlot's own after-resolve slot-log shape (:56-65).
+      await spendPowerWordSlot(spell, metaCtx, { playerStats, campaignName, freeCastAuthorized });
       addEntry(campaignName, {
         type: 'spell',
         characterName: playerStats.name,
@@ -105,7 +112,6 @@ async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multi
         castingTime: spell.casting_time,
         timestamp: Date.now(),
       }).catch((e) => { console.error("[useSpellMetamagicGates:log-error]", e); });
-      await spendPowerWordSlot(spell, metaCtx, { playerStats, campaignName, freeCastAuthorized });
       const mCtx = { multiTarget: secondTargetName };
       onExecute(spell, mCtx);
       setSecondaryTargetModal(null);
@@ -114,6 +120,9 @@ async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multi
       if (skipInFlight) return;
       skipInFlight = true;
       try {
+        // ADJUDICATION BATCH 2026-12-27 item #10 (Class D no-false-claim law):
+        // cast row ONLY AFTER the spend resolves — see the onTargetSelected face.
+        await spendPowerWordSlot(spell, metaCtx, { playerStats, campaignName, freeCastAuthorized });
         addEntry(campaignName, {
           type: 'spell',
           characterName: playerStats.name,
@@ -122,7 +131,6 @@ async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multi
           castingTime: spell.casting_time,
           timestamp: Date.now(),
         }).catch((e) => { console.error("[useSpellMetamagicGates:log-error]", e); });
-        await spendPowerWordSlot(spell, metaCtx, { playerStats, campaignName, freeCastAuthorized });
         onExecute(spell, {});
         setSecondaryTargetModal(null);
       } finally {

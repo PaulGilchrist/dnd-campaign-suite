@@ -55,9 +55,14 @@ function computeArmorClassValue(ctx, conditionEffects, playerStats) {
     const bonuses = AC_BONUS_KEYS.reduce((sum, key) => sum + ctx[key], 0);
     const wardingBondAcBonus = conditionEffects?.wardingBondAcBonus || 0;
     const acPenalty = conditionEffects?.acPenalty || 0;
-    if (barkskinActive) return ctx.barkskinAcFloor;
-    if (mageArmorActive) return mageArmorAc + dexBonus + bonuses + wardingBondAcBonus - acPenalty;
-    return playerStats.armorClass + bonuses + wardingBondAcBonus - acPenalty;
+    const baseAc = mageArmorActive
+        ? mageArmorAc + dexBonus + bonuses + wardingBondAcBonus - acPenalty
+        : playerStats.armorClass + bonuses + wardingBondAcBonus - acPenalty;
+    // Item #11 (adjudication 2026-12-27): barkskin is a FLOOR, not a replace —
+    // the floor folds ON TOP of the full base AC (mirrors
+    // targetAcComputation.js:86 Math.max): it never lowers a higher AC and the
+    // bonus/warding/penalty folds survive.
+    return barkskinActive ? Math.max(baseAc, ctx.barkskinAcFloor) : baseAc;
 }
 
 const AC_BADGE_SPECS = [
@@ -89,7 +94,11 @@ const AC_BADGE_SPECS = [
     {
         key: 'barkskin',
         guard: (ctx) => ctx.barkskinActive,
-        render: (ctx) => <span className="aura-source" title="From Barkskin"> (AC {ctx.barkskinAcFloor} from Barkskin)</span>,
+        // #475 #11 follow-on (badge-copy lane): FLOOR copy, not replace — the
+        // spell's AC claim is a floor (5e "can't be less than 16" / 2024 "17
+        // if its AC is lower than that"), so "(AC 16 from Barkskin)" beside a
+        // 19 total read as a contradiction; the span names the floor.
+        render: (ctx) => <span className="aura-source" title="From Barkskin"> (floor {ctx.barkskinAcFloor} from Barkskin)</span>,
     },
     {
         key: 'warding-bond',
@@ -246,7 +255,7 @@ const SUMMARY_BADGE_SPECS = [
         <CreatureBadge icon='fa-spinner' label={`${p.concentrationForBadges.spell} DC ${p.concentrationForBadges.dc}`} cls='effect-neutral' tooltip={`Concentration: ${p.concentrationForBadges.spell} (DC ${p.concentrationForBadges.dc} Constitution)`} />
     ) },
     { key: 'barkskin', render: (p) => p.barkskinActive && (
-        <CreatureBadge icon='fa-tree' label={`Barkskin (AC ${p.barkskinAcFloor})`} cls='effect-buff' tooltip={`Barkskin: AC set to ${p.barkskinAcFloor}. ${p.barkskinBadgeCopy}`} />
+        <CreatureBadge icon='fa-tree' label={`Barkskin (AC ${p.barkskinAcFloor})`} cls='effect-buff' tooltip={`Barkskin: AC can't be less than ${p.barkskinAcFloor}. ${p.barkskinBadgeCopy}`} />
     ) },
     { key: 'huntersMark', render: (p) => p.huntersMarkOnCreature && p.markCreature && (
         <CreatureBadge icon='fa-crosshairs' label="Hunter's Mark" cls='effect-neutral' tooltip={`Marked by ${p.markCreature?.name}`} />

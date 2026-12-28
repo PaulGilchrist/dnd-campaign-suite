@@ -187,6 +187,11 @@ describe('useSpellMetamagicGates - Power Word skip-lane latch (fixpass#567)', ()
     // the picker is still mounted (open only, never cleared).
     expect(onExecute).not.toHaveBeenCalled();
     expect(slotLogs()).toHaveLength(0);
+    // No-false-claim (ADJUDICATION BATCH 2026-12-27 item #10): a rejected spend
+    // leaves NO phantom type:'spell' cast row — the cast row is written only
+    // after the spend resolves. (Pre-fix the row was written BEFORE the await,
+    // so the rejected press claimed a cast that never happened.)
+    expect(spellRows()).toHaveLength(0);
     expect(setSecondaryTargetModal).toHaveBeenCalledTimes(1);
 
     // Same closure, same modal config: the retry re-enters (claim released).
@@ -198,5 +203,8 @@ describe('useSpellMetamagicGates - Power Word skip-lane latch (fixpass#567)', ()
     expect(setSecondaryTargetModal).toHaveBeenCalledTimes(2);
     expect(setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
     expect(slotLogs()).toHaveLength(1);
+    // The successful retry casts for real: exactly ONE cast row (the rejected
+    // press left zero) — the no-false-claim pair on the same closure.
+    expect(spellRows()).toHaveLength(1);
   });
 });

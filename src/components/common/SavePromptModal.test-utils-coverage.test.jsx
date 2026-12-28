@@ -84,9 +84,9 @@ describe('createRageCharacter — contract with reroll-lane reads', () => {
     const char = createRageCharacter('Rager', 6);
 
     // SavePromptModal resolves the reroll bonus as
-    // class.class_levels[(level || 1) - 1].rage_damage — pin the access
-    // path, not the literal shape.
-    expect(char.class.class_levels[(char.level || 1) - 1].rage_damage).toBe(6);
+    // class.class_levels.find(cl => cl.level === level).rage_damage — pin
+    // the access path, not the literal shape.
+    expect(char.class.class_levels.find(cl => cl.level === char.level).rage_damage).toBe(6);
     expect(getAbilitySaveBonus(char.computedStats, 'con')).toBe(3);
     // Empty saveModifiers keeps the Indomitable lane switched off in reroll
     // suites that reuse this fixture.

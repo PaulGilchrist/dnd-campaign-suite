@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 18:48:53
 // fiendishLegacyHandler — unit seam map.
 //
 // S305 FACE 3 (Class C unification): the handler carries NO hand-copied legacy
@@ -17,7 +17,10 @@
 // This file OWNS:
 // - resolveFiendishLegacy() CLA-139 unified channel: subrace is authoritative
 //   (runtime cache never consulted), runtime _fiendishLegacySelection is the
-//   fallback for subrace-less Tieflings, null for non-Tieflings.
+//   fallback for subrace-less Tieflings, null for non-Tieflings. (The read
+//   lanes — spellCalc2024, spellPreparationService, race-rules/2024 — re-run
+//   this precedence inline off the runtime key; these tests pin the contract
+//   they mirror.)
 // - handle() router: popup with subrace-authoritative full-string composition
 //   when already selected, fiendishLegacy modal when unselected.
 // - confirmFiendishLegacy(): disk-resolve of the chosen name + the player's
@@ -37,9 +40,13 @@
 //   membership validated against the exported book set, loud zero-write refusal)
 //   + LEGACY_SPELLCASTING_ABILITIES (the exported vocabulary the wizard step
 //   presents) + raceHasFiendishLegacy() (the step/validation gate predicate).
-// - the live getters (selection / ability): API-contract pins (exact key
-//   delegation tables). No production caller today — kept as the handler-lane
-//   getter contract for the LIVE keys (same convention as elfish/gnomish).
+//
+// RETIRED PINS (2026-12-27 test-maintain): the getter→key delegation tests
+// (getFiendishLegacySelection / getFiendishLegacyAbility) were removed — both
+// exports have ZERO production readers repo-wide (dead-export report filed
+// with the orchestrator, class E; same ruling as the elfish sibling lane).
+// The runtime KEY strings stay pinned by the write lanes (confirm/stamp/
+// resolve assertions above).
 //
 // Owned ELSEWHERE (do not re-pin here):
 // - FiendishLegacyModal.test.jsx — modal UI (mocks confirmFiendishLegacy).
@@ -59,18 +66,12 @@ import {
     stampFiendishLegacyAbilityRuntime,
     raceHasFiendishLegacy,
     LEGACY_SPELLCASTING_ABILITIES,
-    getFiendishLegacySelection,
-    getFiendishLegacyAbility,
 } from './fiendishLegacyHandler.js';
 
+// Runtime-store mock: getRuntimeValue defaults to an honest miss (null) —
+// every test that exercises a read sets its own mockReturnValue explicitly.
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-    getRuntimeValue: vi.fn((_name, key, _campaign) => {
-        const keyValues = {
-            '_fiendishLegacySelection': 'Infernal',
-            '_fiendishLegacyAbility': 'Charisma',
-        };
-        return keyValues[key] || null;
-    }),
+    getRuntimeValue: vi.fn(() => null),
     setRuntimeObject: vi.fn(async () => {}),
 }));
 
@@ -78,6 +79,10 @@ const { getRuntimeValue, setRuntimeObject } = await import('../../../../hooks/ru
 
 const campaignName = 'test-campaign';
 const playerName = 'Warlock1';
+
+beforeEach(() => {
+    vi.clearAllMocks();
+});
 
 function makePlayerStats(overrides = {}) {
     return {
@@ -130,10 +135,6 @@ function makeTieflingStats(overrides = {}) {
 }
 
 describe('resolveFiendishLegacy (CLA-139 unified channel)', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
     it('subrace is authoritative and beats a stale runtime selection', () => {
         getRuntimeValue.mockReturnValue('Infernal');
         const stats = makePlayerStats({ race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } });
@@ -155,16 +156,13 @@ describe('resolveFiendishLegacy (CLA-139 unified channel)', () => {
 });
 
 describe('fiendishLegacyHandler.handle', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
     const action = { name: 'Fiendish Legacy', automation: { type: 'fiendish_legacy' } };
 
     it.each([
         // runtime-channel selection (no subrace persisted)
         ['Infernal', makePlayerStats(), 'Infernal'],
-        // CLA-139: subrace-authoritative, never the stale runtime value
+        // CLA-139: subrace-authoritative, never the stale runtime value —
+        // the only pin that catches handle bypassing the resolver
         ['Abyssal', makePlayerStats({ race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }), 'Infernal'],
     ])('reports %s legacy (already selected) popup, full composition', async (legacy, stats, runtimeValue) => {
         getRuntimeValue.mockReturnValue(runtimeValue);
@@ -180,24 +178,20 @@ describe('fiendishLegacyHandler.handle', () => {
 
     it('returns modal when no legacy is selected', async () => {
         getRuntimeValue.mockReturnValue(null);
+        const stats = makePlayerStats();
 
-        const result = await handle(action, makePlayerStats(), campaignName, null);
+        const result = await handle(action, stats, campaignName, null);
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('fiendishLegacy');
         expect(result.payload.action).toBe(action);
-        expect(result.payload.playerStats).toBeInstanceOf(Object);
+        expect(result.payload.playerStats).toBe(stats);
         expect(result.payload.campaignName).toBe(campaignName);
     });
 });
 
 describe('confirmFiendishLegacy', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it.each(['Nonexistent', '', undefined])('refuses LOUDLY with zero writes for a legacy absent from disk (%s)', async (legacy) => {
-        getRuntimeValue.mockReturnValue(null);
+    it.each(['Nonexistent', undefined])('refuses LOUDLY with zero writes for a legacy absent from disk (%s)', async (legacy) => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         // A VALID ability rides along so the LEGACY guard is the leg under test.
         const result = await confirmFiendishLegacy(makeTieflingStats(), legacy, 'Charisma', campaignName);
@@ -213,10 +207,9 @@ describe('confirmFiendishLegacy', () => {
     });
 
     // 2024 PHB no-fallback law: the ability is the player's book choice — an
-    // ability outside Intelligence/Wisdom/Charisma is refused loudly with ZERO
-    // writes. The old hardcoded-Charisma leg is dead: there is no default.
-    it.each(['Strength', 'Constitution', '', undefined])('returns error popup and writes nothing for invalid spellcasting ability %s', async (ability) => {
-        getRuntimeValue.mockReturnValue(null);
+    // ability outside Intelligence/Wisdom/Charisma is refused with ZERO writes.
+    // The old hardcoded-Charisma leg is dead: there is no default.
+    it.each(['Strength', undefined])('returns error popup and writes nothing for invalid spellcasting ability %s', async (ability) => {
         const result = await confirmFiendishLegacy(makeTieflingStats(), 'Infernal', ability, campaignName);
 
         expect(result.type).toBe('popup');
@@ -227,43 +220,26 @@ describe('confirmFiendishLegacy', () => {
         expect(setRuntimeObject).not.toHaveBeenCalled();
     });
 
-    it.each(TIEFLING_OPTIONS.map(o => o.name))('CLA-139: stores selection + the PLAYER-CHOSEN ability for %s in ONE merged write (the retired grant keys are never stamped)', async (legacy) => {
-        getRuntimeValue.mockReturnValue(null);
-        const result = await confirmFiendishLegacy(makeTieflingStats(), legacy, 'Charisma', campaignName);
+    // Happy path — ONE merged write (selection + ability). 'Intelligence' is
+    // deliberate: a hardcoded-Charisma regression (the pre-2024 defect) fails
+    // here, and the popup copy + the write carry the player's choice verbatim.
+    it('CLA-139: stores selection + the PLAYER-CHOSEN ability in ONE merged write (the retired grant keys are never stamped)', async () => {
+        const result = await confirmFiendishLegacy(makeTieflingStats(), 'Infernal', 'Intelligence', campaignName);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe(`Selected ${legacy} legacy. Spellcasting ability: Charisma.`);
+        expect(result.payload.description).toBe('Selected Infernal legacy. Spellcasting ability: Intelligence.');
         // the popup's automation face carries the DISK options.
         expect(result.payload.automation.options.map((o) => o.name)).toEqual(['Abyssal', 'Chthonic', 'Infernal']);
 
         expect(setRuntimeObject).toHaveBeenCalledTimes(1);
         expect(setRuntimeObject).toHaveBeenCalledWith(playerName, {
-            '_fiendishLegacySelection': legacy,
-            '_fiendishLegacyAbility': 'Charisma',
-        }, campaignName);
-    });
-
-    // Mutant-discriminating against a hardcoded-Charisma regression: the stamped
-    // ability + the popup copy carry the PLAYER's choice verbatim, whichever of
-    // the book's three it is.
-    it.each(['Intelligence', 'Wisdom', 'Charisma'])('stamps the player-chosen ability %s verbatim — never a hardcoded Charisma', async (ability) => {
-        getRuntimeValue.mockReturnValue(null);
-        const result = await confirmFiendishLegacy(makeTieflingStats(), 'Infernal', ability, campaignName);
-
-        expect(result.payload.description).toBe(`Selected Infernal legacy. Spellcasting ability: ${ability}.`);
-        expect(setRuntimeObject).toHaveBeenCalledTimes(1);
-        expect(setRuntimeObject).toHaveBeenCalledWith(playerName, {
             '_fiendishLegacySelection': 'Infernal',
-            '_fiendishLegacyAbility': ability,
+            '_fiendishLegacyAbility': 'Intelligence',
         }, campaignName);
     });
 });
 
 describe('stampFiendishLegacyRuntime (CLA-139 wizard seam)', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
     it('stamps the ONE live key (selection) in one merged write — NO ability key (the player\'s book choice, never fabricated here; a previously chosen ability survives the key-level merge) — the subrace name IS the legacy name (exact match, ruling 5.5(1); no suffix strip, no roster needed)', () => {
         stampFiendishLegacyRuntime('TieflingTest', 'Infernal', campaignName);
 
@@ -284,10 +260,9 @@ describe('stampFiendishLegacyRuntime (CLA-139 wizard seam)', () => {
         expect(setRuntimeObject).toHaveBeenCalledWith('TieflingTest', { _fiendishLegacySelection: 'Moon Elf' }, campaignName);
     });
 
+    // One row per leg of the guard: '' hits the falsy leg, 42 the typeof leg.
     it.each([
         ['empty string', ''],
-        ['undefined', undefined],
-        ['null', null],
         ['non-string', 42],
     ])('logs an error and writes nothing for a missing/invalid subrace name (%s)', (label, value) => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -306,20 +281,18 @@ describe('stampFiendishLegacyRuntime (CLA-139 wizard seam)', () => {
 // player's book choice; stampFiendishLegacyAbilityRuntime stamps it into the
 // SAME runtime key confirmFiendishLegacy writes — one canonical channel.
 describe('stampFiendishLegacyAbilityRuntime (B1 wizard ability-choice seam)', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it.each(['Intelligence', 'Wisdom', 'Charisma'])('stamps the book choice %s into the ability key verbatim', (ability) => {
-        stampFiendishLegacyAbilityRuntime('TieflingTest', ability, campaignName);
+    // 'Wisdom' (not the first book choice) also discriminates a
+    // set[0]-shortcut regression; the full set is pinned by the vocabulary test.
+    it('stamps the book choice verbatim into the ability key', () => {
+        stampFiendishLegacyAbilityRuntime('TieflingTest', 'Wisdom', campaignName);
 
         expect(setRuntimeObject).toHaveBeenCalledTimes(1);
         expect(setRuntimeObject).toHaveBeenCalledWith('TieflingTest', {
-            '_fiendishLegacyAbility': ability,
+            '_fiendishLegacyAbility': 'Wisdom',
         }, campaignName);
     });
 
-    it.each(['Strength', 'Dexterity', 'CHA', '', undefined])('refuses LOUDLY with zero writes for non-book ability %s (no-fallback law — never fabricate, never default)', (ability) => {
+    it.each(['Strength', undefined])('refuses LOUDLY with zero writes for non-book ability %s (no-fallback law — never fabricate, never default)', (ability) => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         stampFiendishLegacyAbilityRuntime('TieflingTest', ability, campaignName);
 
@@ -353,24 +326,5 @@ describe('raceHasFiendishLegacy (B1 step/validation gate)', () => {
         expect(raceHasFiendishLegacy({
             traits: [{ automation: [{ type: 'temp_buff' }, { type: 'fiendish_legacy' }] }],
         })).toBe(true);
-    });
-});
-
-describe('runtime getters', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    // Each getter is a one-line delegation to getRuntimeValue on its exact
-    // key — pinned as a table so a renamed key fails here, once, clearly. The
-    // retired grant-key getters (cantrip/level3/level5) are gone with the
-    // roster (S305 FACE 3).
-    it.each([
-        ['getFiendishLegacySelection', '_fiendishLegacySelection', getFiendishLegacySelection, 'Infernal'],
-        ['getFiendishLegacyAbility', '_fiendishLegacyAbility', getFiendishLegacyAbility, 'Charisma'],
-    ])('%s reads %s verbatim', (_label, key, getter, value) => {
-        getRuntimeValue.mockReturnValue(value);
-        expect(getter(makePlayerStats(), campaignName)).toBe(value);
-        expect(getRuntimeValue).toHaveBeenCalledWith(playerName, key, campaignName);
     });
 });

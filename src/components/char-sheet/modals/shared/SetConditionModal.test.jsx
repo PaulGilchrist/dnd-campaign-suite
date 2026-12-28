@@ -84,6 +84,10 @@ function makeProps(overrides) {
     saveDc: 14,
     campaignName: 'test-campaign',
     mapData: null,
+    // rangeFeet is a REQUIRED producer prop (no component default — batch #475):
+    // the Abjure Foes lane's real range (conditionHandler threads the row's
+    // authored '60 ft', 2024 classes.json).
+    rangeFeet: 60,
     onClose: vi.fn(),
     ...(overrides || {}),
   };
@@ -114,7 +118,11 @@ describe('SetConditionModal', () => {
   // ── Render / instruction text ──
 
   it.each([
-    { label: 'defaults', props: {}, name: 'Abjure Foes', saveType: 'WIS', condition: 'Frightened', range: 60 },
+    // PAIRED PIN (batch #475): rangeFeet lost its dead '= 60' default — this
+    // case AUTHORS the Abjure Foes lane's real range explicitly (the producer
+    // threads the row's authored '60 ft') and the instruction assertion pins
+    // the PASSED value; the case once rode the component's dead default.
+    { label: 'defaults', props: { rangeFeet: 60 }, name: 'Abjure Foes', saveType: 'WIS', condition: 'Frightened', range: 60 },
     {
       label: 'custom props',
       props: { featureName: 'Nature\'s Wrath', conditionName: 'restrained', saveType: 'STR', rangeFeet: 15 },

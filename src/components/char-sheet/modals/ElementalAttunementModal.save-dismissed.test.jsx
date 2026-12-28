@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 16:51:52
 /**
  * ElementalAttunementModal — DISMISSED-LANE DEADNESS (fixpass#1058 flip).
  *
@@ -11,12 +11,15 @@
  * sends NO save prompts — there is nothing to dismiss and nothing to drain.
  *
  * The book-true inverse, pinned here:
- *   1. no save-dismissed listener arms (on mount and across the commit);
- *   2. a save-dismissed event is inert — zero writes, zero log rows (the drain family
- *      has no prompts to drain).
+ *   a save-dismissed event is INERT — zero writes, zero log rows, before AND after the
+ *   commit (the drain family has no prompts to drain).
+ *
+ * The listener NON-ARMING law (no save-result / save-dismissed listener arms on mount
+ * or across the commit) is owned by .player-save.test.jsx — not re-pinned here.
  *
  * Ownership map (siblings, do not duplicate):
- * - .npc-save.test.jsx / .player-save.test.jsx — the write + prompt censuses.
+ * - .player-save.test.jsx / .npc-save.test.jsx — the write + prompt censuses and the
+ *   listener non-arming law.
  * - .phase-flow.test.jsx — the commit lane.
  */
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -77,23 +80,10 @@ afterEach(() => {
 
 describe('ElementalAttunementModal — the dismissed lane is dead', () => {
 
-    it('no save-dismissed listener arms on mount or across the commit', () => {
-        const addSpy = vi.spyOn(window, 'addEventListener');
+    it('a save-dismissed event is INERT — zero writes, zero log rows, before AND after the commit', () => {
         runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 5 : null));
-        render(<ElementalAttunementModal {...makeProps()} />);
-
-        expect(addSpy).not.toHaveBeenCalledWith('save-dismissed', expect.any(Function));
-        expect(addSpy).not.toHaveBeenCalledWith('save-result', expect.any(Function));
-
-        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
-
-        expect(addSpy).not.toHaveBeenCalledWith('save-dismissed', expect.any(Function));
-        expect(addSpy).not.toHaveBeenCalledWith('save-result', expect.any(Function));
-    });
-
-    it('a save-dismissed event is INERT — zero writes, zero log rows (there are no prompts to drain)', () => {
-        runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 5 : null));
-        render(<ElementalAttunementModal {...makeProps()} />);
+        const props = makeProps();
+        render(<ElementalAttunementModal {...props} />);
 
         // Pre-commit: a stray dismissal changes nothing.
         window.dispatchEvent(new CustomEvent('save-dismissed', {
@@ -102,8 +92,12 @@ describe('ElementalAttunementModal — the dismissed lane is dead', () => {
         expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         expect(logService.addEntry).not.toHaveBeenCalled();
 
-        // Post-commit: the commit's writes stand; the stray dismissal adds nothing.
+        // The commit actually lands — so the post-commit inertness below is not vacuous.
         fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+        expect(props.onClose).toHaveBeenCalledTimes(1);
+        expect(runtime.setRuntimeValue.mock.calls.length).toBeGreaterThan(0);
+
+        // Post-commit: the stray dismissal adds nothing on top of the commit's writes.
         const writesAtCommit = runtime.setRuntimeValue.mock.calls.length;
         const logsAtCommit = logService.addEntry.mock.calls.length;
 

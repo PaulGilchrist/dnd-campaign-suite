@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 18:04:35
 // #1094 S18 — no-fallback pins for the monster spell-attack damage TYPE
 // (Class A: the MA-0033 attack seam must NEVER invent a damage type).
 // resolveSpellAttackPlan carried `spell.damage?.damage_type || 'Acid'` — a
@@ -10,14 +10,16 @@
 // 2026-12-22 (#1094 S18): EVERY spell-attack row with a damage formula in
 // BOTH spells.json (5e 11/11, 2024 44/44) authors damage.damage_type, and
 // all six monster-castable spell-attack spells carry one — the guard is
-// corrupt-only. The pins pair each corrupt face (missing key / empty-string
-// damage_type → loud console.error refusal, 'automation blocked' log, ZERO
-// runtime writes, NO fabricated 'Acid', no attack) with a same-lane
+// corrupt-only. One parameterized pin pairs each corrupt face (missing key /
+// empty-string damage_type → loud console.error refusal, 'automation blocked'
+// log, ZERO runtime writes, NO fabricated 'Acid', no attack) with a same-lane
 // byte-identity CONTROL (identical shape + authored type → the attack fires
-// with the AUTHORED type and the 1/Day spend rides). Healthy cluster pins
-// are cited, not re-driven here: spell-attack.test.jsx (real disk rows —
-// Melf's Acid Arrow 'Acid', Witch Bolt 'Lightning', Ice Knife 'Piercing'),
-// scorching-ray.test.jsx (real +8 brass row, 'Fire').
+// with the AUTHORED type and the 1/Day spend rides — the CONTROL is the ONLY
+// attack-path spend pin cluster-wide: yochlol/barlgura pin the save/advisory
+// path spend, the At Will rows in spell-attack.test.jsx spend nothing).
+// Healthy cluster pins are cited, not re-driven here: spell-attack.test.jsx
+// (real disk rows — Melf's Acid Arrow 'Acid', Witch Bolt 'Lightning', Ice
+// Knife 'Piercing'), scorching-ray.test.jsx (real +8 brass row, 'Fire').
 import { readFileSync } from 'node:fs';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -158,20 +160,26 @@ describe("#1094 S18 spell-attack damage_type — corrupt faces refuse loudly (no
   // with a loud console.error naming the defect, an 'automation blocked' log
   // and the Spell Cast Refused popup — validation runs BEFORE the N/Day
   // spend, so the refusal leaks no charge and writes no fabricated
-  // damage_type into the attack.
-  it('MISSING damage_type key → refusal: loud console.error, Spell Cast Refused popup, automation-blocked log, NO rollAttack, NO cast log, ZERO runtime writes', async () => {
+  // damage_type into the attack. Both falsy faces of the guard ride ONE
+  // parameterized pin — the retired `|| 'Acid'` fabricated BOTH the absent
+  // key and the empty-string type, and `!spell.damage?.damage_type` refuses
+  // them through the identical path.
+  it.each([
+    { face: 'MISSING damage_type key', spellName: 'Missing Type Bolt' },
+    { face: 'EMPTY-STRING damage_type (the falsy type the retired literal fabricated to \'Acid\')', spellName: 'Empty Type Bolt' },
+  ])('$face → refusal: loud console.error, Spell Cast Refused popup, automation-blocked log, NO rollAttack, NO cast log, ZERO runtime writes', async ({ spellName }) => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderCaster();
-    expect(linkByText('Missing Type Bolt')).toBeTruthy();
-    await press('Missing Type Bolt');
-    await waitForBlocked('Missing Type Bolt');
+    expect(linkByText(spellName)).toBeTruthy();
+    await press(spellName);
+    await waitForBlocked(spellName);
 
     // zero attack write — the fabricated type never reaches the roll
     expect(rollAttack).not.toHaveBeenCalled();
     expect(rollSavingThrow).not.toHaveBeenCalled();
     // loud refusal naming the spell + the defect
     expect(consoleError).toHaveBeenCalledWith(
-      expect.stringContaining("[MonsterCardModal] Spell attack cast refused for 'Missing Type Bolt': no damage_type authored in spells.json")
+      expect.stringContaining(`[MonsterCardModal] Spell attack cast refused for '${spellName}': no damage_type authored in spells.json`)
     );
     // honest refusal popup
     const popup = setPopupHtml.mock.calls.map(c => String(c[0])).join('\n');
@@ -179,34 +187,13 @@ describe("#1094 S18 spell-attack damage_type — corrupt faces refuse loudly (no
     expect(popup).toContain('no damage_type authored in spells.json');
     expect(popup).toContain('Nothing spent, no roll');
     // refusal log — honest reason, zero fabricated type
-    expect(blockedEntry('Missing Type Bolt').description).toBe(
-      'Adult Black Dragon 1 Missing Type Bolt spell attack refused — no damage_type authored in spells.json. Zero spend, no roll.'
+    expect(blockedEntry(spellName).description).toBe(
+      `Adult Black Dragon 1 ${spellName} spell attack refused — no damage_type authored in spells.json. Zero spend, no roll.`
     );
-    expect(blockedEntry('Missing Type Bolt').description).not.toContain('Acid');
+    expect(blockedEntry(spellName).description).not.toContain('Acid');
     // no ability_use cast log for the refused cast
-    expect(castEntry('Missing Type Bolt')).toBeUndefined();
+    expect(castEntry(spellName)).toBeUndefined();
     // zero runtime writes — validation precedes the N/Day spend
-    expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
-    expect(Object.keys(runtime.store)).toHaveLength(0);
-    consoleError.mockRestore();
-  });
-
-  it('EMPTY-STRING damage_type → same refusal (a falsy empty type was fabricated to \'Acid\' by the retired literal)', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    renderCaster();
-    expect(linkByText('Empty Type Bolt')).toBeTruthy();
-    await press('Empty Type Bolt');
-    await waitForBlocked('Empty Type Bolt');
-
-    expect(rollAttack).not.toHaveBeenCalled();
-    expect(rollSavingThrow).not.toHaveBeenCalled();
-    expect(consoleError).toHaveBeenCalledWith(
-      expect.stringContaining("[MonsterCardModal] Spell attack cast refused for 'Empty Type Bolt': no damage_type authored in spells.json")
-    );
-    expect(blockedEntry('Empty Type Bolt').description).toBe(
-      'Adult Black Dragon 1 Empty Type Bolt spell attack refused — no damage_type authored in spells.json. Zero spend, no roll.'
-    );
-    expect(castEntry('Empty Type Bolt')).toBeUndefined();
     expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
     expect(Object.keys(runtime.store)).toHaveLength(0);
     consoleError.mockRestore();

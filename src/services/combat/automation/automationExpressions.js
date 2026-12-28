@@ -223,18 +223,43 @@ function resolveSpellcastingAbilityMod(ps) {
     return getAbilityModifier(ps.abilities || [], ability)
 }
 
-function pickClassLevelEntry(classLevels, playerStats) {
-    return classLevels[(playerStats.level || 1) - 1] || {}
+// Owner ruling 1.5 (Theme-1 dual-key wave precedent, #955/#1023): the
+// `?? 2` token default is DELETED. DUAL-KEY read per ruleset — 2024 authors
+// `rage_damage` flat on every Barbarian row, 5e authors
+// `class_specific.rage_damage_bonus` (public/data/classes.json — the flat-only
+// read + `?? 2` silently mis-bonused every 5e Barbarian at a flat +2, wrong
+// from level 9 where the disk's own ladder says 3). SAME policy as
+// resolveMartialArtsDie/resolveBardicInspirationDie above: an AUTHORED face
+// (first key present — undefined means absent) is Number-normalized and
+// integer-and-positive or refused LOUDLY; an absent face returns null
+// SILENTLY (this builder runs EAGERLY for every character's every expression
+// resolution — a log here would fire for every non-Barbarian; the loud site is
+// the consumer that knows the expression). buildDiceTokenPairs then emits NO
+// pair for a null (the psionic/martialArts/bardic idiom): the token survives
+// verbatim and the consumer's loud refusal fires. Never a fabricated value.
+function resolveRageDamage(levelEntry) {
+    const flat = levelEntry.rage_damage
+    const specific = levelEntry.class_specific?.rage_damage_bonus
+    if (flat !== undefined || specific !== undefined) {
+        const raw = flat !== undefined ? flat : specific
+        const bonus = Number(raw)
+        // fixpass#1006 (Theme-1 die family): integer-and-positive — a fractional
+        // or non-positive bonus ('2.5' junk, a corrupt 0) is refused (#953 f3).
+        if (Number.isInteger(bonus) && bonus > 0) return bonus
+        console.error('[automationExpressions] class rage damage bonus is missing or corrupt — refusing to fabricate:', flat, specific)
+        return null
+    }
+    return null
 }
 
-function buildClassFeatureDiceTokens(playerStats, levelEntry, currentEntry) {
+function buildClassFeatureDiceTokens(playerStats, classLevelEntry) {
     return {
-        rageDamage: levelEntry.rage_damage ?? 2,
-        bardicDie: resolveBardicInspirationDie(levelEntry),
+        rageDamage: resolveRageDamage(classLevelEntry),
+        bardicDie: resolveBardicInspirationDie(classLevelEntry),
         superiorityDie: getSuperiorityDieSize(playerStats),
         psionicEnergyDie: getPsionicEnergyDieSize(playerStats),
-        martialArtsDie: resolveMartialArtsDie(currentEntry),
-        favoredEnemy: currentEntry.favored_enemy || 0,
+        martialArtsDie: resolveMartialArtsDie(classLevelEntry),
+        favoredEnemy: classLevelEntry.favored_enemy || 0,
         allyHitDie: getAllyHitDieSize(playerStats),
     }
 }
@@ -253,8 +278,17 @@ function buildAbilityModifierTokens(abilities) {
 function buildDiceTokenValues(playerStats, slotLevel, extraTokens) {
     const ps = playerStats || {}
     const classLevels = ps.class?.class_levels || []
-    const levelEntry = pickClassLevelEntry(classLevels, ps)
-    const currentEntry = classLevels.find(cl => cl.level === ps.level) || {}
+    // fixpass#1259 twin shape (adjudication 2026-12-27 #18 family): ONE
+    // level-matching row read BY LEVEL — the fleet .find idiom
+    // (trackedResources.js:237 / classRules2024.getFocusPoints). The retired
+    // pair — pickClassLevelEntry's class_levels[(level||1)-1] || {} index read
+    // (which fabricated level 1 on a falsy level and MISSED the row on sparse
+    // shapes) AND this .find — read the SAME concept (the character's level
+    // row) two ways; they now share the one find read. A missing row is the
+    // honest empty entry: every resolver below treats it as ABSENT authorship
+    // (silent null → no token pair → the consumer's loud refusal, the
+    // eager-builder split), never a fabricated value.
+    const classLevelEntry = classLevels.find(cl => cl.level === ps.level) || {}
     return {
         prof: ps.proficiency || 0,
         level: ps.level || 1,
@@ -265,7 +299,7 @@ function buildDiceTokenValues(playerStats, slotLevel, extraTokens) {
         // verbatim for the consumer's loud refusal; never a fabricated
         // ability/modifier).
         spellcastingMod: resolveSpellcastingAbilityMod(ps),
-        ...buildClassFeatureDiceTokens(playerStats, levelEntry, currentEntry),
+        ...buildClassFeatureDiceTokens(playerStats, classLevelEntry),
         ...buildAbilityModifierTokens(ps.abilities || []),
         // Caller-supplied token values (e.g. the target-derived healerKit
         // binding the healing lane threads, the cast-context spellLevel
@@ -299,8 +333,16 @@ function buildDiceTokenPairs(v) {
         [/barbarian_level/gi, v.level],
         [/barbarian level/gi, v.level],
         [/bard level/gi, v.level],
-        [/rage_damage_d6/g, `${v.rageDamage}d6`],
-        [/rage_damage/g, v.rageDamage],
+        // No-fallback law (B5-13 family): a REFUSED (null) rage damage bonus
+        // emits NO pair — the token survives verbatim and the consumer's loud
+        // refusal fires (psionic/martialArts/bardic idiom); never a fabricated
+        // value (the old `?? 2` token default fabricated +2 for every
+        // non-Barbarian AND every 5e Barbarian whose bonus lives under
+        // class_specific.rage_damage_bonus — resolveRageDamage). Order within
+        // the pair preserved: rage_damage_d6 must fold before rage_damage.
+        ...(Number.isInteger(v.rageDamage) && v.rageDamage > 0 // #1006 integer-and-positive
+            ? [[/rage_damage_d6/g, `${v.rageDamage}d6`], [/rage_damage/g, v.rageDamage]]
+            : []),
         [/cleric_level/gi, v.level],
         [/cleric level/gi, v.level],
         [/druid_level/gi, v.level],

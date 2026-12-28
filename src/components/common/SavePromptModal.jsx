@@ -492,9 +492,42 @@ function isRaging(activeBuffs) {
   return Array.isArray(activeBuffs) && activeBuffs.some(b => b.damageBonusExpression);
 }
 
+// Fanatical Focus (2024 Barbarian 6 — "reroll it with a bonus equal to your
+// Rage Damage bonus", automation condition: raging) reroll bonus. #18 family
+// (adjudication 2026-12-27): the old index read class_levels[(level||1)-1] +
+// `?? 2` FABRICATED the LEVEL-1 rung for every target at every level — wrong
+// from lv9 for any Barbarian (both disks' own ladders say 3) and a phantom
+// +2 for everyone else. Mirrors the damage pipeline's computeStanceDamageBonus
+// twin EXACTLY: find the row BY LEVEL + the DUAL-KEY authorship read (2024
+// flat `rage_damage`, 5e `class_specific.rage_damage_bonus` — both disks
+// author the full 2/3/4 ladder, 20/20 rows) + loud refusal on a corrupt row.
+// Gated on the raging flag like the pipeline twin: a non-raging target
+// legitimately authors no Rage Damage (the FF lane is closed, the value is
+// unused) — silence; a RAGING target whose row authors nothing is corrupt —
+// loud console.error + no bonus, never a fabricated +2.
+function resolveFanaticalFocusRerollBonus(targetCharacter, isRaging) {
+  if (!isRaging) return 0;
+  const classLevel = targetCharacter?.class?.class_levels?.find(cl => cl.level === targetCharacter.level);
+  const authoredRageDamage = classLevel?.rage_damage ?? classLevel?.class_specific?.rage_damage_bonus;
+  if (authoredRageDamage == null) {
+    console.error('[SavePromptModal] Refusing Fanatical Focus reroll bonus — class row authors no rage damage:', targetCharacter?.name, targetCharacter?.level);
+    return 0;
+  }
+  return authoredRageDamage;
+}
+
 function resolveCurrentFocusPoints(current, targetCharacter, campaignName) {
-  const targetClassLevel = targetCharacter?.class?.class_levels?.[(targetCharacter.level || 1) - 1] || {};
-  const maxFocusPoints = targetClassLevel.focus_points || 0;
+  // #18 family (adjudication 2026-12-27): the index read
+  // class_levels[(level || 1) - 1] MISSED the level-matching row on sparse
+  // shapes (`|| 1` FABRICATED level 1, `|| {}` FABRICATED an empty row). The
+  // fleet .find idiom (contextBuilder-sync sneakAttackDiceCount / the
+  // stealthAttackHandler resolver) reads the row BY LEVEL. The `?? 0` tail is
+  // the honest no-pool read: 2024 Monk rows author focus_points on every row
+  // (2024/classes.json — lv1 = 0); every other target legitimately has no
+  // Focus Point pool, and 0 fails the Disciplined Survivor gate (`> 0`)
+  // CLOSED — absence never grants.
+  const targetClassLevel = targetCharacter?.class?.class_levels?.find(cl => cl.level === targetCharacter.level);
+  const maxFocusPoints = targetClassLevel?.focus_points ?? 0;
   if (!current) return 0;
   const stored = getRuntimeValue(current.targetName, 'focusPoints', campaignName);
   const coerced = Number(stored ?? maxFocusPoints);
@@ -506,7 +539,7 @@ function resolveCurrentFocusPoints(current, targetCharacter, campaignName) {
   // fail the gate CLOSED (NaN > 0 is false — the fail-closed idiom dominates);
   // +Infinity is the fail-OPEN face (Infinity > 0 is true → the spend would
   // stamp Infinity − 1 = Infinity, permanently). TWO-operand: the default leg
-  // (focus_points || 0) is provably finite, so non-finite is a corrupt stored
+  // (focus_points ?? 0) is provably finite, so non-finite is a corrupt stored
   // bucket only. Refuse loudly naming the defect + holder + stored face with
   // the resolver's own fail-closed refusal (NaN — the gate refuses, the spend
   // leg skips, ZERO writes downstream). Finiteness, not typeof; finite and
@@ -561,6 +594,7 @@ function readRerollResourceState(current, campaignName) {
 function computeRerollAvailability(current, targetCharacter, campaignName) {
   const { fanaticalFocusUsed, isRagingForSave, livingLegendActive, indomitableUses, guardedMindUsed } = readRerollResourceState(current, campaignName);
   const currentFocusPoints = resolveCurrentFocusPoints(current, targetCharacter, campaignName);
+  const rageDamageBonus = resolveFanaticalFocusRerollBonus(targetCharacter, isRagingForSave);
 
   const guardedMindSpecialAction = findGuardedMindAction(targetCharacter);
   const isValidSaveType = !!current && GUARDED_MIND_SAVE_TYPES.includes(current.saveType);
@@ -576,6 +610,7 @@ function computeRerollAvailability(current, targetCharacter, campaignName) {
   // exclusivity is rerollUsedForSave (SaveResultPanel), not lane visibility.
   return {
     fanaticalFocusAvailable: isRagingForSave && !fanaticalFocusUsed,
+    rageDamageBonus,
     currentFocusPoints,
     disciplinedSurvivorAvailable: currentFocusPoints > 0,
     livingLegendAvailable: livingLegendActive,
@@ -1040,9 +1075,8 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
 
   const targetCharacter = findTargetCharacter(current, characters);
 
-  const rageDamageBonus = targetCharacter?.class?.class_levels?.[(targetCharacter.level || 1) - 1]?.rage_damage ?? 2;
   const {
-    fanaticalFocusAvailable, currentFocusPoints, disciplinedSurvivorAvailable,
+    fanaticalFocusAvailable, rageDamageBonus, currentFocusPoints, disciplinedSurvivorAvailable,
     livingLegendAvailable, guardedMindAvailable, indomitableAvailable,
     indomitableUses, indomitableMaxUses, indomitableRerollBonus,
   } = computeRerollAvailability(current, targetCharacter, campaignName);

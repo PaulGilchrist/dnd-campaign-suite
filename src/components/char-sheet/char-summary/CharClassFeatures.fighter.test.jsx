@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-27 20:14:35
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -81,10 +81,10 @@ function buildPlayerStats(overrides = {}) {
   };
 }
 
-// Builds a fighter fixture whose class_levels array has `level` entries, with
-// classLevelData placed at the index the component actually reads
-// (level - 1), so fixtures exercise real class-level data rather than
-// index-juggling spread acrobatics inside each test.
+// Builds a fighter fixture whose class_levels array has `level` entries; the
+// level-matching row carries classLevelData (the component reads the row BY
+// LEVEL — #18 find idiom), so fixtures exercise real class-level data rather
+// than index-juggling spread acrobatics inside each test.
 function fighterStats(level, classLevelData = {}, options = {}) {
   const { rules = '5e', major = {}, subclass = {}, fightingStyles = [], trackedResources } = options;
   const class_levels = Array.from({ length: level }, (_, i) =>
@@ -128,10 +128,11 @@ describe('FighterFeatures', () => {
   });
 
   // Action surge: 5e reads class_specific.action_surges, 2024 derives from
-  // level (thresholds at 2 and 17). One table pins both rulesets' branches.
+  // level (thresholds at 2 and 17). One table pins both rulesets' branches;
+  // the 5e absent-class_specific refusal face is pinned loudly by the
+  // "#18 loud gate" test below (same display + console.error assertions).
   it.each([
     ['5e reads class_specific.action_surges', '5e', 2, { class_specific: { action_surges: 2 } }, 2],
-    ['5e falls back to 0 when class_specific is absent', '5e', 2, {}, 0],
     ['2024 level below 2 has no surge', '2024', 1, {}, 0],
     ['2024 level 2 grants one surge', '2024', 2, {}, 1],
     ['2024 level 17 grants two surges', '2024', 17, {}, 2],
@@ -144,14 +145,46 @@ describe('FighterFeatures', () => {
   // fix bug-5e-fighter-extra-attacks-second-wind-zeroed: 2024 reads the
   // top-level extra_attacks column; the 5e table nests it under
   // class_specific — a top-level-only read zeroed every 5e Fighter.
+  // (The absent-column refusal face is pinned by the "#18 loud gate" test
+  // below — same display assertion plus the loud console.error check.)
   it.each([
     ['2024 reads classLevel.extra_attacks', '2024', 5, { extra_attacks: 2 }, 2],
     ['5e reads classLevel.class_specific.extra_attacks', '5e', 5, { class_specific: { extra_attacks: 2 } }, 2],
     ['5e ignores the 2024-only top-level column', '5e', 5, { extra_attacks: 2 }, 0],
-    ['defaults Extra Attacks to 0 when absent', '5e', 3, {}, 0],
   ])('extra attacks: %s', (_label, rules, level, classLevelData, expected) => {
     const section = renderFighter(fighterStats(level, classLevelData, { rules }));
     expect(section.textContent).toContain(`Extra Attacks: ${expected}`);
+  });
+
+  // #18 loud gate: an absent authored field on a FOUND row is a corrupt row,
+  // not a grant — loud console.error + honest 0 (the display face is unchanged).
+  it('refuses loudly when the 5e level row authors no class_specific fields', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const section = renderFighter(fighterStats(2, {}, { rules: '5e' }));
+    expect(section.textContent).toContain('Extra Attacks: 0');
+    expect(screen.getByTestId('tracked-resource-actionSurgeUses')).toHaveTextContent('Action Surge Uses: 0/0');
+    expect(errSpy.mock.calls.filter(c => String(c[0]).includes('[CharClassFeatures] Refusing'))).toHaveLength(2);
+    errSpy.mockRestore();
+  });
+
+  it('reads the level-matching row wherever it sits in a sparse ladder (#18: find-by-level, not positional index)', () => {
+    const stats = buildPlayerStats({
+      level: 5,
+      rules: '5e',
+      class: {
+        name: 'Fighter',
+        major: {},
+        subclass: {},
+        fightingStyles: [],
+        class_levels: [
+          { level: 3 },
+          { level: 5, class_specific: { action_surges: 1, extra_attacks: 1 } },
+        ],
+      },
+    });
+    const section = renderFighter(stats);
+    expect(section.textContent).toContain('Extra Attacks: 1');
+    expect(screen.getByTestId('tracked-resource-actionSurgeUses')).toHaveTextContent('Action Surge Uses: 1/1');
   });
 
   // The full derivation table (both rulesets, no-row fallback, non-Fighter)
@@ -198,10 +231,56 @@ describe('FighterFeatures', () => {
       expect(section.textContent).not.toContain('Energy Die Type');
     });
 
-    it('omits energy dice when classLevel has no energy', () => {
+    // #18 family (index-read census SOURCE BUGS #1): the section renders only
+    // behind the hasEnergy gate, so an energy row that authors no
+    // energy_die_num is a CORRUPT row — loud refusal + honest 0 (the display
+    // face is unchanged; the silence is removed).
+    it('refuses loudly and shows 0 when the energy row authors no energy_die_num', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const corruptEnergy = { required_major: 'Psi Warrior', energy_die_type: 6 };
+      const section = renderFighter(fighterStats(5, { energy: corruptEnergy }, { major: { name: 'Psi Warrior' } }));
+      expect(screen.getByTestId('tracked-resource-psionicEnergy'))
+        .toHaveTextContent('Energy Dice: 0/0');
+      expect(section.textContent).toContain('Energy Die Type: d6');
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Dice'))).toHaveLength(1);
+      errSpy.mockRestore();
+    });
+
+    // #23 die-TYPE sibling (Class C family extension, charter B4-1): an energy
+    // row that authors no/corrupt energy_die_type is a CORRUPT row (the disk
+    // census authors the field on all 36 2024 energy rows) — loud refusal +
+    // the honest 'unavailable' face, never the literal `dundefined` the raw
+    // `d{energy_die_type}` render emitted. energy_die_num stays VALID here so
+    // the count guard stays silent — the two refusals are independent.
+    it.each([
+      ['the key is absent', { required_major: 'Psi Warrior', energy_die_num: 4 }],
+      ['the value is null', { required_major: 'Psi Warrior', energy_die_num: 4, energy_die_type: null }],
+      ['the value is a non-numeric string', { required_major: 'Psi Warrior', energy_die_num: 4, energy_die_type: 'd12' }],
+      ['the value is zero', { required_major: 'Psi Warrior', energy_die_num: 4, energy_die_type: 0 }],
+    ])('refuses loudly and shows unavailable when energy_die_type is %s', (_label, corruptEnergy) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const section = renderFighter(fighterStats(5, { energy: corruptEnergy }, { major: { name: 'Psi Warrior' } }));
+      expect(section.textContent).toContain('Energy Die Type: unavailable');
+      expect(section.textContent).not.toContain('dundefined');
+      expect(screen.getByTestId('tracked-resource-psionicEnergy'))
+        .toHaveTextContent('Energy Dice: 4/4');
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Die Type'))).toHaveLength(1);
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Dice'))).toHaveLength(0);
+      errSpy.mockRestore();
+    });
+
+    // The rule-defined-absent face (major set, but the class row authors no
+    // energy block at all — the lv1-2 shape) is an honest absence the gate
+    // handles: no section, no Energy text AND no loud error — never spam a
+    // legitimate character.
+    it('stays silent when the character rule-definitely has no energy row', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const section = renderFighter(fighterStats(5, {}, { major: { name: 'Psi Warrior' } }));
       expect(screen.queryByTestId('tracked-resource-psionicEnergy')).not.toBeInTheDocument();
       expect(section.textContent).not.toContain('Energy');
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Dice'))).toHaveLength(0);
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('Refusing Energy Die Type'))).toHaveLength(0);
+      errSpy.mockRestore();
     });
   });
 

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:15:05
 /*
  * useMapLoader — create-new-map lane (createAndSaveNewMap path).
  *
@@ -179,8 +179,12 @@ describe('useMapLoader - creating new map', () => {
         const { result } = renderNewMap([]);
         await waitForLoad(result);
 
-        // The no-characters branch flows into the saved document itself.
+        // The no-characters branch flows into the saved document itself…
         expectFreshCreateSave([]);
+        // …and into the exposed state the board renders from (the wire payload
+        // alone would miss a setter wired to the wrong source).
+        expect(result.current.marchingOrder).toEqual([]);
+        expect(result.current.partyPosition).toBeNull();
     });
 
     it('requeues the full envelope onto the retry ladder when the initial save rejects — loader silent, strip up, retry clears it', async () => {

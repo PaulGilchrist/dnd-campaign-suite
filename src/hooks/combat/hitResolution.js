@@ -160,15 +160,16 @@ function isIncapacitatedCheck(conditions) {
     });
 }
 
-async function runVeerRedirect({ target, combatSummary, campaignName, logEntry, state }) {
+async function runVeerRedirect({ target, campaignName, logEntry, state }) {
     const riderName = getRuntimeValue(target.name, 'mountedBy', campaignName);
     if (!riderName) return;
     const veerActive = getRuntimeValue(riderName, 'veerActive', campaignName);
     if (!veerActive) return;
-    const mountCreature = combatSummary?.creatures?.find(c => c.name === target.name);
-    const mountNotIncapacitated = mountCreature ? !isIncapacitatedCheck(mountCreature.conditions) : true;
+    // 2024 feats.json "Veer": "if YOU don't have the Incapacitated condition"
+    // — the gate is the rider's conditions only (contrast Leap Aside in the
+    // same feat: "neither of you"). The mount's conditions are not a gate.
     const riderNotIncapacitated = !isIncapacitatedCheck(getRuntimeValue(riderName, 'activeConditions', campaignName));
-    if (!(mountNotIncapacitated && riderNotIncapacitated)) return;
+    if (!riderNotIncapacitated) return;
     logEntry({
         type: 'ability_use',
         characterName: riderName,
@@ -425,7 +426,7 @@ function computeInitialHitState(context, target, effectiveD20Roll, effectiveAc) 
 
 // Sequential on-hit defenses — state.hit may flip between awaits, so each
 // guard re-reads state exactly where it originally did.
-async function runOnHitDefenses(state, { target, attackerName, campaignName, logEntry, combatSummary, context, characters, effectiveD20Roll, effectiveAc }) {
+async function runOnHitDefenses(state, { target, attackerName, campaignName, logEntry, context, characters, effectiveD20Roll, effectiveAc }) {
     // Unbreakable Majesty on hit
     if (state.hit && target) {
         await runUnbreakableMajesty({ target, attackerName, campaignName, logEntry, state });
@@ -438,7 +439,7 @@ async function runOnHitDefenses(state, { target, attackerName, campaignName, log
 
     // Veer — mount redirect
     if (state.hit && target && context?.rollType === 'attack') {
-        await runVeerRedirect({ target, combatSummary, campaignName, logEntry, state });
+        await runVeerRedirect({ target, campaignName, logEntry, state });
     }
 }
 
@@ -451,7 +452,7 @@ function resolveHitTargetName(context, target) {
     return target?.name || context?.targetName;
 }
 
-export async function resolveHit({ characterName, campaignName, context, bonus: _bonus, effectiveD20Roll, target, combatSummary, characters, logEntry }) {
+export async function resolveHit({ characterName, campaignName, context, bonus: _bonus, effectiveD20Roll, target, characters, logEntry }) {
     const attackerName = context?.attackerName || characterName;
     const targetName = resolveHitTargetName(context, target);
 
@@ -460,7 +461,7 @@ export async function resolveHit({ characterName, campaignName, context, bonus: 
     const effectiveAc = computeEffectiveAc(context, target, targetAc);
     const state = computeInitialHitState(context, target, effectiveD20Roll, effectiveAc);
 
-    await runOnHitDefenses(state, { target, attackerName, campaignName, logEntry, combatSummary, context, characters, effectiveD20Roll, effectiveAc });
+    await runOnHitDefenses(state, { target, attackerName, campaignName, logEntry, context, characters, effectiveD20Roll, effectiveAc });
 
     // Soul Blades (Soulknife level 9) — Homing Strikes
     const ps = context?.playerStats;

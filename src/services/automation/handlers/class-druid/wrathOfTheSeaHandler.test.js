@@ -67,6 +67,19 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
 }));
 
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// commit face can pin call args + the double-burn count WITHOUT replacing the
+// real latch — the passthrough keeps the setRuntimeValue latch-stamp effect pin
+// (CLA-371 stamp-before-damage ordering) intact. clearAllMocks-safe:
+// vi.fn(impl) restores the original implementation.
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        markOncePerTurn: vi.fn(actual.markOncePerTurn),
+    };
+});
+
 import { handle } from './wrathOfTheSeaHandler.js';
 import { rollExpression, rollD20 } from '../../../dice/diceRoller.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -81,6 +94,7 @@ import { getTargetFromAttacker, getCombatContext } from '../../../rules/combat/d
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { registerTargetEffect } from '../../../combat/conditions/targetEffectDefinitions.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 
 const playerName = 'Maribelle';
 const campaignName = 'test-campaign';
@@ -639,6 +653,8 @@ describe('wrathOfTheSeaHandler', () => {
             expect(applyDamageToTarget).not.toHaveBeenCalled();
             expect(registerTargetEffect).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, 'wildShapeUses', expect.any(Number), campaignName);
+            // Zero-burn guard: the same-round latch refusal never re-stamps.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         });
 
         // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
@@ -671,6 +687,8 @@ describe('wrathOfTheSeaHandler', () => {
                 expect(registerTargetEffect).not.toHaveBeenCalled();
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(addEntry).not.toHaveBeenCalled();
+                // Zero-burn guard: the corrupt-latch fail-closed guard never stamps.
+                expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
             } finally {
                 consoleErrorSpy.mockRestore();
             }
@@ -698,6 +716,8 @@ describe('wrathOfTheSeaHandler', () => {
             expect(rollD20).not.toHaveBeenCalled();
             expect(applyDamageToTarget).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.anything(), campaignName);
+            // Zero-burn guard: the turn-gate refusal never stamps the latch.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         });
 
         it('refuses a target outside the 5-foot Emanation and does not stamp the latch', async () => {
@@ -722,17 +742,25 @@ describe('wrathOfTheSeaHandler', () => {
             }));
             expect(applyDamageToTarget).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.anything(), campaignName);
+            // Zero-burn guard: the containment refusal never stamps the latch.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         });
 
         it('stamps the round latch at the trigger BEFORE damage is applied', async () => {
             setupArmedAttack();
 
-            await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+            const playerStats = makePlayerStats();
+            await handle(mockNonAllyAttack(), playerStats, campaignName);
 
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, LATCH_KEY, { round: 1, activeCreature: playerName }, campaignName);
             // CLA-371: the awaited stamp must land before any save/damage write
             // so a second same-round click reads the stamped round.
             expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(applyDamageToTarget.mock.invocationCallOrder[0]);
+            // Family-doctrine latch pins (Class C #478 shape): the commit face
+            // burns the latch exactly once with the canonical
+            // (featureName, latch key, holder, campaign) args.
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Wrath of the Sea', LATCH_KEY, playerStats, campaignName);
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
         });
 
         it('fires again on the next round once the latch round differs', async () => {

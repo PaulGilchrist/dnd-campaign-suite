@@ -48,6 +48,13 @@
 // Added the one uncovered branch term: the mage-armor branch's
 // conditionEffects fold (warding + penalty) — previously only the base
 // branch exercised those terms, so a line-59 regression passed every test.
+//
+// 2026-12-27 item #11 flip (adjudication batch 2026-12-27): the barkskin
+// rows pinned the REPLACE semantics (raw floor outranking base + fold-in).
+// Barkskin is a FLOOR (5e "can't be less than 16" / 2024 "17 if its AC is
+// lower than that") — computeArmorClassValue now folds Math.max(base, floor)
+// ON TOP of the full base AC, so the rows flip to the two floor faces:
+// does-not-lower at base-19, raises-at-base-15 per ruleset arm.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -227,11 +234,20 @@ describe('CharSummary - Armor Class Total Calculation', () => {
         // = 19) — the base-branch warding/penalty tests cannot catch a regression
         // that drops either term from the mage-armor return.
         { name: 'Mage Armor folds Warding Bond in and subtracts the Slow penalty', buffs: [{ effect: 'mage_armor', baseAc: 13 }, { effect: 'shield' }], conditionEffects: { wardingBondAcBonus: 1, acPenalty: 2 }, expectedAC: 19 },
-        // B5-7: the barkskin pin follows the CASTER's ruleset — 16 ≠ base-18 +
-        // warding-1 (19) either way: a dead barkskin branch or an additive
-        // (rather than pinning) one both fail here.
-        { name: "Barkskin from a 5e caster pins AC to 16, outranking the base value and Warding Bond's fold-in", buffs: [{ effect: 'barkskin', sourceCharacter: 'Caster5e' }], characters: [{ name: 'Caster5e', rules: '5e' }], conditionEffects: { wardingBondAcBonus: 1 }, expectedAC: 16 },
-        { name: "Barkskin from a 2024 caster pins AC to 17, outranking the base value and Warding Bond's fold-in", buffs: [{ effect: 'barkskin', sourceCharacter: 'Caster2024' }], characters: [{ name: 'Caster2024', rules: '2024' }], conditionEffects: { wardingBondAcBonus: 1 }, expectedAC: 17 },
+        // Item #11 flip (2026-12-27): barkskin is a FLOOR, not a replace —
+        // 5e "the target's AC can't be less than 16" / 2024 "an Armor Class
+        // of 17 if its AC is lower than that." The floor folds ON TOP of the
+        // full base AC (mirror targetAcComputation.js:86 Math.max). Face 1:
+        // base-18 + warding-1 = 19 outranks both floors — the floor never
+        // LOWERS, and the fold-in survives (the old replace branch displayed
+        // the raw 16/17 here: the reported display-vs-enforcement divergence).
+        { name: "Barkskin from a 5e caster does not lower AC: base-18 + warding-1 = 19 outranks the 16 floor, fold-in intact", buffs: [{ effect: 'barkskin', sourceCharacter: 'Caster5e' }], characters: [{ name: 'Caster5e', rules: '5e' }], conditionEffects: { wardingBondAcBonus: 1 }, expectedAC: 19 },
+        // Faces 2+3: the floor RAISES a base below it, per the CASTER's
+        // ruleset arm — 18 - Slow 4 + warding 1 = 15 → 5e 16 / 2024 17. A
+        // dead branch (15), an additive one (31/32), a dropped fold or
+        // penalty, or the old replace shape on a HIGH base (face 1) all fail.
+        { name: "Barkskin from a 5e caster raises a base-15 AC (18 - Slow 4 + warding 1) to the 16 floor", buffs: [{ effect: 'barkskin', sourceCharacter: 'Caster5e' }], characters: [{ name: 'Caster5e', rules: '5e' }], conditionEffects: { wardingBondAcBonus: 1, acPenalty: 4 }, expectedAC: 16 },
+        { name: "Barkskin from a 2024 caster raises a base-15 AC (18 - Slow 4 + warding 1) to the 17 floor", buffs: [{ effect: 'barkskin', sourceCharacter: 'Caster2024' }], characters: [{ name: 'Caster2024', rules: '2024' }], conditionEffects: { wardingBondAcBonus: 1, acPenalty: 4 }, expectedAC: 17 },
     ])('computes AC $expectedAC for $name', ({ buffs, conditionEffects, characters, expectedAC }) => {
         renderSummary({ buffs, conditionEffects, characters });
         expectACTotal(expectedAC);

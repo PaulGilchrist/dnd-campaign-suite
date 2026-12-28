@@ -1,12 +1,12 @@
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc } from '../../common/savePrompt.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const CHARMED_FRIGHTENED_CONDITIONS = ['charmed', 'frightened'];
-const DEFAULT_RANGE_FT = 120;
 
 // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds):
 // Beguiling Twist's redirect-condition clock (owner-duration-law twin of
@@ -69,9 +69,48 @@ function findTriggeringSaveOrCondition(lastAttack) {
     return null;
 }
 
+// Class A #16 family (Class C extension, charter B4-1 — the resolveAttacks-
+// VsAllyRangeFeet #1141 template: string discipline + the real rangeToFeet +
+// positive-finite finiteness; Infinity 'sight' faces refuse). The ROW is the
+// sole author: a missing/blank/non-string/unparseable/non-positive face is
+// corrupt-only — null means the caller refuses loudly, never fabricates.
+function resolveRangeFeet(auto) {
+    const text = typeof auto?.range === 'string' && auto.range.trim() !== '' ? auto.range : null;
+    if (text == null) return null;
+    const feet = rangeToFeet(text);
+    if (feet == null || !Number.isFinite(feet) || feet <= 0) return null;
+    return feet;
+}
+
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
     const featureName = action.name || 'Beguiling Twist';
+
+    // Class A #16 family (Class C extension, charter B4-1 — the direct sibling
+    // of the retired conditionHandler `rangeToFeet(auto.range) || 60` tail):
+    // the retired `rangeToFeet(auto?.range) || DEFAULT_RANGE_FT` tail
+    // FABRICATED a 120-ft gate onto any corrupt row whose range is
+    // absent/blank/unparseable/'self'/zero/non-positive — target filtering +
+    // the modal's rangeFt would carry a made-up figure. Disk authors exactly
+    // '120_ft' (2024/classes.json:8725 — the Fey Wanderer reaction_save row),
+    // so 120 is that row's own authorship, not a universal default, and
+    // absence is corrupt-only. Validate-first (the #16 template): loud
+    // console.error + W13=A 'range_missing' refusal row + honest popup, ZERO
+    // writes, before the combat-context read. LATENT does not defer.
+    const rangeFt = resolveRangeFeet(auto);
+    if (rangeFt == null) {
+        console.error('[beguilingTwistHandler] Refusing ' + featureName + ' — automation block carries no usable range; corrupt row, zero writes (never fabricate):', auto);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerStats.name, reason: 'range_missing', why: 'the automation block carries no usable range.' });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} refused: the automation block carries no usable range. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {
@@ -118,9 +157,9 @@ export async function handle(action, playerStats, campaignName) {
     const saveDc = buildSaveDc(auto, playerStats);
 
     // CLA-034: data authors target:"different_creature" — the creature that
-    // made the triggering save is never a valid redirect target. 120 ft range
-    // goes through isWithinRange (gridless boards are lenient; advisory noted).
-    const rangeFt = rangeToFeet(auto?.range) || DEFAULT_RANGE_FT;
+    // made the triggering save is never a valid redirect target. The
+    // validate-first-resolved data range (#16 family guard above) goes through
+    // isWithinRange (gridless boards are lenient; advisory noted).
     const eligibleTargets = [];
     for (const creature of allCreatures) {
         if (normalizeName(creature.name) === normalizeName(trigger.targetName)) continue;

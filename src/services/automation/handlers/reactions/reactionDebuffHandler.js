@@ -882,12 +882,40 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
     return applied(infoPopup(action.name, flareDescription, auto, { defenderName: flareDefenderName, attackerName: attackAttackerName, resolved: true }), attackAttackerName); // ledger #21 Design I — te written (committed use)
 }
 
+// Class A (ADJUDICATION BATCH 2026-12-27 item #1 — the bardicRangeRefusal
+// conversion, the resolveAttacksVsAllyRangeFeet #1141 template): the validated
+// BARDIC range face (null = corrupt/missing — the caller refuses loudly, never
+// fabricates). The retired
+// `auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 60 : 60` DOUBLE
+// tail fabricated the 60-ft gate onto BOTH corrupt faces (missing range → the
+// `: 60` leg; unparseable → parseInt('') → NaN → the `|| 60` leg). Census:
+// every healthy producer AUTHORS the range (Cutting Words — classes.json Bard
+// L3, 5e :1482 + 2024 classes.json :2038, both "60 ft", the book's figure:
+// 2014 "within 60 feet of you", 2024 "within 60 feet of yourself"; plus the
+// test-campaign bard's parseable row), so a missing/blank/unparseable/
+// non-positive face is corrupt-only (#1092 S16 lineage — a book-true 60 is
+// still a fabrication; the corrupt-only face refuses). Parse discipline
+// mirrors resolveAttacksVsAllyRangeFeet (#1141): the real rangeToFeet +
+// positive-finite finiteness (Infinity 'sight' faces refuse). The test
+// fixtures' '60_ft' underscore face parses through the real normalizer.
+function resolveBardicRangeFeet(auto) {
+    const text = typeof auto?.range === 'string' && auto.range.trim() !== '' ? auto.range : null;
+    if (text == null) return null;
+    const feet = rangeToFeet(text);
+    if (feet == null || !Number.isFinite(feet) || feet <= 0) return null;
+    return feet;
+}
+
 // CLA-071: range gate returns the refusal descriptor (gateBardicReaction shape) so
 // the caller routes it through bardicRefuse — out-of-range refusals log a
 // <feature>_refused row with the fleet 'out_of_range' reason token (branches lane
 // :298 / countercharmHandler.js:44 census), zero spend, zero stamp.
-async function bardicRangeRefusal({ auto, campaignName, playerName, attackerName, _mapName }) {
-    const rangeFt = auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 60 : 60;
+// Class A (ADJUDICATION BATCH 2026-12-27 item #1): the gate consumes the
+// VALIDATED range face — handleBardicRoll validate-firsts
+// resolveBardicRangeFeet before this call, so the retired `|| 60` / `: 60`
+// fabrication tail is gone and the read below only ever sees the row's
+// authored range.
+async function bardicRangeRefusal({ rangeFt, campaignName, playerName, attackerName, _mapName }) {
     if (!_mapName) return null;
     const positions = await resolveMapPositions(campaignName, _mapName, playerName);
     if (!positions?.attackerPos || !positions?.targetPos) return null;
@@ -1005,7 +1033,21 @@ async function handleBardicRoll({ action, auto, playerStats, playerName, feature
 
     const attackerName = targetInfo.target.name;
 
-    const rangeRefusal = await bardicRangeRefusal({ auto, campaignName, playerName, attackerName, _mapName });
+    // Class A (ADJUDICATION BATCH 2026-12-27 item #1 — the #1141 validate-first
+    // placement law): BEFORE the range gate so the gate's refusal row stays
+    // purely the out_of_range face. The retired `|| 60` / `: 60` DOUBLE tail
+    // inside bardicRangeRefusal fabricated the gate onto any corrupt row.
+    // Loud console.error + this lane's W13=A refusal face (bardicRefuse canon,
+    // machine reason 'range_missing' — the branches/wardingFlare/attacksVsAlly
+    // corrupt-range token REUSED, same face semantics), zero writes (the stamp
+    // never bakes — "Nothing was spent." is true pre-spend).
+    const rangeFt = resolveBardicRangeFeet(auto);
+    if (rangeFt == null) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — automation block carries no usable range; corrupt row, zero writes (never fabricate):', auto);
+        return bardicRefuse({ campaignName, playerName, featureName, action, auto, reason: 'range_missing', description: `${featureName} could not be used — its automation block carries no usable range. Nothing was spent.` });
+    }
+
+    const rangeRefusal = await bardicRangeRefusal({ rangeFt, campaignName, playerName, attackerName, _mapName });
     if (rangeRefusal) {
         return bardicRefuse({ campaignName, playerName, featureName, action, auto, reason: rangeRefusal.reason, description: rangeRefusal.description });
     }

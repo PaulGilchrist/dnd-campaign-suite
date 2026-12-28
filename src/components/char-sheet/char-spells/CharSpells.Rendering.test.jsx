@@ -174,7 +174,8 @@ describe('CharSpells - spell row rendering', () => {
     it.each`
       dc_success   | dcType   | slotDamage        | expected
       ${'half'}    | ${'DEX'} | ${{ '1': '3d8' }} | ${'3d8 Cold (DEX half)'}
-      ${'negates'} | ${'CON'} | ${{ '1': '1d6' }} | ${'1d6 Cold (CON negates)'}
+      ${'none'}    | ${'CON'} | ${{ '1': '1d6' }} | ${'1d6 Cold (CON negates)'}
+      ${'other'}   | ${'CON'} | ${{ '1': '1d6' }} | ${'1d6 Cold (CON)'}
     `('shows damage with save as "$expected" (save succeeds: $dc_success)', ({ dc_success, dcType, slotDamage, expected }) => {
       const spell = makeSpell({
         damage: { damage_at_slot_level: slotDamage, damage_type: 'Cold' },
@@ -244,8 +245,8 @@ describe('CharSpells - spell row rendering', () => {
     it.each`
       dc_success   | expected
       ${'half'}    | ${'WIS half'}
-      ${'negates'} | ${'WIS negates'}
       ${'none'}    | ${'WIS'}
+      ${'other'}   | ${'WIS'}
     `('shows DC-only effect as "$expected" (no damage)', ({ dc_success, expected }) => {
       const spell = makeSpell({ dc: { dc_type: 'WIS', dc_success } });
       expect(cellText(spell, 'Effect')).toBe(expected);

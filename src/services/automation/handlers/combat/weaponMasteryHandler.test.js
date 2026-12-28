@@ -206,6 +206,10 @@ describe('weaponMasteryHandler', () => {
                 duration: 'until_start_of_next_turn',
             }], campaignName);
             expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Cleave', '_Cleave_UsedRound', expect.objectContaining({ name: 'TestHero' }), campaignName);
+            // Latch-count pin (double-burn face): the Cleave commit
+            // burns the latch EXACTLY once — toHaveBeenCalledWith alone would
+            // pass a duplicate burn (applyMasteryEffect's Cleave mark gate).
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
 
             // Envelope delegation — description text owned by description.test.js.
             expect(result).toEqual(masteryPopup('Cleave', 'Goblin'));

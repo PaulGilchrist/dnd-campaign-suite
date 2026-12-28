@@ -404,7 +404,15 @@ const MapToolbar = ({
                 <MarkerPlacementToggle
                     isLocalhost={isLocalhost}
                     active={tool === TOOL_MARKER}
-                    onToggle={() => setTool(tool === TOOL_MARKER ? TOOL_NONE : TOOL_MARKER)}
+                    onToggle={() => {
+                        const next = tool === TOOL_MARKER ? TOOL_NONE : TOOL_MARKER;
+                        setTool(next);
+                        // Interlock: arming the marker tool disarms the ruler so one
+                        // pointerdown is never both a measurement point and a marker
+                        // drop — and the marker branch runs BEFORE Map.jsx's
+                        // !rulerMode back-stop, so this is the lane's only interlock.
+                        if (next !== TOOL_NONE && rulerMode) setRulerMode(false);
+                    }}
                 />
                 {/* Compact zoom cluster (owner 2026-12-26: the hex toolbar's
                     + · % · − group reads tight and ports to the other boards) —

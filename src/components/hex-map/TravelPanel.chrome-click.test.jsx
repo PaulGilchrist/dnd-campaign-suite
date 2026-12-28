@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 15:58:23
 // Panel chrome lane (backlog 2026-11-11 JU sibling). The destination-waiting
 // chrome-click toast lane (awaitingDestination + onNoDestinationClick + the
 // panel-level pointerup handler) is GONE with the manual-step model — travel

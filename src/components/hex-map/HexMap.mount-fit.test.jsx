@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 15:31:24
 // ─── Lane: board mount auto-fit decision (fitVersion law, YG backlog 2026-11-16) ─
 // The full-mount seam for the ONE canonical branch: consumeMountFit fits ONLY
 // when the loader-held fitVersion differs from HEX_FIT_VERSION. A stamped doc
@@ -21,7 +21,7 @@
 // from the SAME value. (A previous `GRID_COLS_MULTIPLIER` import no longer
 // existed in outdoorConfig.js, so both sides silently degraded to NaN and the
 // fit assertions compared NaN === NaN — vacuous. Pinned fixed 2026-12-13.)
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mock child components (layers/panels/toolbar inert — this file owns only
@@ -95,6 +95,19 @@ const GRID_SIZE = 8;
 const HEX_COLS = hexColsForSquare(GRID_SIZE);
 // Stale stored view — deliberately NOT the fit output, so a fit leg is visible.
 const STORED = { zoom: 3, panX: 40, panY: 60 };
+
+// The rendered board's viewBox IS the observable view bytes (HexMap.jsx
+// viewBox={`${panX} ${panY} ${svgWidth / zoom} ${svgHeight / zoom}`} with
+// svgWidth/svgHeight = RECT) — the DOM-level witness of what the board
+// actually paints. Mocked setters don't re-render on their own, so the
+// fit-leg test feeds the fitted bytes back into the loader mock (as the
+// real loader setters would) before reading the witness.
+function renderedViewBox() {
+    return screen.getByTestId('hex-svg').getAttribute('viewBox');
+}
+function expectedViewBox(zoom, panX, panY) {
+    return `${panX} ${panY} ${RECT.width / zoom} ${RECT.height / zoom}`;
+}
 
 function makeMapLoader(overrides = {}) {
     return {
@@ -195,6 +208,9 @@ describe('HexMap mount auto-fit decision (fitVersion law)', () => {
         expect(loader.setZoom).not.toHaveBeenCalled();
         expect(loader.setPanX).not.toHaveBeenCalled();
         expect(loader.setPanY).not.toHaveBeenCalled();
+        // ...and the board actually PAINTS the stored view: the viewBox witness
+        // fails if the mount applied anything else (or nothing) at all.
+        expect(renderedViewBox()).toBe(expectedViewBox(STORED.zoom, STORED.panX, STORED.panY));
     });
 
     // One decision branch — heldFitVersion !== HEX_FIT_VERSION earns the fit —
@@ -205,7 +221,7 @@ describe('HexMap mount auto-fit decision (fitVersion law)', () => {
         ['stale-stamped', 0],
     ])('%s doc: exactly one whole-board fit, claimed in the same commit', (_label, heldFitVersion) => {
         const { loader } = setupMocks({ heldFitVersion });
-        render(<HexMap campaignName="test" mapName="mount-fit-map" />);
+        const { rerender } = render(<HexMap campaignName="test" mapName="mount-fit-map" />);
 
         const fit = fitHexView(HEX_COLS, GRID_SIZE, RECT.width, RECT.height);
         expect(fit.zoom).not.toBe(NaN);   // fixture inputs are real, not dead-import NaN
@@ -218,6 +234,12 @@ describe('HexMap mount auto-fit decision (fitVersion law)', () => {
         // same commit as the stamp claim, so R restores these, not a
         // VIEW_RESET_ZOOM re-center.
         expect(loader.storedViewRef.current).toEqual(fit);
+        // The fitted bytes ARE the doc's mount-adopted view, proven at the DOM:
+        // feed them back the way the real loader setters would (mock setters
+        // don't re-render on their own) and the board must PAINT exactly them.
+        useMapLoader.mockReturnValue({ ...loader, zoom: fit.zoom, panX: fit.panX, panY: fit.panY });
+        rerender(<HexMap campaignName="test" mapName="mount-fit-map" />);
+        expect(renderedViewBox()).toBe(expectedViewBox(fit.zoom, fit.panX, fit.panY));
     });
 
     it('the fit is one-shot per board-open: a committed pan re-render never re-fits', () => {
@@ -232,6 +254,10 @@ describe('HexMap mount auto-fit decision (fitVersion law)', () => {
         useMapLoader.mockReturnValue({ ...loader, zoom: 4, panX: 90 });
         rerender(<HexMap campaignName="test" mapName="mount-fit-map" />);
         expect(loader.claimMountFitStamp).toHaveBeenCalledTimes(1);
+        // Direct witness: the fit branch is the ONLY setZoom caller in this
+        // pass (the clamp leg touches pan only), so exactly one call means the
+        // re-render never re-fit.
+        expect(loader.setZoom).toHaveBeenCalledTimes(1);
     });
 
     it('never fits against fake (inset-swallowed) dimensions: the claim waits for real geometry', () => {

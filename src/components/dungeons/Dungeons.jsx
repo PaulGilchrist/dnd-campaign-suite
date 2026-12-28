@@ -109,7 +109,7 @@ function DungeonMapPickerModal({ entry, onPick, onCancel }) {
   );
 }
 
-function DungeonListItem({ dungeon, onEdit, onDelete, onOpenMap }) {
+function DungeonListItem({ dungeon, onEdit, onDelete, onOpenMap, linkError, deleteError }) {
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       onEdit(dungeon);
@@ -176,6 +176,19 @@ function DungeonListItem({ dungeon, onEdit, onDelete, onOpenMap }) {
         </div>
         {preview && <p className="dungeons-list-preview">{preview}</p>}
       </div>
+      {/* Click-site failure alerts (adjudication 2026-12-27 item 5 + its
+          delete-leg sibling, #473 post-reboot follow-on; proven shape:
+          Settlements.jsx RowErrorAlerts lanes, inline per the Factions.jsx
+          idiom): each failure lane renders its message INSIDE the row it
+          belongs to — the editor banner (.dungeons-form-error in DungeonModal)
+          never mounts in these lanes: the chips arm with the editor CLOSED and
+          the delete confirm tier closes on confirm. */}
+      {linkError && (
+        <div className="dungeons-row-error" role="alert">{linkError}</div>
+      )}
+      {deleteError && (
+        <div className="dungeons-row-error" role="alert">{deleteError}</div>
+      )}
     </li>
   );
 }
@@ -461,6 +474,18 @@ function Dungeons({
   // True when the visible banner error is a 409 concurrent-edit conflict
   // (server body { conflict: true }) — gates the "Reload list" action button.
   const [errorIsConflict, setErrorIsConflict] = useState(false);
+  // Delete-leg failure carried by the row it belongs to ({ name, message }) —
+  // the delete sibling of the item-5 click-site law (adjudication 2026-12-27,
+  // #473 post-reboot follow-on; proven shape: Settlements.jsx/Factions.jsx
+  // rowDeleteError): the row chip arms the delete with the editor CLOSED and
+  // the confirm tier closes on confirm, so showError's editor banner (gated
+  // on modalOpen && formData) rendered NOWHERE in this lane — zero
+  // user-visible feedback. Cleared at the next delete arm (mirrors the
+  // showError(null) lane-open idiom); set by the requestDungeonDelete confirm
+  // catch ONLY on the closed-editor face — the open-editor face keeps the
+  // modal banner. Dungeons are keyed by name (the delete leg rides
+  // dungeon.name), so the row-scoped key is the name.
+  const [rowDeleteError, setRowDeleteError] = useState(null);
   // Skipped-while-editing SSE list broadcasts and rejected (409) saves prove
   // the on-screen list is stale; consumed in handleCloseModal so a reopen
   // re-seeds a fresh row instead of repeating the same 409. Mirrors Settlements.jsx.
@@ -686,24 +711,55 @@ function Dungeons({
     [maps],
   );
 
-  const openDungeonMap = async (mapRow) => {
+  // Deep-link failure carried by the row it belongs to ({ name, message }) —
+  // the click-site feedback lane (adjudication 2026-12-27 item 5; proven
+  // shape: Settlements.jsx mapLinkError): the editor banner only mounts with
+  // the editor OPEN (modalOpen && formData), so a chip clicked from the
+  // closed list had ZERO user-visible feedback (console only). Cleared at the
+  // next chip click (mirrors the showError(null) lane-open idiom); set by the
+  // deep-link catches below on the closed-editor face — the editor-open face
+  // (the Linked Maps "Open" button) keeps the modal banner.
+  const [mapLinkError, setMapLinkError] = useState(null);
+
+  // dungeonName rides in so the failure attaches to the clicked ROW: the
+  // 1-hit caller has the record in hand, the picker resolves through
+  // entry.dungeon, the editor's Linked Maps row is the dungeon being edited
+  // — the explicit parameter keeps every caller honest.
+  const openDungeonMap = async (mapRow, dungeonName) => {
     try {
       await mapsService.activateMap(campaignName, mapRow.slug);
       setMapPickerEntry(null);
       onOpenDungeonMap(mapRow);
     } catch (err) {
       console.error('Error activating dungeon map:', err);
-      showError(err.message || 'Failed to open the dungeon map');
+      // Surface law (item 5, adjudication 2026-12-27; proven shape:
+      // Settlements.jsx): the modal banner only mounts with the editor OPEN
+      // on this dungeon — the row-chip/picker arm (editor closed, picker
+      // closed on failure) gets the row-level alert at the click site
+      // instead of showError's unreachable banner. The captured modalOpen/
+      // editingDungeon are the call-time values.
+      const message = err.message || 'Failed to open the dungeon map';
+      if (modalOpen && editingDungeon?.name === dungeonName) {
+        showError(message);
+      } else {
+        // Close the picker FIRST — an open picker overlay (z-index 1200)
+        // would hide the row alert behind it, re-creating the zero-feedback
+        // defect; closing returns the user to the clicked row where the
+        // alert now renders (retry = one more chip click).
+        setMapPickerEntry(null);
+        setMapLinkError({ name: dungeonName, message });
+      }
     }
   };
 
   const handleOpenMap = async (dungeon) => {
+    setMapLinkError(null);
     try {
       const result = await mapsService.loadMaps(campaignName);
       const matches = (result.maps || []).filter(
         (m) => m.type === 'indoor' && m.dungeonId === dungeon.name);
       if (matches.length === 1) {
-        await openDungeonMap(matches[0]);
+        await openDungeonMap(matches[0], dungeon.name);
       } else if (matches.length > 1) {
         setMapPickerEntry({ dungeon, matches });
       } else {
@@ -711,7 +767,9 @@ function Dungeons({
       }
     } catch (err) {
       console.error('Error loading campaign maps:', err);
-      showError(err.message || 'Failed to load campaign maps');
+      // Click-site feedback (item 5): this lane is armed ONLY from the row
+      // chip with the editor CLOSED — the row alert is the only visible face.
+      setMapLinkError({ name: dungeon.name, message: err.message || 'Failed to load campaign maps' });
     }
   };
 
@@ -758,6 +816,7 @@ function Dungeons({
   // on the very dungeon being deleted).
   const requestDungeonDelete = (dungeon) => {
     if (!dungeon) return;
+    setRowDeleteError(null);
     requestDelete({
       label: dungeon.name,
       confirm: () => {
@@ -771,7 +830,21 @@ function Dungeons({
             // Zero console lines here (one-line-per-failure canon):
             // dungeonsService owns the ONE log per failed delete, the funnel is
             // silenced via logError:false, and the banner owns user feedback.
-            showError(err.message || 'Failed to delete dungeon');
+            // Surface law (item-5 sibling, adjudication 2026-12-27; proven
+            // shape: Settlements.jsx/Factions.jsx): the modal banner only
+            // mounts with the editor OPEN on this dungeon — the row-chip arm
+            // (editor closed, confirm tier closed on confirm) gets the
+            // row-level alert at the click site instead of showError's
+            // unreachable banner. The captured modalOpen/editingDungeon are
+            // the arm-time values; the stacked confirm tier blocks every lane
+            // that could move them before the confirm fires (same capture the
+            // .then() leg rides).
+            const message = err.message || 'Failed to delete dungeon';
+            if (modalOpen && editingDungeon?.name === dungeon.name) {
+              showError(message);
+            } else {
+              setRowDeleteError({ name: dungeon.name, message });
+            }
           })
           .finally(() => setDeleting(false));
       },
@@ -850,6 +923,12 @@ function Dungeons({
               onOpenMap={onOpenDungeonMap && onCreateDungeonMap
                 ? handleOpenMap
                 : null}
+              linkError={mapLinkError && mapLinkError.name === dungeon.name
+                ? mapLinkError.message
+                : null}
+              deleteError={rowDeleteError && rowDeleteError.name === dungeon.name
+                ? rowDeleteError.message
+                : null}
             />
           ))}
         </ul>
@@ -872,7 +951,7 @@ function Dungeons({
           onSave={handleSave}
           onDelete={() => requestDungeonDelete(editingDungeon)}
           onFormChange={handleFormChange}
-          onOpenMap={openDungeonMap}
+          onOpenMap={(mapRow) => openDungeonMap(mapRow, editingDungeon.name)}
           onCreateMap={onCreateDungeonMap}
           onAddRoom={handleAddRoom}
           onRoomChange={handleRoomChange}
@@ -893,7 +972,7 @@ function Dungeons({
       {/* The >1-hit map picker (sibling tier above the editor). */}
       <DungeonMapPickerModal
         entry={mapPickerEntry}
-        onPick={openDungeonMap}
+        onPick={(mapRow) => openDungeonMap(mapRow, mapPickerEntry.dungeon.name)}
         onCancel={() => setMapPickerEntry(null)}
       />
     </div>

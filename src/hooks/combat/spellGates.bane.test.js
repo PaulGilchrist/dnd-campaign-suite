@@ -22,9 +22,9 @@ import { getCombatSummary } from '../../services/encounters/combatData.js';
 
 const CAMPAIGN = 'test-campaign';
 
-// Data authority: 2024 Essentials row (the only spells.json carrying the
-// upcast_at_slot_level ladder for Bane; the 5e row has none — covered by
-// the missing-data fallback test below).
+// Data authority: BOTH Bane rows carry the upcast_at_slot_level ladder —
+// the 2024 row in the "up to N targets" idiom, the 5e row in the #21 Bless
+// idiom ("N targets"); extractMaxTargets parses both identically.
 const BANE = spells2024.find(s => s.name === 'Bane');
 const BANE_5E = spells5e.find(s => s.name === 'Bane');
 
@@ -74,7 +74,14 @@ describe('SP-011 gateBane — upcast-aware target cap (concentration debuff gate
     expect(pending.maxTargets).toBe(cap);
   });
 
-  it('falls back to lv1 cap 3 on the 5e data row (no upcast ladder)', () => {
+  it.each([[2, 4], [3, 5], [9, 11]])('5e disk row lv%d upcast threads the RAW +1/slot ladder (#21 Bless idiom)', (lv, cap) => {
+    const { handled, pending } = gate({ ...BANE_5E, isUpcast: true, upcastLevel: lv });
+
+    expect(handled).toBe(true);
+    expect(pending.maxTargets).toBe(cap);
+  });
+
+  it('5e disk row lv1 threads the ladder slot-1 arm — base cap 3, no inflation', () => {
     const { pending } = gate({ ...BANE_5E });
 
     expect(pending.maxTargets).toBe(3);

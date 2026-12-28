@@ -754,19 +754,39 @@ describe('reactionBonusHandler main lane', () => {
             }));
         });
 
-        // fixpass⚠#39 follow-on (the filed ||-on-numeric-AC faces): a LEGAL
-        // targetAc: 0 is the record's authoritative AC and must NOT fall through
-        // to effectiveAc. The old || substituted effectiveAc 18 for the record's
-        // 0 and reversed a still-hit into a healed miss; the fixed ?? chain
-        // resolves AC 0 on BOTH faces (verdict computation + popup display).
-        it('legal targetAc: 0 does not fall through to effectiveAc — authoritative AC 0 keeps the hit', async () => {
+        // Item #15 unification (effectiveAc-precedence): when BOTH AC fields are
+        // present, the record's effective AC IS the AC the attack faced (cover/
+        // slow/warding folded — the resolver's adjudicated AC) and gates the
+        // reversal; the base targetAc is the fallback ONLY when effectiveAc is
+        // nullish. The retired targetAc-first chain judged this against 0 and
+        // claimed a still-hit.
+        it('effectiveAc wins when both present — the effective AC 18 gates the reversal, not the base 0', async () => {
             const lastAttack = { ...baseLastAttack, targetAc: 0, effectiveAc: 18, hit: true, primaryDamage: 8, rawDamage: 8 };
             getCombatContext.mockReturnValue({ lastAttack });
 
             const result = await invokeChoice({ lastAttack, mode: 'penalty' });
 
-            // Zero rollback: the shifted total (14) still beats the authoritative
-            // AC 0 — the substituted effectiveAc 18 never gates the reversal.
+            // The shifted total (14) LOSES to the effective AC 18 — hit→miss
+            // reversal fires. No heal: the record stamps no actualDamage, so the
+            // #657 `?? 0` reader heals nothing (honest absent).
+            expect(applyHealingToTarget.mock.calls).toEqual([]);
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack',
+                expect.objectContaining({ total: 14, hit: false }), CAMPAIGN);
+            expect(result.payload.description).toBe(
+                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>penalty</b>: <b>-3</b><br/><br/>Attack: d20(12) + 5-3 = <strong>14</strong> vs AC 18 → MISS → The attack now misses!');
+        });
+
+        // The fixpass⚠#39 legal-0 discipline, post-unification: ?? never treats a
+        // legal targetAc: 0 as absent — with effectiveAc nullish the base 0 IS
+        // the resolved AC and keeps the hit (the old || fell through 0 to
+        // effectiveAc and reversed the still-hit).
+        it('legal targetAc: 0 kept when effectiveAc absent — ?? never treats 0 as falsy', async () => {
+            const lastAttack = { ...baseLastAttack, targetAc: 0, hit: true, primaryDamage: 8, rawDamage: 8 };
+            getCombatContext.mockReturnValue({ lastAttack });
+
+            const result = await invokeChoice({ lastAttack, mode: 'penalty' });
+
+            // Zero rollback: the shifted total (14) still beats the legal AC 0.
             expect(applyHealingToTarget.mock.calls).toEqual([]);
             expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack',
                 expect.objectContaining({ total: 14, hit: true }), CAMPAIGN);

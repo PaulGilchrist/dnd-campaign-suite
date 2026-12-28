@@ -141,4 +141,53 @@ describe('Settlements — the map deep-link lane', () => {
     expect(onOpenSettlementMap).not.toHaveBeenCalled();
     expect(mapsService.activateMap).not.toHaveBeenCalled();
   });
+
+  // ── The deep-link ERROR legs (adjudication 2026-12-27 item 5) ───────────
+  // Deliberately untested while the failure feedback was unreachable: the
+  // error state rendered ONLY inside SettlementModal (mounted on
+  // modalOpen && formData), and the chip is clicked from a row with the
+  // editor CLOSED — a rejection produced ZERO user-visible feedback. The fix
+  // surfaces the failure at the click site: a row-level role="alert" on the
+  // clicked row; the picker closes on an activate failure so the alert is
+  // never hidden behind the overlay.
+  it('loadMaps rejection: the clicked row surfaces the failure (fallback copy when the error carries no message)', async () => {
+    mapsService.loadMaps.mockRejectedValue(new Error());
+    renderSettlements();
+
+    fireEvent.click(screen.getByTestId('settlement-open-map-Ironhaven'));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load campaign maps');
+    // The lane died before activation — neither downstream half fires.
+    expect(mapsService.activateMap).not.toHaveBeenCalled();
+  });
+
+  it('single-match activateMap rejection: the clicked row surfaces the error message verbatim', async () => {
+    mapsService.loadMaps.mockResolvedValue({ maps: [MAP_ROW] });
+    mapsService.activateMap.mockRejectedValue(new Error('activation refused'));
+    const { onOpenSettlementMap } = renderSettlements();
+
+    fireEvent.click(screen.getByTestId('settlement-open-map-Ironhaven'));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('activation refused');
+    // A failed deep link never hands the row to the navigate handler.
+    expect(onOpenSettlementMap).not.toHaveBeenCalled();
+  });
+
+  it('picker-pick activateMap rejection: the picker closes and the clicked row surfaces the failure', async () => {
+    mapsService.loadMaps.mockResolvedValue({ maps: [MAP_ROW, { ...MAP_ROW, slug: 'ironhaven-old' }] });
+    mapsService.activateMap.mockRejectedValue(new Error('activation refused'));
+    const { onOpenSettlementMap } = renderSettlements();
+
+    fireEvent.click(screen.getByTestId('settlement-open-map-Ironhaven'));
+    await waitFor(() => expect(screen.getByTestId('settlement-map-picker')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('settlement-map-pick-ironhaven-old'));
+
+    // The picker closes FIRST — left open, its z-1200 overlay would hide the
+    // row alert and re-create the zero-feedback defect.
+    await waitFor(() => expect(screen.queryByTestId('settlement-map-picker')).not.toBeInTheDocument());
+    expect(await screen.findByRole('alert')).toHaveTextContent('activation refused');
+    expect(onOpenSettlementMap).not.toHaveBeenCalled();
+  });
 });

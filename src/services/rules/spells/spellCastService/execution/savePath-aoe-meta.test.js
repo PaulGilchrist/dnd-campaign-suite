@@ -93,7 +93,7 @@ const DISK_ICE_KNIFE_5E = {
       9: '1d10 plus 9d6',
     },
   },
-  dc: { dc_type: 'DEX', dc_success: '1d10' },
+  dc: { dc_type: 'DEX', dc_success: 'none' },
   area_of_effect: { type: 'cylinder', size: 5 },
 };
 
@@ -279,7 +279,7 @@ describe('savePath.js — handleAoE gate routing + saveAttackAoe metadata bytes'
       // disk census = strings only).
       { label: 'numeric 0 → "none"', fullDc: { dc_type: 'DEX', dc_success: 0 }, expected: 'none' },
       { label: 'numeric 0.5 → "half"', fullDc: { dc_type: 'DEX', dc_success: 0.5 }, expected: 'half' },
-      { label: 'REAL disk Ice Knife byte "1d10" passes through unmapped', fullDc: DISK_ICE_KNIFE_5E.dc, expected: '1d10' },
+      { label: 'REAL disk Ice Knife byte "none" passes through unmapped', fullDc: DISK_ICE_KNIFE_5E.dc, expected: 'none' },
       // REAL disk byte 'other' (5e Magic Circle's dc_success shape).
       { label: 'disk string "other" passes through unmapped', fullDc: { dc_type: 'CHA', dc_success: 'other' }, expected: 'other' },
       // ?? vs || in normalizeDcSuccess: numeric 0 is NOT nullish — it must

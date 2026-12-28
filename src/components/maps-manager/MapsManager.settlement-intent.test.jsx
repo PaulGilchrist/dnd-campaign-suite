@@ -11,7 +11,7 @@
 // render+find path and merged into a single parameterized pair — the unbound
 // row PINS the dock's `|| ''` / `|| 'village'` defaults (a pinned intentional
 // contract, NOT a Class A fallback).
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MapsManager from './MapsManager.jsx';
 import * as mapsService from '../../services/maps/mapsService.js';
@@ -80,6 +80,39 @@ describe('MapsManager — settlement create intent (Settlements deep link)', () 
             // The intent is retired ONCE — a later manual flip is the GM's own.
             expect(onCreateIntentConsumed).toHaveBeenCalledTimes(1);
         });
+
+    // Clear-on-close (fleet dismiss hygiene): the deep-link intent is a ONE-SHOT
+    // pre-fill — Cancel (the modal's single close seam: the Cancel button, the
+    // Escape/backdrop dismiss, and the post-generate close all route through
+    // onClose) retires it, so a later MANUAL reopen (the GM's own action) opens
+    // unbound at the dock's pinned defaults instead of resurrecting the stale
+    // settlement/size pre-fill.
+    it('closing the intent-driven modal retires the intent — a later manual reopen opens unbound', async () => {
+        const { container } = renderManager({ createIntent: { type: 'settlement', settlementId: 'Ironhaven', sizeClass: 'city' } });
+
+        // The deep link lands the generator pre-filled…
+        expect(await screen.findByRole('heading', { name: 'Generate Settlement Map' })).toBeTruthy();
+        const linkSelect = await screen.findByLabelText('Link this map to a settlement');
+        await waitFor(() => expect(linkSelect.value).toBe('Ironhaven'));
+        expect(screen.getByLabelText('Settlement size class').value).toBe('city');
+
+        // …and Cancel retires the one-shot intent.
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await waitFor(() =>
+            expect(screen.queryByRole('heading', { name: 'Generate Settlement Map' })).toBeNull());
+
+        // A later MANUAL reopen (the GM's own — not the intent's) opens UNBOUND:
+        // the stale Ironhaven/city pre-fill must NOT resurrect. Scope to the
+        // modal panel — the now-armed create form behind it carries its own
+        // "Link this map to a settlement" dropdown (same label).
+        fireEvent.click(screen.getByRole('radio', { name: /settlement/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Generate Settlement' }));
+        expect(await screen.findByRole('heading', { name: 'Generate Settlement Map' })).toBeTruthy();
+        const modalPanel = container.querySelector('.settlement-gen-modal');
+        const reopenedLink = within(modalPanel).getByLabelText('Link this map to a settlement');
+        await waitFor(() => expect(reopenedLink.value).toBe(''));
+        expect(within(modalPanel).getByLabelText('Settlement size class').value).toBe('village');
+    });
 
     it('no intent opens no modal and fires no consumption', async () => {
         const onCreateIntentConsumed = vi.fn();

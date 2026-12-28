@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 18:06:22
 // Lane: 2014 Disciple of Life — the bonus_healing consumption of the 2014
 // Life-domain disk row (fixpass#1091 / S15; discovery #1084).
 //
@@ -115,11 +115,12 @@ describe('2014 Disciple of Life — spell-lane bonus resolution', () => {
   // The mirror pin: the resolver the spell lane calls (resolveGenericHeal →
   // resolveHealingBonusesWithDetails with the REAL slotLevel) applies 2 + slot
   // level from the 2014 disk row's expression. Exact totals/details — any
-  // stray contributor or a fabricated slot level changes the numbers.
+  // stray contributor or a fabricated slot level changes the numbers. Three
+  // cases span the legal slot range (1 minimum, mid, 9 maximum); the resolver
+  // is pure arithmetic, so intermediate slot levels are the same execution
+  // path and add no confidence.
   it.each([
     [1, 3],
-    [2, 4],
-    [3, 5],
     [5, 7],
     [9, 11],
   ])('a 2014 Life Domain cleric casting at slot level %i heals +2+%i = %i', (slotLevel, expected) => {

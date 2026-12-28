@@ -95,6 +95,10 @@ function makeProps(overrides) {
     campaignName: 'test-campaign',
     mapData: null,
     monsters: mockMonsters,
+    // rangeFeet is a REQUIRED producer prop (no component default — batch #475):
+    // the Turn Undead lane's real range (conditionHandler threads the row's
+    // authored '30 ft', 2024 classes.json).
+    rangeFeet: 30,
     onClose: vi.fn(),
     ...(overrides || {}),
   };

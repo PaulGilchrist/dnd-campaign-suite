@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 16:47:02
 /**
  * ElementalAttunementModal — ACTIVATION COMMIT lane (fixpass#1058 flip).
  *
@@ -10,25 +10,29 @@
  * spends 1 Focus Point and stamps the attunement state — no targets, no saves, no
  * damage, no phases.
  *
- * This lane owns:
- *   1. the commit writes — the 1-FP spend (canonical stored→tracked→class-max read,
- *      exactly currentFP − 1) + the active-flag stamp + the focus-points-updated event
- *      + onClose, and the DEAD element key (elementalAttunementElement is never
- *      written — the book commits to no element at activation);
- *   2. save-contract INDEPENDENCE — a row WITHOUT saveDc/saveAbility commits identically
- *      (the book-true activation has no saves; the row's STR-save contract belongs to
- *      the per-hit Elemental Strikes benefit, not to activation);
- *   3. the double-tap exactly-once contract (the retired results-face carried the same
+ * This lane owns the commitments NO sibling pins:
+ *   1. the FP SOURCE + spend arithmetic — the commit spends from the STORED bucket, read
+ *      with the player name + campaign, writing exactly stored − 1. The bucket is seeded
+ *      here at a value deliberately DIFFERENT from the class maximum (3 vs 5) so a
+ *      regression to the class-max leg writes 4 and fails;
+ *   2. the DEAD element key — elementalAttunementElement is never written (the book
+ *      commits to no element at activation);
+ *   3. the focus-points-updated refresh event (what the sheet's FP display listens for);
+ *   4. save-contract INDEPENDENCE — a row WITHOUT saveDc/saveAbility commits identically
+ *      (the row's STR-save contract belongs to the per-hit Elemental Strikes benefit,
+ *      not to activation);
+ *   5. the double-tap exactly-once contract (the retired results-face carried the same
  *      discipline — a stale second Activate must not spend Focus twice or arm a second
  *      clock).
  *
  * Ownership map (siblings, do not duplicate):
- * - .test.jsx             — mount contract/purity, backdrop inertness, Cancel.
- * - .elemental-data.test.jsx — feature-face content (description single-source).
- * - .deactivation.test.jsx — the exact CLA-113 arm payload + write ORDER.
- * - .summary.test.jsx     — expiration log row bytes.
- * - .error-handling.test.jsx — the refusal family (duration / corrupt FP / empty FP).
+ * - .test.jsx             — mount contract/purity, Cancel.
+ * - .elemental-data.test.jsx — feature-face content (description single-source, XSS).
+ * - .deactivation.test.jsx — the exact CLA-113 arm payload + spend/flag→clock write ORDER.
+ * - .summary.test.jsx     — the ability_use log row bytes.
+ * - .error-handling.test.jsx — the refusal family (already-active / duration / corrupt FP / empty FP).
  * - .duration-clock.test.jsx — disk anchors + release-clock drain matrix.
+ * - .player-save / .npc-save / .save-dismissed — the dead save/damage lanes stay cold.
  */
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -61,14 +65,20 @@ const baseAction = Object.freeze({
     description: BOOK_DESCRIPTION,
     automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', saveDc: 'ability', saveAbility: 'WIS' }),
 });
+// The fabricated manifestation refused rows lacking saveDc:'ability' + saveAbility (the
+// DC-contract face). The book-true activation never rolls a save, so the row's STR-save
+// contract is NOT an activation prerequisite — stripping it entirely must commit the same.
+const tokenlessAction = Object.freeze({
+    name: 'Elemental Attunement',
+    description: BOOK_DESCRIPTION,
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes' }),
+});
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,
     class: Object.freeze({ class_levels: Object.freeze([{ level: 5, focus_points: 5 }]) }),
 });
 
-// Seed the canonical stored Focus Points bucket: 5 stored → the commit spends exactly 1
-// (writes 4). The handler's open-gate and the modal's commit gate read this same key.
 function seedFocusPoints(amount) {
     runtime.getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? amount : null));
 }
@@ -94,19 +104,25 @@ afterEach(() => {
 
 describe('ElementalAttunementModal — activation commit (Activate)', () => {
 
-    it('Activate spends exactly 1 Focus Point, stamps the active flag, refreshes the FP display, and closes — the book cost paid at commit', () => {
-        seedFocusPoints(5);
+    it.each([
+        ['the row carries its canonical STR-save contract', baseAction],
+        ['the row carries NO save contract at all', tokenlessAction],
+    ])('Activate pays the book cost and stamps the attunement — %s', (_label, action) => {
+        // The stored bucket is seeded at 3 while the class maximum is 5: the commit must
+        // spend from the STORED value (3 → 2). A regression to the class-max leg would
+        // write 4 and fail this pin.
+        seedFocusPoints(3);
         const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-        const props = makeProps();
+        const props = makeProps({ action });
         render(<ElementalAttunementModal {...props} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
 
-        // The canonical read: the stored bucket is the handler's/resolveCurrentFocusPoints'
-        // first leg — read with the player name + campaign (three-arg exact).
+        // The canonical read: the stored bucket, read with the player name + campaign
+        // (three-arg exact — the same chain the handler's open-gate uses).
         expect(runtime.getRuntimeValue).toHaveBeenCalledWith(PLAYER, 'focusPoints', CAMPAIGN);
-        // The spend: exactly currentFP − 1 (5 → 4), four-arg exact.
-        expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'focusPoints', 4, CAMPAIGN);
+        // The spend: exactly stored − 1 (3 → 2), four-arg exact.
+        expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'focusPoints', 2, CAMPAIGN);
         // The attunement flag: the ONE canonical active-state write.
         expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'elementalAttunementActive', true, CAMPAIGN);
         // The DEAD element key is never written (no-legacy: the book commits to no
@@ -117,36 +133,11 @@ describe('ElementalAttunementModal — activation commit (Activate)', () => {
             .map(([e]) => e)
             .filter(e => e instanceof CustomEvent && e.type === 'focus-points-updated');
         expect(fpEvents).toHaveLength(1);
-        // The commit closes the modal exactly once.
+        // The commit closes the modal exactly once — a refusal path would leave it open,
+        // so this also pins "the happy path took no refusal branch". (The arm payload is
+        // .deactivation's, the ability_use row bytes are .summary's, and the refusal
+        // family is .error-handling's — not re-walked here.)
         expect(props.onClose).toHaveBeenCalledTimes(1);
-        // The clock + log ride the commit too (exact payloads owned by .deactivation
-        // and .summary — presence only here).
-        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    });
-
-    it('a row WITHOUT the save DC contract commits identically — the book-true activation has no saves (fixpass#1058)', () => {
-        // The fabricated manifestation refused rows without saveDc:'ability' +
-        // saveAbility (the DC-contract face). The book-true activation never rolls a
-        // save, so the row's STR-save contract is NOT an activation prerequisite:
-        // strip it entirely and the commit is byte-identical.
-        seedFocusPoints(5);
-        const tokenlessAction = Object.freeze({
-            name: 'Elemental Attunement',
-            description: BOOK_DESCRIPTION,
-            automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes' }),
-        });
-        const props = makeProps({ action: tokenlessAction });
-        render(<ElementalAttunementModal {...props} />);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
-
-        expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'focusPoints', 4, CAMPAIGN);
-        expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'elementalAttunementActive', true, CAMPAIGN);
-        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        expect(props.onClose).toHaveBeenCalledTimes(1);
-        // No refusal: no refusal log row, no console.error.
-        expect(logService.addEntry.mock.calls.filter(([, e]) => e.automationType === 'elemental_attunement_refused')).toHaveLength(0);
     });
 
     it('Activate is EXACTLY-ONCE: a stale double-tap commits ONE spend, ONE flag, ONE clock, ONE log, ONE onClose', () => {

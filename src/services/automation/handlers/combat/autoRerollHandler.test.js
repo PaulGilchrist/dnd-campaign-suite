@@ -389,6 +389,27 @@ describe('autoRerollHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'bardicInspirationUses', 2, 'campaign');
         });
 
+        // Item #15 unification (effectiveAc-precedence): the bardic log line must
+        // claim the SAME resolved AC the resolution faces — cover-differing
+        // fixture (base 12, effective 18): the log says vs AC 18, never the base.
+        it('logs the effective AC on the attack line — cover-differing base 12 / effective 18', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 12, effectiveAc: 18, hit: false };
+                if (name === 'TestHero' && key === 'bardicInspirationUses') return 3;
+                return null;
+            });
+
+            const stats = makePlayerStatsForLevel(1, { bardic_die: 6 });
+            await handle(bardicAction(), stats, 'campaign', 'map');
+
+            expect(addEntry).toHaveBeenCalledWith(
+                'campaign',
+                expect.objectContaining({
+                    description: expect.stringContaining('on attack: d20(5) + 5 = 10 vs AC 18 → MISS'),
+                })
+            );
+        });
+
         it('should roll bardic die and apply to own failed ability check', async () => {
             mockLastAttack({ rollType: 'check', attackerName: 'TestHero', d20: 8, bonus: 3, checkName: 'Athletics' });
 
@@ -564,6 +585,28 @@ describe('autoRerollHandler', () => {
                 })
             );
             expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'psionicEnergy', 3, 'campaign');
+        });
+
+        // Item #15 unification (effectiveAc-precedence): the generic psionic log
+        // line must claim the SAME resolved AC the resolution faces —
+        // cover-differing fixture (base 12, effective 18).
+        it('logs the effective AC on the attack line — cover-differing base 12 / effective 18', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 12, effectiveAc: 18, hit: false };
+                if (name === 'TestHero' && key === 'psionicEnergy') return 4;
+                return null;
+            });
+            vi.mocked(evaluateAutoExpression).mockReturnValue(6);
+
+            const stats = makePlayerStats({ level: 1, _trackedResources: { psionicEnergy: { max: 8 } } });
+            await handle(psionicAction(), stats, 'campaign', 'map');
+
+            expect(addEntry).toHaveBeenCalledWith(
+                'campaign',
+                expect.objectContaining({
+                    description: expect.stringContaining('on attack: d20(5) + 5 = 10 vs AC 18 → MISS'),
+                })
+            );
         });
 
         it('should use psionic energy die on own failed ability check', async () => {

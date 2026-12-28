@@ -597,7 +597,7 @@ const BADGE_SPECS = [
     },
     {
         guard: ctx => ctx.effects.barkskinActive,
-        build: ctx => ({ label: 'Barkskin', cls: 'effect-buff', icon: 'fa-tree', removable: true, removeAction: 'remove_barkskin', tooltip: `Barkskin: AC set to ${ctx.effects.barkskinAcFloor}` }),
+        build: ctx => ({ label: 'Barkskin', cls: 'effect-buff', icon: 'fa-tree', removable: true, removeAction: 'remove_barkskin', tooltip: `Barkskin: AC can't be less than ${ctx.effects.barkskinAcFloor}` }),
     },
     {
         find: ctx => findDirect(ctx, 'silenced'),

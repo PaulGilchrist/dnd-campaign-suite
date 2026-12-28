@@ -225,7 +225,7 @@ function mockRuntime({
   });
 }
 
-function makeCharacter({ classLevels = [{}], specialActions = [] } = {}) {
+function makeCharacter({ classLevels = [], specialActions = [] } = {}) {
   return {
     name: 'testTarget',
     level: 1,
@@ -368,7 +368,7 @@ describe('SavePromptModal — class-feature rerolls', () => {
 
   it('falls back to the class-row focus maximum, spends one point, and submits the un-bonused reroll', async () => {
     mockRuntime({ focusPoints: null }); // unseeded read → ?? maxFocusPoints
-    await openFailedSave(makeCharacter({ classLevels: [{ focus_points: 3 }] }));
+    await openFailedSave(makeCharacter({ classLevels: [{ level: 1, focus_points: 3 }] }));
 
     expect(rerollButtons()).toHaveLength(1); // only the DS lane is open
     expect(screen.getByRole('button', { name: 'Reroll Save (1 Focus Point)' })).toBeInTheDocument();
@@ -400,7 +400,7 @@ describe('SavePromptModal — class-feature rerolls', () => {
 
   it('offers no reroll and spends nothing when focus points are exhausted', async () => {
     mockRuntime({ focusPoints: 0 }); // explicit-zero beats the class max
-    await openFailedSave(makeCharacter({ classLevels: [{ focus_points: 3 }] }));
+    await openFailedSave(makeCharacter({ classLevels: [{ level: 1, focus_points: 3 }] }));
 
     expect(rerollButtons()).toHaveLength(0);
     expect(writesFor('focusPoints')).toHaveLength(0);
@@ -422,7 +422,7 @@ describe('SavePromptModal — class-feature rerolls', () => {
     mockRuntime({ focusPoints: corrupt });
     const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      await openFailedSave(makeCharacter({ classLevels: [{ focus_points: 3 }] }));
+      await openFailedSave(makeCharacter({ classLevels: [{ level: 1, focus_points: 3 }] }));
 
       expect(rerollButtons()).toHaveLength(0);
       expect(screen.queryByRole('button', { name: 'Reroll Save (1 Focus Point)' })).not.toBeInTheDocument();
@@ -550,7 +550,7 @@ describe('SavePromptModal — class-feature rerolls', () => {
       <SavePromptModal
         campaignName="test-campaign"
         characters={[makeCharacter({
-          classLevels: [{ rage_damage: 2, focus_points: 3 }],
+          classLevels: [{ level: 1, rage_damage: 2, focus_points: 3 }],
           specialActions: [GUARDED_MIND_ACTION],
         })]}
         activeMapName={null}

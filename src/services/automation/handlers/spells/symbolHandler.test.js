@@ -502,6 +502,10 @@ describe('symbolHandler.triggerSymbolGlyph — the GM trigger (round latch + glo
 
         expect(oncePerTurn.checkOncePerTurn).toHaveBeenCalledWith('Symbol (Death)', '_Symbol_death_triggerRound', CASTER, CAMPAIGN);
         expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Symbol (Death)', '_Symbol_death_triggerRound', { name: CASTER }, CAMPAIGN);
+        // Family-doctrine double-burn guard (Class C latch-count family): the
+        // commit face stamps the latch exactly once — a second same-round
+        // trigger is refused by checkOncePerTurn before this face re-fires.
+        expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
     });
 
     it('FIRST trigger: flips the record active, arms the 100-round GLOW clock (until:combat — the owner duration law), and logs the activation', async () => {

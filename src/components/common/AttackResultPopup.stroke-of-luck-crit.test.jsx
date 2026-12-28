@@ -6,11 +6,15 @@
 // plain "Natural 20!" face) and the Done dispatch must arm the SAME isCrit
 // channel a genuine natural 20 uses, or the damage lane charges a single
 // dice pool while the UI advertises the nat 20.
-// Non-crit twins pinned here (must stay byte-unchanged):
+// Non-crit twins pinned here (Boon + save legs must stay byte-unchanged):
 //   • Boon of Combat Prowess ("you can hit instead" — never a 20)
 //   • 5e Stroke of Luck (canonical wording "turn the miss into a hit" —
-//     the face still reads 20, but the crit channel is never armed:
-//     "Natural 20!" face, no crit banner, isCrit stays undefined)
+//     no face-20: the rolled face stands, so no "Natural 20!" notice and no
+//     crit banner; isCrit stays undefined. #24 adjudication 2026-12-27
+//     re-pinned this leg — the pre-fix "Natural 20!" face contradicted the
+//     computeConvertedNat20 ledger's 5e intent "no face-20". #24 follow-on:
+//     the face span / result row / total read the rolled face too — the hit
+//     comes from the conversion on honest arithmetic, never a 20+ claim)
 //   • Stroke of Luck on a saving throw (D20 Test face keeps "Natural 20!")
 // Sibling seams (persisted records): CharSheet.handlers.miss-conversion.test.jsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -125,13 +129,24 @@ describe('Stroke of Luck converts the d20 face into a natural 20 on an attack ro
     expect(captured[0]).toEqual({ autoDamage: AUTO_DAMAGE, isCrit: true, hit: true });
   });
 
-  it('5e host: canonical "turn the miss into a hit" stays non-crit — Natural 20! face and isCrit:undefined', () => {
-    renderPopup(missAttackPopup(), { playerStats: playerStats('5e') });
+  it('5e host: canonical "turn the miss into a hit" stays non-crit — no Natural 20! face and isCrit:undefined', () => {
+    const { container } = renderPopup(missAttackPopup(), { playerStats: playerStats('5e') });
 
     fireEvent.click(strokeButton());
 
     expect(critBanner()).not.toBeInTheDocument();
-    expect(natural20Banner()).toBeInTheDocument();
+    // #24 (adjudication 2026-12-27): the 5e wording is "turn the miss into a
+    // hit" — the face does NOT become a 20, so the "Natural 20!" notice is
+    // absent (computeDisplayRoll keeps the rolled face for 5e attacks).
+    expect(natural20Banner()).not.toBeInTheDocument();
+    // #24 follow-on: the face span and result row read the ROLLED face too —
+    // no "20 (Stroke of Luck)" claim, no 20-based total arithmetic.
+    expect(screen.getByText('2 (Stroke of Luck)')).toBeInTheDocument();
+    expect(container.querySelector('.dice-roll-reroll-result').textContent).toContain('d20 → 2 + 7 = 9');
+    // The conversion itself still lands: the honest rolled total (9) stays
+    // below AC 12, but the miss-to-hit conversion makes it an authoritative
+    // hit — the total never claims a natural 20.
+    expect(screen.getByText('✓ HIT (9 vs AC 12)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Done/i }));
 

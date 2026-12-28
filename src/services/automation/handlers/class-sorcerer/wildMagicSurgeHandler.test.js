@@ -23,6 +23,15 @@
 // consumed). The empty-table default is pinned ONCE for both surge modals instead
 // of once per lane. The double-roll PASSIVE arming lane and the gate-MISS cells
 // are the gate sibling's; not restated here.
+//
+// LATCH PINS (Class C #478 family extension): markOncePerTurn runs through a
+// PASSTHROUGH spy (the real latch stays intact — the ordered commit censuses
+// still pin the exact key + payload via setRuntimeValue, and the real
+// checkOncePerTurn refusal lane is untouched). Every burn face pins call args
+// + toHaveBeenCalledTimes(1); every refusal/bypass face pins
+// not.toHaveBeenCalled(). The two source burn sites are MUTUALLY EXCLUSIVE —
+// the doubleRoll branch returns before the plain-roll site, so ONE commit
+// burns the latch EXACTLY once (no double-burn).
 import {
     handle,
     handleTamedSurge,
@@ -57,7 +66,22 @@ vi.mock('../../../dice/diceRoller.js', () => ({
     rollDie: vi.fn(),
 }));
 
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// commit faces can pin call args + the double-burn count WITHOUT replacing the
+// real latch — the passthrough keeps the ordered commit-census pins (exact
+// latch key + payload via setRuntimeValue) and the real checkOncePerTurn
+// refusal lane intact (partial-mock idiom, same shape as
+// bonusActionChoiceHandler.test.js).
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        markOncePerTurn: vi.fn(actual.markOncePerTurn),
+    };
+});
+
 import * as diceRoller from '../../../dice/diceRoller.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 
 const NOW = 1700000000000;
 
@@ -141,6 +165,11 @@ describe('wildMagicSurgeHandler', () => {
             expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
             expect(diceRoller.rollDie).toHaveBeenCalledTimes(1);
             expect(diceRoller.rollDie).toHaveBeenCalledWith(100);
+            // Latch-count pin (double-burn face): the plain-roll commit burns
+            // the once-per-turn latch EXACTLY once (source :136 — the
+            // doubleRoll branch's :115 burn returns before this site).
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Wild Magic Surge', 'surgeUsedRound', playerStats, 'campaign');
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
         });
 
         it('should default surgeTable to an empty array on the roll-mode and tamed modals when the sheet carries no table', async () => {
@@ -181,6 +210,12 @@ describe('wildMagicSurgeHandler', () => {
             ]);
             expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
             expect(diceRoller.rollDie).toHaveBeenCalledTimes(2);
+            // Latch-count pin (double-burn face): the armed-double-roll commit
+            // burns the latch EXACTLY once at the controlledChaos branch
+            // (source :115) — the plain-roll site (:136) is unreachable here
+            // because this branch returns first.
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Wild Magic Surge', 'surgeUsedRound', playerStats, 'campaign');
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
         });
 
         it('should refuse a second activation once the surge is used this round, logging the refusal (CLA-389)', async () => {
@@ -215,6 +250,8 @@ describe('wildMagicSurgeHandler', () => {
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
             expect(diceRoller.rollD20).not.toHaveBeenCalled();
             expect(diceRoller.rollDie).not.toHaveBeenCalled();
+            // Latch-refusal face (family doctrine): the skip lane never burns.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         });
 
         it('should bypass the latch and the nat-20 gate under autoSurge — chooser when double-roll is armed, plain roll otherwise — and never mark surgeUsedRound', async () => {
@@ -253,6 +290,9 @@ describe('wildMagicSurgeHandler', () => {
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
                 ['TestSorcerer', 'wildMagicDoubleRoll', false, 'campaign', true],
             ]);
+            // Latch-bypass face (family doctrine): the !isAutoSurge gates at
+            // BOTH burn sites keep the latch untouched on both faces.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         });
 
         it('should bypass the nat-20 gate via roll-on-table rider effect and mark surgeUsedRound', async () => {
@@ -273,6 +313,10 @@ describe('wildMagicSurgeHandler', () => {
                 ['TestSorcerer', 'surgeUsedRound', { round: 1, activeCreature: 'TestSorcerer' }, 'campaign'],
             ]);
             expect(diceRoller.rollDie).toHaveBeenCalledTimes(1);
+            // Latch-count pin (double-burn face): the rider-gated commit burns
+            // the latch EXACTLY once (source :136 — the plain-roll leg).
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Wild Magic Surge', 'surgeUsedRound', playerStats, 'campaign');
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
         });
 
         it('should not treat an unrelated active surge effect as the roll-on-table rider', async () => {

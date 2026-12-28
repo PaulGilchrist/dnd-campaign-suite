@@ -286,13 +286,16 @@ const TARGET_SPELL_POPUP_RENDERERS = [
             confirmIcon="fa-hand"
         />
     ),
+    // #476 family extension (barkskin badge-copy lane, Class C): FLOOR copy,
+    // not replace — barkskin is a floor (5e "can't be less than 16"), never a
+    // replacement of a target's higher AC.
     (p) => p.pendingBarkskin && (
         <SecondaryTargetModal
             title="Barkskin"
             targets={p.pendingBarkskin.creatureTargets.map(name => ({ name, type: 'creature' }))}
             onTargetSelected={(targetName) => p.handleBarkskinConfirm([targetName])}
             onSkip={p.handleBarkskinSkip}
-            description={`Choose a willing creature within range. Target's AC becomes ${p.playerStats?.rules === '2024' ? 17 : 16}.`}
+            description={`Choose a willing creature within range. Target's AC can't be less than ${p.playerStats?.rules === '2024' ? 17 : 16}.`}
             confirmLabel="Cast Barkskin"
             confirmIcon="fa-tree"
         />

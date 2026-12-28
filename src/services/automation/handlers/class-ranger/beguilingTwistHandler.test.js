@@ -13,6 +13,7 @@ import { handle } from './beguilingTwistHandler.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { addEntry } from '../../../ui/logService.js';
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
@@ -26,6 +27,10 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
 }));
 
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue({}),
+}));
+
 const campaignName = 'TestCampaign';
 const playerName = 'TestRanger';
 const TIMESTAMP = 1700000000000;
@@ -35,6 +40,7 @@ const NO_TRIGGER_DESC = 'No recent save against Charmed or Frightened found. Beg
 const NO_COMBAT_DATA_DESC = 'Cannot determine targets. Beguiling Twist requires combat data to identify potential targets.';
 const NO_CREATURES_DESC = 'No creatures available to target with Beguiling Twist.';
 const NO_ELIGIBLE_DESC = 'Beguiling Twist targets a DIFFERENT creature within 120 feet — TestRanger succeeded on that save and cannot be the target, and no other creature is eligible.';
+const RANGE_MISSING_DESC = 'Beguiling Twist refused: the automation block carries no usable range. Nothing spent.';
 
 function makePlayerStats(overrides = {}) {
   return {
@@ -238,13 +244,71 @@ describe('beguilingTwistHandler.handle', () => {
       expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Goblin', 30);
     });
 
-    it('should fall back to the 120 ft default when auto.range is absent', async () => {
+    // Class A #16 family (Class C extension, charter B4-1): the retired
+    // `|| DEFAULT_RANGE_FT` tail is DELETED. Disk authors '120_ft'
+    // (2024/classes.json:8725), so an absent/unparseable/zero face is
+    // corrupt-only: loud console.error + the W13=A 'range_missing' refusal row
+    // + popup, ZERO writes, validate-first (before the combat-context read —
+    // a fabricated 120 would have let target filtering + the modal run).
+    // rangeToFeet runs REAL here (file idiom): 'somewhere' → null, '0ft' → 0;
+    // the no-range face refuses in the resolver before rangeToFeet is called.
+    it.each([
+      { title: 'no range declared', automation: { range: undefined } },
+      { title: 'unparseable range', automation: { range: 'somewhere' } },
+    ])('refuses loudly with zero writes when the automation block carries no usable range — never a fabricated 120 ft ($title)', async ({ automation }) => {
+      // The valid trigger is armed on purpose: the scenario is otherwise
+      // eligible, so the refusal is purely range-driven (pre-fix this exact
+      // face opened the modal on a fabricated 120-ft gate).
       frightenedTrigger();
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction(automation);
+        const result = await handle(action, makePlayerStats(), campaignName);
 
-      const result = await handle(makeAction({ range: undefined }), makePlayerStats(), campaignName);
+        expect(result).toEqual(popupResult(RANGE_MISSING_DESC, action.automation));
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[beguilingTwistHandler] Refusing Beguiling Twist — automation block carries no usable range; corrupt row, zero writes (never fabricate):',
+          action.automation,
+        );
+        // The refusal row (fleet refusalLog seam) fires and NOTHING else — no
+        // target filtering, no state writes.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+          type: 'automation',
+          automationType: 'beguiling_twist_refused',
+          reason: 'range_missing',
+          characterName: playerName,
+          abilityName: 'Beguiling Twist',
+          description: RANGE_MISSING_DESC,
+        }));
+        // Validate-first placement: the guard fires before the combat-context
+        // read (a fabricated 120 would have let the modal path run).
+        expect(getCombatContext).not.toHaveBeenCalled();
+        expect(isWithinRange).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
 
-      expect(result.payload.rangeFt).toBe(120);
-      expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Ally1', 120);
+    // The sharp falsifier of the retired `|| DEFAULT_RANGE_FT`: a resolved 0 is
+    // falsy, so the old tail laundered it into 120. Positive-finite validation
+    // refuses it.
+    it('refuses loudly with zero writes when the resolved range is zero — never laundered into 120 ft', async () => {
+      frightenedTrigger();
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction({ range: '0ft' }), makePlayerStats(), campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe(RANGE_MISSING_DESC);
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'range_missing' }));
+        expect(isWithinRange).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('should refuse with a popup when no eligible different creature remains', async () => {

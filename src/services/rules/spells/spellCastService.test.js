@@ -306,7 +306,7 @@ describe('spellCastService.js barrel — hub transport lane', () => {
   })
 
   describe('range validation — auto-miss lane (master-owned, #1454 split)', () => {
-    it('stamps isAutoMiss with the exact range-reason bytes on real gridX/gridY positions and returns null', async () => {
+    it('stamps isAutoMiss with the exact range-reason bytes on real gridX/gridY positions, fires ONLY the zero-damage roll — no save adjudication (out-of-range = no effect) — and returns null', async () => {
       const spell = blightDisk()
       const ctx = makeCtx({
         attackerPos: { gridX: 0, gridY: 0 },
@@ -316,9 +316,13 @@ describe('spellCastService.js barrel — hub transport lane', () => {
       const result = await executeSpellCast(spell, { slotLevel: 4, targetName: 'Goblin1' }, ctx)
 
       expect(result).toBeNull()
-      // Hub quirk pinned: the auto-miss lane fires its zero-damage transport
-      // roll AND still runs the save adjudication roll (index.js:1223-1229).
-      expect(ctx.rollDamage).toHaveBeenCalledTimes(2)
+      // BOOK-TRUE (adjudication 2026-12-27 #23): an out-of-range spell has NO
+      // effect — the auto-miss lane fires its zero-damage transport roll ONLY;
+      // the save path NEVER runs (no CON save prompt, no 8d8 on a failed
+      // save). The retired second save-adjudication roll (the old
+      // "optionally run the save path" dispatch, index.js:1223-1229)
+      // contradicted RAW and is gone.
+      expect(ctx.rollDamage).toHaveBeenCalledTimes(1)
       const miss = ctx.rollDamage.mock.calls[0][0]
       const { name, formula, total, rolls, modifier } = miss
       expect({ name, formula, total, rolls, modifier }).toEqual({
@@ -328,8 +332,8 @@ describe('spellCastService.js barrel — hub transport lane', () => {
       // rangeValidation.js:113/:137-140 — 30 ft range, long-range 60 ft. (saveDc in
       // the miss context: cla389:468 owns that byte; cached arm: golden row.)
       expect(miss.context.rangeReason).toBe('Out of range (200 ft > 60 ft)')
-      expect(ctx.rollDamage.mock.calls[1][0].total).toBe(10)
-      expect(dice.rollExpression).toHaveBeenCalledTimes(1)
+      // The save lane never dispatched: zero damage rolls, zero save rolls.
+      expect(dice.rollExpression).not.toHaveBeenCalled()
       expect(dice.rollExpressionMaximized).not.toHaveBeenCalled()
     })
   })

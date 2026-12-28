@@ -16,7 +16,7 @@
  */
 
 /** The die each frequency rides; `none` rides no die at all (chance 0, counter frozen). */
-export const PRESSURE_DIE_BY_FREQUENCY = {
+const PRESSURE_DIE_BY_FREQUENCY = {
   none: null,
   sparse: 8,
   normal: 6,

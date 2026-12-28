@@ -216,7 +216,7 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
         expect(screen.getByText('Hasted')).toBeInTheDocument();
         expect(screen.getByText('Barkskin')).toBeInTheDocument();
         expect(screen.getByTitle('Haste: Speed doubled, +2 AC, Advantage on DEX saves, Extra action (Attack, Dash, Disengage, Hide, Use Object)')).toBeInTheDocument();
-        expect(screen.getByTitle('Barkskin: AC set to 16')).toBeInTheDocument();
+        expect(screen.getByTitle("Barkskin: AC can't be less than 16")).toBeInTheDocument();
     });
 
     it('the barkskin badge tooltip speaks the 2024 floor for a 2024 caster', () => {
@@ -224,7 +224,7 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
             buffs: [{ name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster2024' }],
             characters: [{ name: 'Caster2024', rules: '2024' }],
         });
-        expect(screen.getByTitle('Barkskin: AC set to 17')).toBeInTheDocument();
+        expect(screen.getByTitle("Barkskin: AC can't be less than 17")).toBeInTheDocument();
     });
 
     // #952 (owner ruling 4.2, 2026-12-21): the Otto's badge tooltip is

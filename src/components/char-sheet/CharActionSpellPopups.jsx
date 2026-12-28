@@ -66,7 +66,9 @@ const TOUCH_TARGET_MODAL_SPECS = [
         // (rulesFactory.js:27). Lane-local ternary per the #695 handler shape
         // (the shared targetAcComputation helper pulls coverService's
         // module-load side effect); function form per the Remove-Curse idiom.
-        description: (state, { playerStats }) => `Choose a willing creature within range. Target's AC becomes ${playerStats?.rules === '2024' ? 17 : 16}.`,
+        // #476 family extension (barkskin badge-copy lane, Class C): FLOOR
+        // copy, not replace — "AC becomes 16" is book-false above the floor.
+        description: (state, { playerStats }) => `Choose a willing creature within range. Target's AC can't be less than ${playerStats?.rules === '2024' ? 17 : 16}.`,
     },
     {
         // Heal lanes (2026-12-04 run AO vacancy-cue improve): fullHpCue arms the

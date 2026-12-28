@@ -1,4 +1,3 @@
-// @maintained-by-ai
 /**
  * Ruleset-switch keep/drop preview (roadmap Item 2 — ruleset-switch data-loss guard).
  *

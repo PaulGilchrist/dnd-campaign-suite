@@ -4,6 +4,7 @@ import { useDiceRollState } from './DiceRollResult.computed.js';
 import { createDiceRollHandlers } from './DiceRollResult.handlers.js';
 import { DIRECT_DAMAGE_ROLL_NOTE } from '../../hooks/combat/useSimpleDamageRoll.js';
 import { signFormatter } from '../../services/ui/formatUtils.js';
+import { getClassFeatures } from '../../services/character/classFeatures.js';
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
 function AutoDamageActionButton({ autoDamage, computedHit, onDone }) {
@@ -136,7 +137,7 @@ function rollDiceSpan(props, state) {
     const { luckyRerolled, luckyRerollValue } = props;
     const { strokeResult, rerollResult, bardicInspirationResult, isD20, mode, safeRolls, finalRoll } = state;
     if (strokeResult !== null) {
-        return <span className="dice-rolled">20 (Stroke of Luck)</span>;
+        return <span className="dice-rolled">{strokeResult.roll} (Stroke of Luck)</span>;
     }
     if (luckyRerolled) {
         return <span className="dice-rolled">{luckyRerollValue} (Lucky reroll)</span>;
@@ -167,7 +168,7 @@ function rollDiceSpan(props, state) {
 function rollModifierText(props, state) {
     const { bonus = 0, bonusDetail, modifier = 0 } = props;
     const { strokeResult, rerollResult, bardicInspirationResult, strReplaceApplied, finalDisplayTotal, isCritDamage } = state;
-    if (strokeResult !== null) return ` +${20 + bonus + modifier - 20}`;
+    if (strokeResult !== null) return ` +${strokeResult.total - strokeResult.roll}`;
     if (rerollResult !== null) return ` +${rerollResult.total - rerollResult.roll}`;
     if (bardicInspirationResult !== null) return ` +${bardicInspirationResult.total - bardicInspirationResult.d20Roll}`;
     if (strReplaceApplied) return ` → ${finalDisplayTotal} (Indomitable Might)`;
@@ -603,7 +604,15 @@ function HealOutcomeNotice({ props, state }) {
 const TRIGGER_BUTTON_SPECS = [
     {
         key: 'reroll',
-        show: (p, s) => p.autoReroll && !s.rerollUsed && (s.isD20 || p.type === 'save-damage') && p.autoRerollCondition !== 'roll_equals_1',
+        // #12/#13 offer gate (the darkOnesLuck/tacticalMind twins):
+        // s.rerollRemaining is the FeatureTriggerButtons store read below — the
+        // SAME truth the engine gate (CharSheet.handlers.handleReroll) consumes
+        // leg by leg (the module-scope selectors): the Disciplined Survivor leg
+        // gates on the focusPoints pool, the Indomitable leg on the
+        // indomitableUses pool. At zero pool the row is never offered (the
+        // engine's loud refusal stays the backstop for stale popups); null =
+        // the Fanatical Focus ('raging') leg, which carries no uses axis.
+        show: (p, s) => p.autoReroll && !s.rerollUsed && (s.isD20 || p.type === 'save-damage') && p.autoRerollCondition !== 'roll_equals_1' && (s.rerollRemaining === null || s.rerollRemaining > 0),
         icon: 'fa-rotate',
         handler: 'handleReroll',
         label: (p) => `Reroll${p.autoRerollBonus ? ` (+${p.autoRerollBonus})` : ''}`,
@@ -681,9 +690,55 @@ function secondWindRemainingUses(playerStats, storedUses) {
     return Number(storedUses ?? playerStats?._trackedResources?.secondWindUses?.max ?? 0);
 }
 
+// #12/#13 reroll offer-gate selectors (the darkOnesLuck/secondWind twins — the
+// gate mirrors the SAME truth the engine gate CharSheet.handlers.handleReroll
+// consumes, LEG BY LEG, so it never offers what the engine would refuse):
+//   - the Disciplined Survivor leg reads the focusPoints bucket — a REMAINING
+//     axis (spend counts down), unseeded falling back to the class-level
+//     focus_points ladder → the getClassFeatures rung (the engine's
+//     family-canon resolver, autoRerollHandler.js consumeFocusPoints twin).
+//   - the Indomitable leg reads the indomitableUses bucket — a USES-SPENT axis
+//     against the level ladder max (>=17→3, >=13→2, else 1), unseeded = zero
+//     spent (the engine's `?? 0` face — an unseeded bucket is the FULL pool).
+// A corrupt bucket coerces to NaN through the ?? selectors and `NaN > 0` is
+// FALSE — the row is not offered, fail-closed, matching the engine's loud
+// refuse-and-no-spend face for corrupt buckets. Module-scope helpers: the
+// ??/? chains would otherwise push FeatureTriggerButtons over the complexity
+// ratchet (the secondWindRemainingUses reason above).
+function rerollFocusRemainingPoints(playerStats, storedFocus) {
+    // No playerStats — no class ladder, no pool truth: fail-closed zero (the
+    // sibling gates' no-playerStats face; the engine's own !playerStats face
+    // is a silent no-op, never a spend).
+    if (!playerStats) return 0;
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const maxFocus = classLevel?.focus_points ?? getClassFeatures(playerStats)?.maxFocusPoints ?? 0;
+    return Number(storedFocus ?? maxFocus);
+}
+
+function rerollIndomitableRemainingUses(playerStats, storedUses) {
+    const current = Number(storedUses ?? 0);
+    const max = (playerStats?.level || 0) >= 17 ? 3 : (playerStats?.level || 0) >= 13 ? 2 : 1;
+    return max - current;
+}
+
+function rerollPoolRemaining(playerStats, autoRerollCondition, storedFocus, storedIndomitableUses) {
+    // The engine's leg dispatch (handleReroll): 'raging' → Fanatical Focus,
+    // which carries NO uses axis (never pool-gated); 'disciplined_survivor' →
+    // the focus pool; every other condition → the Indomitable pool. null =
+    // ungated (the spec's show clause reads it as "no pool to check").
+    if (autoRerollCondition === 'raging') return null;
+    if (autoRerollCondition === 'disciplined_survivor') return rerollFocusRemainingPoints(playerStats, storedFocus);
+    return rerollIndomitableRemainingUses(playerStats, storedIndomitableUses);
+}
+
 function FeatureTriggerButtons({ props, state, handlers }) {
     const { availableSuperiorityManeuvers, availableMissManeuvers, superiorityDieAdded, playerStats } = props;
     const { superiorityUsed } = state;
+    // One character key for EVERY pool read below (single source; the repeated
+    // playerStats?.name legs would each count a complexity branch — the
+    // ratchet reason the secondWindRemainingUses selector moved to module
+    // scope above).
+    const characterKey = playerStats?.name;
     // :1124 DRL offer gate (owner ruling 2026-12-19): the luck row is offered
     // only while the warlock HAS uses left — reading the SAME truth the #814
     // engine gate (CharSheet.handlers.handleDarkOnesLuck) gates on: the
@@ -692,7 +747,7 @@ function FeatureTriggerButtons({ props, state, handlers }) {
     // addFiendBlessing {current,max} row — the 5e/2024 axis math lives THERE,
     // never re-derived here). Live subscription: a spend or rest re-arm
     // anywhere flips the offer without a re-mount.
-    const darkOnesLuckStoredUses = useRuntimeValue(playerStats?.name, 'darkOnesLuckUses');
+    const darkOnesLuckStoredUses = useRuntimeValue(characterKey, 'darkOnesLuckUses');
     const darkOnesLuckRemaining = Number(darkOnesLuckStoredUses ?? playerStats?._trackedResources?.darkOnesLuckUses?.max ?? 0);
     // B6-6 DRL offer gate (owner ruling 2026-12-20 — the #828 template): the
     // Tactical Mind row is offered only while the fighter HAS Second Wind uses
@@ -709,9 +764,21 @@ function FeatureTriggerButtons({ props, state, handlers }) {
     // invariant intact; only the engine's unseeded face changed). Live
     // subscription: a spend or rest re-arm anywhere flips the offer without a
     // re-mount.
-    const secondWindStoredUses = useRuntimeValue(playerStats?.name, 'secondWindUses');
+    const secondWindStoredUses = useRuntimeValue(characterKey, 'secondWindUses');
     const secondWindRemaining = secondWindRemainingUses(playerStats, secondWindStoredUses);
-    const gatedState = { ...state, darkOnesLuckRemaining, secondWindRemaining };
+    // #12/#13 DRL offer gate (the darkOnesLuck/secondWind twins above): the
+    // reroll row is offered only while the leg's pool is non-empty — reading
+    // the SAME truth the engine gate (CharSheet.handlers.handleReroll)
+    // consumes, leg by leg (the module-scope selectors above): the
+    // Disciplined Survivor leg on the focusPoints bucket (remaining axis), the
+    // Indomitable leg on the indomitableUses bucket (uses-spent axis vs the
+    // level ladder), the Fanatical Focus ('raging') leg carrying no uses axis.
+    // Live subscription: a spend or rest re-arm anywhere flips the offer
+    // without a re-mount.
+    const rerollStoredFocus = useRuntimeValue(characterKey, 'focusPoints');
+    const rerollStoredIndomitableUses = useRuntimeValue(characterKey, 'indomitableUses');
+    const rerollRemaining = rerollPoolRemaining(playerStats, props.autoRerollCondition, rerollStoredFocus, rerollStoredIndomitableUses);
+    const gatedState = { ...state, darkOnesLuckRemaining, secondWindRemaining, rerollRemaining };
     return (
         <>
             {TRIGGER_BUTTON_SPECS.map((spec) => {
@@ -888,7 +955,7 @@ function RerollResultRow({ rerollResult }) {
 function StrokeOfLuckResultRow({ strokeResult }) {
     return (
         <div className="dice-roll-reroll-result">
-            <i className="fa-solid fa-star"></i> Stroke of Luck: d20 → 20 + {strokeResult.total - 20} = <strong>{strokeResult.total}</strong>
+            <i className="fa-solid fa-star"></i> Stroke of Luck: d20 → {strokeResult.roll} + {strokeResult.total - strokeResult.roll} = <strong>{strokeResult.total}</strong>
         </div>
     );
 }
@@ -1224,7 +1291,7 @@ function DiceRollResult(props) {
         setBoonUsed,
         psiKnackClicked, psiKnackResult, psiKnackConsumed, setPsiKnackResult, setPsiKnackClicked, setPsiKnackConsumed,
         effectiveAc,
-        finalTotal, displayTotal, homingStrikesApplied, precisionDieAdded,
+        finalTotal, displayTotal, finalRoll, strokeKeepsRolledFace, homingStrikesApplied, precisionDieAdded,
     } = state;
 
     // PP103: the hit/miss line totals the converted face at the FOLDED total
@@ -1267,7 +1334,12 @@ function DiceRollResult(props) {
     };
 
     const handleStrokeOfLuckClick = () => {
-        setStrokeResult({ roll: 20, total: 20 + bonus + modifier });
+        // #24 follow-on: stamp the edition-true face — the 5e attack conversion
+        // keeps the rolled face ("turn the miss into a hit"); the 2024 all-D20-
+        // Test and 5e ability-check clauses turn it into a 20 ("treat the d20
+        // roll as a 20"). The face span, result row, and total all read this record.
+        const face = strokeKeepsRolledFace ? finalRoll : 20;
+        setStrokeResult({ roll: face, total: face + bonus + modifier });
         setStrokeUsed(true);
         if (onStrokeOfLuck) onStrokeOfLuck('strokeOfLuck');
     };

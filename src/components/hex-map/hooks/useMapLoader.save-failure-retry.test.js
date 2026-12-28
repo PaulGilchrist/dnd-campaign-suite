@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:19:37
 /**
  * Regression lock for the HEX twin of bug-map-autosave-silent-write-loss
  * (filed as bug-hex-map-unload-drops-pending-autosave's sibling face): the
@@ -138,6 +138,12 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
         await act(async () => { vi.advanceTimersByTime(1); });
         expect(saveMapDataSpy).toHaveBeenCalledTimes(3);
+
+        // Mid-ladder the strip never flickers off: each rejected leg keeps the
+        // visible flag AND the generic copy (a retry rung must not read as a
+        // quiet success or a different failure face).
+        expect(result.current.saveFailed).toBe(true);
+        expect(result.current.saveFailureCopy).toBe(SAVE_FAILED_COPY);
 
         // The loader logs NOTHING on the failed legs above — mapsService owns
         // the single service line (planner dedupe law 7e7e872ac / 0ed1f5bb8;

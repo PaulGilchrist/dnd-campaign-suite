@@ -1,29 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-11
-// Value pins for randomEventService that the sibling files do NOT cover:
-// the frequency TABLE values (nothing else pins the designed chances — the
-// TravelPanel tests mock this module) and the per-terrain modifier tiers at
-// one discriminating roll. The shared breakdown math, the roll-vs-display
-// agreement matrix (terrain × weather × frequency, incl. negative totals and
-// the strict < boundary), the none/invalid no-roll lane, and the NaN
-// fail-closed lane live in randomEventService.effective-event-chance.test.js;
-// the routeMod/modShift legs live in randomEventService.route-bias.test.js.
+// @maintained-by-ai 2026-12-27 14:49:30
+// This file's one unique coverage: the per-terrain modifier tier table, pinned
+// NON-CIRCULARLY through the roll lane. The siblings cannot do this job:
+// randomEventService.effective-event-chance.test.js's roll-vs-total matrix
+// re-derives every threshold from the SAME formula (circular — a wrong designed
+// mod value would pass it), and the TravelPanel tests pin display copy, not the
+// table. The EVENT_FREQUENCIES label pin that used to live here was removed as
+// redundant: TravelPanel.effective-event-chance.test.jsx's chip-tooltip test
+// pins all four labels in order through the real UI (TravelPanel.jsx builds the
+// chip title from f.label), and travelPressureService.test.js pins the
+// frequency→die mapping the labels' copy rides.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { EVENT_FREQUENCIES, shouldTriggerEvent } from './randomEventService.js';
-
-describe('EVENT_FREQUENCIES', () => {
-  it('defines four frequency levels with labels only (R6: the die rides the pressure leg)', () => {
-    // The old `chance` bytes are GONE with the retired table-chance model
-    // (owner ruling R6): the frequency picks the DIE, the quiet-hex counter
-    // climbs it — the table carries labels and nothing else.
-    expect(EVENT_FREQUENCIES).toStrictEqual({
-      none: { label: 'None' },
-      sparse: { label: 'Sparse' },
-      normal: { label: 'Normal' },
-      frequent: { label: 'Frequent' },
-    });
-  });
-});
+import { shouldTriggerEvent } from './randomEventService.js';
 
 describe('shouldTriggerEvent — terrain modifier tiers', () => {
   let randomSpy;

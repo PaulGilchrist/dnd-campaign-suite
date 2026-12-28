@@ -120,8 +120,13 @@ async function handleAttackRoll({ action, bonus, lastAttack, playerStats, campai
         return infoPopup(action.name, `No recent attack roll found. This feature can only be used shortly after an attack roll.`, auto);
     }
 
-    const { d20, bonus: atkBonus, targetAc, hit } = lastAttack;
-    const ac = targetAc;
+    const { d20, bonus: atkBonus, targetAc, effectiveAc, hit } = lastAttack;
+    // effectiveAc-precedence (item #15 unification): the reroll verdict faces the
+    // EFFECTIVE AC the attack faced (cover/slow/warding folded in — the
+    // resolver's adjudicated AC); targetAc is the base fallback when no effective
+    // value is present. Same precedence as the rerollAttackLeg/handleHomingStrikes
+    // legs and the bardic/psionic log lines.
+    const ac = effectiveAc ?? targetAc;
     const modifiedD20 = d20 + bonus;
     const modifiedTotal = modifiedD20 + atkBonus;
     const modifiedHit = ac != null ? (modifiedTotal >= ac) : null;
@@ -225,8 +230,22 @@ async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
 }
 
 async function consumeFocusPoints(action, auto, playerStats, campaignName) {
-    const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
-    const maxFocus = classLevel?.focus_points || getClassFeatures(playerStats)?.maxFocusPoints || 0;
+    // fixpass#1259 twin shape (adjudication 2026-12-27 #18/#19): the index-based
+    // read class_levels[(level||1)-1] MISSED the level-matching row on sparse
+    // class_levels shapes — a character WITH authored focus silently refused —
+    // and `|| 1` FABRICATED level 1 on a falsy level. The fleet .find idiom
+    // (trackedResources.js:237 / classRules2024.getFocusPoints /
+    // resolveMaxChannelDivinityCharges above) reads the row BY LEVEL; a missing
+    // row is a corrupt character, not a grant — loud console.error + max 0 →
+    // the zero-pool gate below refuses (W13=A row, zero writes). ?? honors an
+    // authored focus_points: 0 over the getClassFeatures face (the
+    // channel_divinity twin's #1259 shape); the getClassFeatures rung still
+    // covers a row that exists but omits focus_points.
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    if (!classLevel) {
+        console.error('[autoRerollHandler] Refusing Focus Points max — no class_levels row matches the character level:', playerStats.name, playerStats.level);
+    }
+    const maxFocus = classLevel?.focus_points ?? getClassFeatures(playerStats)?.maxFocusPoints ?? 0;
     const storedFocus = getRuntimeValue(playerStats.name, 'focusPoints');
     const currentFocus = Number(storedFocus ?? maxFocus);
 
@@ -384,8 +403,10 @@ async function handleSavingThrowReroll({ action, auto, playerName, playerStats, 
 }
 
 async function bardicAttackOutcome({ action, playerName, playerStats, lastAttack, campaignName, biDieRoll, bardicDieSize }) {
-    const { d20, bonus: atkBonus, targetAc, hit } = lastAttack;
-    const ac = targetAc;
+    const { d20, bonus: atkBonus, targetAc, effectiveAc, hit } = lastAttack;
+    // effectiveAc-precedence (item #15) — the log must claim the SAME resolved AC
+    // the resolution faces (handleAttackRoll), never the base AC alone.
+    const ac = effectiveAc ?? targetAc;
     const modifiedD20 = d20 + biDieRoll;
     const modifiedTotal = modifiedD20 + atkBonus;
     const modifiedHit = ac != null ? (modifiedTotal >= ac) : null;
@@ -561,8 +582,10 @@ async function handleHomingStrikes({ action, auto, playerName, playerStats, last
 }
 
 function buildPsionicAttackRerollText({ playerName, actionName, lastAttack, dieRoll, psionicDieSize, currentUses, defaultMax }) {
-    const { d20, bonus: atkBonus, targetAc, hit } = lastAttack;
-    const ac = targetAc;
+    const { d20, bonus: atkBonus, targetAc, effectiveAc, hit } = lastAttack;
+    // effectiveAc-precedence (item #15) — the log must claim the SAME resolved AC
+    // the resolution faces (handleAttackRoll), never the base AC alone.
+    const ac = effectiveAc ?? targetAc;
     const modifiedD20 = d20 + dieRoll;
     const modifiedTotal = modifiedD20 + atkBonus;
     const modifiedHit = ac != null ? (modifiedTotal >= ac) : null;

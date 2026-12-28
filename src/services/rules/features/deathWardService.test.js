@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 18:00:42
 // Unit tests for the Death Ward zero-HP interceptor consumed via applyDamage's
 // ZERO_HP_INTERCEPTORS table. The cast/arming lane (buff application, target-selection
 // popup, isDeathWardActive) is owned by src/services/automation/handlers/buffs/
@@ -11,9 +11,7 @@
 // clock is stored or read HERE — the 0-HP intercept reads activeBuffs only and
 // consumes the buff early (the armed clock's remove_active_buff leg is an
 // idempotent name filter against the consumed buff; the coexistence is pinned in
-// deathWardHandler.test.js). (The pre-#1105 "combat-scoped per duration policy;
-// no clock is stored or read" annotation predated the 2026-11-29 ladder
-// restatement — it described the then-gap, not a contract; migrated 2026-12-22.)
+// deathWardHandler.test.js).
 // Registry key 'death_ward' is defined in src/services/combat/conditions/
 // targetEffectDefinitions.js. Deterministic: only stable service boundaries are mocked
 // (runtime store, log service). Writes are 4-arg setRuntimeValue without skipSync —
@@ -62,7 +60,6 @@ describe('deathWardService.checkDeathWard', () => {
 
         const noMatchSeeds = [
             [],
-            null,
             'not-an-array',
             [{ name: 'Death Ward', effect: 'shield_of_faith' }],
             [{ name: 'Armor of Agathys', effect: 'death_ward' }],

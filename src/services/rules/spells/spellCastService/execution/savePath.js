@@ -62,6 +62,23 @@ async function handleSavePath(opts) {
     const isAreaShape = aoeShape ? ['emanation','cone','line','sphere','cube','cylinder','square','circle','wall','cage','floor','area'].includes(String(aoeShape).toLowerCase()) : false;
 
     if (isAreaShape) {
+        // #1494 guard-first seam contract (fix#107/#124 family) extended to the
+        // AoE arm (adjudication 2026-12-27 #22) — the handleSingleTargetSave
+        // twin guard further below: a cast reaching this lane with no dc it can
+        // resolve is INVALID (not a save spell): loud console.error + decline
+        // (null, the falsy shape the hub already consumes as "lane shipped
+        // nothing — fall through to post-cast triggers"). Never a TypeError for
+        // direct callers, never a fake fallback saveType. The predicate mirrors
+        // the exact crash surface (see canResolveSaveDc): the bare spell.dc.
+        // derefs in resolveAoeSaveType/normalizeDcSuccess never evaluate on a
+        // pass. The hub gate `spell.dc || fullSpell.dc` (execution/index.js
+        // main path + auto-miss twin) stays the first line — defense-in-depth,
+        // not replacement. AoE-only; before handleAoE's getCombatContext and
+        // every popup build: zero side effects.
+        if (!canResolveSaveDc(spell, fullSpell)) {
+            console.error('[spellCast] savePath: no save dc on spell or fullSpell — refusing save dispatch:', spell?.name);
+            return null;
+        }
         return await handleAoE({ ...opts, aoeShape });
     }
 
@@ -118,6 +135,19 @@ function resolveAoeSaveType(fullSpell, spell, fallback) {
 function normalizeDcSuccess(fullSpell, spell) {
     const success = fullSpell.dc?.dc_success ?? spell.dc.dc_success;
     return success === 0 ? 'none' : (success === 0.5 ? 'half' : success);
+}
+
+// #1494 guard predicate (fix#107/#124 family — adjudication 2026-12-27 #22):
+// true when the cast carries a dc EITHER rung can resolve — spell.dc present,
+// OR fullSpell.dc whose dc_type is truthy (the `||` chain short-circuits) AND
+// dc_success is non-nullish (the `??` chain short-circuits). Mirrors the exact
+// bare `spell.dc.` deref crash surface of the handleSingleTargetSave inline
+// twin: resolveAoeSaveType/normalizeDcSuccess deref spell.dc only when
+// fullSpell.dc cannot short-circuit them, so a pass guarantees BOTH rungs
+// non-nullish and the derefs never evaluate. Consulted by the AoE dispatch
+// guard in handleSavePath (the twin lane keeps its own inline copy).
+function canResolveSaveDc(spell, fullSpell) {
+    return !!spell?.dc || !!(fullSpell.dc?.dc_type && fullSpell.dc.dc_success != null);
 }
 
 function buildConditionOnlyAoePopup({ fullSpell, spell, metaCtx, playerStats, campaignName, aoeShape, rangeFeet,

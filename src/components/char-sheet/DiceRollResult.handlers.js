@@ -24,12 +24,26 @@ export function createDiceRollHandlers(props, state) {
         finalRoll,
     } = state;
 
-    const handleReroll = () => {
+    // #12/#13 parity (the #814/:1124 template — the handleDarkOnesLuck twin
+    // below): the engine (CharSheet.handlers.handleReroll, the W13=A loud-
+    // refusal contract) owns the spend axis — at zero Indomitable uses /
+    // Focus Points it REFUSES loudly and RETURNS an infoPopup payload (zero
+    // spends, refusal logged). Consume that honesty instead of painting a
+    // reroll face on a refusal: roll the d20, dispatch it, and land the result
+    // row + used-latch ONLY when the engine did not refuse (it returns nothing
+    // on the spend path). The pre-fix shape set the row BEFORE the dispatch and
+    // ignored the return, so a refused click still DISPLAYED the reroll face
+    // though nothing was spent. The offer itself is gated on the leg's
+    // remaining pool in DiceRollResult.jsx (TRIGGER_BUTTON_SPECS) — the loud
+    // refusal stays the backstop for stale popups.
+    const handleReroll = async () => {
         const newRoll = Math.floor(Math.random() * 20) + 1;
         const rerollBonus = props.autoRerollBonus || 0;
-        setRerollResult({ roll: newRoll, total: newRoll + bonus + rerollBonus });
+        const rerollInfo = { roll: newRoll, total: newRoll + bonus + rerollBonus };
+        const refusal = onReroll ? await onReroll(rerollInfo) : undefined;
+        if (refusal) return;
+        setRerollResult(rerollInfo);
         setRerollUsed(true);
-        if (onReroll) onReroll({ roll: newRoll, total: newRoll + bonus + rerollBonus });
     };
 
     // CLA-352: roll the d10 when the offer is taken, but defer the

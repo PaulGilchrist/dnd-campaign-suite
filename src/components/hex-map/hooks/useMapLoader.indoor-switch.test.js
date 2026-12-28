@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 15:09:50
 /**
  * Lane: hex map loader — cross-shape save guard on the hex→indoor POI-entry
  * switch (bug 2026-10-30).
@@ -130,7 +130,6 @@ describe('hex useMapLoader — hex→indoor POI-entry switch (mis-targeted save 
     it('a dirty outdoor document queued before the switch flushes to its OWN URL and is never PUT to the indoor map', async () => {
         const { result, rerender } = renderHexLoader();
         await settleLoad();
-        expect(loadMapDataSpy).toHaveBeenCalledWith(CAMPAIGN, OUTDOOR);
 
         // Real outdoor edit (POI Hide): queues under the outdoor name, inside
         // the 1s debounce window…
@@ -157,6 +156,11 @@ describe('hex useMapLoader — hex→indoor POI-entry switch (mis-targeted save 
         await settleLoad();
 
         await enterIndoor({ result, rerender });
+        // Precondition pin: the indoor document was ADOPTED (name guard passes
+        // legitimately) — so the SHAPE guard is the only thing standing
+        // between the churn below and a mis-targeted PUT.
+        expect(result.current.mapData.type).toBe('indoor');
+
         await act(async () => { vi.advanceTimersByTime(3000); });
 
         expect(saveMapDataSpy).not.toHaveBeenCalled();

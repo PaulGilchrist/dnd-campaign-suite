@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:12:18
 // TravelPanel leaf lane — owns the panel's own DOM: exact button labels + dispatch payloads,
 // disabled states (FM-at-max, Provoke-while-open), and prop-rendered display bytes (budget bar,
 // 'Here' terrain stat, hover step hint, weather, forced-march chip incl. the stored-budget face,
@@ -8,8 +8,8 @@
 // (HexMap.additional.test.jsx), travelInit derivation and pace budgets slow=2/normal=4/
 // fast=5 (#803, useTravelManagement), tool activation (#806), getHexTravelTime/
 // formatTravelTime math (travelService.test.js), terrain-key lookup + plains fallback +
-// horseback ETA on the hover preview (TravelPanel.next-hex-terrain.test.jsx — this file pins
-// only the pace leg), frequency chip tooltips + active-chip class + bogus-key fallback +
+// horseback ETA + the prop-less hover face (TravelPanel.next-hex-terrain.test.jsx — this file
+// pins only the pace leg and the stepPreview seam), frequency chip tooltips + active-chip class + bogus-key fallback +
 // effective-chance readout (TravelPanel.effective-event-chance.test.jsx), exhausted-banner
 // budget-context hint (TravelPanel.budget-context-hint.test.jsx), hook-side provoke lane
 // (HexMap.travel-challenge.test.jsx — mocked panel). Zero module mocks — real child render,
@@ -195,7 +195,7 @@ describe('TravelPanel', () => {
       const { props } = renderPanel(render);
       fireEvent.click(screen.getByRole('button', { name: target }));
       expect(props[handler]).toHaveBeenCalledTimes(1);
-      if (arg !== undefined) expect(props[handler]).toHaveBeenCalledWith(arg);
+      expect(props[handler]).toHaveBeenCalledWith(arg);
     });
 
     it('dispatches onCancel from both the header × and the End Travel button', () => {
@@ -274,7 +274,8 @@ describe('TravelPanel', () => {
   // R8 (owner ruling 2026-12-27, REVISED): the rations row is READ-ONLY — the
   // pool consolidates the players' bags on the first arm and drains at camp;
   // nobody sets it. The row shows pool + days-remaining + the two warning
-  // faces; an unknown party size keeps the days faces honest-absent.
+  // faces (plural- AND singular-correct); an unknown party size keeps the
+  // days faces honest-absent.
   describe('R8 rations row', () => {
     it('renders the pool, days-remaining and the two warning faces — read-only', () => {
       const { rerender } = renderPanel({ partyRations: 6, partySize: 2 });
@@ -284,9 +285,14 @@ describe('TravelPanel', () => {
       // The GM never sets the pool: no input on any face.
       expect(document.querySelector('.travel-ration-input')).toBeNull();
 
+      // The singular days face (the 1-day branch of both ternaries).
+      rerender(<TravelPanel {...makeProps({ partyRations: 2, partySize: 2 })} />);
+      expect(document.querySelector('.travel-ration-days')).toHaveTextContent('1 day left');
+      expect(document.querySelector('.travel-ration-low')).toHaveTextContent('Very low rations — 1 day left.');
+
       rerender(<TravelPanel {...makeProps({ partyRations: 0, partySize: 2 })} />);
-      const banners = [...document.querySelectorAll('.travel-ration-banner')];
-      expect(banners.some((b) => !b.className.includes('travel-ration-low'))).toBe(true);
+      // The zero face: exact out-of-rations copy, never the low face.
+      expect(screen.getByText('Out of rations — the next camp enforces a forage challenge.')).toBeInTheDocument();
       expect(document.querySelector('.travel-ration-low')).toBeNull();
       expect(document.querySelector('.travel-ration-input')).toBeNull();
 
@@ -299,9 +305,11 @@ describe('TravelPanel', () => {
 
   // R11 (owner ruling 2026-12-27): the hover step preview's cost leg rides the
   // hook's stepPreview read seam — the panel never re-derives economics. The
-  // seam's null answer (and the prop-less face) keep the shipped terrain+time
-  // row; an exceeds answer raises the loud warning (R12: it matters most to
-  // the players who declare the step — camp vs push is their conscious call).
+  // seam's null answer keeps the shipped terrain+time row (the prop-less face
+  // is owned by TravelPanel.next-hex-terrain.test.jsx, which renders the hover
+  // rows with no stepPreview at all); an exceeds answer raises the loud
+  // warning (R12: it matters most to the players who declare the step — camp
+  // vs push is their conscious call).
   describe('R11 hover step preview', () => {
     const previewFace = (overrides = {}) => vi.fn(() => ({
       cost: 1.25, effectiveBudget: 4, remaining: 2.5, exceeds: false, ...overrides,
@@ -313,10 +321,8 @@ describe('TravelPanel', () => {
       expect(document.querySelector('.travel-step-hint-exceeds')).toBeNull();
     });
 
-    it('keeps the terrain+time face when the seam refuses (no prop, or a null answer)', () => {
-      const { rerender } = renderPanel({ hoveredHex: { col: 1, row: 0 } });
-      expect(screen.getByText('Step to Plains — 2h')).toBeInTheDocument();
-      rerender(<TravelPanel {...makeProps({ hoveredHex: { col: 1, row: 0 }, stepPreview: vi.fn(() => null) })} />);
+    it('keeps the terrain+time face when the seam answers null', () => {
+      renderPanel({ hoveredHex: { col: 1, row: 0 }, stepPreview: vi.fn(() => null) });
       expect(screen.getByText('Step to Plains — 2h')).toBeInTheDocument();
     });
 
@@ -343,7 +349,9 @@ describe('TravelPanel', () => {
   // re-roll) are GM-only; the CONSEQUENCE row (effective chance + attribution)
   // and the journey ledger stay every-origin: the odds are derivable from
   // shared environmental facts, and display-and-roll-never-diverge is this
-  // codebase's law.
+  // codebase's law. The GM arm's control PRESENCE is proven by the dispatch
+  // pins above (the chip click + the re-roll click can only succeed on the
+  // GM face), so only the visitor-side negative is restated here.
   describe('R13 narration-control gate', () => {
     it('a visitor sees the odds row and the ledger but NOT the frequency chips or the weather re-roll', () => {
       renderPanel({ weather: WEATHER });
@@ -353,12 +361,6 @@ describe('TravelPanel', () => {
       // The CONSEQUENCE face stays whole for players: active label + odds.
       expect(document.querySelector('.travel-frequency-active')).not.toBeNull();
       expect(document.querySelector('.travel-events-ledger')).not.toBeNull();
-    });
-
-    it('the GM face carries both narration controls', () => {
-      renderPanel({ isLocalhost: true, weather: WEATHER });
-      expect(document.querySelector('.travel-frequency-buttons')).not.toBeNull();
-      expect(document.querySelector('.travel-weather-reroll')).not.toBeNull();
     });
   });
 

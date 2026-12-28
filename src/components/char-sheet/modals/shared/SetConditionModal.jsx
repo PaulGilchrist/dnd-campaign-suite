@@ -44,7 +44,13 @@ function conditionDurationText(durationRounds) {
     return `for ${durationRounds} round${durationRounds === 1 ? '' : 's'}`;
 }
 
-function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, monsters, channelDivinityCharges, onClose, characters, action, playerStats, featureName = 'Abjure Foes', conditionName = 'frightened', additionalCondition = null, saveType = 'WIS', rangeFeet = 60, durationRounds, expirationUntil = null, shape, attackerGridX, attackerGridY, includeCaster = false, maxTargets = Infinity }) {
+// rangeFeet carries NO default (Class E dead-default removal, batch #475):
+// every producer threads the row's REAL range — conditionHandler
+// .resolveRangeFeet (validate-first: refusal, never a fabricated gate),
+// saveAttackHandler.getEmanationRange (always positive), celestialRevelation-
+// Handler's explicit '10 ft' delegation. A silent 60-fabrication here is
+// exactly the no-fallback law's target; the value is a REQUIRED producer prop.
+function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, monsters, channelDivinityCharges, onClose, characters, action, playerStats, featureName = 'Abjure Foes', conditionName = 'frightened', additionalCondition = null, saveType = 'WIS', rangeFeet, durationRounds, expirationUntil = null, shape, attackerGridX, attackerGridY, includeCaster = false, maxTargets = Infinity }) {
     // W10(a) unpaid-refusal face (SP-005 transport, local variant — this lane
     // has no CreatureSelectionModal host): the confirm leg's cost refusal
     // (bucket drained while the picker dwelled) keeps the picker open with

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 16:59:39
 // S22 (fixpass #1097): the 5e cantrip character-level ladder — resolver pins
 // on REAL disk bytes. The 11 5e cantrip rows (#1094 census: Acid Splash …
 // Vicious Mockery) author their scaling under `damage_at_character_level`;
@@ -10,11 +10,12 @@
 // slot reads with IDENTICAL rung semantics — exact key at the cast level (the
 // MA-0087 "(level N version)" convention), else the base rung; the slot ladder
 // stays first (the player lane's precedence; no disk row carries both).
-// This file OWNS the resolver contract only; the end-to-end seam proofs live
-// at ma1850-archlich-spellcasting (Fire Bolt chip → attack seam: base rung +
-// the "(level 5 version)" scaled rung). Cross-file owners (not re-pinned
-// here): slot-ladder upcast lane — ma1202-mummy-lord + spellcasting-barlgura;
-// spellHasDamage damageless face — spellcasting.test.jsx (Gust of Wind).
+// This file OWNS the resolver contract only. Cross-file owners (NOT re-pinned
+// here): end-to-end seam proofs — ma1850-archlich-spellcasting (Fire Bolt chip
+// → attack seam: base rung + the "(level 5 version)" scaled rung); slot-ladder
+// exact-key reads — scorching-ray, ma0576-death-slaad, ma1202-mummy-lord,
+// spellcasting-barlgura; damageless/no-damage faces on real bytes —
+// spellcasting.test.jsx (Gust of Wind false + Lightning Bolt base 8d6).
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { spellHasDamage, spellDamageFormulaAtBaseLevel, spellDamageFormulaAtLevel } from './MonsterCardHelpers.js';
@@ -45,20 +46,11 @@ describe('S22 spellHasDamage reads the character ladder (fixpass #1097)', () => 
     }
   });
 
-  it('byte-identity controls: slot-ladder + damageless faces unchanged', () => {
-    const bolt = row5e('Lightning Bolt');
-    expect(spellHasDamage(bolt)).toBe(true);
-    expect(spellDamageFormulaAtBaseLevel(bolt)).toBe('8d6');
-    expect(spellHasDamage(row5e('Gust of Wind'))).toBe(false);
-    expect(spellDamageFormulaAtBaseLevel(row5e('Gust of Wind'))).toBeNull();
-  });
-
-  it('genuinely-broken faces still refuse: empty/absent ladders on BOTH fields', () => {
+  it('empty/absent ladders refuse honestly on BOTH fields — null-safe, never fabricate', () => {
+    expect(spellHasDamage(null)).toBe(false);
+    expect(spellHasDamage({ damage: { damage_type: 'Fire' } })).toBe(false);
     expect(spellHasDamage({ damage: { damage_type: 'Fire', damage_at_slot_level: {} } })).toBe(false);
     expect(spellHasDamage({ damage: { damage_type: 'Fire', damage_at_character_level: {} } })).toBe(false);
-    expect(spellHasDamage({ damage: { damage_type: 'Fire' } })).toBe(false);
-    expect(spellHasDamage(null)).toBe(false);
-    expect(spellHasDamage({})).toBe(false);
     expect(spellDamageFormulaAtBaseLevel({ damage: { damage_type: 'Fire', damage_at_character_level: {} } })).toBeNull();
   });
 });
@@ -78,32 +70,18 @@ describe('S22 base rung = the level-1 tier for every census row', () => {
 });
 
 describe('S22 spellDamageFormulaAtLevel walks the book rungs', () => {
-  it('Fire Bolt: clauseless cast → base rung; exact rungs 5/11/17 → the book dice; non-rung → base (exact-key contract)', () => {
-    const fb = row5e('Fire Bolt');
-    expect(spellDamageFormulaAtLevel(fb, 0)).toBe('1d10');   // clauseless cantrip (spell.level 0)
-    expect(spellDamageFormulaAtLevel(fb, 1)).toBe('1d10');
-    expect(spellDamageFormulaAtLevel(fb, 5)).toBe('2d10');   // "(level 5 version)" convention
-    expect(spellDamageFormulaAtLevel(fb, 11)).toBe('3d10');
-    expect(spellDamageFormulaAtLevel(fb, 17)).toBe('4d10');
-    expect(spellDamageFormulaAtLevel(fb, 7)).toBe('1d10');   // 7 is not a book rung — falls to base, never fabricates
-  });
-
-  it('every census row scales 1/5/11/17 per its own disk ladder', () => {
+  it('every census row: base at 0, exact book rungs 5/11/17, non-rung 7 → base (exact-key contract, never fabricates)', () => {
     for (const name of CENSUS_5E) {
       const row = row5e(name);
       const ladder = row.damage.damage_at_character_level;
+      // Level 0 (clauseless cantrip cast): no '0' rung → base tier.
       expect(spellDamageFormulaAtLevel(row, 0), name).toBe(BASE_5E[name]);
+      // "(level N version)" convention: the exact authored rung at 5/11/17.
       for (const rung of ['5', '11', '17']) {
         expect(spellDamageFormulaAtLevel(row, Number(rung)), `${name}@${rung}`).toBe(ladder[rung]);
       }
+      // 7 is no row's rung — falls to base, never fabricates a mid-ladder die.
+      expect(spellDamageFormulaAtLevel(row, 7), `${name}@7-non-rung`).toBe(BASE_5E[name]);
     }
-  });
-
-  it('byte-identity control: the slot ladder keeps exact-key-else-base (Lightning Bolt)', () => {
-    const bolt = row5e('Lightning Bolt');
-    expect(spellDamageFormulaAtLevel(bolt, 3)).toBe('8d6');
-    expect(spellDamageFormulaAtLevel(bolt, 4)).toBe('9d6');
-    expect(spellDamageFormulaAtLevel(bolt, 5)).toBe('10d6');
-    expect(spellDamageFormulaAtLevel(bolt, 2)).toBe('8d6');  // below the lowest slot rung → base, unchanged contract
   });
 });

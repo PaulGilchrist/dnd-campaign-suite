@@ -12,6 +12,9 @@
 //     miss to an authoritative hit.
 //   - Stroke-of-luck result-row text and deterministic reroll totals after a
 //     click: DiceRollResult.interactive.test.jsx.
+//   - #24 follow-on edition-routed display honesty (5e attack rolled face vs
+//     2024 all-D20-Test / 5e ability-check face-20, honest totals, standalone
+//     verdict flip): the describe at the bottom of THIS file.
 //   - Post-trigger reroll result-row text (Empowered / Puncture / Savage):
 //     DiceRollResult.rerollResults.test.jsx.
 //   - Boon miss→hit flip sequence + Done auto-damage dispatch:
@@ -102,5 +105,91 @@ describe('CLA-339 onStrokeOfLuck callback identity (exact args)', () => {
         // CLA-339 gate: the boon flip resolves the d20 test as a hit — the
         // stroke offer must close with it (flip sequence owned elsewhere).
         expect(screen.queryByRole('button', { name: 'Stroke of Luck' })).not.toBeInTheDocument();
+    });
+});
+
+// #24 follow-on (adjudication 2026-12-27 — completing bug-stroke-of-luck-
+// natural-20-no-crit-damage): the edition-routed display surface. The 5e
+// attack conversion ("turn the miss into a hit") keeps the ROLLED face —
+// face span, result row, and total all read it; the 2024 all-D20-Test and
+// the 5e ability-check clause ("treat the d20 roll as a 20") turn the face
+// into a 20. Book: public/data/classes.json (5e rogue lv20) +
+// public/data/2024/classes.json (2024 rogue lv20).
+describe('#24 follow-on: Stroke of Luck face + total by edition', () => {
+    function playerStats(rules) {
+        return { name: 'UncannyKnack', rules };
+    }
+
+    it('5e attack: the rolled face stands — honest total, no Natural 20!, conversion still flips the verdict', () => {
+        const { container } = render(
+            <DiceRollResult
+                name="Shortsword"
+                type="d20"
+                rollType="attack"
+                rolls={[5]}
+                bonus={3}
+                targetName="Knight 1"
+                targetAc={18}
+                hit={false}
+                strokeOfLuck={true}
+                playerStats={playerStats('5e')}
+            />
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /Stroke of Luck/ }));
+
+        // Face span + result row read the rolled 5 — never a "20" claim.
+        expect(screen.getByText('5 (Stroke of Luck)')).toBeInTheDocument();
+        expect(container.querySelector('.dice-roll-reroll-result').textContent).toContain('d20 → 5 + 3 = 8');
+        expect(screen.queryByText('Natural 20!')).not.toBeInTheDocument();
+        // The honest total (8) stays below AC 18, but the miss-to-hit
+        // conversion is authoritative — the verdict flips without a fake 20.
+        expect(screen.getByText('✓ HIT (8 vs AC 18)')).toBeInTheDocument();
+    });
+
+    it('2024 attack: "turn the roll into a 20" — face 20, crit banner, honest 20-based total', () => {
+        const { container } = render(
+            <DiceRollResult
+                name="Shortsword"
+                type="d20"
+                rollType="attack"
+                rolls={[5]}
+                bonus={3}
+                targetName="Knight 1"
+                targetAc={18}
+                hit={false}
+                strokeOfLuck={true}
+                playerStats={playerStats('2024')}
+            />
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /Stroke of Luck/ }));
+
+        expect(screen.getByText('20 (Stroke of Luck)')).toBeInTheDocument();
+        expect(container.querySelector('.dice-roll-reroll-result').textContent).toContain('d20 → 20 + 3 = 23');
+        // 2024 face-20 on an attack IS a natural 20 → crit banner, not the
+        // plain "Natural 20!" face (computeConvertedNat20).
+        expect(screen.getByText('Critical Hit! — damage dice doubled')).toBeInTheDocument();
+        expect(screen.queryByText('Natural 20!')).not.toBeInTheDocument();
+        expect(screen.getByText('✓ HIT (23 vs AC 18)')).toBeInTheDocument();
+    });
+
+    it('5e ability check: "treat the d20 roll as a 20" — face 20 + Natural 20! (book-true clause)', () => {
+        render(
+            <DiceRollResult
+                name="Persuasion"
+                type="d20"
+                rollType="check"
+                rolls={[5]}
+                bonus={3}
+                strokeOfLuck={true}
+                playerStats={playerStats('5e')}
+            />
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: /Stroke of Luck/ }));
+
+        expect(screen.getByText('20 (Stroke of Luck)')).toBeInTheDocument();
+        expect(screen.getByText('Natural 20!')).toBeInTheDocument();
     });
 });

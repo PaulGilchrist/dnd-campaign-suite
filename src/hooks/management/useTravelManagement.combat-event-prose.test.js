@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:21:46
 // Wander-encounter prose propagation (owner ruling 2026-12-06,
 // bug-travel-wander-event-roster-ignores-description): once
 // enhanceCombatEvent substitutes the party-matched roster, the GENERATED
@@ -176,28 +176,25 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
     generateEncounterSuggestions.mockReturnValue([COCKATRICE_SUGGESTION]);
   });
 
-  it('advance result, pendingEvent bytes and lastMessage all carry the generated prose', () => {
+  it('advance result, pendingEvent bytes, lastMessage and acceptEvent all carry the generated prose', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     const res = advanceIntoEvent(result);
 
     // The seed says "Hill Giant"; the party-matched roster says 4×
     // cockatrice — the prose must tell the roster's story on the return
-    // bytes, the stored cross-client bytes AND the panel header at once.
+    // bytes, the stored cross-client bytes, the panel header AND the
+    // acceptEvent return (the event_accept audit source) at once.
     expect(res.event.title).toBe('Pack of Cockatrices');
     expect(res.event.description).toBe(
       'Four cockatrices appear among the rocky slopes, cutting off the path ahead.');
     expect(result.current.pendingEvent.title).toBe('Pack of Cockatrices');
     expect(result.current.pendingEvent.description).toBe(res.event.description);
     expect(result.current.lastMessage).toBe('⚡ Pack of Cockatrices');
-  });
-
-  it('acceptEvent returns the generated-title event the event_accept row stamps', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    advanceIntoEvent(result);
 
     let accepted;
     act(() => { accepted = result.current.acceptEvent(); });
     expect(accepted.title).toBe('Pack of Cockatrices');
+    expect(accepted.description).toBe(res.event.description);
   });
 
   it('rerollEvent replaces the pending event with the NEW roster\'s prose', () => {

@@ -132,8 +132,8 @@ describe('CharSummary - AC buff attribution badges', () => {
         { effect: 'shield_of_faith', expectedText: '(+2 from Shield of Faith)', expectedTitle: 'From Shield of Faith' },
         // B5-7: the barkskin attribution text speaks the CASTER's floor —
         // 5e 16 / 2024 17 (the buff's sourceCharacter → the roster).
-        { effect: 'barkskin', sourceCharacter: 'Caster5e', characters: [{ name: 'Caster5e', rules: '5e' }], expectedText: '(AC 16 from Barkskin)', expectedTitle: 'From Barkskin' },
-        { effect: 'barkskin', sourceCharacter: 'Caster2024', characters: [{ name: 'Caster2024', rules: '2024' }], expectedText: '(AC 17 from Barkskin)', expectedTitle: 'From Barkskin' },
+        { effect: 'barkskin', sourceCharacter: 'Caster5e', characters: [{ name: 'Caster5e', rules: '5e' }], expectedText: '(floor 16 from Barkskin)', expectedTitle: 'From Barkskin' },
+        { effect: 'barkskin', sourceCharacter: 'Caster2024', characters: [{ name: 'Caster2024', rules: '2024' }], expectedText: '(floor 17 from Barkskin)', expectedTitle: 'From Barkskin' },
         { effect: 'defensive_duelist', acBonus: 3, expectedText: '(+3 from Defensive Duelist)', expectedTitle: 'From Defensive Duelist' },
         { effect: 'mage_armor', baseAc: 13, expectedText: '(13 + 2 Dex)', expectedTitle: 'From Mage Armor (13 + 2 Dex)' },
     ])('attributes the AC buff "$effect" with badge $expectedText', ({ effect, acBonus, baseAc, sourceCharacter, characters, expectedText, expectedTitle }) => {

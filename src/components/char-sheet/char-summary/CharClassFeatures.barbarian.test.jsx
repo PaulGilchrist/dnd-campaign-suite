@@ -73,9 +73,10 @@ function buildPlayerStats(overrides = {}) {
   };
 }
 
-// Builds a class_levels array of `level` entries with extra fields placed at
-// the index the component actually reads (level - 1), so fixtures exercise the
-// "classLevel exists but field missing" fallbacks rather than undefined-slip.
+// Builds a class_levels array of `level` entries; the level-matching row
+// carries the fields (the component reads the row BY LEVEL — #18 find
+// idiom), so fixtures exercise "classLevel exists but field missing" faces
+// rather than undefined-slip.
 function barbarianStats(level, classLevelData = {}, overrides = {}) {
   const class_levels = Array.from({ length: level }, (_, i) =>
     i === level - 1 ? { level, ...classLevelData } : { level: i + 1 }
@@ -143,12 +144,38 @@ describe('BarbarianFeatures', () => {
       expect(section.textContent).toContain('Weapon Mastery: Greatweapon Mastery');
     });
 
-    it('defaults every scaling value to 0 / N/A when classLevel lacks the fields', () => {
+    it('refuses loudly and shows 0 / N/A when the 2024 level row authors no scaling fields (corrupt row, not a grant)', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const section = renderBarbarian(barbarianStats(3, {}, { rules: '2024' }));
       expect(section.textContent).toContain('Extra Attacks: 0');
       expect(screen.getByTestId('tracked-resource-ragePoints')).toHaveTextContent('Rage Points: 0/0');
       expect(section.textContent).toContain('Rage Damage Bonus: 0');
       expect(section.textContent).toContain('Weapon Mastery: N/A');
+      // One loud refusal per absent authored field (extra_attacks, rages,
+      // rage_damage) — the #18 loud gate, not a silent 0 fold.
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('[CharClassFeatures] Refusing'))).toHaveLength(3);
+      errSpy.mockRestore();
+    });
+
+    it('reads the level-matching row wherever it sits in a sparse ladder (#18: find-by-level, not positional index)', () => {
+      const stats = buildPlayerStats({
+        level: 5,
+        rules: '2024',
+        class: {
+          name: 'Barbarian',
+          major: {},
+          subclass: {},
+          fightingStyles: [],
+          class_levels: [
+            { level: 2 },
+            { level: 5, extra_attacks: 1, rages: 4, rage_damage: 3, weapon_mastery: 'Greatweapon Mastery' },
+          ],
+        },
+      });
+      const section = renderBarbarian(stats);
+      expect(section.textContent).toContain('Extra Attacks: 1');
+      expect(screen.getByTestId('tracked-resource-ragePoints')).toHaveTextContent('Rage Points: 4/4');
+      expect(section.textContent).toContain('Rage Damage Bonus: 3');
     });
   });
 

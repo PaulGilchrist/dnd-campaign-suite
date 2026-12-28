@@ -333,13 +333,21 @@ async function consumeChannelDivinityCharge(action, auto, playerStats, campaignN
 // 5e `class_specific.rage_count`). EXTRACTED from consumeRagePointResource to
 // keep that function decision-neutral under the complexity ratchet (#295 law) —
 // the NaN-GATE validate-first guard adds a refusal path the ratchet-capped
-// function cannot carry inline. Behaviour-preserving: the ??-chain is verbatim.
+// function cannot carry inline. fixpass#1259 twin shape (adjudication 2026-12-27
+// #18 family): the index-based class_levels[level-1] read MISSED the level-matching
+// row on sparse shapes — the fleet .find idiom (the resolveMaxChannelDivinityCharges
+// twin above / trackedResources.js:237) reads the row BY LEVEL. Absent authorship
+// is a corrupt row, not a grant: loud console.error + max 0 → the zero-pool gate
+// in consumeRagePointResource refuses (W13=A row, zero writes). Never fabricate.
 function resolveMaxRage(playerStats) {
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
+    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
     const is2024 = playerStats.rules === '2024';
-    return is2024
-        ? (classLevel?.rages || 0)
-        : (classLevel?.class_specific?.rage_count || 0);
+    const authoredRage = is2024 ? classLevel?.rages : classLevel?.class_specific?.rage_count;
+    if (authoredRage == null) {
+        console.error('[combatStanceHandler] Refusing Rage max — class row authors no rage count:', playerStats.name, playerStats.level);
+        return 0;
+    }
+    return authoredRage;
 }
 
 async function consumeRagePointResource(action, auto, playerStats, campaignName, playerName) {

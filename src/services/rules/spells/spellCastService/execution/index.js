@@ -1204,10 +1204,22 @@ async function runPostCastTriggersMerged(ctx, laneValue) {
     return laneValue;
 }
 
-// Auto-miss (out of range) — roll a zero-damage result and optionally run the save path.
-async function runAutoMissPath({ spell, fullSpell, metaCtx, playerStats, campaignName, mapName, characters,
-    getTargetInfo, innateSorceryActive, effectiveDamageType, spellSaveDc, overchannelFormula,
-    overchannelActive, overchannelUseCount, rollAttack, rollDamage, formula, hasInvisible, rangeResult }) {
+// Auto-miss (out of range) — roll a zero-damage result ONLY; the save path
+// NEVER runs. BOOK-TRUE (adjudication 2026-12-27 #23): an out-of-range spell
+// has NO effect — no save prompt, no damage. Both editions: the spell's range
+// bounds its effect (2024 Basic Rules "Range": "A spell's range indicates how
+// far from the spellcaster the spell's effect can originate"; 2024 "Invalid
+// Targets": "nothing happens to that target... the invalid target appears to
+// have succeeded on its saving throw, even though it didn't attempt one";
+// 2014: the spell text itself targets "a creature you can see within range").
+// The retired `spell.dc || fullSpell.dc` handleSavePath dispatch (the old
+// "optionally run the save path" comment) adjudicated a full CON/DEX save +
+// damage at 200 ft — e.g. Blight — contradicting RAW. The zero roll still
+// fires (it surfaces the out-of-range/miss; saveDc/saveType ride the context
+// for the 2024 Potent Cantrip miss-half popup only). Slot consumption is
+// UNCHANGED (out of scope — the cast still pays; post-cast triggers still run).
+async function runAutoMissPath({ spell, fullSpell, metaCtx, playerStats,
+    getTargetInfo, spellSaveDc, rollDamage, formula, rangeResult }) {
     const context = {
         targetName: (await getTargetInfo())?.name,
         attackerName: playerStats.name,
@@ -1221,11 +1233,6 @@ async function runAutoMissPath({ spell, fullSpell, metaCtx, playerStats, campaig
         isCantrip: spell.baseLevel === 0 || spell.level === 0,
     };
     rollDamage({ name: spell.name, formula: formula || '0', total: 0, rolls: [], modifier: 0, context: context });
-    if (spell.dc || fullSpell.dc) {
-        await handleSavePath({ spell, fullSpell, metaCtx, playerStats, campaignName, mapName, characters,
-            getTargetInfo, getRuntimeValue, innateSorceryActive, effectiveDamageType, spellSaveDc,
-            overchannelFormula, overchannelActive, overchannelUseCount, rollAttack, rollDamage, formula, hasInvisible });
-    }
     return null;
 }
 

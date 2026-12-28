@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:08:11
 /*
  * TravelPanel — proposer attribution.
  * Travel mode is CAMPAIGN-SHARED: any client arming it auto-opens the panel
@@ -42,9 +42,7 @@ const makeProps = (overrides = {}) => ({
   onReRollWeather: vi.fn(),
   onSetEventFrequency: vi.fn(),
   horseback: false,
-  onToggleHorseback: vi.fn(),
   boat: false,
-  onToggleBoat: vi.fn(),
   forcedMarchHours: 0,
   partyHasMaxExhaustion: false,
   ...overrides,

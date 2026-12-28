@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 18:02:21
 // #1093 S17 — honest-absence pins for the monster spell-cast log
 // CONCENTRATION note, BOTH faces (Class C/D family extension of #1087).
 // #1087 (owner adjudication 2026-12-22) retired the copy-only advisory
@@ -13,16 +13,15 @@
 // Disk census 2026-12-22: NO spell in either spells.json ships
 // concentration WITHOUT a duration, so the absence face is only reachable
 // through the synth DB entries below — served ALONGSIDE the real spells.json
-// bytes (the spell-attack.test.jsx real-bytes recipe). Each face pairs its
-// absence pin with a same-lane byte-identity CONTROL (identical synth row +
-// spell shape + an authored duration → the note MUST render), mirroring
-// #1087's file structure (healthy VERBATIM pin + absence describe, strongest
-// form: full-description assertion + banned-claim guards). Cluster-wide
-// healthy pins are cited, not re-driven here: attack seam →
-// spell-attack.test.jsx "attack-seam cast log — concentration face" (real
-// 2024 Witch Bolt bytes); advisory face → spellcasting-barlgura
-// (Invisibility/Entangle), ma1742-yochlol (Gaseous Form), ma1814/ma1818/
-// ma1827/ma1830/ma1834 (Suggestion).
+// bytes (the spell-attack.test.jsx real-bytes recipe). Each face is ONE
+// test: the absence press AND a same-lane byte-identity CONTROL press
+// (identical synth row + spell shape + an authored duration → the note MUST
+// render), so the absence pin can never pass vacuously if the note lane were
+// dead in this exact config. Healthy presence pins are cited, not re-driven
+// here: attack seam → spell-attack.test.jsx "attack-seam cast log —
+// concentration face" (real 2024 Witch Bolt bytes); advisory face →
+// spellcasting-barlgura (Invisibility/Entangle), ma1742-yochlol (Gaseous
+// Form), ma1814/ma1818/ma1827/ma1830/ma1834 (Suggestion).
 import { readFileSync } from 'node:fs';
 import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -131,7 +130,8 @@ const MONSTER_NAME = 'Adult Black Dragon 1';
 
 // Synth At Will rows (WITCH_BOLT_ROW recipe — real adult-black bytes,
 // retargeted list only): "At Will:" carries no N/Day tier → ungated, no
-// usesNote, zero monsterSpellUses write.
+// usesNote, zero monsterSpellUses write. Each row lists BOTH the absence and
+// presence synth spell so one render presses both faces.
 const ATTACK_ROW = {
   ...ADULT_BLACK_ROW,
   description: 'The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17, +9 to hit with spell attacks):<br><strong>At Will:</strong> <em>Honest Absence Bolt</em>, <em>Honest Presence Bolt</em>',
@@ -170,69 +170,52 @@ beforeEach(() => {
 });
 
 describe('#1093 S17 concentration note — advisory face (buildMonsterSpellCastLog)', () => {
-  it('CONTROL: duration present → the note renders from the spell OWN duration (healthy output byte-identical)', async () => {
+  // Class D log honesty (owner adjudication chain #1087 → #1093 S17): the
+  // log row states ONLY the spell's OWN duration. A concentration spell
+  // WITHOUT a duration omits the note ENTIRELY (honest absence — never the
+  // fabricated "Concentration (up to 1 minute)"). The CONTROL press (same
+  // render, identical synth shape + authored duration) proves the note lane
+  // is live here, so the absence pin cannot pass vacuously. Exact toBe
+  // descriptions subsume any banned-claim guard.
+  it('ABSENCE: concentration:true + duration absent → note omitted; CONTROL: duration present → own-duration note renders', async () => {
     renderCaster(UTILITY_ROW);
-    expect(linkByText('Honest Presence Aura')).toBeTruthy();
+    await press('Honest Absence Aura');
     await press('Honest Presence Aura');
 
+    await waitFor(() => expect(castEntry('Honest Absence Aura')).toBeDefined());
     await waitFor(() => expect(castEntry('Honest Presence Aura')).toBeDefined());
+
+    expect(castEntry('Honest Absence Aura').description).toBe(
+      'Adult Black Dragon 1 casts Honest Absence Aura via Spellcasting (spell save DC 17, Charisma). '
+      + 'Spell effect is recorded; GM-enforced for monsters.'
+    );
     expect(castEntry('Honest Presence Aura').description).toBe(
       'Adult Black Dragon 1 casts Honest Presence Aura via Spellcasting (spell save DC 17, Charisma). '
       + 'Concentration (Up to 10 minutes). Spell effect is recorded; GM-enforced for monsters.'
     );
   });
-
-  // Class D log honesty (owner adjudication chain #1087 → #1093 S17): the
-  // log row states ONLY the spell's OWN duration. A concentration spell
-  // WITHOUT a duration omits the note ENTIRELY (honest absence — never the
-  // fabricated "Concentration (up to 1 minute)"). The surrounding honest
-  // copy stays byte-intact; the strongest form pins the FULL description
-  // plus both banned-claim guards.
-  it('ABSENCE: concentration:true + duration absent → note omitted, zero fabricated duration, rest of the advisory unchanged', async () => {
-    renderCaster(UTILITY_ROW);
-    expect(linkByText('Honest Absence Aura')).toBeTruthy();
-    await press('Honest Absence Aura');
-
-    await waitFor(() => expect(castEntry('Honest Absence Aura')).toBeDefined());
-    const entry = castEntry('Honest Absence Aura');
-    expect(entry).toMatchObject({ type: 'ability_use', characterName: MONSTER_NAME, abilityName: 'Honest Absence Aura' });
-    expect(entry.description).not.toContain('Concentration');
-    expect(entry.description).not.toContain('up to 1 minute');
-    expect(entry.description).toBe(
-      'Adult Black Dragon 1 casts Honest Absence Aura via Spellcasting (spell save DC 17, Charisma). '
-      + 'Spell effect is recorded; GM-enforced for monsters.'
-    );
-  });
 });
 
 describe('#1093 S17 concentration note — attack-seam face (resolveSpellAttackPlan castLog)', () => {
-  it('CONTROL: duration present → the note renders from the spell OWN duration, attack seam unchanged (+9, lv1 2d12 Lightning)', async () => {
+  // Same adjudicated shape as the advisory face — the same row class gets
+  // the same honest stamps/claims (Class D), with the same same-render
+  // CONTROL against vacuous absence.
+  it('ABSENCE: concentration:true + duration absent → note omitted; CONTROL: duration present → own-duration note renders (+9, lv1 2d12 Lightning)', async () => {
     renderCaster(ATTACK_ROW);
-    expect(linkByText('Honest Presence Bolt')).toBeTruthy();
+    await press('Honest Absence Bolt');
     await press('Honest Presence Bolt');
 
-    await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(castEntry('Honest Absence Bolt')).toBeDefined());
+    await waitFor(() => expect(castEntry('Honest Presence Bolt')).toBeDefined());
+
+    expect(castEntry('Honest Absence Bolt').description).toBe(
+      'Adult Black Dragon 1 casts Honest Absence Bolt via Spellcasting — level 1 ranged spell attack +9 vs DivinationWizard, formula 2d12. '
+      + 'Delayed/miss-splash dice are GM-enforced for monsters.'
+    );
     expect(castEntry('Honest Presence Bolt').description).toBe(
       'Adult Black Dragon 1 casts Honest Presence Bolt via Spellcasting — level 1 ranged spell attack +9 vs DivinationWizard, formula 2d12. '
       + 'Concentration (Up to 10 minutes). Delayed/miss-splash dice are GM-enforced for monsters.'
-    );
-  });
-
-  // Same adjudicated shape as the advisory face — the same row class gets the
-  // same honest stamps/claims (Class D).
-  it('ABSENCE: concentration:true + duration absent → note omitted, zero fabricated duration, attack seam unchanged', async () => {
-    renderCaster(ATTACK_ROW);
-    expect(linkByText('Honest Absence Bolt')).toBeTruthy();
-    await press('Honest Absence Bolt');
-
-    await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
-    const entry = castEntry('Honest Absence Bolt');
-    expect(entry).toMatchObject({ type: 'ability_use', characterName: MONSTER_NAME, abilityName: 'Honest Absence Bolt' });
-    expect(entry.description).not.toContain('Concentration');
-    expect(entry.description).not.toContain('up to 1 minute');
-    expect(entry.description).toBe(
-      'Adult Black Dragon 1 casts Honest Absence Bolt via Spellcasting — level 1 ranged spell attack +9 vs DivinationWizard, formula 2d12. '
-      + 'Delayed/miss-splash dice are GM-enforced for monsters.'
     );
   });
 });

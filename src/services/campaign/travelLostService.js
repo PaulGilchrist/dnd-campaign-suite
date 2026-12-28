@@ -42,16 +42,25 @@ export function lostDCForTerrain(terrainId) {
  * under its ability row — abilityModifierFor reads ability-first-then-skill).
  * Ties break by party order (deterministic, never a coin flip on identity).
  * null when no character carries a finite Survival modifier — the seam then
- * refuses the roll loudly rather than fabricating a +0.
+ * refuses the roll loudly rather than fabricating a +0. An entry without a
+ * usable name is loudly skipped (validate-first): the roller identity IS
+ * char.name, never a fabricated string.
  */
 export function partySurvivalRoller(characters) {
   if (!Array.isArray(characters) || characters.length === 0) return null;
   let best = null;
   for (const char of characters) {
-    const name = (char && (char.name || char)) || '';
-    const modifier = abilityModifierFor(char && (char.computedStats || char), 'Survival');
+    // Validate-first (no-fallback law): an entry without a usable name cannot
+    // roll — the old `char.name || char` fallback fabricated a stringified
+    // object into the output. Loud refusal, skip the entry; the seam refuses
+    // the roll loudly when no valid roller remains (zero writes).
+    if (!char || typeof char.name !== 'string' || char.name.trim() === '') {
+      console.error('[travelLostService] partySurvivalRoller skipping a roster entry without a usable name — the roller identity lane requires a non-empty char.name:', char);
+      continue;
+    }
+    const modifier = abilityModifierFor(char.computedStats || char, 'Survival');
     if (!Number.isFinite(modifier)) continue;
-    if (!best || modifier > best.modifier) best = { name, modifier };
+    if (!best || modifier > best.modifier) best = { name: char.name, modifier };
   }
   return best;
 }

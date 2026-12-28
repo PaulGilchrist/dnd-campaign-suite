@@ -49,7 +49,9 @@ export function createRageCharacter(name, rageDamage) {
   return {
     name,
     level: 1,
-    class: { class_levels: [{ rage_damage: rageDamage }] },
+    // Class rows are read BY LEVEL (the .find idiom) — the row carries its
+    // level, never its index.
+    class: { class_levels: [{ level: 1, rage_damage: rageDamage }] },
     computedStats: {
       abilities: [{ name: 'Constitution', bonus: 3 }],
       evasionEffects: [],

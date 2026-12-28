@@ -51,13 +51,18 @@ function computeSpellEffectLabel(spell, playerStats) {
         const damageDisplay = resolveSpellDamageDisplay(spell, dmgObj, playerStats);
         let effect = `${damageDisplay} ${spell.damage.damage_type}`;
         if (spell.dc) {
-            const saveLabel = spell.dc.dc_success === 'half' ? 'half' : 'negates';
-            effect += ` (${spell.dc.dc_type} ${saveLabel})`;
+            // dc_success data space (spells.json): 'half' = success pays half;
+            // 'none' = success negates the damage (save-or-damage, e.g. Ice
+            // Knife / Acid Splash); 'other' = the success outcome lives in
+            // dc.description (Feeblemind "always takes the damage") — it earns
+            // the bare save type, never a fabricated 'negates' claim.
+            const saveLabel = spell.dc.dc_success === 'half' ? 'half' : spell.dc.dc_success === 'none' ? 'negates' : '';
+            effect += ` (${spell.dc.dc_type}${saveLabel ? ` ${saveLabel}` : ''})`;
         }
         return effect;
     }
     if (spell.dc) {
-        const saveLabel = spell.dc.dc_success === 'half' ? 'half' : spell.dc.dc_success === 'negates' ? 'negates' : '';
+        const saveLabel = spell.dc.dc_success === 'half' ? 'half' : '';
         return spell.dc.dc_type + (saveLabel ? ` ${saveLabel}` : '');
     }
     return 'Utility';

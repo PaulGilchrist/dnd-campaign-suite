@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 20:25:17
 // S291 (owner ruling 2026-12-23) — the ColorSprayModal wiring (the Class C
 // family-extension of S247's SleepModal hpPool face). The modal is SINGLE-FACE
 // (the 2024 Color Spray save face declines handleColorSpray and keeps its
@@ -28,7 +28,13 @@ vi.mock('../../../../services/rules/features/colorSprayService.js', () => ({
 }));
 
 vi.mock('../../../../services/encounters/combatData.js', () => ({
-    getCombatSummary: vi.fn(() => ({ creatures: [{ name: 'Goblin', type: 'npc', currentHp: 7, maxHp: 7 }] })),
+    // Include the caster so the exclusion filter is actually exercised.
+    getCombatSummary: vi.fn(() => ({
+        creatures: [
+            { name: 'Wizard', type: 'pc', currentHp: 9, maxHp: 9 },
+            { name: 'Goblin', type: 'npc', currentHp: 7, maxHp: 7 },
+        ],
+    })),
 }));
 
 const playerStats = { name: 'Wizard' };
@@ -58,6 +64,9 @@ describe('ColorSprayModal — 5e HP-pool face wiring (S291)', () => {
 
         expect(screen.getByTestId('creature-picker')).toBeInTheDocument();
         const props = lastPickerProps();
+        // The picker offers every creature EXCEPT the caster (the name filter
+        // drops the Wizard entry from the mocked combat summary).
+        expect(props.targets).toEqual([{ name: 'Goblin', type: 'npc', currentHp: 7, maxHp: 7 }]);
         // The 5e pool copy — NO save language; the 6d10 pool + the cone + the
         // ascending-HP order + BOTH the book's ignore gates.
         expect(props.description).toContain('6d10');

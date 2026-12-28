@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 15:18:45
 // ─── Lane: Map tool MODE INTERLOCK (ruler ↔ spell ↔ paint/erase/select) ───
 // Pins the bidirectional exclusivity that the ruler-not-interlocked bug broke:
 //   face (a): arming Spell while the ruler was armed left the wand visually
@@ -385,6 +385,19 @@ describe('Map container - ruler/spell/paint mode interlock', () => {
         fireEvent.pointerDown(container.querySelector('svg'), { button: 0 });
         expect(handlers.gridPointerDown).not.toHaveBeenCalled();
         expect(handlers.panStart).toHaveBeenCalledTimes(1);
+    });
+
+    // Marker (dungeons-lane plan Phase 3): handleToolPanStart's marker branch
+    // intercepts BEFORE the !rulerMode back-stop, so the back-stop never sees
+    // a ruler-armed marker click — the toolbar interlock is this lane's only
+    // defense against the next click mutating the map while measuring.
+    it('arming Marker while the ruler is armed disarms the ruler, exactly like the paint family', async () => {
+        mockState.rulerMode = true; // mock state pins rulerMode armed regardless of dispatch
+        await act(async () => renderMap());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add marker' }));
+        expect(handlers.setRulerMode).toHaveBeenCalledWith(false);
+        expect(screen.getByRole('button', { name: 'Add marker' })).toHaveClass('active');
     });
 
     // Backlog RH 2026-11-24 wiring pin: the toolbar tool state feeds the

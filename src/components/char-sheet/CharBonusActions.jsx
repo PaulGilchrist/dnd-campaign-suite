@@ -125,8 +125,11 @@ function targetSpellPopupsArmed(pendingLesserRestoration, pendingHex) {
 // module-load side effect, which this lane's test harness (partial
 // rangeValidation mock) cannot load. Also keeps the `?.` out of the modal
 // host's complexity budget.
+// #476 family extension (barkskin badge-copy lane, Class C): FLOOR copy, not
+// replace — barkskin is a floor (5e "the target's AC can't be less than 16"),
+// so "AC becomes 16" is book-false for a target already above the floor.
 function barkskinCastDescription(playerStats) {
-    return `Choose a willing creature within range. Target's AC becomes ${playerStats?.rules === '2024' ? 17 : 16}.`;
+    return `Choose a willing creature within range. Target's AC can't be less than ${playerStats?.rules === '2024' ? 17 : 16}.`;
 }
 
 function BonusActionTargetModals({ hordeBreakerTargets, setHordeBreakerTargets, hordeBreakerReady, hordeBreakerAttackItem, handleHordeBreakerTargetSelected, pendingHexSpell, handleHexAbilitySelected, handleHexCancel, pendingAid, handleAidConfirm, handleAidSkip, pendingBarkskin, handleBarkskinConfirm, handleBarkskinSkip, pendingHealingWord, handleHealingWordConfirm, handleHealingWordSkip, pendingSanctuary, handleSanctuaryConfirm, handleSanctuarySkip, pendingLesserRestoration, handleLesserRestorationConfirm, handleLesserRestorationSkip, pendingLesserRestorationTarget, setPendingLesserRestorationTarget, pendingHex, handleHexConfirm, handleHexSkip, campaignName, modalState, setModalState, warBondBondModal, setWarBondBondModal, warBondMax, playerStats }) {

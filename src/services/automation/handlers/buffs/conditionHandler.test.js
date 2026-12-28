@@ -89,6 +89,10 @@ function makeAction(automation = {}) {
     name: 'Divine Smite',
     automation: {
       type: 'channel_divinity',
+      // Healthy-lane default: every disk set_condition producer authors a
+      // range (Class A #16 census), so the fixture must too — the retired
+      // `|| 60` fallback used to paper over a range-less fixture.
+      range: '30ft',
       ...automation,
     },
   };
@@ -103,6 +107,19 @@ describe('conditionHandler.handle', () => {
     getAbilityModifier.mockReset();
     getCombatContext.mockReset().mockResolvedValue({});
     rangeToFeet.mockReset();
+    // FAITHFUL scalar-band parse (the #1141 precedent — attacksVsAlly.test.js:280):
+    // a bare vi.fn() hands the resolver undefined and silently refuses every
+    // healthy leg (Class A #16 removed the `|| 60` tail that used to mask it).
+    // Mirrors the real rangeToFeet for the shapes the fixtures author
+    // ('30ft' → 30, '0ft' → 0, garbage/non-string → null = the resolver's
+    // corrupt face), so the 'range handling' block's corrupt faces ride these
+    // faithful returns with no per-test mockReturnValue.
+    rangeToFeet.mockImplementation((range) => {
+      if (typeof range === 'number') return range;
+      if (!range || typeof range !== 'string') return null;
+      const match = range.toLowerCase().trim().replace(/_/g, ' ').match(/^(-?\d+(?:\.\d+)?)\s*(feet|foot|ft\.?)?$/);
+      return match ? parseFloat(match[1]) : null;
+    });
     mapsService.loadMapData.mockReset();
     addEntry.mockReset().mockResolvedValue({});
     dataLoader.loadMonsters.mockReset().mockResolvedValue([]);
@@ -318,22 +335,93 @@ describe('conditionHandler.handle', () => {
     });
   });
 
+  // Class A #16 (B5-13 no-fallback — the #1222 face (c) push-distance twin):
+  // the retired `rangeToFeet(auto.range) || 60` tail is DELETED. No book row
+  // states a universal default range (every condition feature authors its own —
+  // Turn Undead 30 ft, Abjure Foes 60 ft, Nature's Wrath 15 ft), and all five
+  // producers author a positive-finite range, so an absent/unparseable/zero
+  // face is corrupt-only: loud console.error + the W13=A 'range_missing'
+  // refusal row + popup, ZERO writes (the activation log and the modal never
+  // run — the retired `|| 60` would have sailed both through on a fabricated
+  // 60-ft gate). Corrupt faces ride the faithful beforeEach parse (#1141
+  // precedent): 'somewhere' → null, '0ft' → 0; the no-range face refuses in
+  // the resolver before rangeToFeet is even called. Healthy control: the
+  // authored range rides into the payload.
   describe('range handling', () => {
-    it('uses rangeToFeet output and falls back to 60 ft for falsy (null or 0)', async () => {
+    it.each([
+      { title: 'no range declared', automation: { range: undefined } },
+      { title: 'unparseable range', automation: { range: 'somewhere' } },
+    ])('refuses loudly with zero writes when the automation block carries no usable range — never a fabricated 60 ft ($title)', async ({ automation }) => {
+      const ps = makePlayerStats();
+      getRuntimeValue.mockReturnValue(2);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction(automation);
+        const result = await handle(action, ps, CAMPAIGN_NAME, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Divine Smite',
+            automationType: 'channel_divinity',
+            description: 'Divine Smite refused: the automation block carries no usable range. Nothing spent.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[conditionHandler] Refusing Divine Smite — automation block carries no usable range; corrupt row, zero writes (never fabricate):',
+          action.automation,
+        );
+        // The refusal row (fleet refusalLog seam) fires and NOTHING else — no
+        // activation log (the fabricated-60 path), no state writes.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+          type: 'automation',
+          automationType: 'divine_smite_refused',
+          reason: 'range_missing',
+          characterName: 'TestHero',
+          abilityName: 'Divine Smite',
+          description: 'Divine Smite refused: the automation block carries no usable range. Nothing spent.',
+        }));
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // Validate-first placement: the guard fires before the combat-context
+        // read (a fabricated 60 would have let the modal path run).
+        expect(getCombatContext).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // The sharp falsifier of the retired `|| 60`: a resolved 0 is falsy, so the
+    // old tail laundered it into 60. Positive-finite validation refuses it.
+    it('refuses loudly with zero writes when the resolved range is zero — never laundered into 60 ft', async () => {
+      const ps = makePlayerStats();
+      getRuntimeValue.mockReturnValue(2);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction({ range: '0ft' }), ps, CAMPAIGN_NAME, null);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Divine Smite refused: the automation block carries no usable range. Nothing spent.');
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ reason: 'range_missing' }));
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('threads the resolved range into the payload when positive-finite', async () => {
       const ps = makePlayerStats();
       getRuntimeValue.mockReturnValue(2);
 
-      rangeToFeet.mockReturnValue(null);
-      const noRange = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
-      expect(noRange.payload.rangeFeet).toBe(60);
+      const result = await handle(makeAction({ range: '30ft' }), ps, CAMPAIGN_NAME, null);
 
-      rangeToFeet.mockReturnValue(0);
-      const zeroRange = await handle(makeAction({ range: '0ft' }), ps, CAMPAIGN_NAME, null);
-      expect(zeroRange.payload.rangeFeet).toBe(60);
-
-      rangeToFeet.mockReturnValue(30);
-      const custom = await handle(makeAction({ range: '30ft' }), ps, CAMPAIGN_NAME, null);
-      expect(custom.payload.rangeFeet).toBe(30);
+      expect(result.type).toBe('modal');
+      expect(result.payload.rangeFeet).toBe(30);
     });
   });
 
@@ -516,6 +604,7 @@ describe('conditionHandler.handle', () => {
           saveAbility: 'WIS',
           resourceCost: 'channel_divinity',
           maxTargets: 'all',
+          range: '30 ft',
         },
       };
 
@@ -539,6 +628,7 @@ describe('conditionHandler.handle', () => {
           saveAbility: 'WIS',
           resourceCost: 'channel_divinity',
           maxTargets: 'all',
+          range: '30 ft',
         },
       };
 

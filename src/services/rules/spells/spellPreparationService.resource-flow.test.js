@@ -36,8 +36,12 @@
 // (2024-only — census-asserted ABSENT from 5e spells.json — and ON the Psionic list);
 // 2024 Sorcerer majors[0] 'Aberrant Sorcery' feature 'Psionic Sorcery' lv6 automation
 // {type:'psionic_sorcery', psionic_spells:[11 spells incl. Arms of Hadar, excl. Fireball
-// discriminative]}. metamagicRules stays REAL — psionic verdicts are computed by the real
-// isPsionicSpell/hasPsionicSorcery over the disk-derived list, never canned.
+// discriminative]}; 2024 Sorcerer class_levels L1 row — the fixture caster face carries the
+// REAL disk ladder row (level 1, authored sorcery_points 0) because the classRules2024
+// getters' loud no-fabrication gate resolves the level-matching class_levels row, and a bare
+// { name: 'Sorcerer' } class trips it (batch#473 regression). metamagicRules stays REAL —
+// psionic verdicts are computed by the real isPsionicSpell/hasPsionicSorcery over the
+// disk-derived list, never canned.
 //
 // Mock census (exact-of-5 mocked boundaries of the unit under test): useRuntimeState
 // (mem-backed, real missing-byte NULL contract per getRuntimeValue in useRuntimeState.js), combatData,
@@ -81,6 +85,18 @@ if (!psionicFeature || psionicFeature.level !== 6
   || psionicFeature.automation?.type !== 'psionic_sorcery'
   || JSON.stringify(psionicFeature.automation.psionic_spells) !== JSON.stringify(PSIONIC_LIST)) {
   throw new Error('resource-flow-lane disk drift: 2024 Sorcerer Aberrant "Psionic Sorcery" lv6 automation row changed — re-read classes.json and update the passive + discriminance census');
+}
+// The fixture caster face is a 2024 Sorcerer, and the classRules2024 getters resolve the
+// level-matching class_levels row and REFUSE to fabricate when it authors no value
+// (getSorcererFeatures -> sorcery_points, no-fallback law B5-13) — a bare { name } class
+// trips the loud gate and the errSpy(0) payment ledgers. L1 is the fixture's character
+// level because PS-absent's deny (absent bucket -> Number(null ?? maxSP) must stay < 1 ->
+// the slot pays) depends on the disk's authored L1 sorcery_points: 0; every level 2+
+// authors 2+ and would resurrect the absent bucket into a payment.
+const sorcererL1Row = classes2024.find(c => c.name === 'Sorcerer')
+  ?.class_levels?.find(cl => cl.level === 1);
+if (!sorcererL1Row || sorcererL1Row.sorcery_points !== 0) {
+  throw new Error('resource-flow-lane disk drift: 2024 Sorcerer class_levels L1 row missing, or it no longer authors sorcery_points: 0 (PS-absent\'s deny depends on the absent-bucket fallback maxSP 0) — re-read classes.json and update the fixture');
 }
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
@@ -139,11 +155,15 @@ const seed = (name, pairs) => Object.entries(pairs).forEach(([k, v]) => {
 });
 
 // spellAbilities carries ONLY the max face consumeBaseSlot / consumeUpcastSlot read.
-function casterStats(name, { rules, cls, ability, passives = [], max = {} }) {
+// level/classLevels are OPTIONAL: the 2024 face passes the disk-faithful ladder (the
+// classRules2024 getters gate on a level-matching class_levels row); the 5e Wizard face
+// omits both, staying byte-identical (its lane never reaches getClassFeatures).
+function casterStats(name, { rules, cls, ability, passives = [], max = {}, level, classLevels }) {
   return {
     name,
     rules,
-    class: { name: cls },
+    ...(level !== undefined && { level }),
+    class: { name: cls, ...(classLevels && { class_levels: classLevels }) },
     abilities: [{ name: ability, bonus: 3 }],
     proficiency: 2,
     spellAbilities: { spellCastingAbility: ability, ...max },
@@ -281,7 +301,7 @@ describe('prepareSpellCast — Psionic Sorcery SP payment (REAL metamagicRules v
     { label: 'PS-pay: lv1 pays 1 SP of 5, exact-of-1 write, slot banked but untouched', sp: 5, opts: { usePsionicPayment: true }, level: 1, after: 4 },
     { label: 'PS-upcast: lv1 cast at lv3 costs 3 (effective level, not spell.level)', sp: 5, opts: { usePsionicPayment: true, isUpcast: true, upcastLevel: 3 }, level: 3, after: 2 },
   ])('$label', async ({ sp, opts, level, after }) => {
-    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2, spell_slots_level_3: 4 } });
+    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], level: sorcererL1Row.level, classLevels: [sorcererL1Row], max: { spell_slots_level_1: 2, spell_slots_level_3: 4 } });
     seed(SORCERER, { sorceryPoints: sp, spell_slots_level_1: 2, spell_slots_level_3: 4 });
     const spellFrozen = JSON.stringify(diskAoH24);
 
@@ -320,7 +340,7 @@ describe('prepareSpellCast — Psionic Sorcery SP payment (REAL metamagicRules v
   });
 
   it('PS-exact-cost: SP == cost is SUFFICIENT (strict <), pays to byte 0; the sequel cast reads the 0 and pays its slot', async () => {
-    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
+    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], level: sorcererL1Row.level, classLevels: [sorcererL1Row], max: { spell_slots_level_1: 2 } });
     seed(SORCERER, { sorceryPoints: 1, spell_slots_level_1: 2 });
 
     const paid = await cast(diskAoH24, stats, { usePsionicPayment: true });
@@ -347,7 +367,7 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
     { label: 'PS-optout: fresh 5 SP but no usePsionicPayment flag -> sorceryPoints never READ (the prepareSpellCast usePsionicPayment && gate)', spSeed: { sorceryPoints: 5 }, opts: {}, readNever: true, pay: ['spell_slots_level_1', 2, 1] },
     { label: 'PS-offlist: Fireball is NOT on the disk psionic list — REAL predicate denies, SP never READ', spell: diskFB24, spSeed: { sorceryPoints: 5 }, opts: { usePsionicPayment: true }, readNever: true, pay: ['spell_slots_level_3', 4, 3] },
   ])('$label', async ({ spell = diskAoH24, spSeed, opts, readNever, pay }) => {
-    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2, spell_slots_level_3: 4 } });
+    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], level: sorcererL1Row.level, classLevels: [sorcererL1Row], max: { spell_slots_level_1: 2, spell_slots_level_3: 4 } });
     seed(SORCERER, { ...spSeed, [pay[0]]: pay[1] });
 
     const result = await cast(spell, stats, opts);
@@ -382,7 +402,7 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
     ['a non-numeric string', 'abc'],
     ['an infinite number', Infinity],
   ])('refuses the PS payment with zero SP writes when sorceryPoints is %s — a corrupt bucket would sail past `< cost` into the spend', async (_label, sp) => {
-    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
+    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], level: sorcererL1Row.level, classLevels: [sorcererL1Row], max: { spell_slots_level_1: 2 } });
     seed(SORCERER, { sorceryPoints: sp, spell_slots_level_1: 2 });
 
     const result = await cast(diskAoH24, stats, { usePsionicPayment: true });
@@ -398,7 +418,7 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
   });
 
   it('PS + LIST-backed free (NR selection): free outranks SP — sorceryPoints never READ, slot never READ; the NR consume writes land (null + used true) and the grant logs its own row', async () => {
-    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
+    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], level: sorcererL1Row.level, classLevels: [sorcererL1Row], max: { spell_slots_level_1: 2 } });
     seed(SORCERER, { sorceryPoints: 5, spell_slots_level_1: 2, naturalRecoveryFreeCast: ['Arms of Hadar'] });
 
     const result = await cast(diskAoH24, stats, { usePsionicPayment: true, freeCastAuthorized: true });
@@ -431,7 +451,7 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
   });
 
   it('PS + OFF-list flagged-free: flag REFUTED LOUD — SP payment then takes its normal precedence (fix#341(a): the param alone no longer outranks anything)', async () => {
-    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
+    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], level: sorcererL1Row.level, classLevels: [sorcererL1Row], max: { spell_slots_level_1: 2 } });
     seed(SORCERER, { sorceryPoints: 5, spell_slots_level_1: 2 });
 
     const result = await cast(diskAoH24, stats, { usePsionicPayment: true, freeCastAuthorized: true });

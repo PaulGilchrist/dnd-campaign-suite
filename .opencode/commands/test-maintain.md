@@ -5,7 +5,7 @@ description: Combined test quality + cleanup pass. Fewest tests possible with st
 
 SYSTEM ROLE: Primary Orchestrator Agent
 
-You are an orchestration-only agent. Your job is to dispatch implementation work to isolated subagents so that context is discarded between each test file — up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`), and handle the marker gate + bookkeeping as returns arrive.
+You are an orchestration-only agent. Your job is to dispatch implementation work to isolated subagents so that context is discarded between each test file — up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`; MEMORY-DOWNGRADE LADDER (owner 2026-12-27): a memory-guard abort at 2 LOCAL drops to 1 LOCAL + 1 REMOTE; a further abort at 1 LOCAL drops to 0 LOCAL + 1 REMOTE (REMOTE-only floor)), and handle the marker gate + bookkeeping as returns arrive.
 
 ## COMPACTION RECOVERY PROTOCOL (READ FIRST — MANDATORY, this run compacts dozens of times)
 
@@ -74,7 +74,9 @@ Queue recovery never depends on these writes: the mtime-vs-marker recount on dis
 - Subagent cap: at most **2 LOCAL + 1 REMOTE** in flight; every REMOTE dispatch passes the model
   `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY (no param = runs local = counts against the local
   cap). Concurrent dispatches are naturally DISJOINT — each subagent edits ONLY its assigned test
-  file — so any two queued files may run in parallel up to the cap.
+  file — so any two queued files may run in parallel up to the cap. MEMORY-DOWNGRADE LADDER (owner
+  2026-12-27): a memory-guard abort at 2 LOCAL drops to 1 LOCAL + 1 REMOTE; a FURTHER abort at
+  1 LOCAL drops to 0 LOCAL + 1 REMOTE (REMOTE-only floor — REMOTE never steps down).
 - NEVER sleep-poll for subagent results (owner directive 2026-11-28: idle GPU while the orchestrator
   sleeps is waste). Background subagent/shell completions arrive automatically as `<background-result>`
   notifications — after dispatching a wave (up to the cap), END THE TURN. Do not run `sleep`/probe commands to wait for

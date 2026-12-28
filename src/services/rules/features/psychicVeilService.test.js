@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 19:48:10
 // S316 — Psychic Veil's own ender contract (psychicVeilService.endPsychicVeil).
 // Book authority: 2024 PHB Soulknife 13 — "This invisibility ends early
 // immediately after you deal damage to a creature or you force a creature to
@@ -78,15 +78,6 @@ describe('endPsychicVeil — the veil\'s own keyed ender', () => {
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  it('inert on an absent buff store: a character with no activeBuffs key never carries the veil', () => {
-    getRuntimeValue.mockReturnValue(null);
-
-    endPsychicVeil('Rogue', CAMPAIGN, 'target forced a creature to make a saving throw');
-
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-  });
-
   it('change-gated: veil row present but the invisible condition already gone → buff strip + honest row, NO condition write', () => {
     stubStore({ conditions: ['poisoned'] });
 
@@ -112,5 +103,24 @@ describe('endPsychicVeil — the veil\'s own keyed ender', () => {
     expect(consoleErrorSpy).toHaveBeenCalledWith('[psychicVeilService] Missing array:', null);
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
+  });
+
+  // Mirrored precedent (invisibilityService.test.js): the strips are committed
+  // BEFORE the log write, so a log-lane rejection must not fabricate a second
+  // end or roll back the strip — it is swallowed with the exact console.error
+  // identity, and the store writes stand.
+  it('log-lane rejection: addEntry rejects → strips stand, loud console.error, no fabricated second end', async () => {
+    stubStore();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logError = new Error('log write failed');
+    logService.addEntry.mockRejectedValueOnce(logError);
+
+    endPsychicVeil('Warlock', CAMPAIGN, 'target dealt damage to a creature');
+    await Promise.resolve(); // flush the service's .catch microtask
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith('[psychicVeilService:log-error]', logError);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Warlock', 'activeBuffs', [OTHER_BUFF], CAMPAIGN);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Warlock', 'activeConditions', ['poisoned'], CAMPAIGN);
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
   });
 });

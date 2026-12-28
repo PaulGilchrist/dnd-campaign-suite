@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:40:11
 // Pins for the mount auto-fit seam (XF backlog 2026-11-16): the fit math must
 // keep a named ~40 px inset between the board extent and every viewport edge,
 // show the WHOLE board (inset shrinks the usable viewport, never crops the
@@ -72,11 +72,14 @@ describe('fitHexView', () => {
         expect(fit.zoom).toBeLessThan(1); // a zoom-1 board already fills the constrained axis — fit always zooms out
     });
 
-    it('lands every board corner (and thus every POI) inside viewport minus inset, on both constrained axes', () => {
+    it('lands every board corner inside the inset AND centers the board — on both constrained axes', () => {
         const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
         // Height-constrained (1.73) and width-constrained (4.8, so the fit
         // lands on usable width and the board letterboxes vertically).
-        // Corner containment also proves the board is never cropped.
+        // Containment proves the board is never cropped; the center mapping
+        // proves the fit is a CENTERED board (containment alone would allow an
+        // off-center pan on the letterboxed axis — the persisted view and the
+        // loader-settle path must agree on bit-for-bit).
         for (const [elW, elH] of [[EL_W, EL_H], [2400, 500]]) {
             const fit = fitHexView(HEX_COLS, GRID_SIZE, elW, elH);
             for (const [sx, sy] of [
@@ -89,17 +92,6 @@ describe('fitHexView', () => {
                 expect(p.y).toBeGreaterThanOrEqual(HEX_FIT_INSET_PX - 1e-6);
                 expect(p.y).toBeLessThanOrEqual(elH - HEX_FIT_INSET_PX + 1e-6);
             }
-        }
-    });
-
-    it('centers the board in the viewport — the board center maps to the element center on BOTH axes', () => {
-        // Containment alone allows an off-center pan on the letterboxed axis
-        // (slack there); the fit law is a CENTERED board (centerHexView bytes
-        // through the inverted clamp), which is what the persisted view and the
-        // loader-settle path must agree on bit-for-bit.
-        const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
-        for (const [elW, elH] of [[EL_W, EL_H], [2400, 500]]) {
-            const fit = fitHexView(HEX_COLS, GRID_SIZE, elW, elH);
             const center = toScreenPx(b.centerX, b.centerY, fit, elW, elH);
             expect(center.x).toBeCloseTo(elW / 2, 6);
             expect(center.y).toBeCloseTo(elH / 2, 6);
@@ -114,13 +106,21 @@ describe('fitHexView', () => {
 });
 
 describe('clampHexPan inverted bracket (whole span fits the viewport)', () => {
-    it('centers instead of saturating, byte-identical to centerHexView', () => {
+    it('centers instead of saturating — any pan request answers the centered board', () => {
         const fit = fitHexView(HEX_COLS, GRID_SIZE, 1548, 895);
         const b = hexGridPixelBounds(HEX_COLS, GRID_SIZE);
-        // Any off-center pan request (leftmost top-row POI lane included) is
-        // answered with the CENTERED board — the old min-of-max stuck the view
-        // at the right edge and parked left/top POIs off-screen.
+        // Independent anchor: the centering bytes derived straight from the
+        // bounds (board center − half the viewport). Comparing ONLY against
+        // centerHexView would be self-referential — centerHexView rides the
+        // same clamp branch, so the test would pass even if the branch were
+        // deleted. The centerHexView identity is then asserted ON TOP of that
+        // anchor (the loader-settle and layout-fit bytes must match bit-for-
+        // bit), and any off-center pan request (leftmost top-row POI lane
+        // included) must answer it — the old min-of-max stuck the view at the
+        // right edge and parked left/top POIs off-screen.
         const centered = centerHexView(HEX_COLS, GRID_SIZE, fit.zoom);
+        expect(centered.x).toBe(b.centerX - b.width / fit.zoom / 2);
+        expect(centered.y).toBe(b.centerY - b.height / fit.zoom / 2);
         for (const [px, py] of [[-100000, -100000], [100000, 100000]]) {
             const clamped = clampHexPan(b, fit.zoom, px, py);
             expect(clamped.x).toBe(centered.x);
@@ -132,7 +132,9 @@ describe('clampHexPan inverted bracket (whole span fits the viewport)', () => {
 // Center-on-party (owner direction 2026-12-27 — AI-GM operability): the
 // locating seam centers the CURRENT zoom on one hex. Same clamp law as every
 // other pan lane: the hex center minus half the viewport, saturated against
-// the board brackets (and board-centered in the degenerate fit regime).
+// the board brackets. The degenerate fit regime (whole span fits → the
+// centered board answers) is the clampHexPan inverted-bracket law, pinned by
+// the test above — not re-run here through a second entry point.
 describe('centerOnHexView', () => {
     it('centers the viewport on the hex pixel at an unclamped zoom', () => {
         const zoom = 4;
@@ -164,16 +166,6 @@ describe('centerOnHexView', () => {
         // The brackets still bound the answer at a free-axis zoom.
         const vw = b.width / zoom;
         expect(view.x).toBeLessThanOrEqual(b.offsetX + b.width - vw);
-    });
-
-    it('answers with the centered board in the degenerate fit regime (clamp law)', () => {
-        const fit = fitHexView(HEX_COLS, GRID_SIZE, 1548, 895);
-        const centered = centerHexView(HEX_COLS, GRID_SIZE, fit.zoom);
-        // At fit zoom the whole span fits: every hex request centers the board
-        // (the clamp's inverted-bracket law), byte-identical to centerHexView.
-        const view = centerOnHexView(HEX_COLS, GRID_SIZE, 1, 1, fit.zoom);
-        expect(view.x).toBe(centered.x);
-        expect(view.y).toBe(centered.y);
     });
 });
 

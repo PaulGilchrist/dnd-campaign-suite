@@ -102,11 +102,15 @@ const FRENZY_ACTION = {
 };
 
 // lv20 Barbarian (Path of the Berserker shape), STR +5
+// fixpass#1259 twin shape (#18 family) paired pin: the token builder reads the
+// level-matching row BY LEVEL (fleet .find idiom) — the ladder rows carry their
+// level field like every disk row does (the retired index read found them
+// positionally without it).
 const frenzyStats = {
   name: 'DraconicDragon',
   level: 20,
   proficiency: 6,
-  class: { class_levels: Array.from({ length: 20 }, (_, i) => ({ rage_damage: i === 19 ? 4 : 2 })) },
+  class: { class_levels: Array.from({ length: 20 }, (_, i) => ({ level: i + 1, rage_damage: i === 19 ? 4 : 2 })) },
   abilities: [
     { name: 'Strength', bonus: 5 },
     { name: 'Dexterity', bonus: 2 },

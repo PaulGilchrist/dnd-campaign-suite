@@ -94,6 +94,10 @@ function makeProps(overrides) {
     mapData: null,
     onClose: vi.fn(),
     featureName: 'Necrotic Shroud',
+    // rangeFeet is a REQUIRED producer prop (no component default — batch #475):
+    // the Necrotic Shroud lane's real range (celestialRevelationHandler delegates
+    // to conditionHandler with the authored '10 ft').
+    rangeFeet: 10,
     ...(overrides || {}),
   };
 }

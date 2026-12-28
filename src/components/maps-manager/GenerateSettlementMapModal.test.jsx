@@ -22,10 +22,11 @@ import GenerateSettlementMapModal from './GenerateSettlementMapModal.jsx';
 const { genMocks, mapsServiceMocks, settlementsMocks } = vi.hoisted(() => ({
     genMocks: {
         // Echoes the effective seed the way the generator's law intends: the
-        // typed seed when given (0 included), else a fixed stand-in for its
-        // random draw (a blank field parses to seed: null and rides through
-        // verbatim — the generator's absent-seed branch is pinned in
-        // settlementMapGenerator.test.js). The layout rows are stand-ins —
+        // typed seed when given (0 included), else a fixed stand-in for the
+        // generator's own random draw (the modal normalizes a blank field —
+        // { seed: null } → undefined — at the handoff, so the null never
+        // reaches the generator; the generator's absent-seed branch is pinned
+        // in settlementMapGenerator.test.js). The layout rows are stand-ins —
         // the generator owns their shape.
         generateSettlementMap: vi.fn((opts) => Promise.resolve({
             roads: [{ id: 'r1', cells: ['1,1', '2,1'], width: 2, surface: 'cobble' }],
@@ -91,16 +92,18 @@ describe('GenerateSettlementMapModal', () => {
 
     // The create-body row table (the terrain twin's single-contract shape):
     // the generator receives exactly the modal's three knobs — the typed seed
-    // verbatim (0 included); a blank field parses to { seed: null } and rides
-    // through verbatim. The body folds the generator's EFFECTIVE seed, its
-    // layout rows and generationOpts, the trimmed name, and the blank link's
-    // unbound shape. Success notifies and closes exactly once.
+    // verbatim (0 included); a blank field parses to { seed: null } and
+    // normalizes to undefined at the handoff (the terrain-twin law), so the
+    // generator draws its own random seed. The body folds the generator's
+    // EFFECTIVE seed, its layout rows and generationOpts, the trimmed name,
+    // and the blank link's unbound shape. Success notifies and closes exactly
+    // once.
     it.each([
-        ['untouched defaults', {}, { name: 'Test', gridSize: 40, feetPerCell: 10, sizeClass: 'village', genSeed: null, docSeed: 55555 }],
-        ['the typed name trimmed', { name: '  Ironhaven  ' }, { name: 'Ironhaven', gridSize: 40, feetPerCell: 10, sizeClass: 'village', genSeed: null, docSeed: 55555 }],
-        ['the maximum grid boundary 120 passes unclamped', { gridSize: '120' }, { name: 'Test', gridSize: 120, feetPerCell: 10, sizeClass: 'village', genSeed: null, docSeed: 55555 }],
+        ['untouched defaults', {}, { name: 'Test', gridSize: 40, feetPerCell: 10, sizeClass: 'village', genSeed: undefined, docSeed: 55555 }],
+        ['the typed name trimmed', { name: '  Ironhaven  ' }, { name: 'Ironhaven', gridSize: 40, feetPerCell: 10, sizeClass: 'village', genSeed: undefined, docSeed: 55555 }],
+        ['the maximum grid boundary 120 passes unclamped', { gridSize: '120' }, { name: 'Test', gridSize: 120, feetPerCell: 10, sizeClass: 'village', genSeed: undefined, docSeed: 55555 }],
         ['a typed seed 0 is honoured, not dropped', { seed: '0' }, { name: 'Test', gridSize: 40, feetPerCell: 10, sizeClass: 'village', genSeed: 0, docSeed: 0 }],
-        ['the size class + board scale steer the knobs', { sizeClass: 'metropolis', feetPerCell: '20' }, { name: 'Test', gridSize: 40, feetPerCell: 20, sizeClass: 'metropolis', genSeed: null, docSeed: 55555 }],
+        ['the size class + board scale steer the knobs', { sizeClass: 'metropolis', feetPerCell: '20' }, { name: 'Test', gridSize: 40, feetPerCell: 20, sizeClass: 'metropolis', genSeed: undefined, docSeed: 55555 }],
     ])('passes %s through to the generator and the settlement create body', async (_label, inputs, expected) => {
         generateWith(inputs);
         await waitFor(() => expect(mapsServiceMocks.createMap).toHaveBeenCalledTimes(1));

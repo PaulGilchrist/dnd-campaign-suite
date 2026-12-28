@@ -74,6 +74,23 @@
   font-size: 13px;
 }
 
+/* Row-level click-site failure alert (adjudication 2026-12-27 item 5 + its
+   delete-leg sibling, #473 post-reboot follow-on; proven shape:
+   Settlements.css .settlements-row-error / Factions.css .factions-row-error):
+   renders INSIDE the clicked row — the editor banner (.dungeons-form-error)
+   only mounts with the editor open, so a chip clicked from the closed list
+   needs its own visible feedback at the click site. Mirrors the
+   .dungeons-form-error error tokens. */
+.dungeons-row-error {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-error-border);
+  border-radius: 4px;
+  background-color: var(--background-color-error);
+  color: var(--color-error-light);
+  font-size: 13px;
+}
+
 /* "Reload list" one-click recovery inside a 409 conflict banner — rides the
    global .ct-btn styling, sized like .ct-btn-sm, own line under the copy. */
 .dungeons-error-reload-btn {

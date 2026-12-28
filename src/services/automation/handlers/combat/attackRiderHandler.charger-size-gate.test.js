@@ -137,6 +137,10 @@ describe('applyRiderOption — Charger size gate (FT-106)', () => {
         expect(pushLog).toBeDefined();
         expect(pushLog.description).toBe('EvasiveFighter pushed Goblin 1 10 feet away.');
         expect(markOncePerTurn).toHaveBeenCalled();
+        // Latch-count pin (double-burn face): the committed applyRiderOption
+        // face burns the latch EXACTLY once via markRiderOncePerTurnUsed —
+        // toHaveBeenCalled alone would pass a duplicate burn.
+        expect(markOncePerTurn).toHaveBeenCalledTimes(1);
         const refusalEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'automation');
         expect(refusalEntry).toBeUndefined();
     });
@@ -152,6 +156,10 @@ describe('applyRiderOption — Charger size gate (FT-106)', () => {
             expect.objectContaining({ target: 'Fire Giant 1', effect: 'damage_bonus', damageExpression: '1d8' }),
         ]));
         expect(markOncePerTurn).toHaveBeenCalled();
+        // Latch-count pin (double-burn face): same single committed-face burn
+        // via markRiderOncePerTurnUsed — toHaveBeenCalled alone would pass a
+        // duplicate burn.
+        expect(markOncePerTurn).toHaveBeenCalledTimes(1);
     });
 
     it('Trip large_or_smaller vs Huge target is refused too (shared gate revived)', async () => {

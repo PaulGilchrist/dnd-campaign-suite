@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 15:15:42
 // ─── Lane: Map CONTAINER — outdoor mapName switch (#798) ─────────────────────
 // OWNED here (only this deep tree can prove):
 //   • outdoor → outdoor switch remounts HexMap (key={mapName}) so its real
@@ -303,16 +303,19 @@ const MAP_A = 'vale-a.json';
 const MAP_B = 'vale-b.json';
 const CHARS = [{ name: 'Thorin' }];
 
-// Grid-12 pan exactly where the loader's settle-at-mount clamp puts it (plus
-// the adopted travelState null) so the payloads are FULLY SETTLED documents:
+// Pan that is a FIXED POINT of the loader's settle-at-mount clamp — same call
+// shape as useMapLoader's non-default branch (bounds, zoom, panX, panY) at
+// the payloads' own zoom (3) — so the payloads are FULLY SETTLED documents:
 // the zero-edit-open zero-write contract holds and every save these lanes
 // observe is one the test caused (backlog 2026-11-12 VX; an unsettled payload
 // would legitimately earn its one settling write — even mid-switch, via the
 // unmount flush).
-const SETTLED_PAN = clampHexPan(hexGridPixelBounds(10, 12), 12, 3, 40, 60);
+const SETTLED_PAN = clampHexPan(hexGridPixelBounds(10, 12), 3, 3, 40);
 
-// Distinct outdoor payloads: every observable byte (displayName, terrain,
-// pois, weather, view) differs between A and B so staleness is detectable.
+// Distinct outdoor payloads: every byte this lane ASSERTS (displayName,
+// terrain, pois) differs between A and B so staleness is detectable. (The
+// differing weather/view values are payload realism only — WeatherOverlay is
+// inert here and the view is settle-neutral, so neither is a staleness probe.)
 const payloadA = () => ({
     type: 'outdoor',
     displayName: 'Vale of A',

@@ -1,23 +1,24 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
-// attackRiderHandler #21 no-target refusal lane (fixpass#1096 S7): a null-target
-// commit is a REFUSAL — ledger #21's ratified law "REFUSALS DO NOT CHARGE". The
-// oncePerTurn latch must SURVIVE it on both commit faces (handle()'s
-// single-option auto-apply + applyRiderOption's modal commit), no commit-face
-// "used" row may be stamped (Class D: #925 canon, #1017), and the Cunning
-// Strike Sneak-dice cost must not spend — this file's own FT-106 refusal
-// contract verbatim ("zero spend, latch left unmarked so the rider can be
-// re-offered"). Byte-identity controls pin the committed faces unchanged: latch
-// charged EXACTLY once + the use/spend row stamped + the effect written. The
-// refusal popup's notice bytes are owned by attackRiderHandler.test.js
-// ("should return info popup when no target (not null)") — this file owns the
-// charge/latch census around that face. fixpass#1100 item 1 extends the lane to
-// the MULTI-OPTION refusal-summary face (buildRiderApplySummary's composed
-// claim + the Forgoing-Nd6 note — the Class D follow-on to #1096's latch/charge
-// fix: a null-target multi-option commit claims nothing applied and stamps no
-// spend note that didn't occur). Owned elsewhere: the skip/refusal gates
-// and the commit-face use-row canon by attackRiderHandler.test.js; the
-// size/requires refusals by attackRiderHandler.charger-size-gate.test.js.
+// @maintained-by-ai 2026-12-27 17:41:37
+// attackRiderHandler #21 no-target refusal lane (fixpass#1096 S7 + #1100 item 1):
+// a null-target commit is a REFUSAL — ledger #21's ratified law "REFUSALS DO NOT
+// CHARGE". Three refusal faces are pinned with the zero-charge census: the
+// oncePerTurn latch SURVIVES, no "used"/spend row stamps (Class D: #925 canon,
+// #1017), and the Cunning Strike Sneak-dice cost does not spend — this file's
+// own FT-106 refusal contract verbatim ("zero spend, latch left unmarked so the
+// rider can be re-offered"). (1) handle()'s single-option auto-apply face;
+// (2) applyRiderOption's modal commit face; (3) the MULTI-OPTION
+// refusal-summary face (buildRiderApplySummary's composed claim — #1100: a
+// null-target multi-option commit claims nothing applied and stamps no
+// Forgoing-Nd6 note that didn't occur). One parameterized control pins the
+// cost-bearing COMMIT faces so the refusal censuses cannot pass vacuously: the
+// alias latch burns EXACTLY once + the Forgoing spend row + the cost key stamp
+// (the only handler-level pin of the cost wiring). Owned elsewhere: the
+// no-target notice's full payload shape, the handle()-face commit control
+// (latch alias args + the use row), and the multi-option no-stash rule by
+// attackRiderHandler.test.js; the size/requires refusals by
+// attackRiderHandler.charger-size-gate.test.js; the applyCunningStrikeCost
+// accumulator unit by cunningStrikeUtils.test.js.
 // Deterministic, fully mocked, turn-based.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -183,7 +184,7 @@ describe('attackRiderHandler — #21 no-target refusal does not charge', () => {
         vi.mocked(getTargetFromAttacker).mockReturnValue({ name: 'Goblin' });
     });
 
-    describe('handle() single-option face (dispatcher commit)', () => {
+    describe('handle() single-option face — null-target refusal', () => {
         it('null target: the latch SURVIVES the refusal — no markOncePerTurn, no "used" row, nothing written', async () => {
             mockTargetEffects();
             vi.mocked(getTargetFromAttacker).mockReturnValue(null);
@@ -203,34 +204,9 @@ describe('attackRiderHandler — #21 no-target refusal does not charge', () => {
             // Nothing applied.
             expect(teWrites()).toHaveLength(0);
         });
-
-        it('committed control (byte-identity): latch charged EXACTLY once + the "used" row stamped + te written', async () => {
-            mockTargetEffects();
-
-            const stats = makePlayerStats();
-            const result = await handle(makeSingleOptionAction(), stats, 'campaign', 'map');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('Trip applied to Goblin — target must make a Dexterity save or gain the Prone condition');
-            // The committed face is byte-unchanged: the alias latch burns
-            // exactly once (isCunningStrikeFeatureName usedKey).
-            expect(markOncePerTurn).toHaveBeenCalledTimes(1);
-            expect(markOncePerTurn).toHaveBeenCalledWith('Cunning Strike', '_CunningStrike_usedRound', stats, 'campaign');
-            // Class D commit-face use row — exact census (the save-less Trip
-            // leg stamps no effect row of its own, so this is the ONLY row).
-            expect(addEntry.mock.calls).toEqual([
-                ['campaign', {
-                    type: 'ability_use',
-                    characterName: 'TestHero',
-                    abilityName: 'Cunning Strike',
-                    description: 'Cunning Strike used against Goblin',
-                }],
-            ]);
-            expect(teWrites()).toHaveLength(1);
-        });
     });
 
-    describe('applyRiderOption modal commit face', () => {
+    describe('applyRiderOption modal face — null-target refusal', () => {
         it('null target: the latch SURVIVES + the Sneak-dice cost does NOT spend — zero charge rows', async () => {
             mockTargetEffects();
 
@@ -245,30 +221,6 @@ describe('attackRiderHandler — #21 no-target refusal does not charge', () => {
             expect(addEntry).not.toHaveBeenCalled();
             expect(setRuntimeValue.mock.calls.some(c => c[1] === '_cunningStrikeCostUsed')).toBe(false);
             expect(teWrites()).toHaveLength(0);
-        });
-
-        it('committed control (byte-identity): latch charged EXACTLY once + the cost spend row stamped + te written', async () => {
-            mockTargetEffects();
-
-            const result = await applyRiderOption(makeCostTripAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip']);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('Trip applied to Goblin — target must make a Dexterity save or gain the Prone condition');
-            // The committed face keeps its burn — exactly once.
-            expect(markOncePerTurn).toHaveBeenCalledTimes(1);
-            expect(markOncePerTurn).toHaveBeenCalledWith('Cunning Strike', '_CunningStrike_usedRound', expect.objectContaining({ name: 'TestHero' }), 'campaign');
-            // The spend row survives the commit (exact census — the save-less
-            // Trip leg stamps no effect row of its own).
-            expect(addEntry.mock.calls).toEqual([
-                ['campaign', {
-                    type: 'ability_use',
-                    characterName: 'TestHero',
-                    abilityName: 'Cunning Strike',
-                    description: 'Forgoing 1d6 Sneak Attack damage dice for Cunning Strike cost.',
-                }],
-            ]);
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_cunningStrikeCostUsed', 1, 'campaign');
-            expect(teWrites()).toHaveLength(1);
         });
     });
 
@@ -294,17 +246,45 @@ describe('attackRiderHandler — #21 no-target refusal does not charge', () => {
             expect(setRuntimeValue.mock.calls.some(c => c[1] === '_cunningStrikeCostUsed')).toBe(false);
             expect(teWrites()).toHaveLength(0);
         });
+    });
 
-        it('committed control (byte-identity): the summary keeps the application claim + the honest Forgoing-Nd6 note (the spend DID occur)', async () => {
+    // Anti-vacuity control for BOTH cost-bearing refusal faces above: on a REAL
+    // commit the charges DO occur — the alias latch burns EXACTLY once, the
+    // Forgoing spend row stamps, and the cost key writes. Without this the
+    // zero-spend refusal censuses would pass vacuously against a handler that
+    // never charges. Single-option returns the leg popup; the two-option face
+    // composes the summary whose Forgoing note is honest because the spend DID
+    // occur (#1100's committed-face counterpart). The only handler-level pin of
+    // the cost wiring (the accumulator unit is cunningStrikeUtils.test.js; the
+    // handle()-face commit control lives in the core lane).
+    describe('cost-bearing commit face (control: the charges DO occur)', () => {
+        it.each([
+            {
+                label: 'single cost option',
+                makeAction: makeCostTripAction,
+                chosen: ['Trip'],
+                description: 'Trip applied to Goblin — target must make a Dexterity save or gain the Prone condition',
+                teOptions: ['Trip'],
+            },
+            {
+                label: 'two options (composed summary)',
+                makeAction: makeMultiCostAction,
+                chosen: ['Trip', 'Daze'],
+                description: 'Applied to Goblin:<br/>• Trip — target has Prone condition<br/>• Daze — target on next turn can only do one of: move, action, or Bonus Action<br/><em>(Forgoing 1d6 Sneak Attack damage dice)</em>',
+                teOptions: ['Trip', 'Daze'],
+            },
+        ])('$label: latch charged EXACTLY once + the Forgoing spend row + the cost key stamped', async ({ makeAction, chosen, description, teOptions }) => {
             mockTargetEffects();
 
-            const stats = makePlayerStats();
-            const result = await applyRiderOption(makeMultiCostAction(), stats, 'campaign', 'Goblin', ['Trip', 'Daze']);
+            const result = await applyRiderOption(makeAction(), makePlayerStats(), 'campaign', 'Goblin', chosen);
 
             expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe('Applied to Goblin:<br/>• Trip — target has Prone condition<br/>• Daze — target on next turn can only do one of: move, action, or Bonus Action<br/><em>(Forgoing 1d6 Sneak Attack damage dice)</em>');
-            // Latch charged exactly once; the spend row stamps (the note is honest here).
+            expect(result.payload.description).toBe(description);
+            // The alias latch burns exactly once on the commitment.
             expect(markOncePerTurn).toHaveBeenCalledTimes(1);
+            expect(markOncePerTurn).toHaveBeenCalledWith('Cunning Strike', '_CunningStrike_usedRound', expect.objectContaining({ name: 'TestHero' }), 'campaign');
+            // The spend row + cost key (exact census — the save-less legs stamp
+            // no effect row of their own).
             expect(addEntry.mock.calls).toEqual([
                 ['campaign', {
                     type: 'ability_use',
@@ -314,10 +294,8 @@ describe('attackRiderHandler — #21 no-target refusal does not charge', () => {
                 }],
             ]);
             expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_cunningStrikeCostUsed', 1, 'campaign');
-            // Each leg writes its own te row in choice order; the multi-choice
-            // face stashes no single-option key.
-            expect(teWrites().map(w => w[2][0].option)).toEqual(['Trip', 'Daze']);
-            expect(setRuntimeValue).not.toHaveBeenCalledWith('TestHero', '_Cunning_Strike_option', expect.anything(), 'campaign');
+            // Each leg writes its own te row in choice order.
+            expect(teWrites().map(w => w[2][0].option)).toEqual(teOptions);
         });
     });
 });

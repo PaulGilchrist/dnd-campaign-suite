@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 19:43:45
 /* ------------------------------------------------------------------ */
 /*  S302 — hideCheckService: the book-true Hide-check producer shared  */
 /*  by both Hide producers (base action lane + bonus-action chooser).  */
@@ -55,14 +55,12 @@ beforeEach(() => {
 
 describe('isRules2024 — the ruleset discriminant', () => {
     it.each([
-        ['2024', true],
-        ['5e', false],
-        [undefined, false],
-    ])('rules %s → %s', (rules, expected) => {
-        expect(isRules2024({ rules })).toBe(expected);
-    });
-    it('a missing playerStats reads as not-2024 (everything else is 2014)', () => {
-        expect(isRules2024(null)).toBe(false);
+        [{ rules: '2024' }, true],
+        [{ rules: '5e' }, false],
+        [{ rules: undefined }, false],
+        [null, false],
+    ])('playerStats %o → %s (everything but "2024" reads as 2014, a missing playerStats included)', (playerStats, expected) => {
+        expect(isRules2024(playerStats)).toBe(expected);
     });
 });
 
@@ -83,20 +81,16 @@ describe('resolveHideObservers — the GM-board observer set', () => {
         expect(observers.map(o => o.name)).toEqual(['Goblin 1', 'Orc 1']);
     });
 
-    it('an empty / missing board yields no observers (the honest nothing-to-hide-from face)', () => {
+    it('an empty / missing board, or one carrying only players / allies / friendlies, yields no observers (the honest nothing-to-hide-from face)', () => {
         expect(resolveHideObservers(null, HIDER)).toEqual([]);
         expect(resolveHideObservers({ creatures: [] }, HIDER)).toEqual([]);
-    });
-
-    it('a board with only players / allies / dead yields no observers', () => {
-        const observers = resolveHideObservers({
+        expect(resolveHideObservers({
             creatures: [
                 { name: HIDER, type: 'player' },
                 { name: 'Ally PC', type: 'player' },
                 { name: 'Friendly NPC', type: 'npc', attitude: 'friendly' },
             ],
-        }, HIDER);
-        expect(observers).toEqual([]);
+        }, HIDER)).toEqual([]);
     });
 });
 
@@ -115,11 +109,14 @@ describe('resolveObserverPerceptions — Passive Wisdom (Perception) + no-fallba
         expect(getMonsterData).toHaveBeenCalledWith('Goblin 1', []);
     });
 
-    it('refuses LOUDLY and carries null when the Perception is unresolvable (never fabricates)', async () => {
+    it.each([
+        ['a missing stat block', null],
+        ['a non-numeric passive_perception', { senses: { passive_perception: 'twelve' } }],
+    ])('unresolvable Perception (%s) → loud refusal + null carried, never fabricated; the resolvable observer in the same batch is unaffected', async (label, corruptData) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             const getMonsterData = vi.fn(async (name) =>
-                name === 'Goblin 1' ? { senses: { passive_perception: 12 } } : null
+                name === 'Goblin 1' ? { senses: { passive_perception: 12 } } : corruptData
             );
             const result = await resolveObserverPerceptions(observers, [], getMonsterData);
             expect(result).toEqual([
@@ -128,18 +125,6 @@ describe('resolveObserverPerceptions — Passive Wisdom (Perception) + no-fallba
             ]);
             expect(errSpy).toHaveBeenCalledTimes(1);
             expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Corrupt 1'));
-        } finally {
-            errSpy.mockRestore();
-        }
-    });
-
-    it('a non-numeric passive_perception is treated as unresolvable', async () => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        try {
-            const getMonsterData = vi.fn(async () => ({ senses: { passive_perception: 'twelve' } }));
-            const result = await resolveObserverPerceptions([{ name: 'Goblin 1' }], [], getMonsterData);
-            expect(result).toEqual([{ name: 'Goblin 1', passivePerception: null }]);
-            expect(errSpy).toHaveBeenCalled();
         } finally {
             errSpy.mockRestore();
         }
@@ -153,21 +138,16 @@ describe('computeBeatenObservers — the STRICT > contest', () => {
         { name: 'Corrupt 1', passivePerception: null },
     ];
 
-    it('beats only the observers whose Perception is STRICTLY lower (a tie keeps the seen state)', () => {
-        // 15 beats Goblin (12), ties Orc (15 → NOT beaten), never beats Corrupt (null).
-        expect(computeBeatenObservers(perceptions, 15).map(o => o.name)).toEqual(['Goblin 1']);
+    it.each([
+        [15, ['Goblin 1']],           // beats Goblin (12); ties Orc (15 → NOT beaten); never Corrupt (null)
+        [20, ['Goblin 1', 'Orc 1']],  // a high total beats every resolvable observer
+    ])('roll total %i beats exactly the observers with STRICTLY lower Passive Perception', (total, expected) => {
+        expect(computeBeatenObservers(perceptions, total).map(o => o.name)).toEqual(expected);
     });
 
-    it('a total below every Perception beats no one', () => {
+    it('a total at or below every Perception — and a MISSING roll total — beat no one (honest failure face)', () => {
         expect(computeBeatenObservers(perceptions, 10)).toEqual([]);
-    });
-
-    it('a missing roll total (undefined) beats no one — the honest failure face', () => {
         expect(computeBeatenObservers(perceptions, undefined)).toEqual([]);
-    });
-
-    it('a high total beats every resolvable observer', () => {
-        expect(computeBeatenObservers(perceptions, 20).map(o => o.name)).toEqual(['Goblin 1', 'Orc 1']);
     });
 });
 
@@ -191,19 +171,14 @@ describe('formatBeatenObservers — the citation shape', () => {
 });
 
 describe('isAlreadyHidden — the S287 getHiddenState null-check face', () => {
-    it('false when the creature carries no hidden row', () => {
+    // The row-fold / target-filtering faces (absent, other-creature, other-effect
+    // rows) are owned by hiddenStateService.test.js — getHiddenState nulls on all
+    // of them; isAlreadyHidden is the `!== null` wrapper only, never re-tested here.
+    it('false with no hidden row; true once the creature itself carries one', () => {
         getRuntimeValue.mockReturnValue([]);
         expect(isAlreadyHidden(HIDER, CAMPAIGN)).toBe(false);
-    });
-
-    it('true when the creature carries a hidden te row', () => {
         getRuntimeValue.mockReturnValue([{ target: HIDER, effect: 'hidden', observers: ['Goblin 1'] }]);
         expect(isAlreadyHidden(HIDER, CAMPAIGN)).toBe(true);
-    });
-
-    it('false when only OTHER creatures carry hidden rows', () => {
-        getRuntimeValue.mockReturnValue([{ target: 'Goblin 1', effect: 'hidden' }]);
-        expect(isAlreadyHidden(HIDER, CAMPAIGN)).toBe(false);
     });
 });
 
@@ -228,14 +203,7 @@ describe('withHideStealthMarker — the reveal marker always survives (S306)', (
         expect(withHideStealthMarker(list)).toBe(list);
     });
 
-    it('S306: a Blessing of the Trickster buff does NOT suppress the marker — the blessing is preserved ALONGSIDE it (merge, not drop)', () => {
+    it('S306: a Blessing of the Trickster buff (same effect KEY, different name) does NOT suppress the marker — the blessing row, ender and all, is preserved ALONGSIDE it (merge, not drop)', () => {
         expect(withHideStealthMarker([BLESSING])).toEqual([BLESSING, HIDE_MARKER]);
-        // The blessing row itself is untouched (its own long-rest/re-use ender).
-        expect(withHideStealthMarker([BLESSING])[0]).toBe(BLESSING);
-    });
-
-    it('preserves unrelated buffs and appends the marker after them', () => {
-        const bless = { name: 'Bless', effect: 'bless' };
-        expect(withHideStealthMarker([bless])).toEqual([bless, HIDE_MARKER]);
     });
 });

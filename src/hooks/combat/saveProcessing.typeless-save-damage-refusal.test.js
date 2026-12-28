@@ -1,25 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
-// fixpass#1098 FACE [b] (charter Class A — the save-damage twin of the retired
-// `|| 'Radiant'` tails, searingVengeanceHandler/guardianOfFaithHandler
-// precedent): a damage-bearing save context WITHOUT an authored type is
-// corrupt — the retired `|| 'Slashing'` (applySaveDamage) and `|| 'Psychic'`
+// @maintained-by-ai 2026-12-27 17:24:34
+// fixpass#1098 FACE [b] (charter Class A — no-fallback law): a save-damage
+// context WITHOUT an authored autoDamageDamageType is corrupt. The retired
+// `|| 'Slashing'` (applySaveDamage) and `|| 'Psychic'`
 // (maybeApplyThresholdKillLeg) tails fabricated a type into resistance
 // resolution, the save-damage log/popup and the threshold-kill popup. Census
-// (2026-12-22): every disk row that authors save damage authors its type
-// (ability rows, Eye Rays, save_damage_dice, damage_dice_secondary — zero
-// typeless); the only typeless damage formula in the spell DB is Prismatic
-// Spray (seven rays, seven types — no single type exists), cast by no monster
-// Spellcasting row — corrupt-only. The gate lives at applySaveOutcome's
-// damage branch, BEFORE both legs; this file pins the refusal face (loud
-// console.error, zero fabricated writes), the threshold-kill corrupt face and
-// the healthy typed control (byte-identical to the pre-fix typed behavior).
-// Upstream producer: MonsterCardModal executeMonsterSaveSpellCast passes the
-// honest `spell?.damage?.damage_type || null` (MA-0054 face) — this gate is
-// what its comment's "defaults Slashing" claim pointed at, now retired.
-// Harness twin: saveProcessing.resistance-save.test.js (same mock census,
-// same NPC inline seam) + saveProcessing.hp-threshold-kill.test.js (the
-// hpThresholdKill context key).
+// (2026-12-22, completed by fixpass#1145 which retired Prismatic Spray's
+// typeless face): ZERO typeless formula rows remain on disk — the face is
+// corrupt-only. The gate lives at applySaveOutcome's damage branch BEFORE
+// both legs; these tests pin the refusal face (loud console.error, zero
+// fabricated writes), the threshold-kill face with the victim AT the kill
+// threshold, and the healthy typed control (the gate never over-refuses).
+// Harness twins: saveProcessing.resistance-save.test.js (typed save-damage
+// resolution) + saveProcessing.hp-threshold-kill.test.js (healthy threshold kill).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -77,9 +70,8 @@ import { applyDamageToTarget } from '../../services/rules/combat/applyDamage.js'
 const campaignName = 'test-campaign';
 const TARGET = 'Bandit 1';
 
-// The corrupt face: a Prismatic-Spray-shaped context — a damage formula with
-// NO authored type (the only typeless damage formula in the spell DB; no
-// monster casts it, so the face is corrupt-only).
+// The corrupt face: a damage formula with NO authored type — corrupt-only
+// (census: zero disk rows ship a save-damage formula without its type).
 function corruptContext(overrides = {}) {
     return {
         saveDc: 13,
@@ -145,18 +137,23 @@ describe('fixpass#1098 FACE [b] — typeless damage contexts refuse loudly, zero
         errorSpy.mockRestore();
     });
 
-    it('the threshold-kill leg is gated too: a corrupt context with hpThresholdKill neither kills nor fabricates Psychic', async () => {
+    it('the threshold-kill leg is gated too: a corrupt typeless context AT the kill threshold neither kills nor fabricates Psychic', async () => {
         const errorSpy = vi.spyOn(console, 'error').mockReturnValue();
 
-        const { popup } = await runNpcSave(corruptContext({ hpThresholdKill: 25 }));
+        // Bandit 1 sits at exactly 50 HP (mock combat summary): hpThresholdKill: 50
+        // puts the victim AT the threshold, so a bypassed gate WOULD fire the kill
+        // leg (fabricated type, kill popup, clause log) — the typical lower
+        // threshold (25) would never reach the leg and prove nothing.
+        const { popup } = await runNpcSave(corruptContext({ hpThresholdKill: 50 }));
 
         expect(applyDamageToTarget).not.toHaveBeenCalled();
         expect(popup).toBe(null); // the retired `|| 'Psychic'` tail would have opened the kill popup
+        expect(addEntryLogs.some(e => e?.automationType === 'hp_threshold_kill')).toBe(false);
         expect(errorSpy).toHaveBeenCalled();
         errorSpy.mockRestore();
     });
 
-    it('healthy typed control: the authored type flows unchanged (byte-identical to the pre-fix typed behavior) — damage applied with the authored type, save-damage log carries it', async () => {
+    it('healthy typed control: the authored type flows unchanged — damage applied with the authored type, save-damage log carries it (the gate never over-refuses)', async () => {
         const { result, logEntry } = await runNpcSave(corruptContext({ autoDamageDamageType: 'Fire' }));
 
         expect(result.saveSuccess).toBe(false);

@@ -458,7 +458,11 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:1201) — post-pa
 
     // Lane :1483 — out-of-range Fireball pays a zero-damage roll, then merges.
     // The no-dc auto-miss merge face is pinned by execution-post-cast.test.js;
-    // this dc-present variant adds runAutoMissPath's internal save-lane dispatch.
+    // this dc-present variant pins the BOOK-TRUE no-save face (adjudication
+    // 2026-12-27 #23): an out-of-range spell has NO effect — the retired
+    // internal save-lane dispatch (old index.js:1224-1228, the "optionally
+    // run the save path" comment) is gone, so the dc row NEVER reaches
+    // handleSavePath from the auto-miss lane.
     vi.clearAllMocks();
     resolveSpellDamageWithTypes.mockReturnValue({ formula: '8d6', primaryType: 'Fire' }); // disk Fireball L3 bytes
     const fireball = diskRow(spells5e, 'Fireball');
@@ -473,7 +477,7 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:1201) — post-pa
       name: 'Fireball', formula: '8d6', total: 0, rolls: [], modifier: 0,
       context: expect.objectContaining({ targetName: 'Goblin', attackerName: 'TestWizard', isAutoMiss: true, rangeReason: 'out of range' }),
     }));
-    expect(mockHandleSavePath).toHaveBeenCalledTimes(1); // dc row — runAutoMissPath runs its save lane before returning null
+    expect(mockHandleSavePath).not.toHaveBeenCalled(); // dc row — out-of-range = no effect; the save lane never runs
     expect(resultAM).toBe(GATE_POPUP); // runAutoMissPath's null surrenders to the gate (:1203)
     expect(mockTriggerWildMagicSurge).toHaveBeenCalledTimes(1);
   });

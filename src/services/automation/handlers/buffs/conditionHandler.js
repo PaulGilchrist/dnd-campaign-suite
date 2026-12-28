@@ -47,7 +47,37 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const conditionName = auto.condition || 'frightened';
     const additionalCondition = auto.additionalCondition || null;
     const saveType = auto.saveType || 'WIS';
-    const rangeFeet = rangeToFeet(auto.range) || 60;
+    // Class A #16 (B5-13 no-fallback standing law — the #1222 face (c)
+    // push-distance twin): the retired `rangeToFeet(auto.range) || 60` tail
+    // FABRICATED a 60-ft gate onto any row whose range is absent/blank/
+    // unparseable/'self'/zero/non-positive — the activation log + the
+    // SetConditionModal target-selection radius would carry a made-up figure.
+    // No book row states a universal default range: every condition feature
+    // authors its OWN (Turn Undead "within 30 feet of you", Abjure Foes
+    // "within 60 feet", Nature's Wrath "within 15 feet of yourself" — 2014 +
+    // 2024), so 60 is not a rules fact and absence is reachable only by a
+    // corrupt row (#1092 S16 lineage — a book-true default is still a
+    // fabrication). Census: all five producers author a positive-finite string
+    // range (classes.json Nature's Wrath '15 ft', 2024 Turn Undead '30 ft',
+    // 2024 Abjure Foes '60 ft', 2024 Nature's Wrath '15 ft',
+    // celestialRevelationHandler '10 ft') — the fallback is corrupt-only.
+    // Validate-first (resolveAttacksVsAllyRangeFeet #1141 template), loud
+    // refusal + W13=A 'range_missing' row, ZERO writes. LATENT does not defer.
+    const rangeFeet = resolveRangeFeet(auto);
+    if (rangeFeet == null) {
+        console.error('[conditionHandler] Refusing ' + action.name + ' — automation block carries no usable range; corrupt row, zero writes (never fabricate):', auto);
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'range_missing', why: 'the automation block carries no usable range.' });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} refused: the automation block carries no usable range. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     const chaMod = getAbilityModifier(playerStats.abilities, 'CHA');
     // CLA-303: RAW Turn Undead targets all chosen undead in range — data opts out
@@ -136,6 +166,19 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             expirationUntil: resolveExpirationUntil(durationRounds),
          },
      };
+}
+
+// Class A #16 (the resolveAttacksVsAllyRangeFeet #1141 template — string
+// discipline + the real rangeToFeet + positive-finite finiteness; Infinity
+// 'sight' faces refuse). The ROW is the sole author (#1092 S16 lineage): a
+// missing/blank/non-string/unparseable/non-positive face is corrupt-only —
+// null means the caller refuses loudly, never fabricates.
+function resolveRangeFeet(auto) {
+    const text = typeof auto?.range === 'string' && auto.range.trim() !== '' ? auto.range : null;
+    if (text == null) return null;
+    const feet = rangeToFeet(text);
+    if (feet == null || !Number.isFinite(feet) || feet <= 0) return null;
+    return feet;
 }
 
 function resolveChannelDivinityCharges(playerStats) {

@@ -11,26 +11,29 @@ import { getAuraRangeFromStats } from '../../../services/combat/auras/auraOfProt
 import { computeSecondWindMax } from '../../../services/rules/trackedResources.js';
 import { isRageActive } from '../../../services/shared/isRageActive.js';
 import Popup from '../../common/popup.jsx';
-function barbarianRageScaling2024(classLevel) {
+function barbarianRageScaling2024(classLevel, playerStats) {
     return {
-        extraAttacks: classLevel?.extra_attacks || 0,
-        rageCount: classLevel?.rages || 0,
-        rageDamage: classLevel?.rage_damage || 0,
+        extraAttacks: authoredCount(classLevel?.extra_attacks, 'Extra Attacks', playerStats),
+        rageCount: authoredCount(classLevel?.rages, 'Rage count', playerStats),
+        rageDamage: authoredCount(classLevel?.rage_damage, 'Rage damage', playerStats),
+        // 'N/A' is the honest display label (the 5e branch renders the same —
+        // the 5e Barbarian has no weapon mastery); a label, not a numeric grant.
         weaponMastery: classLevel?.weapon_mastery ?? 'N/A',
     };
 }
 
-function barbarianRageScalingLegacy(classLevel, level) {
+function barbarianRageScalingLegacy(classLevel, playerStats) {
     return {
-        extraAttacks: level > 4 ? 1 : 0,
-        rageCount: classLevel?.class_specific?.rage_count || 0,
-        rageDamage: classLevel?.class_specific?.rage_damage_bonus || 0,
+        // Book-true level threshold (2014 Extra Attack at level 5) — no row read.
+        extraAttacks: playerStats.level > 4 ? 1 : 0,
+        rageCount: authoredCount(classLevel?.class_specific?.rage_count, 'Rage count', playerStats),
+        rageDamage: authoredCount(classLevel?.class_specific?.rage_damage_bonus, 'Rage damage bonus', playerStats),
         weaponMastery: 'N/A',
     };
 }
 
-function barbarianRageScaling(classLevel, is2024, level) {
-    return is2024 ? barbarianRageScaling2024(classLevel) : barbarianRageScalingLegacy(classLevel, level);
+function barbarianRageScaling(classLevel, is2024, playerStats) {
+    return is2024 ? barbarianRageScaling2024(classLevel, playerStats) : barbarianRageScalingLegacy(classLevel, playerStats);
 }
 
 function barbarianWarriorMaxDice(level) {
@@ -42,8 +45,29 @@ function abilityBonus(playerStats, abilityName) {
 }
 
 /* ─── Barbarian ─── */
+// #18 family (adjudication 2026-12-27): the index read class_levels[level-1]
+// MISSED the level-matching row on sparse shapes (single-row ladders, rows not
+// at their positional index) — every field then fell through its `|| 0` tail
+// and the sheet SILENTLY displayed 0 Rage / 0 Extra Attacks for a healthy
+// character. The fleet .find idiom (this file's own Favored Enemy line /
+// trackedResources.js) reads the row BY LEVEL. File-wide class-row resolver
+// (Barbarian / Fighter / Monk / Rogue sections).
 function getClassLevel(playerStats) {
-    return playerStats.class?.class_levels?.[playerStats.level - 1];
+    return (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+}
+
+// #18 family loud gate (the resolveSneakAttackDice /
+// resolveMaxChannelDivinityCharges twin): the disks author every class-scaling
+// field on every row (explicit 0s, never omissions — 20/20 census, both
+// rulesets), so an absent face is a CORRUPT row, not a grant: loud
+// console.error + honest 0. The displayed value is unchanged; the silence is
+// removed.
+function authoredCount(value, label, playerStats) {
+    if (value == null) {
+        console.error(`[CharClassFeatures] Refusing ${label} — class row authors no value:`, playerStats.name, playerStats.level);
+        return 0;
+    }
+    return value;
 }
 
 function barbarianBuffFlags(activeBuffs) {
@@ -59,7 +83,7 @@ const BarbarianFeatures = function BarbarianFeatures({ playerStats, campaignName
     const classLevel = getClassLevel(playerStats);
     const is2024 = playerStats.rules === '2024';
 
-    const { extraAttacks, rageCount, rageDamage, weaponMastery } = barbarianRageScaling(classLevel, is2024, playerStats.level);
+    const { extraAttacks, rageCount, rageDamage, weaponMastery } = barbarianRageScaling(classLevel, is2024, playerStats);
 
     const hasAspectOfTheWilds = (playerStats.automation?.specialActions ?? []).some(
         p => p.type === 'animal_aspect'
@@ -341,10 +365,11 @@ const DruidFeatures = function DruidFeatures({ playerStats, campaignName }) {
 /* ─── Fighter ─── */
 function computeActionsurgeMax(playerStats, classLevel) {
     if (playerStats.rules === '2024') {
+        // Book-true level thresholds — no row read.
         if (playerStats.level >= 17) return 2;
         return playerStats.level >= 2 ? 1 : 0;
     }
-    return classLevel?.class_specific?.action_surges || 0;
+    return authoredCount(classLevel?.class_specific?.action_surges, 'Action Surge count', playerStats);
 }
 
 // fix bug-5e-fighter-extra-attacks-second-wind-zeroed: mirror the Action Surge
@@ -352,9 +377,9 @@ function computeActionsurgeMax(playerStats, classLevel) {
 // nests it under class_specific (public/data/classes.json Fighter).
 function computeExtraAttacksMax(playerStats, classLevel) {
     if (playerStats.rules === '2024') {
-        return classLevel?.extra_attacks || 0;
+        return authoredCount(classLevel?.extra_attacks, 'Extra Attacks', playerStats);
     }
-    return classLevel?.class_specific?.extra_attacks || 0;
+    return authoredCount(classLevel?.class_specific?.extra_attacks, 'Extra Attacks', playerStats);
 }
 
 function computeSuperiorityStats(playerStats, isBattleMaster) {
@@ -367,17 +392,42 @@ function computeSuperiorityStats(playerStats, isBattleMaster) {
     return { hasSuperiorityDice: true, superiorityDiceMax, superiorityDieType: 8 };
 }
 
+// #18 family loud gate (index-read census SOURCE BUGS #1): energy is 2024-only
+// (disk census — Fighter/Psi-Warrior + Rogue/Soulknife, 36/36 energy rows
+// author energy_die_num; the 5e table carries no energy rows). The section
+// renders ONLY behind the hasEnergy gate (classLevel.energy present +
+// required_major match, at both the Fighter and Rogue sites), so the
+// rule-defined-absent faces (lv1-2 rows carry no energy block, non-energy
+// majors mismatch) never reach this tail — an absent energy_die_num here IS
+// a corrupt row: loud console.error + honest 0, never a silent fabricated fold.
+
+// #23 die-TYPE sibling (Class C family extension, charter B4-1): the same
+// census and gate cover energy_die_type — all 36 2024 energy rows author the
+// field (6/8/10/12 numerics), so a missing/corrupt face on an EXISTING energy
+// row is corruption. Validate-first + loud refusal (the
+// automationExpressions.js getPsionicEnergyDieSize idiom — Number()
+// normalization, integer-and-positive; this display is the site that can see
+// the raw value) + the honest 'unavailable' face (fixpass#935
+// monkMartialArtsDieText, same file). The raw `d{energy_die_type}` render
+// emitted the literal `dundefined` on a corrupt row.
+function energyDieTypeText(energyType, playerStats) {
+    const die = Number(energyType);
+    if (Number.isInteger(die) && die > 0) return `d${die}`;
+    console.error('[CharClassFeatures] Refusing Energy Die Type — class row energy_die_type is missing or corrupt:', playerStats?.name, energyType);
+    return 'unavailable';
+}
+
 function EnergyDiceSection({ playerStats, campaignName, classLevel }) {
     return (
         <div>
-            <TrackedResourceInput label="Energy Dice" resourceKey="psionicEnergy" playerName={playerStats.name} getMax={() => classLevel?.energy?.energy_die_num || 0} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
-            <div><b>Energy Die Type: </b>d{classLevel.energy.energy_die_type}</div>
+            <TrackedResourceInput label="Energy Dice" resourceKey="psionicEnergy" playerName={playerStats.name} getMax={() => authoredCount(classLevel?.energy?.energy_die_num, 'Energy Dice', playerStats)} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
+            <div><b>Energy Die Type: </b>{energyDieTypeText(classLevel.energy.energy_die_type, playerStats)}</div>
         </div>
     );
 }
 
 const FighterFeatures = function FighterFeatures({ playerStats, campaignName, onWeaponMasteryClick }) {
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
+    const classLevel = getClassLevel(playerStats);
     const majorName = playerStats.class.major?.name || playerStats.class.subclass?.name;
     const hasEnergy = classLevel?.energy && classLevel.energy.required_major === majorName;
     const isBattleMaster = majorName === 'Battle Master';
@@ -463,7 +513,7 @@ function monkExtraAttacks(playerStats) {
     if (playerStats.rules !== '2024') {
         return playerStats.level >= 5 ? 1 : 0;
     }
-    return playerStats.class?.class_levels?.[playerStats.level - 1]?.extra_attacks || 0;
+    return authoredCount(getClassLevel(playerStats)?.extra_attacks, 'Extra Attacks', playerStats);
 }
 
 function monkBuffFlags(activeBuffs) {
@@ -679,7 +729,7 @@ const RogueFeatures = function RogueFeatures({ playerStats, campaignName }) {
     const rogueFeatures = getClassFeatures(playerStats);
     const stealthAttackCost = useRuntimeValue(playerStats.name, 'stealthAttackCost', campaignName);
     const stealthAttackActive = (stealthAttackCost ?? 0) > 0;
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
+    const classLevel = getClassLevel(playerStats);
     const majorName = resolveRogueMajorName(playerStats);
     const hasEnergy = classLevel?.energy && classLevel.energy.required_major === majorName;
     return (

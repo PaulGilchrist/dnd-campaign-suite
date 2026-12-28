@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-27 16:17:04
 /**
  * Lane: hex map loader — pagehide keepalive flush (bug-hex-map-unload-drops-
  * pending-autosave, hex twin of the indoor backlog 2026-11-24 QE law).
@@ -81,7 +81,6 @@ describe('hex useMapLoader — pagehide keepalive flush', () => {
         vi.spyOn(mapsService, 'loadMapData').mockResolvedValue(OUTDOOR_DOC);
         saveMapDataSpy = vi.spyOn(mapsService, 'saveMapData').mockResolvedValue({});
         keepaliveSpy = vi.spyOn(mapsService, 'saveMapDataKeepalive').mockResolvedValue({});
-        vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
     afterEach(() => {

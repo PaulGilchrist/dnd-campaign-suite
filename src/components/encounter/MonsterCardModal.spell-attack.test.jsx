@@ -181,7 +181,7 @@ describe('disk bytes arm both dragon attack seams', () => {
     expect(ik.attack_type).toBe('ranged'); // the MA-0245 fix
     expect(ik.damage.damage_type).toBe('Piercing');
     expect(ik.damage.damage_at_slot_level[2]).toBe('1d10 plus 2d6');
-    expect(ik.dc).toEqual({ dc_type: 'DEX', dc_success: '1d10' }); // the save-path trap
+    expect(ik.dc).toEqual({ dc_type: 'DEX', dc_success: 'none' }); // the DEX dc still rides alongside attack_type (the MA-0245 routing trap); dc_success is the honest save-or-damage 'none' (2024 sibling shape)
     expect(y2024.find(s => s.name === 'Ice Knife').attack_type).toBe('ranged');
     expect(fiveE.some(s => s.name === 'Melf\'s Acid Arrow')).toBe(false);
     expect(fiveE.some(s => s.name === 'Witch Bolt')).toBe(false);

@@ -64,6 +64,20 @@ vi.mock('../../../npcs/monsterUtils.js', async (importOriginal) => ({
     getMonsterData: vi.fn(async (name) => ({ name, senses: { passive_perception: 12 } })),
 }));
 
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// commit face can pin call args + the double-burn count WITHOUT replacing the
+// real latch — the passthrough keeps the effect-level pins in the once-per-turn
+// tracking describe (exact latch key + payload via setRuntimeValue) and the
+// real-checkOncePerTurn check-side tests above intact (partial-mock idiom,
+// same as the combatData/monsterUtils mocks).
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        markOncePerTurn: vi.fn(actual.markOncePerTurn),
+    };
+});
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle, applyBonusActionChoice } from './bonusActionChoiceHandler.js';
@@ -72,6 +86,7 @@ import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as logService from '../../../ui/logService.js';
 import * as expirations from '../../../rules/effects/expirations.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -405,6 +420,12 @@ describe('applyBonusActionChoice — once-per-turn tracking', () => {
             { round, activeCreature: 'TestRogue' },
             campaignName,
         );
+        // Latch-count pin (double-burn face — family doctrine, #478 shape): the
+        // commit burns the latch EXACTLY once with the ternary's key —
+        // toHaveBeenCalledWith alone would pass a duplicate burn
+        // (applyBonusActionChoice's auto.oncePerTurn mark gate).
+        expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith(action.name, key, ps, campaignName);
+        expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
     });
 
     it('does not stamp latch keys when oncePerTurn is false or absent', async () => {
@@ -414,12 +435,16 @@ describe('applyBonusActionChoice — once-per-turn tracking', () => {
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             ps.name, '_CunningAction_usedRound', expect.anything(), campaignName,
         );
+        // Zero-burn face (family doctrine): the auto.oncePerTurn gate keeps the
+        // commit from ever burning the latch when the flag is off/absent.
+        expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
 
         vi.clearAllMocks();
         await applyBonusActionChoice(makeAction(), ps, campaignName, 'Dash');
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             ps.name, '_CunningAction_usedRound', expect.anything(), campaignName,
         );
+        expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
     });
 });
 

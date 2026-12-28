@@ -109,6 +109,18 @@ function Factions({ campaignName }) {
   // True when the visible banner error is a 409 concurrent-edit conflict
   // (server body { conflict: true }) — gates the "Reload list" action button.
   const [errorIsConflict, setErrorIsConflict] = useState(false);
+  // Delete-leg failure carried by the row it belongs to ({ id, message }) —
+  // the delete sibling of the item-5 click-site law (adjudication 2026-12-27,
+  // #473 post-reboot follow-on; proven shape: Settlements.jsx rowDeleteError):
+  // the row chip arms the delete with the editor CLOSED and the confirm tier
+  // closes on confirm, so showError's editor banner (gated on modalOpen &&
+  // formData) rendered NOWHERE in this lane — zero user-visible feedback.
+  // Cleared at the next delete arm (mirrors the showError(null) lane-open
+  // idiom); set by the requestFactionDelete confirm catch ONLY on the
+  // closed-editor face — the open-editor face keeps the modal banner.
+  // Faction rows are keyed by id (the delete leg rides faction.id), so the
+  // row-scoped key is the id, not the name.
+  const [rowDeleteError, setRowDeleteError] = useState(null);
   // Skipped-while-editing SSE list broadcasts and rejected (409) saves prove
   // the on-screen list is stale; consumed in handleCloseModal so a reopen
   // re-seeds a fresh row instead of repeating the same 409. Mirrors NPCs.jsx.
@@ -276,6 +288,7 @@ function Factions({ campaignName }) {
   // only when it was open on the very faction being deleted.
   const requestFactionDelete = (faction) => {
     if (!faction) return;
+    setRowDeleteError(null);
     requestDelete({
       label: faction.name,
       confirm: () => {
@@ -298,7 +311,20 @@ function Factions({ campaignName }) {
             // server errors verbatim. The failure face is unchanged (editor
             // stays open, row survives, Delete re-armed). Census:
             // Factions.delete-error-single-log.test.jsx.
-            showError(err.message || 'Failed to delete faction');
+            // Surface law (item-5 sibling, adjudication 2026-12-27; proven
+            // shape: Settlements.jsx): the modal banner only mounts with the
+            // editor OPEN on this faction — the row-chip arm (editor closed,
+            // confirm tier closed on confirm) gets the row-level alert at the
+            // click site instead of showError's unreachable banner. The
+            // captured modalOpen/editingFaction are the arm-time values; the
+            // stacked confirm tier blocks every lane that could move them
+            // before the confirm fires (same capture the .then() leg rides).
+            const message = err.message || 'Failed to delete faction';
+            if (modalOpen && editingFaction?.id === faction.id) {
+              showError(message);
+            } else {
+              setRowDeleteError({ id: faction.id, message });
+            }
           })
           .finally(() => setDeleting(false));
       },
@@ -399,6 +425,18 @@ function Factions({ campaignName }) {
                   </span>
                 )}
               </div>
+              {/* Delete-leg failure at the click site (adjudication 2026-12-27
+                  item-5 sibling — delete leg; proven shape: Settlements.jsx
+                  RowErrorAlerts delete lane): the row chip arms the delete with
+                  the editor CLOSED and the confirm tier closes on confirm, so
+                  the editor-scoped banner (.factions-form-error) never mounts
+                  in this lane — the alert renders INSIDE the row it belongs to.
+                  Factions carries a single failure lane (no deep-link lane), so
+                  the alert rides the row inline instead of a RowErrorAlerts
+                  component. */}
+              {rowDeleteError && rowDeleteError.id === faction.id && (
+                <div className="factions-row-error" role="alert">{rowDeleteError.message}</div>
+              )}
             </li>
           ))}
         </ul>

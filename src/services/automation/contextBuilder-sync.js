@@ -150,7 +150,26 @@ function computeStanceDamageBonus(activeBuffs, playerStats) {
     for (const buff of activeBuffs) {
         if (!buff.damageBonusExpression) continue;
         if (buff.damageBonusExpression !== 'rage_damage') continue;
-        stanceDamageBonus += playerStats.class?.class_levels?.[(playerStats.level || 1) - 1]?.rage_damage ?? 2;
+        // fixpass#1259 twin shape (adjudication 2026-12-27 #18 family): the
+        // index-based class_levels[(level||1)-1] read MISSED the level-matching
+        // row on sparse shapes (and `|| 1` FABRICATED level 1), and the `?? 2`
+        // tail FABRICATED +2 on any row that authors none. The fleet .find idiom
+        // (trackedResources.js:237 / autoRerollHandler.resolveMaxChannelDivinityCharges)
+        // reads the row BY LEVEL. The authored face is DUAL-KEY per ruleset
+        // (owner ruling 1.5 / #955 dual-key wave — the resolveBardicInspirationDie/
+        // resolveMartialArtsDie precedent): 2024 authors `rage_damage` flat, 5e
+        // authors `class_specific.rage_damage_bonus` — BOTH disks author the full
+        // 2/3/4 ladder (20/20 rows), so the flat-only `?? 2` read silently
+        // mis-bonused every 5e Barbarian at a flat +2 (wrong from level 9, where
+        // the disk's own ladder says 3). Absent authorship is a corrupt row, not
+        // a grant: loud console.error + NO bonus applied — never a fabricated +2.
+        const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+        const authoredRageDamage = classLevel?.rage_damage ?? classLevel?.class_specific?.rage_damage_bonus;
+        if (authoredRageDamage == null) {
+            console.error('[contextBuilder-sync] Refusing rage damage bonus — class row authors no rage damage:', playerStats.name, playerStats.level);
+            continue;
+        }
+        stanceDamageBonus += authoredRageDamage;
     }
     return stanceDamageBonus;
 }

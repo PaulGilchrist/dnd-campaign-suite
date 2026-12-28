@@ -110,6 +110,10 @@ function makeProps(overrides) {
     saveDc: 14,
     campaignName: 'test-campaign',
     mapData: null,
+    // rangeFeet is a REQUIRED producer prop (no component default — batch #475):
+    // the Intimidating Presence lane's real range (saveAttackHandler
+    // .getEmanationRange resolves the 'emanation_30ft' shape to 30).
+    rangeFeet: 30,
     onClose: vi.fn(),
     ...(overrides || {}),
   };

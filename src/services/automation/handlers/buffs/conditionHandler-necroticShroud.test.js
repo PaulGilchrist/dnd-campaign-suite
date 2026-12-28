@@ -97,6 +97,14 @@ describe('conditionHandler CLA-239 Necrotic Shroud', () => {
     getAbilityModifier.mockReset();
     getCombatContext.mockReset().mockResolvedValue({});
     rangeToFeet.mockReset();
+    // FAITHFUL parse (the #1141 precedent): a bare vi.fn() hands the resolver
+    // undefined and silently refuses every healthy leg (Class A #16 removed the
+    // `|| 60` tail that masked it). Mirrors the real rangeToFeet for the 'N ft'
+    // shapes these fixtures author ('10 ft' → 10, '60 ft' → 60, garbage → null).
+    rangeToFeet.mockImplementation((range) => {
+      const match = typeof range === 'string' ? range.toLowerCase().trim().match(/^(\d+)/) : null;
+      return match ? parseInt(match[1], 10) : null;
+    });
     addEntry.mockReset().mockResolvedValue({});
     dataLoader.loadMonsters.mockReset().mockResolvedValue([]);
     getAbilityModifier.mockImplementation((abilities, ability) => (ability === 'CHA' ? 3 : 1));
@@ -148,7 +156,9 @@ describe('conditionHandler CLA-239 Necrotic Shroud', () => {
     it('channel_divinity typed feature remains gated at 0 charges and carries live charges otherwise', async () => {
       const action = {
         name: 'Abjure Foes',
-        automation: { type: 'channel_divinity', saveDc: 'ability', saveType: 'WIS' },
+        // Disk-shaped range (2024 Abjure Foes authors '60 ft') — Class A #16:
+        // the resolver refuses a range-less row, so the fixture must author one.
+        automation: { type: 'channel_divinity', saveDc: 'ability', saveType: 'WIS', range: '60 ft' },
       };
 
       getRuntimeValue.mockImplementation((_name, key) => (key === 'channelDivinityCharges' ? 0 : null));

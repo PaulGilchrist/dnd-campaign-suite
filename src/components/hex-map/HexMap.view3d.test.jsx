@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-27 15:03:44
 // HexMap 2D ↔ 3D view-swap lane (indoor twin pinned in Map.test.jsx #924).
 // Owns ONLY the swap: the toolbar's onEnter3D handler mounts the read-only
 // HexMap3D with the exact structural props HexMap computes, unmounts the SVG
@@ -212,15 +212,13 @@ describe('HexMap 2D ↔ 3D swap', () => {
         setupDefaultMocks();
     });
 
-    it('starts in 2D: the SVG console is mounted and HexMap3D never appears', () => {
+    it('the 2D↔3D round-trip: entering mounts HexMap3D with the exact structural props and unmounts the SVG console; exiting returns it', () => {
         render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
+
+        // Starts in 2D: the SVG console is up and the diorama has never appeared.
         expect(mapSvg()).toBeInTheDocument();
         expect(screen.queryByTestId('hex3d')).not.toBeInTheDocument();
-        expect(childProps.toolbar.onEnter3D).toBeTypeOf('function');
-    });
 
-    it('entering 3D mounts HexMap3D with the exact structural props and unmounts the SVG console', () => {
-        render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
         fireEvent.click(screen.getByTestId('enter-3d'));
 
         expect(screen.getByTestId('hex3d')).toBeInTheDocument();
@@ -235,20 +233,21 @@ describe('HexMap 2D ↔ 3D swap', () => {
             roads,
             pois,
             partyPosition,
-            // The travelPath/travelPathIndex props are GONE with the manual-
-            // step model (owner ruling 2026-12-27) — the diorama receives no
-            // travel-path lane anymore.
             weather,
             isLocalhost: true,
         });
+        // The travelPath/travelPathIndex props are GONE with the manual-step
+        // model (owner ruling 2026-12-27) — the diorama receives no travel-
+        // path lane anymore. toMatchObject tolerates extra keys, so the
+        // absence is asserted explicitly rather than left to a comment.
+        expect(childProps.hex3d.travelPath).toBeUndefined();
+        expect(childProps.hex3d.travelPathIndex).toBeUndefined();
         expect(childProps.hex3d.onExit).toBeTypeOf('function');
-    });
 
-    it('the 3D exit returns the 2D console', () => {
-        render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
-        fireEvent.click(screen.getByTestId('enter-3d'));
         fireEvent.click(screen.getByTestId('hex3d-exit'));
+
         expect(mapSvg()).toBeInTheDocument();
+        expect(screen.getByTestId('toolbar')).toBeInTheDocument();
         expect(screen.queryByTestId('hex3d')).not.toBeInTheDocument();
     });
 

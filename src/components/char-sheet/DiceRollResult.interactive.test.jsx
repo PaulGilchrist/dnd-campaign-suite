@@ -152,9 +152,16 @@ describe('DiceRollResult — click dispatch and result rows', () => {
         return () => normalize(container.querySelector('.dice-roll-reroll-result').textContent);
     }
 
-    it('reroll click replaces the offer with the exact rerolled total', () => {
+    // #12/#13 parity (the #814/:1124 template): the reroll click is async —
+    // the result row lands only after the engine's verdict (a refusal leaves
+    // the offer standing; the refusal face lives in
+    // DiceRollResult.rerollGate.test.jsx). No onReroll prop here → the engine
+    // face is undefined → the row lands.
+    it('reroll click replaces the offer with the exact rerolled total', async () => {
         const rowText = renderResultRow({ autoReroll: true });
-        fireEvent.click(screen.getByRole('button', { name: /Reroll/ }));
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Reroll/ }));
+        });
         expect(screen.queryByRole('button', { name: /Reroll/ })).not.toBeInTheDocument();
         expect(rowText()).toBe('Rerolled: 11 + 3 = 14');
     });

@@ -94,6 +94,10 @@ function makeProps(overrides) {
         saveDc: 14,
         campaignName: CAMPAIGN,
         mapData: null,
+        // rangeFeet is a REQUIRED producer prop (no component default — batch #475):
+        // the Abjure Foes lane's real range (conditionHandler threads the row's
+        // authored '60 ft', 2024 classes.json).
+        rangeFeet: 60,
         onClose: vi.fn(),
         ...(overrides || {}),
     };

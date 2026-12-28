@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-22
+// @maintained-by-ai 2026-12-27 16:56:02
 /**
  * ElementalAttunementModal — EXPIRATION LOG ROW lane (fixpass#1058 flip).
  *
@@ -9,22 +9,27 @@
  * Attunement (PHB 2024 pp. 106-107) resolves NO targets, so there is NO results face —
  * the commit's durable record is the single ability_use expiration row.
  *
- * This lane owns the row's bytes:
- *   1. the exact full-payload toEqual for the disk-true row (the retired face's
- *      "Elemental Attunement (Fire)" element suffix is GONE — the book commits to no
- *      element at activation);
+ * This lane owns the row's bytes (ONE parameterized pin, two cases):
+ *   1. the exact full-payload toEqual for the disk-true row — the retired face's
+ *      "Elemental Attunement (Fire)" element suffix is GONE (the book commits to no
+ *      element at activation), so the exact description byte leaves no room for it;
  *   2. custom-action-name fidelity — abilityName AND the description's <strong> both
  *      follow action.name (the retired lane hardcoded "Elemental Attunement" in the
  *      description while abilityName interpolated action.name — the silent-drift pair
  *      flagged in future-tidyup :531 is closed);
- *   3. exactly ONE ability_use row per commit — the dead save lane's 'roll'/'ability_use'
- *      rows never appear.
+ *   3. EXACTLY ONE addEntry call total — the dead save lane's 'roll'/'save-damage'
+ *      residue can never appear: a second call of ANY type trips the count, and the
+ *      one call IS the ability_use row pinned above (a filter miss empties the array
+ *      and fails the toEqual).
  *
  * Ownership map (siblings, do not duplicate):
- * - .test.jsx / .phase-flow.test.jsx — mount + commit writes.
+ * - .test.jsx / .phase-flow.test.jsx — mount + commit writes; the double-tap
+ *   exactly-once contract.
  * - .deactivation.test.jsx — the exact CLA-113 arm payload + write ORDER.
  * - .duration-clock.test.jsx — duration DERIVATION (a re-authored row re-shapes the
  *   clock AND the row's duration words).
+ * - .npc-save.test.jsx — the fabricated manifestation's dependency census (no combat
+ *   reads, no dice, no damage, no prompts).
  */
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -93,41 +98,28 @@ afterEach(() => {
 
 describe('ElementalAttunementModal — expiration log row', () => {
 
-    it('the commit rides EXACTLY ONE ability_use row with the exact full payload — no element suffix (the retired face printed "Elemental Attunement (Fire)")', () => {
+    it.each([
+        ['the disk-true name', 'Elemental Attunement'],
+        ['a custom action name', 'Custom Surge'],
+    ])('the commit rides EXACTLY ONE addEntry — the ability_use row\'s exact full payload, with %s flowing through BOTH abilityName and the description <strong> and no element suffix', (_label, actionName) => {
         seedFocusPoints(5);
-        activate(makeProps());
+        const action = Object.freeze({ ...baseAction, name: actionName });
+        activate(makeProps({ action }));
 
-        const abilityUseRows = logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use');
-        expect(abilityUseRows).toEqual([[CAMPAIGN, {
+        // Exactly ONE log call total, and the one call IS the ability_use row pinned
+        // below (a filter miss empties the array and fails the toEqual). The dead
+        // save lane's 'roll'/'save-damage' residue can never appear — a second call
+        // of any type trips the count. (The fabricated manifestation's dependency
+        // census is .npc-save's — not re-walked here.)
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use')).toEqual([[CAMPAIGN, {
             type: 'ability_use',
             characterName: PLAYER,
-            abilityName: 'Elemental Attunement',
-            description: 'Monk1\'s <strong>Elemental Attunement</strong> lasts 10 minutes.',
+            abilityName: actionName,
+            // The element suffix the retired face printed ("Elemental Attunement (Fire)")
+            // is dead — the book commits to no element at activation, and the exact
+            // description byte leaves no room for it.
+            description: `Monk1's <strong>${actionName}</strong> lasts 10 minutes.`,
         }]]);
-        // The fabricated element suffix is dead in the copy.
-        expect(abilityUseRows[0][1].description).not.toContain('Elemental Attunement (');
-    });
-
-    it('a custom action name flows through BOTH the abilityName and the description <strong> — the pair cannot drift (fixpass#1058 closes the future-tidyup :531 flag)', () => {
-        seedFocusPoints(5);
-        const customAction = Object.freeze({ ...baseAction, name: 'Custom Surge' });
-        activate(makeProps({ action: customAction }));
-
-        const abilityUseRows = logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use');
-        expect(abilityUseRows).toHaveLength(1);
-        expect(abilityUseRows[0][1].abilityName).toBe('Custom Surge');
-        expect(abilityUseRows[0][1].description).toBe('Monk1\'s <strong>Custom Surge</strong> lasts 10 minutes.');
-    });
-
-    it('the dead save lane leaves NO log residue — no \'roll\' rows, no per-target rows, one row total', () => {
-        seedFocusPoints(5);
-        activate(makeProps());
-
-        // The fabricated manifestation logged a 'roll' (save-damage) row per NPC target
-        // and 'ability_use' rows per player target. The book-true commit resolves nothing:
-        // exactly ONE log call total (the ability_use row), zero 'roll' rows.
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry.mock.calls.filter(([, e]) => e.rollType === 'save-damage')).toHaveLength(0);
-        expect(logService.addEntry.mock.calls.filter(([, e]) => e.type === 'roll')).toHaveLength(0);
     });
 });

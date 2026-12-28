@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-27 13:59:04
 // Placed-encounters pure-math lane (hex-crawl-travel-rework Phase 3, owner
 // ruling R7): the radius-2 falloff (4/4, 3/4, 2/4, beyond 0), the
 // highest-chance-wins overlap law, the one-shot consume vs the repeat toggle,
@@ -9,7 +11,6 @@ import {
   placedEncountersInRadius,
   placedEncounterGuardsHex,
   placedEncounterRollFires,
-  consumePlacedEncounter,
   withConsumedMarks,
 } from './placedEncounters.js';
 
@@ -58,18 +59,6 @@ describe('placedEncounters — overlap + consume', () => {
     expect(placedEncounterGuardsHex([entry({ repeat: true, consumed: true })], { col: 0, row: 0 })).toBe(true);
     expect(placedEncounterGuardsHex([], { col: 0, row: 0 })).toBe(false);
     expect(placedEncounterGuardsHex(null, { col: 0, row: 0 })).toBe(false);
-  });
-
-  it('the consume marks one-shot entries and leaves repeat/absent entries alone', () => {
-    const placed = [entry({ id: 'a' }), entry({ id: 'b', repeat: true }), entry({ id: 'c' })];
-    const consumed = consumePlacedEncounter(placed, 'a');
-    expect(consumed[0]).toEqual({ id: 'a', encounterId: 'enc-1', col: 0, row: 0, repeat: false, consumed: true });
-    expect(consumed[1]).toEqual({ id: 'b', encounterId: 'enc-1', col: 0, row: 0, repeat: true });
-    expect(consumed[2]).toEqual({ id: 'c', encounterId: 'enc-1', col: 0, row: 0, repeat: false });
-    // Firing twice never fabricates a second consume.
-    expect(consumePlacedEncounter(placed, 'missing').map(e => e.consumed === true)).toEqual([false, false, false]);
-    // Purity: the input array is untouched.
-    expect(placed[0].consumed).toBeUndefined();
   });
 
   // R7 (Phase 3): the map document carries the GM-authored placements; the

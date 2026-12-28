@@ -223,12 +223,14 @@ describe('protectionFromEvilAndGoodHandler', () => {
       errSpy.mockRestore();
     });
 
-    // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
+    // Class A #1110 (S35) → 2026-12-27 no-false-claim extension (ADJUDICATION
+    // BATCH #3 — the #1078/#1163 duration-face doctrine): the retired
     // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
-    // range refuses LOUD with the refusal popup + refusal row (the disk rows
-    // author 'Touch' on BOTH rulesets, so this face only ever fired on corrupt
-    // rows). Healthy control: the picker tests above pin the authored range
-    // riding verbatim.
+    // range refuses LOUD with the honest popup (NO spend claim — the shared
+    // refusal is POST-spend on the apply face, the lane DOUBLY paid [holy water
+    // + slot]: the W13=A "Nothing spent." row would be a FALSE claim, the
+    // #1078/#1163 doctrine). Strongest form: addEntry NOT called. Healthy
+    // control: the picker tests above pin the authored range riding verbatim.
     it('refuses with zero writes when the spell row carries no range', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -240,17 +242,17 @@ describe('protectionFromEvilAndGoodHandler', () => {
         payload: {
           type: 'automation_info',
           name: SPELL_NAME,
-          description: `${SPELL_NAME} refused: the spell row's range could not be resolved. Nothing spent.`,
+          description: `${SPELL_NAME} refused: the spell row's range could not be resolved — zero writes.`,
         },
       });
       expect(errSpy).toHaveBeenCalledWith(
         '[protectionFromEvilAndGoodHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
         action.spell,
       );
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'protection_from_evil_and_good_refused',
-        reason: 'range_missing',
-      }));
+      // Post-spend doctrine on the shared refusal: the false "Nothing spent."
+      // W13=A row is GONE — the guard writes NOTHING (cast log AND refusal log
+      // both absent).
+      expect(logService.addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
 
@@ -560,7 +562,8 @@ describe('protectionFromEvilAndGoodHandler', () => {
       errSpy.mockRestore();
     });
 
-    // Class A #1110 (S35 — the #1092 range-guard fleet twin): the APPLY face
+    // Class A #1110 (S35) → 2026-12-27 no-false-claim extension (ADJUDICATION
+    // BATCH #3 — the #1078/#1163 duration-face doctrine): the APPLY face
     // refuses LOUD with ZERO writes on a range-less row — range rides the
     // activation buff row, so the fabricated 'Touch' must never launder into
     // the store (the retired `|| 'Touch'` buff-row tail is DELETED; the
@@ -576,7 +579,7 @@ describe('protectionFromEvilAndGoodHandler', () => {
         TARGET_NAME
       );
 
-      expect(result.payload.description).toBe(`${SPELL_NAME} refused: the spell row's range could not be resolved. Nothing spent.`);
+      expect(result.payload.description).toBe(`${SPELL_NAME} refused: the spell row's range could not be resolved — zero writes.`);
       expect(errSpy).toHaveBeenCalledWith(
         '[protectionFromEvilAndGoodHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
         { duration: 'Up to 10 minutes' },
@@ -584,12 +587,10 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(runtimeState.setRuntimeObject).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // The ONLY log row is the refusal row (no ability_use cast row).
-      expect(logService.addEntry).toHaveBeenCalledTimes(1);
-      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'protection_from_evil_and_good_refused',
-        reason: 'range_missing',
-      }));
+      // Post-spend site (the confirm lane pays the holy-water material AND the
+      // slot BEFORE applyFn): the false "Nothing spent." W13=A row is GONE —
+      // ZERO log rows (cast log AND refusal log both absent).
+      expect(logService.addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
 

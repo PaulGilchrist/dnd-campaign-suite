@@ -16,7 +16,10 @@
 //   autoRerollHandler.miscPaths.test.js (this file) — handleAbilityCheck / handleSaveRoll
 //                                           composition, consumeResourceCost internals
 //                                           (channelDivinityCharges / focusPoints corrupt
-//                                           buckets), findAllyMissedAttack guard ordering,
+//                                           buckets), #18 regression pins (consumeFocusPoints
+//                                           sparse-ladder .find discovery, missing-row loud
+//                                           refusal, authored focus_points: 0 honored),
+//                                           findAllyMissedAttack guard ordering,
 //                                           bardic not-fresh refusal
 //   autoRerollHandler.soul-blades.test.js — Homing Strikes (CLA-320) gates and economy
 //
@@ -238,6 +241,116 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
         expect(result.payload.description).toContain('INTELLIGENCE: d20(3) + 2 = 5');
         expect(getClassFeatures).toHaveBeenCalledWith(stats);
         expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'focusPoints', 2, CAMPAIGN);
+    });
+
+    // ── #18 regression pins (adjudication 2026-12-27 #18 — consumeFocusPoints'
+    // index-based class_levels[(level||1)-1] read replaced by the fleet .find
+    // idiom + the `|| 1` fabrication removed + `??` honoring an authored 0).
+    // #18 shipped with ZERO discriminating pins; these three close that gap. ──
+    it('discovers the level-matching row on a SPARSE class_levels ladder — .find, not the index read', async () => {
+        // Sparse ladder: the level-5 row sits at array index 1, NOT index 4 —
+        // the retired class_levels[(level||1)-1] read would MISS it (index 4 is
+        // out of bounds) and fall through to getClassFeatures. The .find idiom
+        // discovers it BY LEVEL: maxFocus 4 → the spend writes 4 - 1 = 3. The
+        // getClassFeatures mock returns a DISTINCT value (99) so the assertion
+        // discriminates discovery (3, the authored row) from the fallback (98).
+        vi.mocked(getClassFeatures).mockReturnValue({ maxFocusPoints: 99 });
+        mockRuntime({ lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Intelligence' } });
+
+        const action = makeAction({
+            automation: { type: 'auto_reroll', target: 'saving_throw', resourceCost: 'focus_points', trigger: 'failed_saving_throw' },
+        });
+        const stats = makePlayerStats({
+            level: 5,
+            class: { class_levels: [{ level: 1, focus_points: 1 }, { level: 5, focus_points: 4 }] },
+        });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, stats, CAMPAIGN, 'map');
+
+            expect(result.payload.description).toContain('INTELLIGENCE: d20(3) + 2 = 5');
+            // The row was DISCOVERED by level — the authored face short-circuits
+            // the getClassFeatures rung entirely, and no missing-row error fires.
+            expect(getClassFeatures).not.toHaveBeenCalled();
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'focusPoints', 3, CAMPAIGN);
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it.each([
+        ['a level with no matching row', { level: 5, class: { class_levels: [{ level: 1, focus_points: 5 }] } }],
+        ['a falsy level — the retired `|| 1` fabricated the level-1 row read', { level: undefined, class: { class_levels: [{ level: 1, focus_points: 5 }] } }],
+    ])('refuses LOUDLY on a missing level-matching row (%s) — no || 1 fabrication, zero writes', async (_label, statsOverrides) => {
+        // No class_levels row matches the character level → the loud missing-row
+        // error fires, maxFocus stays 0 (getClassFeatures returns nothing usable),
+        // and the zero-pool gate refuses with the W13=A row. The second face is
+        // the `|| 1` discriminator: the retired index read FABRICATED level 1
+        // (class_levels[(undefined||1)-1] = the level-1 row, focus_points 5) and
+        // SPENT; the .find idiom refuses instead.
+        vi.mocked(getClassFeatures).mockReturnValue(undefined);
+        mockRuntime({ lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Intelligence' } });
+
+        const action = makeAction({
+            automation: { type: 'auto_reroll', target: 'saving_throw', resourceCost: 'focus_points', trigger: 'failed_saving_throw' },
+        });
+        const stats = makePlayerStats(statsOverrides);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, stats, CAMPAIGN, 'map');
+
+            // consume* refusals title the popup with the player name, not the action name.
+            expect(result.payload.name).toBe('TestHero');
+            expect(result.payload.description).toBe('No Focus Points remaining.');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[autoRerollHandler] Refusing Focus Points max — no class_levels row matches the character level:',
+                'TestHero', statsOverrides.level,
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                reason: 'no_focus_points',
+            }));
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('honors an AUTHORED focus_points: 0 (?? not ||) — refuses with zero writes, never falls through to getClassFeatures', async () => {
+        // The `||` falsy quirk is FIXED: authored 0 is no longer absent → max 0 →
+        // refusal (a `||` chain would treat the 0 as absent, consult
+        // getClassFeatures, and its maxFocusPoints 3 would SPEND — so the
+        // refusal + console.error-silent assertions are the ?? discriminator).
+        // Mirrors the channel_divinity authored-0 pin below. The focus key is
+        // left unseeded (null) so the max derives from the class.
+        vi.mocked(getClassFeatures).mockReturnValue({ maxFocusPoints: 3 });
+        mockRuntime({
+            lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Intelligence' },
+        });
+
+        const action = makeAction({
+            automation: { type: 'auto_reroll', target: 'saving_throw', resourceCost: 'focus_points', trigger: 'failed_saving_throw' },
+        });
+        const stats = makePlayerStats({ class: { class_levels: [{ level: 1, focus_points: 0 }] } });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, stats, CAMPAIGN, 'map');
+
+            // consume* refusals title the popup with the player name, not the action name.
+            expect(result.payload.name).toBe('TestHero');
+            expect(result.payload.description).toBe('No Focus Points remaining.');
+            // Authored 0 was HONORED (max 0), not read as absent — the
+            // absent-authorship console.error must never fire.
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                reason: 'no_focus_points',
+            }));
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     it('consults channel_divinity before the reroll seam and refuses at zero (Guided Strike shape)', async () => {

@@ -94,7 +94,3 @@ export async function confirmGnomishLineage(playerStats, chosenLineage, campaign
         },
     };
 }
-
-export function getGnomishLineageSelection(playerStats, campaignName) {
-    return getRuntimeValue(playerStats.name, LINEAGE_KEY, campaignName);
-}

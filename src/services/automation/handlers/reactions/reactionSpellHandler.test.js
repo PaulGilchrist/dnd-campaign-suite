@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, applyWarCasterReaction } from './reactionSpellHandler.js';
 import * as logService from '../../../ui/logService.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
+import * as oncePerTurn from '../../common/oncePerTurn.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 
@@ -13,7 +14,8 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 //   'Self' → null (range gate skipped, matching the real contract); every other
 //   range → flat 120. The apply-lane range tests use '120 feet', which the real
 //   parser also yields 120 for, so the isWithinRange call-arg pin stays honest.
-// - markOncePerTurn (oncePerTurn.js:120) runs REAL here: it pulls the mocked
+// - markOncePerTurn (oncePerTurn.js:120) runs REAL here through a passthrough
+//   spy (family-doctrine latch pins, Class C #478 shape): it pulls the mocked
 //   getCombatContext + setRuntimeValue, so the latch write is genuinely exercised.
 vi.mock('../../../ui/logService.js', () => ({
     addEntry: vi.fn().mockResolvedValue(undefined),
@@ -36,6 +38,18 @@ vi.mock('../../../rules/combat/rangeCheck.js', () => ({
 vi.mock('../../../rules/combat/rangeValidation.js', () => ({
     rangeToFeet: vi.fn((range) => (range === 'Self' ? null : 120)),
 }));
+
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// commit face can pin call args + the double-burn count WITHOUT replacing the
+// real latch — the passthrough keeps the real-latch pins (the exact 4-arg
+// setRuntimeValue writer pin + the latch-before-record order) intact.
+vi.mock('../../common/oncePerTurn.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        markOncePerTurn: vi.fn(actual.markOncePerTurn),
+    };
+});
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -244,6 +258,9 @@ describe('reactionSpellHandler', () => {
             expect(result.payload.description).toContain('already used this round');
             expect(logService.addEntry.mock.calls.find(c => c[1]?.automationType === 'reactive_spell_refused')).toBeTruthy();
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // Latch-refusal face (family doctrine): the row-click gate refusal
+            // never burns — zero burns.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
         });
 
         it('refuses without an armed target — picker never opens, zero spend', async () => {
@@ -282,6 +299,10 @@ describe('reactionSpellHandler', () => {
                 { round: 1, activeCreature: playerName },
                 campaignName,
             );
+            // Latch-count pin (double-burn face — family doctrine, #478 shape):
+            // the commit burns the latch EXACTLY once with the fixed feature name.
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledWith('Reactive Spell', '_Reactive_Spell_usedRound', ps, campaignName);
+            expect(oncePerTurn.markOncePerTurn).toHaveBeenCalledTimes(1);
 
             // CLA-371: the latch is stamped BEFORE the reaction is recorded.
             const latchIdx = useRuntimeState.setRuntimeValue.mock.calls.findIndex(c => c[1] === '_Reactive_Spell_usedRound');
@@ -335,6 +356,9 @@ describe('reactionSpellHandler', () => {
 
             expect(result).toEqual({ ok: false, refused: 'Once per round — Reactive Spell already used this round.' });
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // Latch-refusal face (family doctrine): the same-round refusal
+            // returns before the burn — zero burns.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
             expect(logService.addEntry).toHaveBeenCalledWith(
                 campaignName,
                 expect.objectContaining({ automationType: 'reactive_spell_refused' }),
@@ -349,6 +373,9 @@ describe('reactionSpellHandler', () => {
             expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Goblin', 120);
             expect(result).toEqual({ ok: false, refused: 'Goblin is out of range for Fire Bolt (120 feet).' });
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // Latch-refusal face (family doctrine): the pre-latch range refusal
+            // never burns — zero burns (the test's own "no latch" canon).
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
             expect(logService.addEntry).toHaveBeenCalledWith(
                 campaignName,
                 expect.objectContaining({ automationType: 'reactive_spell_refused' }),

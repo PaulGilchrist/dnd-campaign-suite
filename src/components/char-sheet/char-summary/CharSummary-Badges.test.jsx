@@ -246,21 +246,21 @@ describe('CharSummary — Barkskin summary badge (edition-pair tooltip)', () => 
             buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster5e' },
             characters: [{ name: 'Caster5e', rules: '5e' }],
             expectedLabel: 'Barkskin (AC 16)',
-            expectedTooltip: 'Barkskin: AC set to 16. Concentration, up to 1 hour.',
+            expectedTooltip: "Barkskin: AC can't be less than 16. Concentration, up to 1 hour.",
         },
         {
             name: "a 2024 caster claims NO concentration (2024 disk row: concentration:false, duration '1 hour')",
             buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster2024' },
             characters: [{ name: 'Caster2024', rules: '2024' }],
             expectedLabel: 'Barkskin (AC 17)',
-            expectedTooltip: 'Barkskin: AC set to 17. Lasts 1 hour.',
+            expectedTooltip: "Barkskin: AC can't be less than 17. Lasts 1 hour.",
         },
         {
             name: "a rules-absent caster resolves to the 5e arm (rulesFactory rules || '5e' canonical, mirroring barkskinAcFloor)",
             buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'CasterNoRules' },
             characters: [{ name: 'CasterNoRules' }],
             expectedLabel: 'Barkskin (AC 16)',
-            expectedTooltip: 'Barkskin: AC set to 16. Concentration, up to 1 hour.',
+            expectedTooltip: "Barkskin: AC can't be less than 16. Concentration, up to 1 hour.",
         },
     ])('$name', ({ buff, characters, expectedLabel, expectedTooltip }) => {
         mockRuntime({ 'Thorin.activeBuffs': [buff] });
