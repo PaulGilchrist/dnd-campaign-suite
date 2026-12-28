@@ -22,13 +22,16 @@ const TOOL_NAMES = { ...TOOL_TITLES, [TOOL_ERASE]: 'Erase terrain' };
 
 // The GM toolbar's full button contract: exact set and DOM order (byte-for-byte).
 // The trailing 'Resize map' door (plan map-resize.md) renders inside the
-// grid-size block, after the zoom controls.
+// grid-size block, after the zoom controls. The encounters-panel toggle
+// (encounter-map-bindings) rides the editor-tools GM gate, right after the
+// road tool — placement is a GM act, so it never appears in the visitor set.
 const BUTTON_TITLE_ORDER = [
     'Back to maps',
     TOOL_TITLES[TOOL_PAINT],
     TOOL_TITLES[TOOL_ERASE],
     TOOL_TITLES[TOOL_RIVER],
     TOOL_TITLES[TOOL_ROAD],
+    'Open encounters panel',
     TOOL_TITLES[TOOL_TRAVEL],
     'Open POI panel',
     'Manage marching order',
@@ -83,6 +86,8 @@ describe('HexMapToolbar', () => {
             zoom: 1.0,
             poiPanelOpen: false,
             setPoiPanelOpen: vi.fn(),
+            encounterPanelOpen: false,
+            setEncounterPanelOpen: vi.fn(),
             gridSize: 30,
             hexCols: hexColsForSquare(30),
             // Resize lane (plan map-resize.md) — the directional grow/shrink
@@ -344,6 +349,7 @@ describe('HexMapToolbar', () => {
     // face; mirrored by the aria census above).
     it.each([
         ['poiPanelOpen', 'setPoiPanelOpen', 'Open POI panel', 'Close POI panel'],
+        ['encounterPanelOpen', 'setEncounterPanelOpen', 'Open encounters panel', 'Close encounters panel'],
         ['marchingOrderOpen', 'setMarchingOrderOpen', 'Manage marching order', 'Close marching order'],
     ])('%s toggle: opens once, open face is active, closes once', (openKey, setterKey, closedName, openName) => {
         renderToolbar({ [openKey]: false });

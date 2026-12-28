@@ -6,6 +6,27 @@ import ResizeControl from '../common/ResizeControl.jsx';
 // icon-only buttons mirror their title into the accessible name).
 const toggleLabel = (open, openLabel, closeLabel) => (open ? closeLabel : openLabel);
 
+// Encounters panel toggle (encounter-map-bindings) — split out of
+// HexMapToolbar (ESLint complexity ceiling, the EditorTools precedent): the
+// dragged-source rail for saved encounters. The host mounts it inside the
+// editor-tools GM gate (placement is a GM act; a LAN client must never queue
+// a placedEncounters PUT the server 403s — bug-lan-player-terrain-paint-
+// persists law).
+function EncounterPanelToggle({ open, onToggle }) {
+    const label = toggleLabel(open, 'Open encounters panel', 'Close encounters panel');
+    return (
+        <button
+            onClick={onToggle}
+            title={label}
+            aria-label={label}
+            data-testid="encounter-panel-toggle"
+            className={open ? 'active no-print' : 'no-print'}
+        >
+            <i className="fa-solid fa-crosshairs"></i> <span className="tb-label">Encounters</span>
+        </button>
+    );
+}
+
 // GM-only editor-tools cluster (terrain paint/erase + selector, rivers,
 // roads). Split out of HexMapToolbar (ESLint complexity ceiling) — the host
 // renders it only when isLocalhost; see the toolbar gate for the why.
@@ -125,6 +146,11 @@ function HexMapToolbar({
     zoom,
     poiPanelOpen,
     setPoiPanelOpen,
+    // Encounters panel (encounter-map-bindings): the drag-source rail for
+    // saved encounters. The toggle rides the editor-tools GM gate above —
+    // hosts without the props render the toggle inert (never armed).
+    encounterPanelOpen,
+    setEncounterPanelOpen,
     gridSize,
     hexCols,
     // Resize lane (plan map-resize.md): the campaign + the map's RAW file handle
@@ -180,15 +206,23 @@ function HexMapToolbar({
                 (bug-lan-player-terrain-paint-persists): a network client gets
                 the read-only view, so these never arm and never queue a PUT
                 the server would 403 (outdoorEditorDelta in maps.js). Travel,
-                POI panel, marching order and the 3D view stay shared lanes. */}
+                POI panel, marching order and the 3D view stay shared lanes.
+                The encounters toggle (encounter-map-bindings) rides this same
+                gate — placement is a GM act. */}
             {isLocalhost && (
-                <EditorTools
-                    tool={tool}
-                    setTool={setTool}
-                    selectedTerrain={selectedTerrain}
-                    setSelectedTerrain={setSelectedTerrain}
-                    terrainTypes={terrainTypes}
-                />
+                <>
+                    <EditorTools
+                        tool={tool}
+                        setTool={setTool}
+                        selectedTerrain={selectedTerrain}
+                        setSelectedTerrain={setSelectedTerrain}
+                        terrainTypes={terrainTypes}
+                    />
+                    <EncounterPanelToggle
+                        open={encounterPanelOpen}
+                        onToggle={() => setEncounterPanelOpen(!encounterPanelOpen)}
+                    />
+                </>
             )}
 
             {/* Travel tool — COMMITTED-FACE button (improve JT 2026-11-11

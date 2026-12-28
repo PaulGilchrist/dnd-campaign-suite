@@ -15,6 +15,8 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as mapsService from '../../services/maps/mapsService.js';
+import { loadEncounters } from '../../services/encounters/encountersService.js';
+import { startSavedEncounterFromMap } from '../../services/encounters/startEncounterFromMap.js';
 import { BUILDING_TYPES } from '../../config/settlementConfig.js';
 import SettlementMap from './SettlementMap.jsx';
 
@@ -47,6 +49,25 @@ vi.mock('../../services/campaign/questsService.js', () => ({
 vi.mock('../../services/campaign/factionsService.js', () => ({
     loadFactionStandings: vi.fn(() => Promise.resolve([])),
     loadFactions: vi.fn(() => Promise.resolve({ factions: [] })),
+}));
+
+// The encounters lane (encounter-map-bindings Phase 2) — the GM-only story
+// lane behind the building popover's Encounter section AND the bind modal's
+// picker. formatEncounterName rides the ACTUAL module (the section + the
+// confirm copy format through it); only the two fetch legs are stubbed.
+vi.mock('../../services/encounters/encountersService.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        loadEncounters: vi.fn(() => Promise.resolve({ encounters: [] })),
+        loadEncounter: vi.fn(),
+    };
+});
+// The shared start engine is mocked wholesale — these tests pin the DOOR
+// (confirm tier → engine call → notice), never the join mechanics (the
+// engine's own suite owns those).
+vi.mock('../../services/encounters/startEncounterFromMap.js', () => ({
+    startSavedEncounterFromMap: vi.fn(() => Promise.resolve({ title: 'Goblin Ambush', count: 3 })),
 }));
 
 // The bestiary image seam (useNpcImageCache) — the token tests own the
@@ -128,6 +149,9 @@ const renderMap = async (props = {}, doc = TOWN, loadMapsImpl) => {
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.handleEvent = null;
+    // clearAllMocks keeps implementations — restore the encounters lane's
+    // factory default so a per-test override never leaks into the next test.
+    loadEncounters.mockImplementation(() => Promise.resolve({ encounters: [] }));
 });
 
 describe('SettlementMap — board render', () => {
@@ -813,6 +837,20 @@ describe('SettlementMap — Phase-4 inspector link + bindings doors', () => {
         fireEvent.click(screen.getByTestId('poi-bind-cancel'));
         await waitFor(() => expect(screen.queryByTestId('poi-bind-modal')).toBeNull());
     });
+
+    it('the building bind modal carries the Encounter section (encounter-map-bindings Phase 2)', async () => {
+        loadEncounters.mockResolvedValue({ encounters: [{ name: 'goblin-ambush', effectiveXP: 300 }] });
+        await selectBuilding();
+        fireEvent.click(screen.getByTestId('inspector-bind'));
+
+        // The shared modal's Encounter section lists the GM-only lane's rows
+        // (the building row's bind surface IS the shared modal — one canonical
+        // bind editor, no second inline picker).
+        expect(await screen.findByTestId('poi-bind-encounter')).toBeTruthy();
+        expect(screen.getByTestId('poi-bind-encounter-goblin-ambush')).toBeTruthy();
+        fireEvent.click(screen.getByTestId('poi-bind-cancel'));
+        await waitFor(() => expect(screen.queryByTestId('poi-bind-modal')).toBeNull());
+    });
 });
 
 describe('SettlementMap — Phase-4 story popover faces', () => {
@@ -926,6 +964,102 @@ describe('SettlementMap — Phase-4 Enter law (render face)', () => {
         fireEvent.click(screen.getByTestId('settlement-building-popover-close'));
         fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
         expect(screen.getByTestId('inspector-linked-map').value).toBe('');
+    });
+});
+
+// ── Encounter bind + start lane (encounter-map-bindings Phase 2) ───────────
+// The building popover's GM-only Encounter section + the Start door: the
+// popover only OFFERS the button (shared EncounterSection); the board owns
+// the named confirm, the shared start-engine call and the notice toast
+// (caller law: catch → toast — the failing layer owns the one console line).
+
+const ENCOUNTER_ROW = { name: 'goblin-ambush', savedAt: '2026-12-27T00:00:00.000Z', effectiveXP: 300 };
+const ENCOUNTER_TOWN = {
+    ...TOWN,
+    buildings: TOWN.buildings.map((b) => (
+        b.id === 'b1' ? { ...b, encounterId: 'goblin-ambush' } : b
+    )),
+};
+
+// The GM pure click (press + release, no movement) arms the popover alongside
+// the selection — the same face the Phase-4 tests drive.
+const openBuildingPopover = async (props = {}, doc = ENCOUNTER_TOWN) => {
+    await renderMap(props, doc);
+    const svg = screen.getByTestId('settlement-map-board');
+    stubBoardPointer(svg);
+    fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+    fireEvent.pointerUp(svg, { pointerId: 1 });
+};
+
+describe('SettlementMap — encounter popover + start door', () => {
+    it('the GM popover resolves the bound encounter (formatted name + XP) and offers Start', async () => {
+        loadEncounters.mockResolvedValue({ encounters: [ENCOUNTER_ROW] });
+        await openBuildingPopover();
+
+        expect(screen.getByTestId('settlement-building-popover')).toBeTruthy();
+        expect(screen.getByTestId('poi-popover-encounter')).toBeTruthy();
+        // The display name is formatEncounterName(raw lane name) — not the key.
+        expect(screen.getByText('Goblin Ambush')).toBeTruthy();
+        expect(screen.getByText(/300/)).toBeTruthy();
+        expect(screen.getByTestId('poi-popover-start-encounter')).toBeTruthy();
+    });
+
+    it('Start arms the named confirm; confirming runs the shared engine and toasts the result', async () => {
+        loadEncounters.mockResolvedValue({ encounters: [ENCOUNTER_ROW] });
+        await openBuildingPopover();
+
+        fireEvent.click(screen.getByTestId('poi-popover-start-encounter'));
+        // One modal surface at a time: the popover retires, the confirm arms.
+        expect(screen.queryByTestId('settlement-building-popover')).toBeNull();
+        expect(screen.getByText('Start "Goblin Ambush"? Its monsters join the initiative board.')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
+        await waitFor(() => expect(startSavedEncounterFromMap).toHaveBeenCalledWith({
+            campaignName: 'test-campaign',
+            encounterName: 'goblin-ambush',
+            characters: [],
+        }));
+        await waitFor(() => expect(screen.getByTestId('settlement-map-notice').textContent)
+            .toContain('Goblin Ambush — 3 monsters joined the initiative board'));
+    });
+
+    it('canceling the confirm is fully inert (zero engine calls)', async () => {
+        loadEncounters.mockResolvedValue({ encounters: [ENCOUNTER_ROW] });
+        await openBuildingPopover();
+
+        fireEvent.click(screen.getByTestId('poi-popover-start-encounter'));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+        await waitFor(() => expect(screen.queryByText(/Its monsters join the initiative board\./)).toBeNull());
+        expect(startSavedEncounterFromMap).not.toHaveBeenCalled();
+    });
+
+    it('a refused start toasts the refusal — the caller law (catch → toast, no console stacking)', async () => {
+        loadEncounters.mockResolvedValue({ encounters: [ENCOUNTER_ROW] });
+        startSavedEncounterFromMap.mockRejectedValueOnce(
+            new Error('Start Encounter refused — "Goblin Ambush" has no monster roster'),
+        );
+        await openBuildingPopover();
+
+        fireEvent.click(screen.getByTestId('poi-popover-start-encounter'));
+        fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
+
+        await waitFor(() => expect(screen.getByTestId('settlement-map-notice').textContent)
+            .toContain('no monster roster'));
+    });
+
+    it('a visitor popover never carries the encounter section (GM-only lane + prop gate)', async () => {
+        // jsdom's isLocalhostBrowser() answers TRUE (localhost hostname), so
+        // the story lane DOES resolve the row here — the pin proves the
+        // render-side gate alone keeps the face off the player card.
+        loadEncounters.mockResolvedValue({ encounters: [ENCOUNTER_ROW] });
+        await openBuildingPopover({ isLocalhost: false });
+
+        // The visitor press lane arms the popover (the row IS bound)…
+        expect(screen.getByTestId('settlement-building-popover')).toBeTruthy();
+        // …but the encounter face never reaches a player.
+        expect(screen.queryByTestId('poi-popover-encounter')).toBeNull();
+        expect(screen.queryByTestId('poi-popover-start-encounter')).toBeNull();
     });
 });
 

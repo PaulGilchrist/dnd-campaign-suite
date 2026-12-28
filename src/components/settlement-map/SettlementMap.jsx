@@ -17,7 +17,10 @@ import { useRef, useState, useMemo, useCallback } from 'react';
 import Subscriber from '../common/Subscriber.jsx';
 import MapSaveStatus from '../map/MapSaveStatus.jsx';
 import MonsterNameAutocomplete from '../common/MonsterNameAutocomplete.jsx';
+import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import POIBindModal from '../hex-map/POIBindModal.jsx';
+import { startSavedEncounterFromMap } from '../../services/encounters/startEncounterFromMap.js';
+import { formatEncounterName } from '../../services/encounters/encountersService.js';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
 import { hasAnyBinding } from '../../services/maps/poiStory.js';
 import {
@@ -195,12 +198,14 @@ function SettlementPartOfChip({ settlementId, isLocalhost, onOpenSettlements }) 
 
 // The weave dock (settlement-maps plan §4 items 5.2/5.4, hoisted for the
 // board body's complexity ceiling): the read-only story popover, the GM bind
-// editor and the transient notice strip — each gate lives INSIDE the mount
+// editor, the Start-Encounter named confirm (encounter-map-bindings Phase 2)
+// and the transient notice strip — each gate lives INSIDE the mount
 // condition, and every face is null when its state is.
 function SettlementWeaveDock({
     campaignName, popoverBuilding, popoverStory, popoverView, svgRef,
-    isLocalhost, onOpenSettlements, popoverEnterable, onEnterBuilding, onClosePopover,
-    bindBuilding, onCloseBind, onApplyBinding, notice,
+    isLocalhost, onOpenSettlements, onStartEncounter, popoverEnterable, onEnterBuilding, onClosePopover,
+    bindBuilding, onCloseBind, onApplyBinding,
+    pendingStartEncounter, onCancelStartEncounter, onConfirmStartEncounter, notice,
 }) {
     return (
         <>
@@ -212,6 +217,7 @@ function SettlementWeaveDock({
                     svgRef={svgRef}
                     isLocalhost={isLocalhost}
                     onOpenSettlements={onOpenSettlements}
+                    onStartEncounter={onStartEncounter}
                     enterable={popoverEnterable}
                     onEnter={() => onEnterBuilding(popoverBuilding)}
                     onClose={onClosePopover}
@@ -224,6 +230,21 @@ function SettlementWeaveDock({
                     onClose={onCloseBind}
                     onApply={onApplyBinding}
                 />
+            )}
+            {/* The start confirm (owner ruling 5: every map-side Start sits
+                behind a named-confirm tier — joining initiative is the most
+                disruptive act in the game). The board owns the service call
+                + the toast; the dock only stages the dialog. */}
+            {pendingStartEncounter && (
+                <DeleteConfirmModal
+                    titleId="settlement-start-encounter-title"
+                    title="Start Encounter"
+                    confirmLabel="Start Encounter"
+                    onCancel={onCancelStartEncounter}
+                    onConfirm={onConfirmStartEncounter}
+                >
+                    Start "{formatEncounterName(pendingStartEncounter)}"? Its monsters join the initiative board.
+                </DeleteConfirmModal>
             )}
             {notice && (
                 <div className="settlement-map-notice" data-testid="settlement-map-notice" role="status">
@@ -344,6 +365,30 @@ function SettlementMap({
         if (!hasAnyBinding(building) && !building.linkedMap) return;
         openPopover(building);
     }, [isLocalhost, openPopover]);
+
+    // ── Start Encounter from the building popover (encounter-map-bindings
+    // Phase 2) ── The popover only OFFERS the button (GM + host-handler
+    // gated); this door owns the confirm tier + the shared start engine +
+    // the notice toast (caller law: catch → toast — the failing layer below
+    // owns the one console line). Arming retires the popover first (the
+    // bind door's one-modal-surface-at-a-time precedent).
+    const [pendingStartEncounter, setPendingStartEncounter] = useState(null);
+    const handleStartEncounterRequest = useCallback((encounterName) => {
+        closePopover();
+        setPendingStartEncounter(encounterName);
+    }, [closePopover]);
+    const handleConfirmStartEncounter = useCallback(async () => {
+        const encounterName = pendingStartEncounter;
+        if (!encounterName) return;
+        setPendingStartEncounter(null);
+        try {
+            const { title, count } = await startSavedEncounterFromMap({ campaignName, encounterName, characters });
+            showNotice(`${title} — ${count} monster${count === 1 ? '' : 's'} joined the initiative board`, 4000);
+        } catch (err) {
+            showNotice(err.message, 4000);
+        }
+    }, [campaignName, characters, pendingStartEncounter, showNotice]);
+    const handleCancelStartEncounter = useCallback(() => setPendingStartEncounter(null), []);
 
     // The popover anchor's projection inputs (the board is square: the
     // viewBox window is svgSize on both axes).
@@ -664,12 +709,16 @@ function SettlementMap({
                     svgRef={svgRef}
                     isLocalhost={isLocalhost}
                     onOpenSettlements={onOpenSettlements}
+                    onStartEncounter={handleStartEncounterRequest}
                     popoverEnterable={popoverEnterable}
                     onEnterBuilding={handleEnterBuilding}
                     onClosePopover={closePopover}
                     bindBuilding={bindBuilding}
                     onCloseBind={closeBind}
                     onApplyBinding={handleApplyBinding}
+                    pendingStartEncounter={pendingStartEncounter}
+                    onCancelStartEncounter={handleCancelStartEncounter}
+                    onConfirmStartEncounter={handleConfirmStartEncounter}
                     notice={notice}
                 />
                 <SettlementTokenDock

@@ -43,6 +43,7 @@ import LightingOverlay from './LightingOverlay.jsx';
 import ItemContextMenu from './ItemContextMenu.jsx';
 import ItemDetailsDock from './ItemDetailsDock.jsx';
 import DeleteFromMapModal from './DeleteFromMapModal.jsx';
+import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import SpellOverlayConfirmModal from './SpellOverlayConfirmModal.jsx';
 import MapDescriptionPanel from '../common/MapDescriptionPanel.jsx';
 import MonsterNameAutocomplete from '../common/MonsterNameAutocomplete.jsx';
@@ -78,6 +79,7 @@ import useSelectMove from './hooks/useSelectMove';
 import useRuler from './hooks/useRuler';
 import useSpellHandlers from './hooks/useSpellHandlers';
 import useMapDrops from './hooks/useMapDrops';
+import useEncounterTokenActions from './hooks/useEncounterTokenActions.js';
 import { CELL_SIZE, TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_SELECT, TOOL_MARKER } from '../../config/mapConfig';
 import {
     SelectionPreviewRect,
@@ -309,6 +311,43 @@ function MapDescRailZone({ mapData }) {
     );
 }
 
+// The encounter-token confirm pair (encounter-map-bindings Phase 3) —
+// hoisted so Map's body stays at its complexity ceiling: BOTH pending
+// descriptors + handlers are owned by useEncounterTokenActions (the
+// armed-token menu rows ride in as props), and this component only renders
+// the two named confirms — Start (ruling 4: the WHOLE saved roster joins
+// initiative) and the all-or-nothing set delete (ruling 6: the confirm names
+// the ACTUAL on-map count; the saved encounter survives).
+function EncounterTokenConfirmModals({ actions }) {
+    const { pendingStart, pendingSetDelete } = actions;
+    return (
+        <>
+            {pendingStart && (
+                <DeleteConfirmModal
+                    titleId="encounter-start-confirm-title"
+                    title="Start Encounter?"
+                    confirmLabel="Start"
+                    onCancel={actions.cancelStart}
+                    onConfirm={actions.confirmStart}
+                >
+                    Start &quot;{pendingStart.title}&quot;? Its monsters join the initiative board.
+                </DeleteConfirmModal>
+            )}
+            {pendingSetDelete && (
+                <DeleteConfirmModal
+                    titleId="encounter-set-delete-confirm-title"
+                    title="Delete Encounter Tokens?"
+                    confirmLabel="Delete"
+                    onCancel={actions.cancelSetDelete}
+                    onConfirm={actions.confirmSetDelete}
+                >
+                    Delete &quot;{pendingSetDelete.title}&quot; — {pendingSetDelete.count} tokens on this map? The saved encounter stays in the Encounter Builder.
+                </DeleteConfirmModal>
+            )}
+        </>
+    );
+}
+
 function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered, onOpenSettlements, onOpenDungeons }) {
     const [gridSize, setGridSize] = useState(30);
     const SVG_SIZE = gridSize * CELL_SIZE;
@@ -478,7 +517,14 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         addOverlay, shapeParams, updateOverlay, updateOverlayImmediate, svgRef,
     });
 
-    const { handleDrop } = useMapDrops({ isLocalhost, getGridFromEvent, setMapData, setPlacedItems, placedItems, gridSize });
+    // ONE VariableStatement, TWO hooks — Map sits at its max-statements cap,
+    // and a second declarator reclaims the room the encounter-token lane needs
+    // (the IndoorPoiBindModal/MapDescRailZone hoist family). useMapDrops gains
+    // the campaign + notice sink for its `encounter:` deploy leg;
+    // useEncounterTokenActions owns BOTH armed-confirm lanes (Start + set
+    // delete) rendered by the hoisted EncounterTokenConfirmModals below.
+    const { handleDrop } = useMapDrops({ isLocalhost, getGridFromEvent, setMapData, setPlacedItems, placedItems, gridSize, campaignName, showMapNotice }),
+        encounterTokenActions = useEncounterTokenActions({ campaignName, characters, placedItems, setPlacedItems, setSelectedItem, showMapNotice });
 
     useEffect(() => {
         loadMonsters().then(setMonstersLoaded).catch((e) => { console.error("[Map] Error:", e); });
@@ -1167,6 +1213,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     monsterFound={monsterFound}
                     onRenameClicked={handleRenameClicked}
                     onClose={handleCloseMenu}
+                    // Armed-encounter lanes (encounter-map-bindings Phase 3):
+                    // both ride in as props — the menu stays presentational.
+                    // Start arms the named-confirm start door; Delete on a
+                    // stamped token routes to the all-or-nothing set delete.
+                    onStartEncounter={encounterTokenActions.requestStartEncounter}
+                    onDeleteEncounterSet={encounterTokenActions.requestSetDelete}
                     // Visible world rect = the svg's viewBox; the square
                     // .grid-svg (aspect-ratio: 1) maps it 1:1 onto the
                     // on-screen board. The menu clamps its origin into this
@@ -1281,6 +1333,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                 onConfirm={confirmOverlayAction}
             />
 
+            {/* Encounter-token confirms (encounter-map-bindings Phase 3): the
+                hoisted pair renders from useEncounterTokenActions' pending
+                descriptors — Start (ruling 4) and the all-or-nothing set
+                delete (ruling 6). Null when neither lane is armed. */}
+            <EncounterTokenConfirmModals actions={encounterTokenActions} />
+
             {/* GM story-bind modal (dungeons-lane plan Phase 2) — armed by the
                 indoor POI context menu's Bind… row. The hoisted component
                 returns null when no POI is bound (Map renders it
@@ -1329,6 +1387,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     players={mapData.players}
                     mapVariant={mapData.parentHex ? 'outdoor' : 'indoor'}
                     campaignName={campaignName}
+                    // The panel's Encounters section (Phase 3) gates on the
+                    // real origin itself — the host gate above is the mount
+                    // gate, this is the section gate (one canonical read).
+                    isLocalhost={isLocalhost}
                 />
             )}
 

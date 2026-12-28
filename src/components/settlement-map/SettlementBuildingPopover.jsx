@@ -2,14 +2,19 @@
 // Settlement building story popover (settlement-maps plan §4 items 5.2/5.4)
 // — the read-only card EVERY origin gets when it clicks a building: the
 // building's resolved story (settlement card, anchored quests with live
-// status pills, present NPCs / faction chips — the POIPopover sections
-// reused UNCHANGED) plus the Enter lane into the linked interior map.
+// status pills, present NPCs / faction chips, the GM-only encounter section —
+// the POIPopover sections reused UNCHANGED) plus the Enter lane into the
+// linked interior map.
 //
 // DATA LAW: renders ONLY resolved board-lane rows handed in by the caller
 // (useSettlementWeave → buildPoiStory over building rows) — the card fetches
 // nothing and never reads GM-only fields. A dangling binding resolves to
 // nothing and its section is simply omitted (the existing law). SSE keeps it
 // live: a quest flipped to Completed flips its pill here with no reload.
+//
+// START lane (encounter-map-bindings Phase 2): the encounter section's Start
+// button rides the shared EncounterSection + the `onStartEncounter(rawName)`
+// prop — SettlementMap owns the confirm tier, the start service and the toast.
 //
 // Chrome: the .poi-popover family (HexMap.css, global) — the same dark
 // card, sections and chips the outdoor POI card wears, so the two boards
@@ -21,7 +26,7 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import { getBuildingTypeDef, SETTLEMENT_CELL_SIZE } from '../../config/settlementConfig.js';
 import { buildingCenter } from '../../services/maps/settlementGeometry.js';
 import {
-    SettlementSection, QuestSection, NpcSection, FactionSection,
+    SettlementSection, EncounterSection, QuestSection, NpcSection, FactionSection,
 } from '../hex-map/POIPopover.jsx';
 
 // The card's CSS width (.poi-popover) — the anchor math needs it.
@@ -64,6 +69,7 @@ function buildingScreenAnchor(building, view, rect) {
 // card rather than a blank rectangle (the popoverHasContent twin).
 function popoverHasContent(resolved, enterable) {
     return !!resolved.settlement
+        || !!resolved.encounter
         || resolved.quests.length > 0
         || resolved.npcs.length > 0
         || resolved.factions.length > 0
@@ -72,7 +78,8 @@ function popoverHasContent(resolved, enterable) {
 
 function SettlementBuildingPopover({
     building, story, view, svgRef,
-    isLocalhost, onOpenSettlements, enterable = false, onEnter, onClose,
+    isLocalhost, onOpenSettlements, onStartEncounter,
+    enterable = false, onEnter, onClose,
 }) {
     const [anchor, setAnchor] = useState(null);
 
@@ -102,7 +109,7 @@ function SettlementBuildingPopover({
     if (!building) return null;
 
     const def = getBuildingTypeDef(building.type);
-    const resolved = story || { settlement: null, quests: [], npcs: [], factions: [] };
+    const resolved = story || { settlement: null, encounter: null, quests: [], npcs: [], factions: [] };
     const hasContent = popoverHasContent(resolved, enterable);
 
     return (
@@ -136,6 +143,16 @@ function SettlementBuildingPopover({
                         settlement={resolved.settlement}
                         isLocalhost={isLocalhost}
                         onOpenSettlements={onOpenSettlements}
+                    />
+                )}
+                {/* The encounter section is GM-only on the same law as the hex
+                    card (the encounters lane is GM-only); the Start button
+                    inside rides the host-supplied handler. */}
+                {isLocalhost && resolved.encounter && (
+                    <EncounterSection
+                        encounter={resolved.encounter}
+                        isLocalhost={isLocalhost}
+                        onStartEncounter={onStartEncounter}
                     />
                 )}
                 {resolved.quests.length > 0 && <QuestSection quests={resolved.quests} />}

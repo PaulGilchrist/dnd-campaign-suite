@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({ handleLaneFrame: vi.fn() }));
 
 vi.mock('../../hex-map/hooks/usePoiStoryData.js', () => ({
     default: vi.fn(() => ({
-        lanes: { settlements: [], npcs: [], quests: [], factions: [] },
+        lanes: { settlements: [], npcs: [], quests: [], factions: [], dungeons: [], encounters: [] },
         handleLaneFrame: mocks.handleLaneFrame,
     })),
 }));
@@ -219,13 +219,16 @@ describe('useSettlementWeave — popover + bind doors', () => {
         expect(result.current.popoverBuilding).toBeNull();
         expect(result.current.bindBuilding.id).toBe('b1');
 
-        const draft = { settlementId: 'Ironhaven', questIds: ['q-1'], npcIds: [], factionTags: ['f-1'] };
+        const draft = { settlementId: 'Ironhaven', questIds: ['q-1'], npcIds: [], factionTags: ['f-1'], encounterId: 'Goblin Ambush' };
         act(() => { result.current.handleApplyBinding('b1', draft); });
 
         const [target, other] = getDoc().buildings;
         expect(target.settlementId).toBe('Ironhaven');
         expect(target.questIds).toEqual(['q-1']);
         expect(target.factionTags).toEqual(['f-1']);
+        // The encounters lane (encounter-map-bindings Phase 2) rides the same
+        // merge — the building row carries the encounter NAME.
+        expect(target.encounterId).toBe('Goblin Ambush');
         expect(other.settlementId).toBeUndefined();
         expect(result.current.bindBuilding).toBeNull();
     });

@@ -22,6 +22,10 @@ import POIPanel from './POIPanel.jsx';
 import POIContextMenu from './POIContextMenu.jsx';
 import POIPopover from './POIPopover.jsx';
 import POIBindModal from './POIBindModal.jsx';
+import EncounterPanel from './EncounterPanel.jsx';
+import PlacedEncounterLayer from './PlacedEncounterLayer.jsx';
+import PlacedEncounterContextMenu from './PlacedEncounterContextMenu.jsx';
+import PlacedEncounterConfirms from './PlacedEncounterConfirms.jsx';
 import JourneyTrailLayer from './JourneyTrailLayer.jsx';
 import QuestPinLayer from './QuestPinLayer.jsx';
 import usePoiWeave from './hooks/usePoiWeave.js';
@@ -56,7 +60,7 @@ import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
 import useTravelManagement from '../../hooks/management/useTravelManagement.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
-import { loadEncounter } from '../../services/encounters/encountersService.js';
+import { loadEncounter, formatEncounterName } from '../../services/encounters/encountersService.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import TravelPanel from './TravelPanel.jsx';
 import TravelToast from './TravelToast.jsx';
@@ -72,6 +76,7 @@ import useZoomPan from './hooks/useZoomPan.js';
 import useHexHover from './hooks/useHexHover.js';
 import useTerrainPainting from './hooks/useTerrainPainting.js';
 import usePoiManagement from './hooks/usePoiManagement.js';
+import usePlacedEncounterActions from './hooks/usePlacedEncounterActions.js';
 import useMapLoader from './hooks/useMapLoader.js';
 import useTravelToolSync from './hooks/useTravelToolSync.js';
 import { VISITOR_COMBAT_ACCEPT_REFUSAL } from '../../services/maps/travelSession.js';
@@ -519,7 +524,16 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // toolbar toggle flips it, the WeatherAmbience bed gates on it.
     const [marchingOpen, setMarchingOpen] = useState(false),
         [partyContextMenu, setPartyContextMenu] = useState(null),
-        [weatherSoundOn, setWeatherSoundOn] = useState(isWeatherSoundEnabled);
+        [encounterPanelOpen, setEncounterPanelOpen] = useState(false),
+        [weatherSoundOn, setWeatherSoundOn] = useState(isWeatherSoundEnabled),
+        // Placed-encounter marker actions (encounter-map-bindings Phase 1)
+        // ride the shared declarator (the svgRef/autoFitArmedRef precedent —
+        // the board body lives at its max-statements ceiling): the marker
+        // menu, the drop-door branch, the two confirm tiers, and the
+        // POI-popover start door all resolve through this one hook.
+        placedActions = usePlacedEncounterActions({
+            campaignName, characters, isLocalhost, placedEncounters, setPlacedEncounters, showMapToast,
+        });
 
     // ── Terrain painting ──
     const terrainPainting = useTerrainPainting({ hexCols, hexRows, getHexFromEvent, selectedTerrain, setTerrain, setRivers });
@@ -703,17 +717,25 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // through the event-accept idiom, and mint the audit row naming it. The
     // advance row the step seam already logged speaks the march, never the
     // ambush; this row is the ambush.
+    // FIELD-NAME FIX (2026-12-28, encounter-map-bindings): the canonical
+    // saved-row roster is `selectedMonsters` (the encounters POST lane stamps
+    // it; every consumer reads it) — the original `saved.monsters` /
+    // `saved.title` reads named fields the row never carried, so the fire
+    // lane always took the refusal branch. The display name is
+    // formatEncounterName(saved.name) (the repo's display idiom; the row's
+    // `name` IS the placement's encounterId).
     const startPlacedEncounter = useCallback(async (entry, hex) => {
         try {
             const saved = await loadEncounter(campaignName, entry.encounterId);
-            if (!saved || !Array.isArray(saved.monsters)) {
+            if (!saved || !Array.isArray(saved.selectedMonsters)) {
                 console.error('[HexMap] placed encounter refused — no saved encounter with a monster roster named', entry.encounterId);
                 return;
             }
-            const monsterItems = generateMonsterPlacements(saved.monsters, 30);
-            await handleStartEncounter(hex.col, hex.row, monsterItems, typeof saved.title === 'string' ? saved.title : null);
+            const monsterItems = generateMonsterPlacements(saved.selectedMonsters, 30);
+            const title = formatEncounterName(saved.name);
+            await handleStartEncounter(hex.col, hex.row, monsterItems, title);
             logTravel('placed_fired', hex, hexTerrainAt(terrain, hex), weather,
-                { note: `Placed encounter "${typeof saved.title === 'string' ? saved.title : entry.encounterId}" fired at the traveled hex.` });
+                { note: `Placed encounter "${title}" fired at the traveled hex.` });
         } catch (err) {
             console.error('[HexMap] placed encounter start failed:', err);
         }
@@ -1095,7 +1117,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         if (travelMgmt.isTravelActive) travelMgmt.setBelievedPosition(pos);
     }, [setPartyPosition, travelMgmt]);
 
-    // ── POI drop from panel ──
+    // ── POI / encounter drop from panel ──
     const handleDrop = useCallback((e) => {
         e.preventDefault();
         const dragData = e.dataTransfer.getData('text/plain');
@@ -1104,6 +1126,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         const hex = getHexFromEvent(e);
         if (!hex) return;
         if (hex.col < 0 || hex.col >= hexCols || hex.row < 0 || hex.row >= hexRows) return;
+
+        // Encounter chip (encounter-map-bindings, owner ruling 2026-12-28):
+        // the hook owns the branch (row shape + the hidden default + the
+        // empty-payload refusal) — a handled payload stops here, before the
+        // POI branch. The retired builder modal wrote the same rows through
+        // the same lane; this door lets the GM place while LOOKING at the map.
+        if (placedActions.handleEncounterDrop(dragData, hex)) return;
 
         const poiType = POI_TYPES.find(t => t.id === dragData);
         if (!poiType) return;
@@ -1115,7 +1144,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             type: poiType.id, col: hex.col, row: hex.row,
             visible: true, label: poiType.name,
         }]);
-    }, [pois, getHexFromEvent, hexCols, hexRows, setPois]);
+    }, [pois, getHexFromEvent, hexCols, hexRows, setPois, placedActions]);
 
     return (
         // data-testid: outdoor twin of the Map.jsx mount-proof hook — the maps
@@ -1154,6 +1183,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 zoomIn={zoomIn} zoomOut={zoomOut} resetView={resetView} centerOnParty={centerOnParty}
                 zoom={zoom}
                 poiPanelOpen={poiPanelOpen} setPoiPanelOpen={setPoiPanelOpen}
+                encounterPanelOpen={encounterPanelOpen} setEncounterPanelOpen={setEncounterPanelOpen}
                 gridSize={gridSize}
                 hexCols={hexCols}
                 // Resize lane (plan map-resize.md): the raw file handle (the
@@ -1332,6 +1362,18 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             boardWidth={svgWidth}
                             boardHeight={svgHeight}
                         />
+                        {/* Placed-encounter markers (encounter-map-bindings
+                            Phase 1) — the map-side face of the R7 rows:
+                            crosshairs in the placed_fired log color, the POI
+                            visibility law (hidden = GM-dimmed, LAN-invisible),
+                            spent one-shots dimmer. Right-click (GM-gated at
+                            this wire) opens the marker menu. */}
+                        <PlacedEncounterLayer
+                            placedEncounters={placedEncounters}
+                            consumedPlacements={travelMgmt.consumedPlacements}
+                            isLocalhost={isLocalhost}
+                            onMarkerContextMenu={placedActions.openPlacedMenu}
+                        />
                         {/* Quest status pins (map-campaign-weave §3) — above
                             the sprites, zoom-gated like minor labels except in
                             big-picture mode (the atlas view is the point). */}
@@ -1415,6 +1457,21 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             isLocalhost={isLocalhost}
                             onBind={handleOpenBind}
                         />
+
+                        {/* Placed-encounter marker menu (encounter-map-bindings
+                            Phase 1) — GM-gated at the open wire above; the
+                            entry is the LIVE row (an SSE mutation mid-open
+                            re-renders the rows honestly; a vanished row
+                            resolves to null and the menu renders nothing). */}
+                        <PlacedEncounterContextMenu
+                            entry={placedActions.placedMenuEntry}
+                            viewPortBounds={viewPortBounds}
+                            onStart={() => placedActions.requestStart(placedActions.placedMenuEntry.id)}
+                            onToggleRepeat={() => placedActions.toggleRepeat(placedActions.placedMenuEntry.id)}
+                            onToggleVisible={() => placedActions.toggleVisible(placedActions.placedMenuEntry.id)}
+                            onDelete={() => placedActions.requestDelete(placedActions.placedMenuEntry.id)}
+                            onClose={placedActions.closePlacedMenu}
+                        />
                     </svg>
 
                     {/* POI Delete rides the SAME in-app named-confirm modal as
@@ -1427,6 +1484,19 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         pending={pendingDelete}
                         onCancel={cancelDelete}
                         onConfirm={confirmDelete}
+                    />
+
+                    {/* The placed-encounter marker confirm tiers
+                        (encounter-map-bindings Phase 1) — Start (joining
+                        initiative is never a bare right-click) + Delete (the
+                        row leaves the map; the saved encounter survives). */}
+                    <PlacedEncounterConfirms
+                        pendingStart={placedActions.pendingStart}
+                        pendingDelete={placedActions.pendingDelete}
+                        onStartCancel={placedActions.cancelStart}
+                        onStartConfirm={placedActions.confirmStart}
+                        onDeleteCancel={placedActions.cancelDelete}
+                        onDeleteConfirm={placedActions.confirmDelete}
                     />
 
                     {/* Journey-trail reset confirm + the story popover + the
@@ -1454,6 +1524,15 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         onOpenDungeons={onOpenDungeons}
                         enterable={popoverEnterable}
                         onEnter={() => handlePoiEnter(popoverPoi)}
+                        // The popover's Encounter-section Start door
+                        // (encounter-map-bindings Phase 2): the raw saved
+                        // name stages the shared confirm tier, and arming
+                        // retires the popover (the one-modal-surface law the
+                        // settlement lane ships).
+                        onStartEncounter={(encounterName) => {
+                            placedActions.requestStartByName(encounterName);
+                            closePopover();
+                        }}
                         onClose={closePopover}
                     />
                     <JourneyTrailSummary
@@ -1516,6 +1595,17 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     <POIPanel poiPanelOpen={poiPanelOpen} onClose={() => setPoiPanelOpen(false)} />
                 </div>
             )}
+
+            {/* Encounter panel (encounter-map-bindings) — the GM gate lives on
+                the toolbar toggle (it rides the editor-tools isLocalhost gate)
+                and the server 403s any LAN placedEncounters write; the open
+                gate lives INSIDE the component (the DeleteFromMapModal
+                precedent) so this render stays branch-free. */}
+            <EncounterPanel
+                campaignName={campaignName}
+                open={encounterPanelOpen}
+                onClose={() => setEncounterPanelOpen(false)}
+            />
 
             <div className="no-print">
                 <TravelPanel

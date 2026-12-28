@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import AltarSVG from './AltarSVG.jsx';
 import ArrowSlitWallSVG from './ArrowSlitWallSVG.jsx';
 import BarrelSVG from './BarrelSVG.jsx';
@@ -22,9 +23,42 @@ import TrapSVG from './TrapSVG.jsx';
 import TreeSVG from './TreeSVG.jsx';
 import WebSVG from './WebSVG.jsx';
 import { itemSpriteHref } from '../../services/maps/itemSprites';
+import { loadEncounters, formatEncounterName } from '../../services/encounters/encountersService.js';
 import { createCharDragGhost } from './charDragGhost.js';
 
-function ItemsPanel({ itemsPanelOpen, onClose, characters = [], players = [], mapVariant = 'indoor', campaignName }) {
+function ItemsPanel({ itemsPanelOpen, onClose, characters = [], players = [], mapVariant = 'indoor', campaignName, isLocalhost }) {
+    // Encounters section (encounter-map-bindings Phase 3): GM-gated saved-
+    // encounter chips. Loaded ON MOUNT/PANEL-OPEN (the dep-guarded effect
+    // below — never per render): Map mounts this panel only while it is open,
+    // so mount-load IS panel-open load. loadEncounters owns its network/HTTP
+    // console line (single-layer canon); this leg only sets the honest face —
+    // loading / failed / empty / list, never a silent stale section.
+    const [encountersState, setEncountersState] = useState({ failed: false, encounters: [], loaded: false });
+
+    useEffect(() => {
+        if (!itemsPanelOpen || !isLocalhost || !campaignName) return undefined;
+        let cancelled = false;
+        setEncountersState({ failed: false, encounters: [], loaded: false });
+        loadEncounters(campaignName)
+            .then((data) => {
+                if (cancelled) return;
+                // Validate-first: a 200 with a malformed payload is a contract
+                // violation — THIS layer detected it, so the loud line lives
+                // here and the face stays honest.
+                if (!Array.isArray(data?.encounters)) {
+                    console.error('[ItemsPanel] loadEncounters returned a malformed payload — expected { encounters: [] }');
+                    setEncountersState({ failed: true, encounters: [], loaded: true });
+                    return;
+                }
+                setEncountersState({ failed: false, encounters: data.encounters, loaded: true });
+            })
+            .catch(() => {
+                if (cancelled) return;
+                setEncountersState({ failed: true, encounters: [], loaded: true });
+            });
+        return () => { cancelled = true; };
+    }, [itemsPanelOpen, isLocalhost, campaignName]);
+
     const createDragGhost = (e) => {
         const visualEl = e.currentTarget.querySelector('svg, img.items-panel-thumb');
         if (!visualEl) return;
@@ -149,6 +183,45 @@ function ItemsPanel({ itemsPanelOpen, onClose, characters = [], players = [], ma
                                 <span>{char.name}</span>
                             </div>
                         ))}
+                    </div>
+                </div>
+            )}
+
+            {/* Encounters section (encounter-map-bindings Phase 3) — GM-only.
+                Each saved encounter drags as `encounter:<name>` (the raw saved
+                key the drop lane re-loads); the chip DISPLAYS the formatted
+                title. Honest faces: loading / failed / empty / list — never a
+                silent stale section. The chip icon rides the panel's drag-ghost
+                idiom (createDragGhost clones the svg). */}
+            {isLocalhost && campaignName && (
+                <div className="items-panel-section">
+                    <div className="items-panel-section-title">Encounters</div>
+                    <div className="items-panel-content">
+                        {encountersState.failed ? (
+                            <div className="items-panel-encounter-status">Could not load saved encounters.</div>
+                        ) : !encountersState.loaded ? (
+                            <div className="items-panel-encounter-status">Loading encounters…</div>
+                        ) : encountersState.encounters.length === 0 ? (
+                            <div className="items-panel-encounter-status">No saved encounters — build one in the Encounter Builder first.</div>
+                        ) : (
+                            encountersState.encounters.map(encounter => (
+                                <div
+                                    key={encounter.name}
+                                    className="items-panel-item items-panel-encounter"
+                                    draggable
+                                    onDragStart={(e) => {
+                                        e.dataTransfer.setData('text/plain', `encounter:${encounter.name}`);
+                                        createDragGhost(e);
+                                    }}
+                                >
+                                    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="11" fill="#6c3483" stroke="#a569bd" strokeWidth="2" />
+                                        <text x="12" y="16" textAnchor="middle" fill="#fff" fontSize="13">☠</text>
+                                    </svg>
+                                    <span>{formatEncounterName(encounter.name)}</span>
+                                </div>
+                            ))
+                        )}
                     </div>
                 </div>
             )}

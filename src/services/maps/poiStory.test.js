@@ -3,7 +3,8 @@
 // poiStory read helpers (map-campaign-weave §1-3) — the binding-level test
 // (hasAnyBinding) and the story index every weave surface renders from
 // (buildPoiStory → usePoiWeave → POIPopover/QuestPinLayer/trail): resolution
-// against the four board lanes, dangling-binding honesty (never ghosts), and
+// against the board lanes (encounters joined in encounter-map-bindings
+// Phase 2), dangling-binding honesty (never ghosts), and
 // the quest-pin feed. Pure functions.
 import { hasAnyBinding, buildPoiStory, rowWithBindings } from './poiStory.js';
 
@@ -15,6 +16,10 @@ const LANES = {
     dungeons: [
         { name: 'Undermountain', description: 'A vast dungeon complex', atmosphere: 'Damp stone' },
         { name: 'Webster\'s Cave', description: 'A simple cave' },
+    ],
+    encounters: [
+        { name: 'Goblin Ambush', savedAt: '2026-12-27T00:00:00.000Z', effectiveXP: 300 },
+        { name: 'Bridge Toll', savedAt: '2026-12-27T00:00:00.000Z', effectiveXP: 0 },
     ],
     npcs: [
         { name: 'Marta Copperkettle', attitude: 'positive', race: 'halfling', classRole: 'innkeeper' },
@@ -38,11 +43,13 @@ describe('poiStory — hasAnyBinding', () => {
         expect(hasAnyBinding({ questIds: [], npcIds: [], factionTags: [] })).toBe(false);
         expect(hasAnyBinding({ questIds: 'not-an-array' })).toBe(false);
         expect(hasAnyBinding({ settlementId: '' })).toBe(false);
+        expect(hasAnyBinding({ encounterId: '' })).toBe(false);
     });
 
     it('reads bound when any single binding field is present', () => {
         expect(hasAnyBinding({ settlementId: 'Ironhaven' })).toBe(true);
         expect(hasAnyBinding({ dungeonId: 'Undermountain' })).toBe(true);
+        expect(hasAnyBinding({ encounterId: 'Goblin Ambush' })).toBe(true);
         expect(hasAnyBinding({ questIds: ['q-1'] })).toBe(true);
         expect(hasAnyBinding({ npcIds: ['Marta'] })).toBe(true);
         expect(hasAnyBinding({ factionTags: ['f-1'] })).toBe(true);
@@ -56,7 +63,7 @@ describe('poiStory — buildPoiStory', () => {
         expect(story.byPoi.size).toBe(0);
         expect(story.questPins).toEqual([]);
         const noLanes = buildPoiStory([{ id: 'p', settlementId: 'X' }], {});
-        expect(noLanes.byPoi.get('p')).toEqual({ settlement: null, dungeon: null, quests: [], npcs: [], factions: [] });
+        expect(noLanes.byPoi.get('p')).toEqual({ settlement: null, dungeon: null, encounter: null, quests: [], npcs: [], factions: [] });
     });
 
     it('skips unbound POIs entirely', () => {
@@ -69,11 +76,12 @@ describe('poiStory — buildPoiStory', () => {
         expect(story.byPoi.has('p-unbound')).toBe(false);
     });
 
-    it('resolves each binding field against its lane (settlements/dungeons/npcs by NAME, quests/factions by id) and drops dangling or malformed entries, order preserved', () => {
+    it('resolves each binding field against its lane (settlements/dungeons/encounters/npcs by NAME, quests/factions by id) and drops dangling or malformed entries, order preserved', () => {
         const story = buildPoiStory([{
             id: 'p-1',
             settlementId: 'Ironhaven',
             dungeonId: 'Undermountain',
+            encounterId: 'Goblin Ambush',
             questIds: [null, 'q-gone', '', 'q-2', 'q-1'],
             npcIds: ['Marta Copperkettle', 'Oldhem'],
             factionTags: ['f-1'],
@@ -81,6 +89,7 @@ describe('poiStory — buildPoiStory', () => {
         const resolved = story.byPoi.get('p-1');
         expect(resolved.settlement.name).toBe('Ironhaven');
         expect(resolved.dungeon.name).toBe('Undermountain');
+        expect(resolved.encounter.name).toBe('Goblin Ambush');
         // Non-string/empty entries and dangling ids drop; binding order is kept (not sorted).
         expect(resolved.quests.map(q => q.id)).toEqual(['q-2', 'q-1']);
         expect(resolved.npcs.map(n => n.name)).toEqual(['Marta Copperkettle', 'Oldhem']);
@@ -92,14 +101,15 @@ describe('poiStory — buildPoiStory', () => {
             id: 'p-1',
             settlementId: 'Deleted Town',
             dungeonId: 'Deleted Dungeon',
+            encounterId: 'Deleted Ambush',
             questIds: ['q-gone'],
             npcIds: ['Nobody'],
             factionTags: ['f-gone'],
         }], LANES);
         // The ROW is bound (the GM authored a link) — the card opens honest…
         expect(story.boundPoiIds.has('p-1')).toBe(true);
-        // …with every section empty (a dangling dungeonId resolves to null too).
-        expect(story.byPoi.get('p-1')).toEqual({ settlement: null, dungeon: null, quests: [], npcs: [], factions: [] });
+        // …with every section empty (a dangling dungeonId/encounterId resolves to null too).
+        expect(story.byPoi.get('p-1')).toEqual({ settlement: null, dungeon: null, encounter: null, quests: [], npcs: [], factions: [] });
         // …and no pins mint from dangling quest ids.
         expect(story.questPins).toEqual([]);
     });
@@ -130,6 +140,7 @@ describe('poiStory — rowWithBindings', () => {
     const FULL_DRAFT = {
         settlementId: 'Ironhaven',
         dungeonId: 'Undermountain',
+        encounterId: 'Goblin Ambush',
         questIds: ['q-1', 'q-2'],
         npcIds: ['Marta'],
         factionTags: ['f-1'],
@@ -140,6 +151,7 @@ describe('poiStory — rowWithBindings', () => {
         const next = rowWithBindings(row, FULL_DRAFT);
         expect(next.settlementId).toBe('Ironhaven');
         expect(next.dungeonId).toBe('Undermountain');
+        expect(next.encounterId).toBe('Goblin Ambush');
         expect(next.questIds).toEqual(['q-1', 'q-2']);
         expect(next.npcIds).toEqual(['Marta']);
         expect(next.factionTags).toEqual(['f-1']);
@@ -153,7 +165,7 @@ describe('poiStory — rowWithBindings', () => {
     it('absence is the unbound shape — keys the draft leaves empty are DELETED even when the row carried them; a filled key overwrites', () => {
         const bound = {
             id: 'b1', name: 'Inn',
-            settlementId: 'Old', dungeonId: 'Old Dungeon', questIds: ['q-9'], npcIds: ['Ghost'], factionTags: ['f-9'],
+            settlementId: 'Old', dungeonId: 'Old Dungeon', encounterId: 'Old Ambush', questIds: ['q-9'], npcIds: ['Ghost'], factionTags: ['f-9'],
         };
         const next = rowWithBindings(bound, {
             settlementId: 'Phandalin', questIds: [], npcIds: [], factionTags: [],
@@ -161,11 +173,13 @@ describe('poiStory — rowWithBindings', () => {
         // Set-on-presence: the filled draft key overwrites the row's old value.
         expect(next.settlementId).toBe('Phandalin');
         // DELETE-on-absence: every empty draft key vanishes from the stored row
-        // (the draft carries no dungeonId, so the row's old link is deleted too).
+        // (the draft carries no dungeonId/encounterId, so the row's old links
+        // are deleted too).
         expect('questIds' in next).toBe(false);
         expect('npcIds' in next).toBe(false);
         expect('factionTags' in next).toBe(false);
         expect('dungeonId' in next).toBe(false);
+        expect('encounterId' in next).toBe(false);
         // Non-binding fields ride through byte-identical.
         expect(next.id).toBe('b1');
         expect(next.name).toBe('Inn');

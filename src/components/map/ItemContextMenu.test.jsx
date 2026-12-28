@@ -10,6 +10,9 @@
 //   registered prop visible    → ['Hide','Delete','Rotate','✕']       76
 //   registered prop hidden     → ['Show','Delete','Rotate','✕']       76
 //   monster token              → ['Hide','Delete','Light: bright','✕'] 94 (no Rotate)
+//   armed monster token        → ['Start Encounter','Hide','Delete','Light: bright','✕'] 116
+//   armed npc, monster not found → ['Start Encounter','Hide','Delete','Light: bright','Rename','✕'] 142
+//   armed npc, monster found   → ['Start Encounter','Hide','Delete','Light: bright','Rename','View Stats','✕'] 160
 //   npc, monster not found     → ['Hide','Delete','Light: bright','Rename','✕'] 120
 //   npc, monster found         → ['Hide','Delete','Light: bright','Rename','View Stats','✕'] 138
 //   ghost type (cauldron)      → ['Hide','Delete','✕']                54 (no Rotate)
@@ -61,6 +64,11 @@ const createMocks = () => ({
     handleViewStats: vi.fn(),
     onRenameClicked: vi.fn(),
     onClose: vi.fn(),
+    // Armed-encounter lanes (encounter-map-bindings Phase 3): present in
+    // EVERY dispatch assertion — the "nothing else fires" legs double as the
+    // byte-identical pin that unstamped tokens never touch them.
+    onStartEncounter: vi.fn(),
+    onDeleteEncounterSet: vi.fn(),
 });
 
 const placedItem = (overrides = {}) => ({
@@ -123,6 +131,11 @@ describe('menu content census', () => {
         ['npc monster not found', { placedItems: [placedItem({ type: 'npc' })] }, ['Hide', 'Delete', 'Light: bright', 'Rename', '✕'], 120],
         ['npc monster found', { placedItems: [placedItem({ type: 'npc' })], monsterFound: true }, ['Hide', 'Delete', 'Light: bright', 'Rename', 'View Stats', '✕'], 138],
         ['monster token (no Rename/View Stats lane)', { placedItems: [placedItem({ type: 'monster', name: 'Goblin' })] }, ['Hide', 'Delete', 'Light: bright', '✕'], 94],
+        // Armed encounter tokens (encounter-map-bindings Phase 3): Start
+        // Encounter leads, every row below shifts one 22px pitch, height +22.
+        ['armed monster token', { placedItems: [placedItem({ type: 'monster', name: 'Goblin', fromEncounter: 'goblin-ambush' })] }, ['Start Encounter', 'Hide', 'Delete', 'Light: bright', '✕'], 116],
+        ['armed npc, monster not found', { placedItems: [placedItem({ type: 'npc', fromEncounter: 'goblin-ambush' })] }, ['Start Encounter', 'Hide', 'Delete', 'Light: bright', 'Rename', '✕'], 142],
+        ['armed npc, monster found', { placedItems: [placedItem({ type: 'npc', fromEncounter: 'goblin-ambush' })], monsterFound: true }, ['Start Encounter', 'Hide', 'Delete', 'Light: bright', 'Rename', 'View Stats', '✕'], 160],
         ['ghost type (no sprite registry entry)', { placedItems: [placedItem({ type: 'cauldron' })] }, ['Hide', 'Delete', '✕'], 54],
         ['door closed', { placedItems: [placedItem({ type: 'door', open: false })] }, ['Hide', 'Delete', 'Open Door', 'Rotate', '✕'], 116],
         ['door open', { placedItems: [placedItem({ type: 'door', open: true })] }, ['Hide', 'Delete', 'Close Door', 'Rotate', '✕'], 116],
@@ -154,6 +167,36 @@ describe('action dispatch', () => {
         renderMenu(mocks, props);
         fireEvent.click(screen.getByText(label));
         expectOnlyCall(mocks, spyKey, args);
+    });
+});
+
+// ── Armed-encounter dispatch (encounter-map-bindings Phase 3, rulings 4+6) ──
+
+describe('armed encounter token dispatch', () => {
+    const ARMED_MONSTER = placedItem({ type: 'monster', name: 'Goblin', fromEncounter: 'goblin-ambush' });
+
+    it('Start Encounter rides in as a prop and fires with the exact row, nothing else', () => {
+        const mocks = createMocks();
+        renderMenu(mocks, { placedItems: [ARMED_MONSTER] });
+        fireEvent.click(screen.getByText('Start Encounter'));
+        expectOnlyCall(mocks, 'onStartEncounter', [ARMED_MONSTER]);
+    });
+
+    it('Delete on a STAMPED token routes to the set-delete confirm — the single-item lane never fires', () => {
+        const mocks = createMocks();
+        renderMenu(mocks, { placedItems: [ARMED_MONSTER] });
+        fireEvent.click(screen.getByText('Delete'));
+        expectOnlyCall(mocks, 'onDeleteEncounterSet', [ARMED_MONSTER]);
+    });
+
+    it('a stamped NON-creature row stays byte-identical: no Start row, Delete is the single-item lane', () => {
+        // isEncounterArmed gates on creature types — a stray stamp on furniture
+        // must not grow the menu or reroute its delete.
+        const mocks = createMocks();
+        const { container } = renderMenu(mocks, { placedItems: [placedItem({ type: 'table', fromEncounter: 'goblin-ambush' })] });
+        expect(menuLabels(container)).toEqual(['Hide', 'Delete', 'Rotate', '✕']);
+        fireEvent.click(screen.getByText('Delete'));
+        expectOnlyCall(mocks, 'handleDeleteItem', ['item-1']);
     });
 });
 

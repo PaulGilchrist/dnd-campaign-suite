@@ -100,6 +100,8 @@ describe('maps - poiBindingShapeError (pure)', () => {
             pois: [{
                 id: 'poi-1', type: 'settlement', label: 'Ironhaven',
                 settlementId: 'Ironhaven',
+                dungeonId: 'Undermount',
+                encounterId: 'goblin-ambush',
                 questIds: ['q-1', 'q-2'],
                 npcIds: ['Marta Copperkettle'],
                 factionTags: ['faction-1'],
@@ -122,6 +124,21 @@ describe('maps - poiBindingShapeError (pure)', () => {
             [{ settlementId: '' }, /"settlementId" must be a non-empty settlement name/],
             [{ settlementId: '   ' }, /"settlementId" must be a non-empty settlement name/],
             [{ settlementId: null }, /"settlementId" must be a non-empty settlement name/],
+        ];
+        for (const [binding, copy] of cases) {
+            const doc = { pois: [{ id: 'poi-1', label: 'X', ...binding }] };
+            expect(poiBindingShapeError(doc)).toMatch(copy);
+        }
+    });
+
+    // encounter-map-bindings (owner ruling 2026-12-28): the sixth binding
+    // lane — a single saved-encounter NAME, the dungeonId precedent verbatim.
+    it('refuses malformed encounterId (non-string, empty, whitespace)', () => {
+        const cases = [
+            [{ encounterId: 42 }, /"encounterId" must be a non-empty encounter name/],
+            [{ encounterId: '' }, /"encounterId" must be a non-empty encounter name/],
+            [{ encounterId: '   ' }, /"encounterId" must be a non-empty encounter name/],
+            [{ encounterId: null }, /"encounterId" must be a non-empty encounter name/],
         ];
         for (const [binding, copy] of cases) {
             const doc = { pois: [{ id: 'poi-1', label: 'X', ...binding }] };

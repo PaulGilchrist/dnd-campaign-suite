@@ -1,11 +1,16 @@
 // POI story bindings — the pure read helpers over the map document's POI rows
-// and the four board lanes (map-campaign-weave plan §1–3).
+// and the board lanes (map-campaign-weave plan §1–3; the encounters lane joins
+// in encounter-map-bindings Phase 2).
 //
-// Binding shape (server-validated by poiBindingShapeError in maps.js — the
-// canonical UNBOUND shape is the key's ABSENCE; there is no second shape):
+// Binding shape (server-validated by POI_BINDING_FIELDS/bindingFieldsError in
+// maps.js — the canonical UNBOUND shape is the key's ABSENCE; there is no
+// second shape):
 //   settlementId?  string   — settlements lane row name (idField 'name')
 //   dungeonId?     string   — dungeons lane row name (idField 'name'; GM-only
 //                             in popovers — the dungeons lane has no board read)
+//   encounterId?   string   — encounters lane row name (idField 'name'; the
+//                             dungeonId precedent — single encounter per row;
+//                             GM-only in popovers, same lane law)
 //   questIds?      string[] — quests lane row ids (uuids)
 //   npcIds?        string[] — npcs lane row names (idField 'name')
 //   factionTags?   string[] — factions lane row ids
@@ -22,6 +27,7 @@ export function hasAnyBinding(poi) {
   if (!poi) return false;
   return !!poi.settlementId
     || !!poi.dungeonId
+    || !!poi.encounterId
     || (Array.isArray(poi.questIds) && poi.questIds.length > 0)
     || (Array.isArray(poi.npcIds) && poi.npcIds.length > 0)
     || (Array.isArray(poi.factionTags) && poi.factionTags.length > 0);
@@ -39,6 +45,7 @@ export function rowWithBindings(row, draft) {
   const next = { ...row };
   if (draft.settlementId) next.settlementId = draft.settlementId; else delete next.settlementId;
   if (draft.dungeonId) next.dungeonId = draft.dungeonId; else delete next.dungeonId;
+  if (draft.encounterId) next.encounterId = draft.encounterId; else delete next.encounterId;
   if (draft.questIds.length > 0) next.questIds = [...draft.questIds]; else delete next.questIds;
   if (draft.npcIds.length > 0) next.npcIds = [...draft.npcIds]; else delete next.npcIds;
   if (draft.factionTags.length > 0) next.factionTags = [...draft.factionTags]; else delete next.factionTags;
@@ -46,11 +53,11 @@ export function rowWithBindings(row, draft) {
 }
 
 // Build the story index every weave surface reads from. `lanes` carries the
-// board-lane row arrays ({ settlements, dungeons, npcs, quests, factions } —
-// each already field-whitelisted server-side; the dungeons lane is GM-only and
-// empty for visitors). Returns:
+// board-lane row arrays ({ settlements, dungeons, encounters, npcs, quests,
+// factions } — each already field-whitelisted server-side; the dungeons and
+// encounters lanes are GM-only and empty for visitors). Returns:
 //   boundPoiIds — Set of POI ids whose row carries ≥1 binding field
-//   byPoi       — Map poiId → { settlement, dungeon, quests, npcs, factions }
+//   byPoi       — Map poiId → { settlement, dungeon, encounter, quests, npcs, factions }
 //                 resolved rows (dangling ids resolve to null/[] — never ghosts)
 //   questPins   — [{ quest, poi }] for every RESOLVED quest bound to a POI
 //                 (any status — the pin layer colors/fades by status)
@@ -62,15 +69,16 @@ const laneIndex = (rows, key) => new Map(
 );
 
 // Resolve one POI row's binding fields against the lane indexes. Dangling ids
-// resolve to null/[] — never ghosts (the poiStory law). The dungeon resolves
-// to null for visitors (the dungeons lane is GM-only — usePoiStoryData hands
-// visitors an empty lane), so the popover honestly omits the section rather
-// than leaking GM dungeon text.
+// resolve to null/[] — never ghosts (the poiStory law). The dungeon and the
+// encounter resolve to null for visitors (those lanes are GM-only —
+// usePoiStoryData hands visitors empty lanes), so the popover honestly omits
+// the section rather than leaking GM-only text.
 function resolvePoiBindings(poi, indexes) {
-  const { settlements, dungeons, npcs, quests, factions } = indexes;
+  const { settlements, dungeons, encounters, npcs, quests, factions } = indexes;
   return {
     settlement: poi.settlementId ? settlements.get(poi.settlementId) || null : null,
     dungeon: poi.dungeonId ? dungeons.get(poi.dungeonId) || null : null,
+    encounter: poi.encounterId ? encounters.get(poi.encounterId) || null : null,
     quests: stringList(poi.questIds).map((id) => quests.get(id)).filter(Boolean),
     npcs: stringList(poi.npcIds).map((name) => npcs.get(name)).filter(Boolean),
     factions: stringList(poi.factionTags).map((id) => factions.get(id)).filter(Boolean),
@@ -81,6 +89,7 @@ export function buildPoiStory(pois, lanes) {
   const indexes = {
     settlements: laneIndex(lanes?.settlements, 'name'),
     dungeons: laneIndex(lanes?.dungeons, 'name'),
+    encounters: laneIndex(lanes?.encounters, 'name'),
     npcs: laneIndex(lanes?.npcs, 'name'),
     quests: laneIndex(lanes?.quests, 'id'),
     factions: laneIndex(lanes?.factions, 'id'),

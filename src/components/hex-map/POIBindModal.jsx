@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { loadSettlements } from '../../services/campaign/settlementsService.js';
 import { loadDungeons } from '../../services/campaign/dungeonsService.js';
+import { loadEncounters } from '../../services/encounters/encountersService.js';
 import { loadQuests } from '../../services/campaign/questsService.js';
 import { loadNPCs } from '../../services/npcs/npcsService.js';
 import { loadFactions } from '../../services/campaign/factionsService.js';
@@ -16,8 +17,8 @@ import QuestStatusPill from '../common/QuestStatusPill.jsx';
  * Cancel/Escape discard with zero writes (the modal-family dismiss law).
  *
  * The entity is row-shaped: anything carrying { id, label?|name? } plus the
- * four binding keys — a hex POI row or a settlement building row. The
- * display name resolves label-first, then name.
+ * binding keys — a hex POI row or a settlement building row. The display
+ * name resolves label-first, then name.
  *
  * WHY GM LANES, NOT BOARD LANES: this is a GM authoring surface — the picker
  * lists come from the full entity lanes (drafts included: the GM's choice to
@@ -25,20 +26,22 @@ import QuestStatusPill from '../common/QuestStatusPill.jsx';
  * approved, so a draft binding simply resolves to nothing on the board until
  * then). The saved binding keys are the lanes' own ids: settlementId = the
  * settlement NAME (idField 'name'), npcIds = NPC names, questIds/factionTags
- * = row uuids.
+ * = row uuids, encounterId = the encounter NAME (the lane index key — the
+ * dungeonId precedent, single encounter per row).
  *
  * Name-match assist (plan §1, the starter-campaign case): a settlement POI
  * whose label equals a settlement name offers one-click "Link to <name>".
  *
  * Chrome: the TravelChallengeModal precedent (role=dialog, dark, phone-legible
  * via max-width/max-height + internal scroll); styles in HexMap.css
- * `.poi-bind-*`. The four sections are hoisted module components (the
+ * `.poi-bind-*`. The sections are hoisted module components (the
  * complexity-ceiling law — the main export stays a composition of them).
  */
 
 const emptyDraft = (entity) => ({
     settlementId: entity.settlementId || '',
     dungeonId: entity.dungeonId || '',
+    encounterId: entity.encounterId || '',
     questIds: Array.isArray(entity.questIds) ? [...entity.questIds] : [],
     npcIds: Array.isArray(entity.npcIds) ? [...entity.npcIds] : [],
     factionTags: Array.isArray(entity.factionTags) ? [...entity.factionTags] : [],
@@ -198,6 +201,62 @@ function DungeonBindSection({ dungeons, draft, onDraft }) {
     );
 }
 
+// ── Section 1c: encounter (single-select, search + unbind) — encounter-map-
+// bindings Phase 2. Mirrors the dungeon section exactly: single-select on the
+// encounter NAME (the lane index key — the dungeonId/settlementId precedent,
+// one encounter per row). The list row is the server's listRowOf projection
+// ({ name, savedAt, effectiveXP, … }); the XP readout is the cheap meta the
+// row carries (the dungeon section's tags slot).
+function EncounterBindSection({ encounters, draft, onDraft }) {
+    const [search, setSearch] = useState('');
+    const filtered = encounters.filter((e) => {
+        if (!search.trim()) return true;
+        return (e.name || '').toLowerCase().includes(search.trim().toLowerCase());
+    });
+    return (
+        <BindSection title="Encounter" testId="poi-bind-encounter">
+            {draft.encounterId && (
+                <div className="poi-bind-current">
+                    <span>Bound: <strong>{draft.encounterId}</strong></span>
+                    <button
+                        type="button"
+                        className="poi-bind-unbind"
+                        data-testid="poi-bind-encounter-unbind"
+                        onClick={() => onDraft({ ...draft, encounterId: '' })}
+                    >
+                        Unbind
+                    </button>
+                </div>
+            )}
+            <input
+                type="text"
+                className="poi-bind-search"
+                data-testid="poi-bind-encounter-search"
+                placeholder="Search encounters by name…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+            />
+            <div className="poi-bind-list">
+                {filtered.length === 0 && (
+                    <span className="poi-bind-empty">No encounters{search.trim() ? ' match' : ' yet'}.</span>
+                )}
+                {filtered.map((e) => (
+                    <button
+                        key={e.name}
+                        type="button"
+                        className={`poi-bind-pick${e.name === draft.encounterId ? ' selected' : ''}`}
+                        data-testid={`poi-bind-encounter-${e.name}`}
+                        onClick={() => onDraft({ ...draft, encounterId: e.name })}
+                    >
+                        {e.name}
+                        {e.effectiveXP ? <span className="poi-bind-pick-meta"> {e.effectiveXP} XP</span> : null}
+                    </button>
+                ))}
+            </div>
+        </BindSection>
+    );
+}
+
 // ── Section 2: quests (checkbox list, status pills) ───────────────────────
 function QuestBindSection({ quests, draft, onDraft }) {
     return (
@@ -262,26 +321,29 @@ function FactionBindSection({ factions, draft, onDraft }) {
 
 function POIBindModal({ campaignName, entity, onClose, onApply }) {
     const [loading, setLoading] = useState(true);
-    const [lanes, setLanes] = useState({ settlements: [], dungeons: [], quests: [], npcs: [], factions: [] });
+    const [lanes, setLanes] = useState({ settlements: [], dungeons: [], encounters: [], quests: [], npcs: [], factions: [] });
     const [draft, setDraft] = useState(() => emptyDraft(entity));
 
     // Lane load on open (the modal is transient — zero cost when unused). The
-    // dungeons lane is GM-only like every other lane this modal loads (the
-    // modal itself is a GM-authoring surface), so a plain load is correct.
+    // dungeons + encounters lanes are GM-only like every other lane this modal
+    // loads (the modal itself is a GM-authoring surface), so a plain load is
+    // correct.
     useEffect(() => {
         let cancelled = false;
         setLoading(true);
         Promise.allSettled([
             loadSettlements(campaignName),
             loadDungeons(campaignName),
+            loadEncounters(campaignName),
             loadQuests(campaignName),
             loadNPCs(campaignName),
             loadFactions(campaignName),
-        ]).then(([settlements, dungeons, quests, npcs, factions]) => {
+        ]).then(([settlements, dungeons, encounters, quests, npcs, factions]) => {
             if (cancelled) return;
             setLanes({
                 settlements: settlements.status === 'fulfilled' ? unwrap(settlements.value, 'settlements') : [],
                 dungeons: dungeons.status === 'fulfilled' ? unwrap(dungeons.value, 'dungeons') : [],
+                encounters: encounters.status === 'fulfilled' ? unwrap(encounters.value, 'encounters') : [],
                 quests: quests.status === 'fulfilled' ? unwrap(quests.value, 'quests') : [],
                 npcs: npcs.status === 'fulfilled' ? unwrap(npcs.value, 'npcs') : [],
                 factions: factions.status === 'fulfilled' ? unwrap(factions.value, 'factions') : [],
@@ -340,6 +402,13 @@ function POIBindModal({ campaignName, entity, onClose, onApply }) {
                     {!loading && (
                         <DungeonBindSection
                             dungeons={lanes.dungeons}
+                            draft={draft}
+                            onDraft={setDraft}
+                        />
+                    )}
+                    {!loading && (
+                        <EncounterBindSection
+                            encounters={lanes.encounters}
                             draft={draft}
                             onDraft={setDraft}
                         />

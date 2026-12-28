@@ -4,7 +4,7 @@
 // whitelisted lanes, `<kind>-list` SSE frame → refetch-the-changed-lane
 // liveness (QuestBoard precedent — refetch, never merge the frame row),
 // fail-soft per lane (mount rejection + failed-refresh row retention), the
-// GM-only dungeons gate (visitor ⇒ empty lane, never a fetch), and
+// GM-only dungeons/encounters gate (visitor ⇒ empty lane, never a fetch), and
 // campaign-switch reset + late-resolve guard. The frames ride the ONE shared
 // SSE connection (HexMap's handleSSEEvent funnels them in — one-connection law).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -24,10 +24,11 @@ vi.mock('../../../services/campaign/factionsService.js', () => ({
     loadFactionStandings: vi.fn(() => Promise.resolve([{ id: 'f-1', name: 'Consortium' }])),
 }));
 // GM-origin predicate (MusicPlayer.local-tracks.test.jsx idiom): the dungeons
-// lane is GM-only (dungeons-lane plan Phase 2) — loadDungeonsForStory gates on
-// isLocalhostBrowser and unwraps { dungeons: [...] }. The holder defaults to
-// the GM host so the mount tests exercise the fetch leg deterministically;
-// the visitor face flips it.
+// and encounters lanes are GM-only (dungeons-lane plan Phase 2;
+// encounter-map-bindings Phase 2) — their story loaders gate on
+// isLocalhostBrowser and unwrap { dungeons|encounters: [...] }. The holder
+// defaults to the GM host so the mount tests exercise the fetch leg
+// deterministically; the visitor face flips it.
 const host = vi.hoisted(() => ({ localhost: true }));
 vi.mock('../../../services/ui/isLocalhostBrowser.js', () => ({
     isLocalhostBrowser: () => host.localhost,
@@ -35,12 +36,16 @@ vi.mock('../../../services/ui/isLocalhostBrowser.js', () => ({
 vi.mock('../../../services/campaign/dungeonsService.js', () => ({
     loadDungeons: vi.fn(() => Promise.resolve({ dungeons: [] })),
 }));
+vi.mock('../../../services/encounters/encountersService.js', () => ({
+    loadEncounters: vi.fn(() => Promise.resolve({ encounters: [] })),
+}));
 
 import { loadSettlementBoard } from '../../../services/campaign/settlementsService.js';
 import { loadNpcBoard } from '../../../services/npcs/npcsService.js';
 import { loadQuestBoard } from '../../../services/campaign/questsService.js';
 import { loadFactionStandings } from '../../../services/campaign/factionsService.js';
 import { loadDungeons } from '../../../services/campaign/dungeonsService.js';
+import { loadEncounters } from '../../../services/encounters/encountersService.js';
 
 const CAMPAIGN = 'test-campaign';
 
@@ -50,10 +55,11 @@ beforeEach(() => {
 });
 
 describe('usePoiStoryData — mount load', () => {
-    it('loads the four board lanes + the GM-only dungeons lane on mount', async () => {
-        // The GM host fetches the dungeons lane; the { dungeons: [...] }
-        // envelope is unwrapped into the lane's rows.
+    it('loads the four board lanes + the GM-only dungeons and encounters lanes on mount', async () => {
+        // The GM host fetches the dungeons + encounters lanes; their
+        // { dungeons|encounters: [...] } envelopes unwrap into the lane rows.
         loadDungeons.mockResolvedValueOnce({ dungeons: [{ id: 'd-1', name: 'Underdark' }] });
+        loadEncounters.mockResolvedValueOnce({ encounters: [{ name: 'Goblin Ambush', effectiveXP: 300 }] });
         const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
         await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
 
@@ -62,25 +68,30 @@ describe('usePoiStoryData — mount load', () => {
         expect(loadQuestBoard).toHaveBeenCalledWith(CAMPAIGN);
         expect(loadFactionStandings).toHaveBeenCalledWith(CAMPAIGN);
         expect(loadDungeons).toHaveBeenCalledWith(CAMPAIGN);
+        expect(loadEncounters).toHaveBeenCalledWith(CAMPAIGN);
         expect(result.current.lanes).toEqual({
             settlements: [{ name: 'Ironhaven' }],
             npcs: [{ name: 'Marta', attitude: 'positive' }],
             quests: [{ id: 'q-1', status: 'active' }],
             factions: [{ id: 'f-1', name: 'Consortium' }],
             dungeons: [{ id: 'd-1', name: 'Underdark' }],
+            encounters: [{ name: 'Goblin Ambush', effectiveXP: 300 }],
         });
     });
 
-    it('a visitor host never fetches the dungeons lane — it stays honestly empty (GM-only face)', async () => {
+    it('a visitor host never fetches the dungeons or encounters lanes — they stay honestly empty (GM-only faces)', async () => {
         host.localhost = false;
         const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
         await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
 
-        // The owner-ruling gate (dungeons-lane Phase 2): a visitor fetch would
-        // 403, so the hook must not issue it at all — the lane stays empty and
-        // the popover omits the section.
+        // The owner-ruling gate (dungeons-lane Phase 2, restated for the
+        // encounters lane): a visitor fetch would surface the GM face, so the
+        // hook must not issue it at all — the lanes stay empty and the
+        // popover omits the sections.
         expect(loadDungeons).not.toHaveBeenCalled();
+        expect(loadEncounters).not.toHaveBeenCalled();
         expect(result.current.lanes.dungeons).toEqual([]);
+        expect(result.current.lanes.encounters).toEqual([]);
     });
 
     it('a failed lane stays empty while the others load (fail-soft — the popover omits the section)', async () => {
@@ -149,6 +160,21 @@ describe('usePoiStoryData — SSE lane-frame liveness', () => {
         })) {
             if (other !== lane) expect(otherLoader).not.toHaveBeenCalled();
         }
+    });
+
+    it('an encounters-list frame re-fetches the encounters lane (the GM-only lane rides the same liveness)', async () => {
+        const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
+        await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
+        vi.clearAllMocks();
+        loadEncounters.mockResolvedValueOnce({ encounters: [{ name: 'Bridge Toll', effectiveXP: 0 }] });
+
+        result.current.handleLaneFrame({ key: `encounters-list-${CAMPAIGN}` });
+
+        // The changed lane's new rows land through a refetch — the frame row
+        // is never merged in directly.
+        await waitFor(() => expect(result.current.lanes.encounters).toEqual([{ name: 'Bridge Toll', effectiveXP: 0 }]));
+        expect(loadEncounters).toHaveBeenCalledTimes(1);
+        expect(loadEncounters).toHaveBeenCalledWith(CAMPAIGN);
     });
 
     it('frames for other campaigns / other lanes / non-list keys are inert', async () => {
@@ -254,6 +280,7 @@ describe('usePoiStoryData — same-campaign overlap (request-generation guard)',
             quests: [{ id: 'q-1', status: 'active' }],
             factions: [{ id: 'f-1', name: 'Consortium' }],
             dungeons: [],
+            encounters: [],
         });
     });
 });

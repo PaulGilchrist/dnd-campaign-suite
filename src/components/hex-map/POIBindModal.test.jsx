@@ -8,7 +8,7 @@
 // setPois merge lives in usePoiWeave and is pinned there), Cancel/Escape
 // discard with zero writes. GM lanes (not board lanes) feed the pickers —
 // drafts included, the GM's choice. Mock shapes match production: quests
-// arrive as a bare array (loadQuests), the other four as {key: [...]}
+// arrive as a bare array (loadQuests), the other five as {key: [...]}
 // bodies — both unwrap branches ride the load test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -52,6 +52,15 @@ vi.mock('../../services/campaign/dungeonsService.js', () => ({
     })),
 }));
 
+vi.mock('../../services/encounters/encountersService.js', () => ({
+    loadEncounters: vi.fn(() => Promise.resolve({
+        encounters: [
+            { name: 'Goblin Ambush', savedAt: '2026-12-27T00:00:00.000Z', effectiveXP: 300 },
+            { name: 'Bridge Toll', savedAt: '2026-12-27T00:00:00.000Z', effectiveXP: 0 },
+        ],
+    })),
+}));
+
 const POI = { id: 'poi-1', type: 'settlement', label: 'Ironhaven', col: 4, row: 4, visible: true };
 
 const renderModal = (props = {}) => {
@@ -70,15 +79,16 @@ describe('POIBindModal — load + name-match assist', () => {
         vi.clearAllMocks();
     });
 
-    it('loads the five GM lanes, renders all five sections, and the name-match assist one-clicks the link (starter-campaign case)', async () => {
+    it('loads the six GM lanes, renders all six sections, and the name-match assist one-clicks the link (starter-campaign case)', async () => {
         const { onApply } = renderModal();
         expect(screen.getByTestId('poi-bind-modal')).toBeInTheDocument();
         await waitLoaded();
 
-        // All five sections render from the lanes — quests arrive as a bare
-        // array, the other four as {key: [...]} bodies (both unwrap branches).
+        // All six sections render from the lanes — quests arrive as a bare
+        // array, the other five as {key: [...]} bodies (both unwrap branches).
         expect(screen.getByTestId('poi-bind-settlement')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-dungeon')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-encounter')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-quests')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-npcs')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-factions')).toBeInTheDocument();
@@ -175,6 +185,33 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
         expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ dungeonId: '' }));
     });
 
+    it('the encounter section lists the loaded encounters and selecting one stages the draft (encounter-map-bindings Phase 2)', async () => {
+        const { onApply } = renderModal();
+        await waitLoaded();
+
+        // The Encounter section renders with the GM-only lane's rows (the
+        // XP readout rides the list row's effectiveXP).
+        expect(screen.getByTestId('poi-bind-encounter')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-encounter-Goblin Ambush')).toBeInTheDocument();
+        expect(screen.getByText(/300 XP/)).toBeInTheDocument();
+
+        // Selecting an encounter stages the draft; Apply carries it.
+        fireEvent.click(screen.getByTestId('poi-bind-encounter-Goblin Ambush'));
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ encounterId: 'Goblin Ambush' }));
+    });
+
+    it('a bound encounter stages into the draft and Unbind clears it (absence-is-unbound)', async () => {
+        const { onApply } = renderModal({ entity: { ...POI, encounterId: 'Goblin Ambush' } });
+        await waitLoaded();
+
+        // The bound row shows its Unbind action.
+        expect(screen.getByTestId('poi-bind-encounter-unbind')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('poi-bind-encounter-unbind'));
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ encounterId: '' }));
+    });
+
     it('checkboxes pre-check existing bindings, toggles edit the draft, and Apply carries the full toggled draft', async () => {
         const { onApply } = renderModal({ entity: { ...POI, questIds: ['q-1'], npcIds: ['Marta Copperkettle'], factionTags: [] } });
         await waitLoaded();
@@ -198,6 +235,7 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
         expect(onApply).toHaveBeenCalledWith('poi-1', {
             settlementId: '',
             dungeonId: '',
+            encounterId: '',
             questIds: ['q-1', 'q-2'],
             npcIds: [],
             factionTags: ['f-1'],

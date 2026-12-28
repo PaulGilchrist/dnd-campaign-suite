@@ -718,8 +718,9 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
     const [pois, setPois] = useState([]),
         // Placed-encounter rows (hex-crawl-travel-rework R7) — the document's
         // authored ambush placements. The travel roll lane reads this slot;
-        // the GM write path (the builder's place-on-map lane + the fire
-        // lane's consume stamp) updates it through the whole-doc envelope.
+        // the GM write path (the hex map's encounter-panel drag door,
+        // encounter-map-bindings 2026-12-28 + the fire lane's consume stamp)
+        // updates it through the whole-doc envelope.
         [placedEncounters, setPlacedEncounters] = useState([]);
     const [marchingOrder, setMarchingOrder] = useState([]);
     const [partyPosition, setPartyPosition] = useState(null);

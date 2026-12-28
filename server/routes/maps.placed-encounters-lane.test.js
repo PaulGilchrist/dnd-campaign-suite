@@ -2,7 +2,7 @@
 // ─── Lane: placedEncounters map-doc field (hex-crawl-travel-rework R7) ─
 // The outdoor doc gains the top-level `placedEncounters` field — the GM's
 // authored ambush placements `[{ id, encounterId, col, row, repeat,
-// consumed? }]`. Three laws pinned here, in the maps.outdoor-put-editor-guard
+// consumed?, visible? }]`. Three laws pinned here, in the maps.outdoor-put-editor-guard
 // idiom: (1) the field passes the whole-doc PUT and persists (it joined
 // MAP_DOC_TOP_LEVEL_KEYS + the buildHexEnvelope carry); (2) a visitor PUT
 // that changes ANY placedEncounters bytes — add, mutate, or remove — 403s
@@ -51,9 +51,10 @@ const FOREIGN_HOST = '192.168.0.224';
 const MAPS_DIR = '/mock/campaigns/test-campaign/maps';
 const HEX_FILE = `${MAPS_DIR}/north-reach.json`;
 
-// One authored placement row — the canonical shape the builder's place-on-map
-// lane writes and the travel fire lane consumes.
-const PLACED_ENTRY = { id: 'place-1', encounterId: 'goblin-ambush', col: 3, row: 4, repeat: false };
+// One authored placement row — the canonical shape the map-side drag door
+// writes (encounter-map-bindings: `visible: false` = the ambush-safe hidden
+// default) and the travel fire lane consumes.
+const PLACED_ENTRY = { id: 'place-1', encounterId: 'goblin-ambush', col: 3, row: 4, repeat: false, visible: false };
 // A stored doc that already carries a placement (the carry/echo fixtures).
 const STORED_WITH_PLACEMENT = {
     displayName: 'North Reach',
@@ -138,6 +139,18 @@ describe('maps PUT — placedEncounters lane (R7 GM-authored placements)', () =>
             expect(saved.placedEncounters).toEqual([PLACED_ENTRY]);
         });
 
+        it('passes a REVEALED placement (visible: true) through and persists it verbatim', async () => {
+            seedHexDoc();
+            const res = await request(createTestApp())
+                .put('/api/campaigns/test-campaign/maps/north-reach')
+                .set('Host', 'localhost')
+                .send(hexEnvelope({ placedEncounters: [{ ...PLACED_ENTRY, visible: true }] }));
+
+            expect(res.status).toBe(200);
+            const saved = JSON.parse(mockFsState.files.get(HEX_FILE));
+            expect(saved.placedEncounters[0].visible).toBe(true);
+        });
+
         it('carries placedEncounters through an unrelated GM edit (terrain repaint) — carry, not clobber', async () => {
             seedHexDoc(STORED_WITH_PLACEMENT);
             const painted = { ...STORED_WITH_PLACEMENT.terrain, '6,2': 'mountain' };
@@ -163,6 +176,7 @@ describe('maps PUT — placedEncounters lane (R7 GM-authored placements)', () =>
             ['missing encounterId', { placedEncounters: [{ id: 'place-1', col: 3, row: 4 }] }],
             ['non-integer col', { placedEncounters: [{ id: 'place-1', encounterId: 'goblin-ambush', col: '3', row: 4 }] }],
             ['non-boolean repeat', { placedEncounters: [{ id: 'place-1', encounterId: 'goblin-ambush', col: 3, row: 4, repeat: 'yes' }] }],
+            ['non-boolean visible', { placedEncounters: [{ id: 'place-1', encounterId: 'goblin-ambush', col: 3, row: 4, visible: 'yes' }] }],
         ])('refuses a %s with the canonical-shape 400 and writes nothing', async (_label, overrides) => {
             seedHexDoc();
             const seededBytes = mockFsState.files.get(HEX_FILE);

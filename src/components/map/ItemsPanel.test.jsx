@@ -14,8 +14,16 @@
 // sprite branch and the leaf components are never mounted by this panel.
 
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ItemsPanel from './ItemsPanel';
+
+// Encounters section (encounter-map-bindings Phase 3): loadEncounters is the
+// only I/O — formatEncounterName stays REAL (pure display idiom).
+const { loadEncountersFn } = vi.hoisted(() => ({ loadEncountersFn: vi.fn() }));
+vi.mock('../../services/encounters/encountersService.js', async () => {
+    const actual = await vi.importActual('../../services/encounters/encountersService.js');
+    return { ...actual, loadEncounters: loadEncountersFn };
+});
 
 const createProps = (overrides = {}) => ({
     itemsPanelOpen: true,
@@ -147,5 +155,81 @@ describe('ItemsPanel', () => {
         })} />);
         expect(screen.getByRole('img', { name: 'Goblin' }))
             .toHaveAttribute('src', 'portraits/goblin.png');
+    });
+});
+
+// ─── Lane: ItemsPanel — Encounters section (encounter-map-bindings Phase 3) ───
+// GM-gated (isLocalhost) saved-encounter chips. Owned here: the section's
+// visibility gate, the load-on-mount effect (never per render), the honest
+// loading/failed/empty/list faces, the formatEncounterName display, and the
+// `encounter:<name>` drag payload the drop lane re-loads. The drop-side
+// handling of that payload → hooks/useMapDrops.test.js; the deploy planner →
+// services/maps/encounterDeploy.test.js.
+describe('ItemsPanel — Encounters section', () => {
+    const GM_PROPS = { isLocalhost: true, campaignName: 'test-campaign' };
+
+    beforeEach(() => {
+        loadEncountersFn.mockReset();
+    });
+
+    it('never renders the section for LAN players (and never fetches)', () => {
+        render(<ItemsPanel {...createProps({ isLocalhost: false, campaignName: 'test-campaign' })} />);
+        expect(screen.queryByText('Encounters')).not.toBeInTheDocument();
+        expect(loadEncountersFn).not.toHaveBeenCalled();
+    });
+
+    it('loads once on mount and lists chips with the formatted title + encounter:<name> payload', async () => {
+        loadEncountersFn.mockResolvedValue({
+            encounters: [{ name: 'goblin-ambush', savedAt: '2026-12-28', effectiveXP: 100 }],
+        });
+        render(<ItemsPanel {...createProps(GM_PROPS)} />);
+        expect(loadEncountersFn).toHaveBeenCalledTimes(1);
+        expect(loadEncountersFn).toHaveBeenCalledWith('test-campaign');
+        const chip = await screen.findByText('Goblin Ambush');
+        expect(chip).toBeInTheDocument();
+        const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
+        fireEvent.dragStart(chip.closest('.items-panel-item'), { dataTransfer });
+        expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'encounter:goblin-ambush');
+    });
+
+    it('shows a loading face while the request is in flight', () => {
+        loadEncountersFn.mockReturnValue(new Promise(() => {}));
+        render(<ItemsPanel {...createProps(GM_PROPS)} />);
+        expect(screen.getByText('Loading encounters…')).toBeInTheDocument();
+    });
+
+    it('shows the honest empty state when the campaign has no saved encounters', async () => {
+        loadEncountersFn.mockResolvedValue({ encounters: [] });
+        render(<ItemsPanel {...createProps(GM_PROPS)} />);
+        expect(await screen.findByText('No saved encounters — build one in the Encounter Builder first.')).toBeInTheDocument();
+    });
+
+    it('shows the honest failed face when the load rejects (loadEncounters owns the console line)', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        loadEncountersFn.mockRejectedValue(new Error('Failed to load encounters'));
+        render(<ItemsPanel {...createProps(GM_PROPS)} />);
+        expect(await screen.findByText('Could not load saved encounters.')).toBeInTheDocument();
+        // The component must NOT stack its own console line for a plain reject.
+        expect(errSpy).not.toHaveBeenCalled();
+        errSpy.mockRestore();
+    });
+
+    it('a malformed payload is loud (this layer detected it) + honest failed face', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        loadEncountersFn.mockResolvedValue({ nope: true });
+        render(<ItemsPanel {...createProps(GM_PROPS)} />);
+        expect(await screen.findByText('Could not load saved encounters.')).toBeInTheDocument();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        errSpy.mockRestore();
+    });
+
+    it('does not re-fetch on re-render (the effect is dep-guarded, not per-render)', async () => {
+        loadEncountersFn.mockResolvedValue({ encounters: [{ name: 'goblin-ambush' }] });
+        const { rerender } = render(<ItemsPanel {...createProps(GM_PROPS)} />);
+        await screen.findByText('Goblin Ambush');
+        // Unrelated prop churn must not re-trigger the load.
+        rerender(<ItemsPanel {...createProps({ ...GM_PROPS, players: [{ name: 'A' }, { name: 'B' }] })} />);
+        rerender(<ItemsPanel {...createProps({ ...GM_PROPS, players: [{ name: 'A' }, { name: 'B' }, { name: 'C' }] })} />);
+        expect(loadEncountersFn).toHaveBeenCalledTimes(1);
     });
 });

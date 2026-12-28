@@ -361,6 +361,61 @@
     line-height: 1.2;
 }
 
+/* Encounter Panel (encounter-map-bindings, 2026-12-28) — the POI rail's
+   text-row sibling: same chrome (.poi-panel* classes above), a wider rail,
+   and horizontal icon+name rows so saved encounter names stay legible. */
+.encounter-panel {
+    width: 170px;
+}
+
+.encounter-panel-item {
+    width: 100%;
+    flex-direction: row;
+    gap: 6px;
+    align-items: center;
+}
+
+.encounter-panel-item span {
+    margin-top: 0;
+    text-align: left;
+    flex: 1;
+}
+
+.encounter-panel-icon {
+    color: #e87040;
+    font-size: 13px;
+}
+
+.encounter-panel-note {
+    color: #999;
+    font-size: 11px;
+    line-height: 1.4;
+    padding: 8px 4px;
+}
+
+.encounter-panel-error {
+    color: #e07070;
+}
+
+.encounter-drag-ghost {
+    position: absolute;
+    top: -9999px;
+    left: -9999px;
+    background: #333;
+    border: 1px solid #777;
+    border-radius: 6px;
+    color: #ccc;
+    font-size: 11px;
+    padding: 4px 8px;
+    width: max-content;
+}
+
+/* Placed-encounter marker hit area (encounter-map-bindings) — the cursor
+   rides the class, never an inline style (the no-inline-styles law). */
+.placed-encounter-hit {
+    cursor: context-menu;
+}
+
 /* POI Context Menu (SVG) */
 .poi-context-menu text {
     cursor: pointer;

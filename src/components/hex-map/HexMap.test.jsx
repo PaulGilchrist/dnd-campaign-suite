@@ -128,6 +128,9 @@ function makeMapLoader(overrides = {}) {
         rivers: [], setRivers: vi.fn(),
         roads: [], setRoads: vi.fn(),
         pois: [], setPois: vi.fn(),
+        // Placed-encounter rows (R7 field, encounter-map-bindings write door)
+        // — the mock mirrors the loader contract like every other slot.
+        placedEncounters: [], setPlacedEncounters: vi.fn(),
         marchingOrder: [], setMarchingOrder: vi.fn(),
         partyPosition: null, setPartyPosition: vi.fn(),
         weather: null, setWeather: vi.fn(),
@@ -222,6 +225,9 @@ function makeTravelMgmt(overrides = {}) {
         forceCamp: vi.fn(), forcedMarch: vi.fn(),
         acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
         setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
+        // The R7 one-shot consume marks (change-data lane) — the marker
+        // layer reads them off the travel hook.
+        consumedPlacements: [],
         ...overrides,
     };
 }
@@ -621,6 +627,57 @@ describe('HexMap', () => {
             expect(drop('tower')).toBe(false);
             expect(ml.setPois).not.toHaveBeenCalled();
             expect(ml.setMarchingOrder).not.toHaveBeenCalled();
+        });
+    });
+
+    // Encounter chip drops (encounter-map-bindings Phase 1): the map-side
+    // placement door the retired builder modal used to own — `encounter:<name>`
+    // appends a placedEncounters row, HIDDEN by default (owner ruling
+    // 2026-12-28), through the same whole-doc envelope lane.
+    describe('encounter chip drop', () => {
+        it('appends a hidden placement row with the exact canonical shape', () => {
+            const ml = makeMapLoader();
+            useMapLoader.mockReturnValue(ml);
+            useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: vi.fn(() => ({ col: 4, row: 6 })) }));
+            renderMap();
+
+            const allowed = fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:goblin-ambush') } });
+
+            expect(allowed).toBe(false); // handleDrop always calls preventDefault
+            expect(ml.setPlacedEncounters).toHaveBeenCalledTimes(1);
+            expect(ml.setPlacedEncounters.mock.calls[0][0]([])).toEqual([
+                { id: expect.any(String), encounterId: 'goblin-ambush', col: 4, row: 6, repeat: false, visible: false },
+            ]);
+            expect(ml.setPois).not.toHaveBeenCalled();
+        });
+
+        it('appends alongside existing placements (independent rows, no occupancy rule)', () => {
+            const existing = [{ id: 'p0', encounterId: 'wolf-trail', col: 4, row: 6, repeat: false, visible: false }];
+            const ml = makeMapLoader({ placedEncounters: existing });
+            useMapLoader.mockReturnValue(ml);
+            useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: vi.fn(() => ({ col: 4, row: 6 })) }));
+            renderMap();
+
+            fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:goblin-ambush') } });
+
+            const merged = ml.setPlacedEncounters.mock.calls[0][0](existing);
+            expect(merged).toHaveLength(2);
+            expect(merged[0]).toEqual(existing[0]);
+            expect(merged[1]).toMatchObject({ encounterId: 'goblin-ambush', col: 4, row: 6 });
+        });
+
+        it('ignores an empty encounter payload and an out-of-bounds hex', () => {
+            const ml = makeMapLoader();
+            useMapLoader.mockReturnValue(ml);
+            const getHex = vi.fn(() => ({ col: 4, row: 6 }));
+            useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: getHex }));
+            renderMap();
+
+            fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:') } });
+            getHex.mockReturnValue({ col: 4, row: 999 });
+            fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:goblin-ambush') } });
+
+            expect(ml.setPlacedEncounters).not.toHaveBeenCalled();
         });
     });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { POI_TYPES } from '../../config/outdoorConfig';
 import { popoverScreenAnchor } from '../../services/maps/hexViewMath';
+import { formatEncounterName } from '../../services/encounters/encountersService.js';
 import QuestStatusPill from '../common/QuestStatusPill.jsx';
 import CreatureBadge from '../common/CreatureBadge.jsx';
 
@@ -18,6 +19,15 @@ import CreatureBadge from '../common/CreatureBadge.jsx';
  * server-side; GM description/notes/threat cannot arrive). A dangling binding
  * resolves to nothing and its section is simply omitted. SSE keeps it live:
  * a quest flipped to Completed flips its QuestStatusPill here with no reload.
+ *
+ * GM-ONLY FACES: the dungeon and encounter sections (encounter-map-bindings
+ * Phase 2) ride the GM-only lanes — visitors resolve nothing there (empty
+ * lane) and the isLocalhost gate is defense-in-depth. The encounter section
+ * also carries the START button: prop contract `onStartEncounter(encounterName)`
+ * — an optional function receiving the encounter's RAW lane name; the HOST
+ * owns the confirm tier + startSavedEncounterFromMap + toast (HexMap/SettlementMap
+ * wire it), the popover only offers the button. It renders only when the
+ * section resolves AND isLocalhost AND the handler is provided.
  *
  * Chrome: the TravelChallengeModal precedent — dark theme-agnostic card,
  * role=dialog, phone-legible (max-width/max-height + internal scroll, the
@@ -69,6 +79,7 @@ function settlementCardFacts(settlement) {
 function popoverHasContent(resolved, enterable) {
     return !!resolved.settlement
         || !!resolved.dungeon
+        || !!resolved.encounter
         || resolved.quests.length > 0
         || resolved.npcs.length > 0
         || resolved.factions.length > 0
@@ -151,6 +162,41 @@ export function DungeonSection({ dungeon, isLocalhost, onOpenDungeons }) {
     );
 }
 
+// Encounter section (encounter-map-bindings Phase 2) — the GM-only face of a
+// bound saved encounter, mirroring the dungeon section's gate law: visitors
+// never resolve one (the encounters lane is GM-only — usePoiStoryData hands
+// them an empty lane, so resolved.encounter is null), and the isLocalhost
+// gate is defense-in-depth on top of that data flow. The START button rides
+// the same triple gate (section resolved AND isLocalhost AND the host
+// supplied onStartEncounter) and hands the encounter's RAW lane name to the
+// host — the host owns confirm + startSavedEncounterFromMap + toast. Exported
+// for SettlementBuildingPopover (the section-reuse idiom).
+export function EncounterSection({ encounter, isLocalhost, onStartEncounter }) {
+    return (
+        <div className="poi-popover-section" data-testid="poi-popover-encounter">
+            <div className="poi-popover-section-head">
+                <span className="poi-popover-settlement-name">
+                    <i className="fa-solid fa-skull"></i> {formatEncounterName(encounter.name)}
+                </span>
+            </div>
+            {encounter.effectiveXP ? (
+                <p className="poi-popover-fact"><span>XP:</span> {encounter.effectiveXP}</p>
+            ) : null}
+            {isLocalhost && typeof onStartEncounter === 'function' && (
+                <button
+                    type="button"
+                    className="poi-popover-deeplink"
+                    data-testid="poi-popover-start-encounter"
+                    onClick={() => onStartEncounter(encounter.name)}
+                    title={`Start "${formatEncounterName(encounter.name)}" — its monsters join the initiative board`}
+                >
+                    <i className="fa-solid fa-play"></i> Start Encounter
+                </button>
+            )}
+        </div>
+    );
+}
+
 export function QuestSection({ quests }) {
     return (
         <div className="poi-popover-section" data-testid="poi-popover-quests">
@@ -211,7 +257,35 @@ export function FactionSection({ factions }) {
     );
 }
 
-function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, onOpenDungeons, enterable = false, onEnter, onClose }) {
+// The GM-only faces (dungeons-lane plan Phase 2 + encounter-map-bindings
+// Phase 2): both sections ride GM-only lanes (visitors resolve nothing —
+// empty lanes), and the isLocalhost gate is defense-in-depth on top of that
+// data flow. Hoisted so the main export stays under its complexity ceiling
+// (the Map.jsx hoist precedent).
+function GmOnlySections({ resolved, isLocalhost, onOpenDungeons, onStartEncounter }) {
+    return (
+        <>
+            {isLocalhost && resolved.dungeon && (
+                <DungeonSection
+                    dungeon={resolved.dungeon}
+                    isLocalhost={isLocalhost}
+                    onOpenDungeons={onOpenDungeons}
+                />
+            )}
+            {/* The encounter section's Start button rides the host-supplied
+                handler — the host owns confirm + service + toast. */}
+            {isLocalhost && resolved.encounter && (
+                <EncounterSection
+                    encounter={resolved.encounter}
+                    isLocalhost={isLocalhost}
+                    onStartEncounter={onStartEncounter}
+                />
+            )}
+        </>
+    );
+}
+
+function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, onOpenDungeons, onStartEncounter, enterable = false, onEnter, onClose }) {
     const [anchor, setAnchor] = useState(null);
 
     // Re-measure on every view change (pan/zoom/map-switch) so the card tracks
@@ -239,7 +313,7 @@ function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, 
 
     if (!poi) return null;
 
-    const resolved = story || { settlement: null, dungeon: null, quests: [], npcs: [], factions: [] };
+    const resolved = story || { settlement: null, dungeon: null, encounter: null, quests: [], npcs: [], factions: [] };
     const hasContent = popoverHasContent(resolved, enterable);
 
     return (
@@ -274,15 +348,12 @@ function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, 
                         onOpenSettlements={onOpenSettlements}
                     />
                 )}
-                {/* The dungeon section is GM-only: visitors resolve no dungeon
-                    (empty lane), and the isLocalhost gate is defense-in-depth. */}
-                {isLocalhost && resolved.dungeon && (
-                    <DungeonSection
-                        dungeon={resolved.dungeon}
-                        isLocalhost={isLocalhost}
-                        onOpenDungeons={onOpenDungeons}
-                    />
-                )}
+                <GmOnlySections
+                    resolved={resolved}
+                    isLocalhost={isLocalhost}
+                    onOpenDungeons={onOpenDungeons}
+                    onStartEncounter={onStartEncounter}
+                />
                 {resolved.quests.length > 0 && <QuestSection quests={resolved.quests} />}
                 {resolved.npcs.length > 0 && <NpcSection npcs={resolved.npcs} />}
                 {resolved.factions.length > 0 && <FactionSection factions={resolved.factions} />}

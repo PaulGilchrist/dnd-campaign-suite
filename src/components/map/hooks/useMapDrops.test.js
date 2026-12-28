@@ -18,17 +18,26 @@
 //   the usePlayerDragging/useItemDragging relocation pattern) and log loudly; broken gridSize
 //   cannot define bounds so coords pass through unclamped rather than poisoned to NaN.
 import { renderHook, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useMapDrops from './useMapDrops.js';
 
 // vi.hoisted so the guid fake exists when vi.mock evaluates, and stays mutable per-test.
-const { guidFn } = vi.hoisted(() => ({
+const { guidFn, safeUuidFn } = vi.hoisted(() => ({
   guidFn: vi.fn(() => 'mock-guid-001'),
+  safeUuidFn: vi.fn(),
 }));
 
 vi.mock('../../../services/ui/utils.js', () => ({
-  default: { guid: guidFn },
+  default: { guid: guidFn, safeUuid: safeUuidFn },
 }));
+
+// Encounter deploy leg (encounter-map-bindings Phase 3): loadEncounter is the
+// only I/O in the branch — formatEncounterName stays REAL (pure display).
+const { loadEncounterFn } = vi.hoisted(() => ({ loadEncounterFn: vi.fn() }));
+vi.mock('../../../services/encounters/encountersService.js', async () => {
+  const actual = await vi.importActual('../../../services/encounters/encountersService.js');
+  return { ...actual, loadEncounter: loadEncounterFn };
+});
 
 describe('useMapDrops', () => {
   // Honest stateful harness: the setters behave like real updaters (apply fn to live state),
@@ -266,5 +275,133 @@ describe('useMapDrops', () => {
     expect(placedItems).toHaveLength(1);
     expect([placedItems[0].gridX, placedItems[0].gridY]).toEqual([-4, 41]);
     errSpy.mockRestore();
+  });
+});
+
+// ── encounter: deploy branch (encounter-map-bindings Phase 3) ─────────────
+// The lane's ONE async branch: 'encounter:<name>' → load the saved roster →
+// plan rows through the REAL pure builder → ONE setPlacedItems append. Every
+// refusal is VISIBLE (sticky map-notice toast) with ZERO writes; the failing
+// layers (loadEncounter / the builder) own their one console.error line, so
+// the hook legs below must never stack one.
+describe('useMapDrops — encounter: deploy branch', () => {
+  let placedItems;
+  let getGridFromEvent;
+  let setPlacedItems;
+  let showMapNotice;
+  let errSpy;
+
+  beforeEach(() => {
+    placedItems = [];
+    getGridFromEvent = vi.fn();
+    setPlacedItems = vi.fn((fn) => {
+      placedItems = fn(placedItems);
+      return placedItems;
+    });
+    showMapNotice = vi.fn();
+    loadEncounterFn.mockReset();
+    let n = 0;
+    safeUuidFn.mockImplementation(() => `encounter-id-${++n}`);
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    errSpy.mockRestore();
+  });
+
+  const getEncounterHook = (overrides = {}) => {
+    const { result } = renderHook(() =>
+      useMapDrops({
+        isLocalhost: true,
+        getGridFromEvent,
+        setMapData: vi.fn(),
+        setPlacedItems,
+        placedItems,
+        gridSize: 30,
+        campaignName: 'test-campaign',
+        showMapNotice,
+        ...overrides,
+      })
+    );
+    return result;
+  };
+
+  // The deploy leg is async — act's async flush lets loadEncounter/build/settle
+  // resolve inside the test before assertions run.
+  const dropEncounter = async (result, payload, grid = { gridX: 5, gridY: 3 }) => {
+    getGridFromEvent.mockReturnValue(grid);
+    const event = { preventDefault: vi.fn(), dataTransfer: { getData: () => payload } };
+    await act(async () => { result.current.handleDrop(event); });
+    return event;
+  };
+
+  it('deploys the saved roster as stamped monster tokens in ONE write, clustered at the drop cell', async () => {
+    loadEncounterFn.mockResolvedValue({ selectedMonsters: [{ name: 'Goblin', qty: 2 }] });
+    placedItems = [{ id: 'existing', type: 'table', gridX: 0, gridY: 0 }];
+    const result = getEncounterHook();
+    await dropEncounter(result, 'encounter:goblin-ambush');
+    expect(loadEncounterFn).toHaveBeenCalledTimes(1);
+    expect(loadEncounterFn).toHaveBeenCalledWith('test-campaign', 'goblin-ambush');
+    expect(setPlacedItems).toHaveBeenCalledTimes(1);
+    expect(placedItems).toHaveLength(3);
+    expect(placedItems[0]).toEqual({ id: 'existing', type: 'table', gridX: 0, gridY: 0 });
+    for (const row of placedItems.slice(1)) {
+      expect(row).toMatchObject({ type: 'monster', visible: true, fromEncounter: 'goblin-ambush' });
+    }
+    expect(placedItems.slice(1).map(r => r.name)).toEqual(['Goblin', 'Goblin 2']);
+    expect(placedItems.slice(1).map(r => `${r.gridX},${r.gridY}`)).toEqual(['5,3', '6,3']);
+    expect(errSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a nameless encounter: payload silent (same class as character:), zero load, zero write', async () => {
+    const result = getEncounterHook();
+    await dropEncounter(result, 'encounter:');
+    await dropEncounter(result, 'encounter:   ');
+    expect(loadEncounterFn).not.toHaveBeenCalled();
+    expect(setPlacedItems).not.toHaveBeenCalled();
+    expect(showMapNotice).not.toHaveBeenCalled();
+    expect(errSpy).not.toHaveBeenCalled();
+  });
+
+  it('refuses loud + sticky notice with zero writes when campaignName is missing', async () => {
+    const result = getEncounterHook({ campaignName: undefined });
+    await dropEncounter(result, 'encounter:goblin-ambush');
+    expect(loadEncounterFn).not.toHaveBeenCalled();
+    expect(setPlacedItems).not.toHaveBeenCalled();
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0][0]).toContain('campaignName is required');
+    expect(showMapNotice).toHaveBeenCalledWith(expect.stringContaining('campaign name is missing'), { sticky: true });
+  });
+
+  it('a failed load toasts visibly sticky — the hook stacks NO console line (loadEncounter owns it)', async () => {
+    loadEncounterFn.mockRejectedValue(new Error('Failed to load encounter'));
+    const result = getEncounterHook();
+    await dropEncounter(result, 'encounter:goblin-ambush');
+    expect(setPlacedItems).not.toHaveBeenCalled();
+    expect(errSpy).not.toHaveBeenCalled();
+    expect(showMapNotice).toHaveBeenCalledWith('Could not load encounter "Goblin Ambush" — nothing deployed', { sticky: true });
+  });
+
+  it.each([
+    ['missing selectedMonsters', {}],
+    ['empty roster', { selectedMonsters: [] }],
+  ])('refuses loud + sticky when the saved row has %s — zero writes', async (_label, saved) => {
+    loadEncounterFn.mockResolvedValue(saved);
+    const result = getEncounterHook();
+    await dropEncounter(result, 'encounter:goblin-ambush');
+    expect(setPlacedItems).not.toHaveBeenCalled();
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0][0]).toContain('no monster roster');
+    expect(showMapNotice).toHaveBeenCalledWith('"Goblin Ambush" has no monster roster — nothing deployed', { sticky: true });
+  });
+
+  it('a builder refusal (board full) toasts its honest copy sticky with zero partial writes', async () => {
+    loadEncounterFn.mockResolvedValue({ selectedMonsters: [{ name: 'Goblin', qty: 2 }] });
+    // A 1×1 board whose only cell is taken: the builder cannot host either unit.
+    placedItems = [{ id: 't', type: 'table', gridX: 0, gridY: 0 }];
+    const result = getEncounterHook({ gridSize: 1 });
+    await dropEncounter(result, 'encounter:goblin-ambush', { gridX: 0, gridY: 0 });
+    expect(setPlacedItems).not.toHaveBeenCalled();
+    expect(showMapNotice).toHaveBeenCalledWith(expect.stringContaining('the board cannot host'), { sticky: true });
   });
 });

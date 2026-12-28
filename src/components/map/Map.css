@@ -823,6 +823,51 @@
     font-weight: bold;
 }
 
+/* Items panel — Encounters section (encounter-map-bindings Phase 3). The
+   saved-encounter chip reuses .items-panel-item chrome with a purple ring
+   accent (the monster-token family); the status line is the honest
+   loading/failed/empty face. */
+.map .items-panel-encounter {
+    border-color: #5b3a72;
+}
+
+.map .items-panel-encounter:hover {
+    border-color: #a569bd;
+    background: #3a2a4a;
+}
+
+.map .items-panel-encounter-status {
+    color: #999;
+    font-size: 12px;
+    padding: 4px 2px;
+    line-height: 1.4;
+}
+
+/* GM-only "armed" badge (encounter-map-bindings ruling 8): a small skull pip
+   in a creature token's top-right corner marks a row stamped fromEncounter, so
+   the GM sees at a glance what is staged for a map-side Start. Players never
+   render it (the isLocalhost gate in PlacedItems); pointer-transparent so it
+   never steals a token press. Amber disc + dark glyph reads over both the red
+   NPC and purple monster rings. */
+.map .encounter-armed-badge {
+    pointer-events: none;
+}
+
+.map .encounter-armed-badge-disc {
+    fill: #f39c12;
+    stroke: #2a2a2a;
+    stroke-width: 1.5;
+}
+
+.map .encounter-armed-badge-glyph {
+    fill: #2a2a2a;
+    font-size: 10px;
+    font-weight: bold;
+    text-anchor: middle;
+    dominant-baseline: central;
+    user-select: none;
+}
+
 /* NPC group */
 .map .npc-group {
     cursor: pointer;

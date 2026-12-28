@@ -1,6 +1,8 @@
 import { useCallback } from 'react';
 import utils from '../../../services/ui/utils';
 import { computeMovementObstacles, findNearestValid } from '../../../services/maps/reachability.js';
+import { loadEncounter, formatEncounterName } from '../../../services/encounters/encountersService.js';
+import { buildEncounterTokenRows } from '../../../services/maps/encounterDeploy.js';
 
 // Palette types that carry an explicit rotation of 0 when dropped (ItemsPanel.jsx).
 const ROTATABLE_TYPES = new Set(['table', 'bed', 'stairs', 'altar', 'bookshelf', 'torch', 'chair', 'arrowSlitWall']);
@@ -16,7 +18,49 @@ function clampToGrid(v, gridSize) {
     return Math.max(0, Math.min(gridSize - 1, v));
 }
 
-function useMapDrops({ isLocalhost, getGridFromEvent, setMapData, setPlacedItems, placedItems, gridSize }) {
+// Encounter deploy leg (encounter-map-bindings Phase 3): the `encounter:<name>`
+// drop is the lane's ONE async branch — load the saved encounter's roster,
+// plan the token rows through the pure builder, append in ONE setPlacedItems
+// write. Every failure path is VISIBLE on the board (the map-notice lane,
+// sticky refusals) with ZERO partial writes; the failing layers below
+// (loadEncounter, buildEncounterTokenRows) own their one console.error line —
+// this leg only toasts (caller law, the EB join precedent).
+async function deployEncounterDrop({ encounterName, campaignName, gx, gy, gridSize, placedItems, setPlacedItems, showMapNotice }) {
+    if (typeof campaignName !== 'string' || campaignName.trim() === '') {
+        console.error('[useMapDrops] encounter drop refused — campaignName is required');
+        showMapNotice('Encounter deploy refused — the campaign name is missing', { sticky: true });
+        return;
+    }
+    let saved;
+    try {
+        saved = await loadEncounter(campaignName, encounterName);
+    } catch {
+        // loadEncounter owns its network/404 console line; the board hears WHY.
+        showMapNotice(`Could not load encounter "${formatEncounterName(encounterName)}" — nothing deployed`, { sticky: true });
+        return;
+    }
+    // The SAVED row is the roster's only source (selectedMonsters — never a
+    // fabricated set): missing/empty refuses loud with zero writes.
+    const roster = saved?.selectedMonsters;
+    if (!Array.isArray(roster) || roster.length === 0) {
+        console.error('[useMapDrops] encounter drop refused — saved encounter carries no monster roster:', encounterName);
+        showMapNotice(`"${formatEncounterName(encounterName)}" has no monster roster — nothing deployed`, { sticky: true });
+        return;
+    }
+    let rows;
+    try {
+        rows = buildEncounterTokenRows({ roster, existingTokens: placedItems, gridX: gx, gridY: gy, gridSize, encounterName });
+    } catch (err) {
+        // The builder's honest refusal copy (board full, malformed board…) —
+        // it already logged the one app line; the toast speaks on the board.
+        showMapNotice(err.message, { sticky: true });
+        return;
+    }
+    // ONE write for the whole deploy — no partial token set can land.
+    setPlacedItems(prev => [...prev, ...rows]);
+}
+
+function useMapDrops({ isLocalhost, getGridFromEvent, setMapData, setPlacedItems, placedItems, gridSize, campaignName, showMapNotice }) {
     const handleDrop = useCallback((e) => {
         e.preventDefault();
         const grid = getGridFromEvent(e);
@@ -95,6 +139,19 @@ function useMapDrops({ isLocalhost, getGridFromEvent, setMapData, setPlacedItems
             return;
         }
 
+        if (dragData.startsWith('encounter:')) {
+            const encounterName = dragData.slice('encounter:'.length);
+            // Same-class guard as 'character:': an 'encounter:' / whitespace
+            // payload carries no name — refuse silent rather than fetch a
+            // nameless encounter.
+            if (!encounterName.trim()) return;
+            // Fire-and-forget async leg: every failure path inside toasts
+            // visibly (sticky) — the drop handler never leaves an unobserved
+            // rejection and never writes on a refusal.
+            deployEncounterDrop({ encounterName, campaignName, gx, gy, gridSize, placedItems, setPlacedItems, showMapNotice });
+            return;
+        }
+
         const newItem = {
             id: utils.guid(),
             type: dragData,
@@ -104,7 +161,7 @@ function useMapDrops({ isLocalhost, getGridFromEvent, setMapData, setPlacedItems
             rotation: ROTATABLE_TYPES.has(dragData) ? 0 : undefined,
         };
         setPlacedItems(prev => [...prev, newItem]);
-    }, [isLocalhost, getGridFromEvent, setMapData, setPlacedItems, placedItems, gridSize]);
+    }, [isLocalhost, getGridFromEvent, setMapData, setPlacedItems, placedItems, gridSize, campaignName, showMapNotice]);
 
     return { handleDrop };
 }

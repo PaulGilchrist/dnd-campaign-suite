@@ -1,16 +1,21 @@
 // @maintained-by-ai 2026-12-16
 // The settlement board's story-weave subsystem (settlement-maps plan §4
 // items 5.2/5.4) — the usePoiWeave precedent restated for building rows: the
-// four board lanes + the resolved story index over `buildings[]`, the
+// board lanes + the resolved story index over `buildings[]`, the
 // read-only building popover, the GM bind editor, and the building→interior
 // link lane (indoor-map picker source, validity probe, Enter law). Hoisted
 // out of SettlementMap's body per the complexity-ceiling law — the board
 // wires the hook's faces into the render and nothing more.
 //
+// The encounters lane (encounter-map-bindings Phase 2) rides usePoiStoryData
+// + buildPoiStory UNCHANGED — building rows resolve `encounter` through the
+// same index the hex board uses; the Start door lives in SettlementMap (the
+// host owns confirm + service + toast), not here.
+//
 // Laws encoded here:
 //  • The popover is read-only on EVERY origin and resolves bindings through
-//    buildPoiStory UNCHANGED (building rows carry the same four binding
-//    keys; dangling ids resolve to nothing and the section is omitted).
+//    buildPoiStory UNCHANGED (building rows carry the same binding keys;
+//    dangling ids resolve to nothing and the section is omitted).
 //  • Bindings are GM-authored: the inspector's button is the only door;
 //    apply rides rowWithBindings (absence is the canonical unbound shape).
 //  • The Enter lane mirrors the hex stale-gate law: the golden affordance

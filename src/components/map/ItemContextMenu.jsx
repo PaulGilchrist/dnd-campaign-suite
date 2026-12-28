@@ -3,6 +3,7 @@ import MenuOption from '../common/MenuOption.jsx';
 import { useMenuRoving } from '../../hooks/ui/useMenuRoving';
 import { itemSpriteHref } from '../../services/maps/itemSprites';
 import { normalizeLightSetting } from '../../services/maps/lighting.js';
+import { isEncounterArmed } from '../../services/maps/encounterDeploy.js';
 
 // Rotation-invariance audit (backlog 2026-11-01 BA): creature tokens (npc +
 // monster, which is what AI-Dress `ai-dress-token-*` rows are) have NO
@@ -28,15 +29,19 @@ function isRotationInvariant(item) {
 
 const MENU_WIDTH = 120;
 
-function menuHeightFor(isCreature, isNpc, isDoor, showViewStats, showRotateOption) {
+function menuHeightFor(flags) {
     let height;
-    if (isDoor) height = 116;
+    if (flags.isDoor) height = 116;
     // Creature rows (plan C): a Light cycle row joins the menu (visibility,
-    // delete, light — npc rows additionally rename/stats below it).
-    else if (isCreature) height = isNpc ? (showViewStats ? 160 : 142) : 116;
+    // delete, light — npc rows additionally rename/stats below it). An armed
+    // encounter token (ruling 4) leads with Start Encounter — one more 22px
+    // pitch (creatures are rotation-invariant, so the rotate subtraction
+    // below stays constant for them).
+    else if (flags.isCreature) height = flags.isNpc ? (flags.showViewStats ? 160 : 142) : 116;
     else height = 76;
+    if (flags.showStartEncounter) height += 22;
     // Rotate is always the last row (22px pitch); drop its slot when hidden.
-    return showRotateOption ? height : height - 22;
+    return flags.showRotateOption ? height : height - 22;
 }
 
 function rotateOffsetFor(showViewStats, showRenameOption, isDoor) {
@@ -52,39 +57,55 @@ function menuFlagsFor(item, monsterFound) {
     const isNpc = item && item.type === 'npc';
     const isDoor = item && item.type === 'door';
     const isCreature = isNpc || (item && item.type === 'monster');
-    const showRenameOption = isNpc;
-    const showViewStats = isNpc && monsterFound;
-    const showRotateOption = !isRotationInvariant(item);
-    return {
+    const flags = {
+        isNpc,
         isDoor,
         isCreature: !!isCreature,
-        showRenameOption,
-        showViewStats,
-        showRotateOption,
-        height: menuHeightFor(!!isCreature, isNpc, isDoor, showViewStats, showRotateOption),
+        showRenameOption: isNpc,
+        showViewStats: isNpc && monsterFound,
+        showRotateOption: !isRotationInvariant(item),
+        // Armed encounter token (encounter-map-bindings ruling 4): the creature
+        // row carries a fromEncounter stamp → Start Encounter leads the menu
+        // and Delete routes to the set-delete confirm. ONE predicate
+        // (isEncounterArmed) gates the row, the routing and the badge.
+        showStartEncounter: isEncounterArmed(item),
     };
+    return { ...flags, height: menuHeightFor(flags) };
 }
 
 function menuEntriesFor(flags, item, menuY) {
     const yRotate = rotateOffsetFor(flags.showViewStats, flags.showRenameOption, flags.isDoor);
-    const entries = [
-        { id: 'visibility', y: menuY + 20, label: item?.visible !== false ? 'Hide' : 'Show' },
-        { id: 'delete', y: menuY + 42, label: 'Delete' },
-    ];
+    // The armed Start Encounter row leads the menu, so every row below shifts
+    // one 22px pitch (startShift = 0 for every unstamped menu — byte-identical).
+    // Rotate never co-occurs with the shift: isEncounterArmed gates on
+    // creature types, which are rotation-invariant (no Rotate row).
+    const startShift = flags.showStartEncounter ? 22 : 0;
+    const entries = [];
+    if (flags.showStartEncounter) {
+        entries.push({ id: 'startEncounter', y: menuY + 20, label: 'Start Encounter' });
+    }
+    entries.push(
+        { id: 'visibility', y: menuY + 20 + startShift, label: item?.visible !== false ? 'Hide' : 'Show' },
+        { id: 'delete', y: menuY + 42 + startShift, label: 'Delete' },
+    );
     if (flags.isDoor) {
-        entries.push({ id: 'door', y: menuY + 64, label: item?.open ? 'Close Door' : 'Open Door' });
+        entries.push({ id: 'door', y: menuY + 64 + startShift, label: item?.open ? 'Close Door' : 'Open Door' });
     }
     // Light cycle row (plan C): presses cycle bright → dim → none; the label
     // names the CURRENT setting (absent = the canonical bright default).
     if (flags.isCreature) {
         const setting = normalizeLightSetting(item?.light);
-        entries.push({ id: 'light', y: menuY + 64, label: `Light: ${setting}` });
+        entries.push({ id: 'light', y: menuY + 64 + startShift, label: `Light: ${setting}` });
     }
+    // Rename/View Stats are npc-only, and npc IS a creature — the old
+    // `(isCreature ? 86 : 64)` / `(isCreature ? 108 : 86)` ternaries could
+    // only ever take their creature branch (dead else, complexity headroom
+    // reclaimed for the start row).
     if (flags.showRenameOption) {
-        entries.push({ id: 'rename', y: menuY + (flags.isCreature ? 86 : 64), label: 'Rename' });
+        entries.push({ id: 'rename', y: menuY + 86 + startShift, label: 'Rename' });
     }
     if (flags.showViewStats) {
-        entries.push({ id: 'stats', y: menuY + (flags.isCreature ? 108 : 86), label: 'View Stats' });
+        entries.push({ id: 'stats', y: menuY + 108 + startShift, label: 'View Stats' });
     }
     if (flags.showRotateOption) {
         entries.push({ id: 'rotate', y: menuY + yRotate, label: 'Rotate' });
@@ -112,6 +133,13 @@ function ItemContextMenu({
     onClose,
     viewPortBounds,
     handleCycleItemLight,
+    // Armed-encounter lanes (encounter-map-bindings Phase 3) — presentational
+    // menu: both ride in as props from Map.jsx (useEncounterTokenActions).
+    // Start Encounter arms the named-confirm start door; Delete on a stamped
+    // token routes to the ALL-OR-NOTHING set-delete confirm (ruling 6 — there
+    // is NO single-token delete for encounter tokens).
+    onStartEncounter,
+    onDeleteEncounterSet,
 }) {
     const menuRef = useRef(null);
     const item = selectedItem ? placedItems.find(i => i.id === selectedItem.id) : undefined;
@@ -170,9 +198,13 @@ function ItemContextMenu({
 
     const handlers = {
         visibility: () => handleToggleItemVisibility(selectedItem.id),
-        delete: () => handleDeleteItem(selectedItem.id),
+        // Armed tokens (ruling 6): Delete routes to the SET-delete confirm —
+        // the whole stamped set goes behind one named confirm. Unstamped:
+        // byte-identical single-item delete as before.
+        delete: () => (isEncounterArmed(item) ? onDeleteEncounterSet(item) : handleDeleteItem(selectedItem.id)),
         door: () => handleToggleDoor(selectedItem.id),
         light: () => handleCycleItemLight(selectedItem.id),
+        startEncounter: () => onStartEncounter(item),
         rename: (e) => onRenameClicked(e, selectedItem, item?.name || 'NPC'),
         stats: () => handleViewStats(selectedItem.id),
         rotate: () => handleRotate(selectedItem.id),

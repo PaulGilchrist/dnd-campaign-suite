@@ -822,7 +822,7 @@ function roadsShapeError(roads) {
 // (the poi-row guard's helper shape — the container walk stays thin).
 function placedEncounterRowError(entry, i) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-    return `Map save rejected: every placed encounter must be an object shaped { id, encounterId, col, row, repeat } — entry ${i} was ${rowKind(entry)}.`;
+    return `Map save rejected: every placed encounter must be an object shaped { id, encounterId, col, row, repeat, visible } — entry ${i} was ${rowKind(entry)}.`;
   }
   if (typeof entry.id !== 'string' || entry.id.trim() === '') {
     return `Map save rejected: placed encounter ${i} must carry a non-empty string "id".`;
@@ -833,7 +833,7 @@ function placedEncounterRowError(entry, i) {
   if (!Number.isInteger(entry.col) || !Number.isInteger(entry.row)) {
     return `Map save rejected: placed encounter ${i} must carry integer "col" and "row" hex coordinates.`;
   }
-  for (const flag of ['repeat', 'consumed']) {
+  for (const flag of ['repeat', 'consumed', 'visible']) {
     if (entry[flag] !== undefined && typeof entry[flag] !== 'boolean') {
       return `Map save rejected: placed encounter ${i} "${flag}" must be a boolean when present.`;
     }
@@ -842,10 +842,14 @@ function placedEncounterRowError(entry, i) {
 }
 
 // Placed-encounter rows (hex-crawl-travel-rework R7): the GM's authored
-// ambush placements — [{ id, encounterId, col, row, repeat, consumed? }].
-// `encounterId` names the saved encounter row the placement fires; `repeat`
-// keeps a fired one-shot zone alive; `consumed` rides one-shot entries only
-// (the fire lane's consume stamp — absent/false reads as unconsumed). The
+// ambush placements — [{ id, encounterId, col, row, repeat, consumed?,
+// visible? }]. `encounterId` names the saved encounter row the placement
+// fires; `repeat` keeps a fired one-shot zone alive; `consumed` rides
+// one-shot entries only (the fire lane's consume stamp — absent/false reads
+// as unconsumed); `visible` is the POI-style reveal flag (encounter-map-
+// bindings owner ruling 2026-12-28) — absent/false reads as HIDDEN (a
+// GM-only marker, the ambush-safe default), true reveals it to every
+// origin. The
 // rows are GM-authored content on a GM-only editor scope (outdoorEditorDelta);
 // this guard is the shape law that keeps the falloff math's integer col/row
 // premise honest at the write seam — a malformed row would silently never
@@ -854,7 +858,7 @@ function placedEncounterRowError(entry, i) {
 function placedEncountersShapeError(placedEncounters) {
   if (placedEncounters === undefined || placedEncounters === null) return null;
   if (!Array.isArray(placedEncounters)) {
-    return 'Map save rejected: "placedEncounters" must be a list of placement objects shaped { id, encounterId, col, row, repeat } — got ' + rowKind(placedEncounters) + '.';
+    return 'Map save rejected: "placedEncounters" must be a list of placement objects shaped { id, encounterId, col, row, repeat, visible } — got ' + rowKind(placedEncounters) + '.';
   }
   for (let i = 0; i < placedEncounters.length; i++) {
     const error = placedEncounterRowError(placedEncounters[i], i);
@@ -880,6 +884,10 @@ export function outdoorRowsShapeError(body) {
 //   settlementId?  string   — the settlements lane row's name (idField 'name')
 //   dungeonId?     string   — the dungeons lane row's name (idField 'name';
 //                             dungeons-lane plan Phase 2 — GM-only in popovers)
+//   encounterId?   string   — the encounters lane row's name (idField 'name';
+//                             encounter-map-bindings owner ruling 2026-12-28 —
+//                             GM-only in popovers: a bound roster is GM
+//                             knowledge until the GM starts it)
 //   questIds?      string[] — quests lane row ids (uuids)
 //   npcIds?        string[] — npcs lane row names (idField 'name')
 //   factionTags?   string[] — factions lane row ids
@@ -891,7 +899,7 @@ export function outdoorRowsShapeError(body) {
 // whole-doc PUT) — the same single-rule law as outdoorRowsShapeError.
 // Absent/null `pois` passes (the erasure guard owns the omission protocol).
 // ---------------------------------------------------------------------------
-const POI_BINDING_FIELDS = ['settlementId', 'dungeonId', 'questIds', 'npcIds', 'factionTags'];
+const POI_BINDING_FIELDS = ['settlementId', 'dungeonId', 'encounterId', 'questIds', 'npcIds', 'factionTags'];
 
 const poiBindingLabel = (row, i) => {
   const label = typeof row?.label === 'string' && row.label.trim() !== '' ? row.label.trim() : '';
@@ -912,9 +920,9 @@ function bindingFieldsError(row) {
   for (const field of POI_BINDING_FIELDS) {
     const value = row[field];
     if (value === undefined) continue;
-    // Single-value string bindings (settlement / dungeon names).
-    if (field === 'settlementId' || field === 'dungeonId') {
-      const noun = field === 'settlementId' ? 'settlement' : 'dungeon';
+    // Single-value string bindings (settlement / dungeon / encounter names).
+    if (field === 'settlementId' || field === 'dungeonId' || field === 'encounterId') {
+      const noun = { settlementId: 'settlement', dungeonId: 'dungeon', encounterId: 'encounter' }[field];
       if (typeof value !== 'string' || value.trim() === '') {
         return `"${field}" must be a non-empty ${noun} name`;
       }

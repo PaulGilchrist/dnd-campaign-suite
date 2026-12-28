@@ -9,6 +9,7 @@ import { itemSpriteHref } from '../../services/maps/itemSprites';
 // had the same gap, so the title rides every marker in both lanes.
 import { placedItemLabel } from './hooks/usePlacedItems.js';
 import { tokenStackTransform, isStackedToken } from '../../services/maps/tokenStackOffsets.js';
+import { isEncounterArmed } from '../../services/maps/encounterDeploy.js';
 const RADIUS = 20;
 const SPRITE = 36;      // single-cell sprite edge (SVG units)
 const WIDE_SPRITE = 72; // two-cell sprite long edge at rotation 0
@@ -46,6 +47,23 @@ const creatureGroupChrome = (ghost, item, stack) => ({
         ? `${placedItemLabel(item)} — last seen here`
         : placedItemLabel(item),
 });
+
+// GM-only "armed" badge (encounter-map-bindings ruling 8): a small skull pip
+// in the token's top-right corner marks a creature row stamped fromEncounter,
+// so the GM sees at a glance what is staged for a map-side Start. Players never
+// render it (the isLocalhost gate); pointer-transparent so it never steals a
+// token press. Hoisted to its own helper to keep renderCreature under its
+// complexity cap — the board is SVG, so this is a circle+glyph (the token's own
+// idiom), not a Font Awesome <i>.
+function armedBadge(item, isLocalhost, cx, cy) {
+    if (!isLocalhost || !isEncounterArmed(item)) return null;
+    return (
+        <g className="encounter-armed-badge" transform={`translate(${cx + 14}, ${cy - 14})`}>
+            <circle className="encounter-armed-badge-disc" r="7" />
+            <text className="encounter-armed-badge-glyph">☠</text>
+        </g>
+    );
+}
 
 function PlacedItems({
     placedItems,
@@ -349,6 +367,9 @@ function PlacedItems({
                 >
                     {item.name}
                 </text>
+                {/* GM-only armed pip (ruling 8) — painted over the token art so
+                    the staged-encounter mark reads on every face. */}
+                {armedBadge(item, isLocalhost, cx, cy)}
                 {/* Status chips (live tokens only, ghosts excluded) paint in
                     the hoisted TokenStatusLayer above every token disc —
                     RG 2026-11-19 occlusion fix; this lane keeps no chip DOM. */}

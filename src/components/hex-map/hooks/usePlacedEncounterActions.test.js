@@ -1,0 +1,209 @@
+// Lane: usePlacedEncounterActions — the placed-encounter marker actions
+// (encounter-map-bindings Phase 1). Pinned owner rulings 2026-12-28: START
+// rides the shared start engine and never consumes the placement; DELETE
+// removes the ROW only (the saved encounter survives — map-side acts never
+// destroy campaign assets); the confirms are STAGED descriptors (cancel is
+// fully inert); toggles write through setPlacedEncounters and close the menu.
+import { renderHook, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const h = vi.hoisted(() => ({ startSavedEncounterFromMap: vi.fn() }));
+vi.mock('../../../services/encounters/startEncounterFromMap.js', () => ({
+    startSavedEncounterFromMap: (...args) => h.startSavedEncounterFromMap(...args),
+}));
+
+import usePlacedEncounterActions from './usePlacedEncounterActions.js';
+
+const PLACEMENTS = [
+    { id: 'p1', encounterId: 'goblin-ambush', col: 1, row: 2, repeat: false, visible: false },
+    { id: 'p2', encounterId: 'wolf-trail', col: 4, row: 4, repeat: true, visible: true },
+];
+const CHARACTERS = [{ name: 'Alice' }];
+
+let errorSpy;
+function setup(overrides = {}) {
+    const api = {
+        campaignName: 'test-campaign',
+        characters: CHARACTERS,
+        isLocalhost: true,
+        placedEncounters: PLACEMENTS,
+        setPlacedEncounters: vi.fn(),
+        showMapToast: vi.fn(),
+        ...overrides,
+    };
+    const result = renderHook(() => usePlacedEncounterActions(api)).result;
+    return { api, result };
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+describe('usePlacedEncounterActions — the marker menu', () => {
+    it('opens on a known id with the LIVE row and ignores unknown ids', () => {
+        const { result } = setup();
+        act(() => result.current.openPlacedMenu('p1'));
+        expect(result.current.placedMenuId).toBe('p1');
+        expect(result.current.placedMenuEntry).toEqual(PLACEMENTS[0]);
+
+        act(() => result.current.openPlacedMenu('nope'));
+        expect(result.current.placedMenuId).toBe('p1'); // unchanged
+        expect(errorSpy).not.toHaveBeenCalled();
+
+        act(() => result.current.closePlacedMenu());
+        expect(result.current.placedMenuId).toBeNull();
+        expect(result.current.placedMenuEntry).toBeNull();
+    });
+
+    it('a LAN visitor arms NOTHING (the single GM gate on the marker menu)', () => {
+        const { result } = setup({ isLocalhost: false });
+        act(() => result.current.openPlacedMenu('p1'));
+        expect(result.current.placedMenuId).toBeNull();
+        expect(result.current.placedMenuEntry).toBeNull();
+    });
+});
+
+describe('usePlacedEncounterActions — the drop door', () => {
+    it('an encounter chip appends the canonical HIDDEN placement row and reports handled', () => {
+        const { api, result } = setup();
+        let handled;
+        act(() => {
+            handled = result.current.handleEncounterDrop('encounter:goblin-ambush', { col: 4, row: 6 });
+        });
+        expect(handled).toBe(true);
+        expect(api.setPlacedEncounters).toHaveBeenCalledTimes(1);
+        expect(api.setPlacedEncounters.mock.calls[0][0]([])).toEqual([
+            { id: expect.any(String), encounterId: 'goblin-ambush', col: 4, row: 6, repeat: false, visible: false },
+        ]);
+    });
+
+    it('an empty encounter payload is refused silently (handled, zero writes)', () => {
+        const { api, result } = setup();
+        let handled;
+        act(() => {
+            handled = result.current.handleEncounterDrop('encounter:', { col: 1, row: 1 });
+        });
+        expect(handled).toBe(true);
+        expect(api.setPlacedEncounters).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it('a non-encounter payload reports UNhandled (the host falls through to the POI branch)', () => {
+        const { api, result } = setup();
+        let handled;
+        act(() => {
+            handled = result.current.handleEncounterDrop('city', { col: 1, row: 1 });
+        });
+        expect(handled).toBe(false);
+        expect(api.setPlacedEncounters).not.toHaveBeenCalled();
+    });
+});
+
+describe('usePlacedEncounterActions — the toggles', () => {
+    it('toggleRepeat flips the flag and closes the menu', () => {
+        const { api, result } = setup();
+        act(() => result.current.toggleRepeat('p1'));
+        const updater = api.setPlacedEncounters.mock.calls[0][0];
+        expect(updater(PLACEMENTS)[0]).toMatchObject({ id: 'p1', repeat: true });
+        expect(result.current.placedMenuId).toBeNull();
+    });
+
+    it('toggleVisible writes the explicit boolean (absent/false → true, true → false)', () => {
+        const { api, result } = setup();
+        act(() => result.current.toggleVisible('p1'));
+        act(() => result.current.toggleVisible('p2'));
+        const first = api.setPlacedEncounters.mock.calls[0][0](PLACEMENTS);
+        const second = api.setPlacedEncounters.mock.calls[1][0](PLACEMENTS);
+        expect(first[0].visible).toBe(true);   // the hidden default reveals
+        expect(second[1].visible).toBe(false); // a revealed marker hides
+    });
+});
+
+describe('usePlacedEncounterActions — START (confirm-staged, never consumes)', () => {
+    it('stages the confirm with the encounter name + display title, closing the menu', () => {
+        const { result } = setup();
+        act(() => result.current.requestStart('p1'));
+        expect(result.current.pendingStart).toEqual({ encounterId: 'goblin-ambush', title: 'Goblin Ambush' });
+        expect(result.current.placedMenuId).toBeNull();
+        expect(h.startSavedEncounterFromMap).not.toHaveBeenCalled(); // staged, not fired
+    });
+
+    it('confirmStart rides the shared engine and toasts the joined title', async () => {
+        h.startSavedEncounterFromMap.mockResolvedValue({ title: 'Goblin Ambush', count: 2 });
+        const { api, result } = setup();
+        act(() => result.current.requestStart('p1'));
+        await act(async () => { await result.current.confirmStart(); });
+        expect(h.startSavedEncounterFromMap).toHaveBeenCalledWith({
+            campaignName: 'test-campaign',
+            encounterName: 'goblin-ambush',
+            characters: CHARACTERS,
+        });
+        expect(api.showMapToast).toHaveBeenCalledWith('"Goblin Ambush" joined initiative', 4000);
+        // START NEVER CONSUMES: no placement write of any kind (owner ruling).
+        expect(api.setPlacedEncounters).not.toHaveBeenCalled();
+    });
+
+    it('a failed start toasts the failure and writes nothing (no console stacking)', async () => {
+        h.startSavedEncounterFromMap.mockRejectedValue(new Error('nope'));
+        const { api, result } = setup();
+        act(() => result.current.requestStart('p1'));
+        await act(async () => { await result.current.confirmStart(); });
+        expect(api.showMapToast).toHaveBeenCalledWith('Failed to start encounter', 4000);
+        expect(api.setPlacedEncounters).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it('cancelStart is fully inert', () => {
+        const { result } = setup();
+        act(() => result.current.requestStart('p1'));
+        act(() => result.current.cancelStart());
+        expect(result.current.pendingStart).toBeNull();
+    });
+
+    it('requestStart on an unknown id refuses loudly with zero state change', () => {
+        const { result } = setup();
+        act(() => result.current.requestStart('nope'));
+        expect(result.current.pendingStart).toBeNull();
+        expect(errorSpy).toHaveBeenCalled();
+    });
+
+    it('the popover door stages the SAME confirm slot from the RAW name', () => {
+        const { result } = setup();
+        act(() => result.current.requestStartByName('goblin-ambush'));
+        expect(result.current.pendingStart).toEqual({ encounterId: 'goblin-ambush', title: 'Goblin Ambush' });
+    });
+
+    it('the popover door refuses a missing name loudly (zero state change)', () => {
+        const { result } = setup();
+        act(() => result.current.requestStartByName(''));
+        expect(result.current.pendingStart).toBeNull();
+        expect(errorSpy).toHaveBeenCalled();
+    });
+});
+
+describe('usePlacedEncounterActions — DELETE (row only, saved encounter survives)', () => {
+    it('stages the confirm naming the encounter title', () => {
+        const { result } = setup();
+        act(() => result.current.requestDelete('p1'));
+        expect(result.current.pendingDelete).toEqual({ entryId: 'p1', title: 'Goblin Ambush' });
+        expect(result.current.placedMenuId).toBeNull();
+    });
+
+    it('confirmDelete filters the ROW out — the encounters lane is never touched', async () => {
+        const { api, result } = setup();
+        act(() => result.current.requestDelete('p1'));
+        act(() => result.current.confirmDelete());
+        const updater = api.setPlacedEncounters.mock.calls[0][0];
+        expect(updater(PLACEMENTS)).toEqual([PLACEMENTS[1]]);
+        expect(h.startSavedEncounterFromMap).not.toHaveBeenCalled();
+    });
+
+    it('cancelDelete is fully inert (no write, no autosave PUT)', () => {
+        const { api, result } = setup();
+        act(() => result.current.requestDelete('p1'));
+        act(() => result.current.cancelDelete());
+        expect(result.current.pendingDelete).toBeNull();
+        expect(api.setPlacedEncounters).not.toHaveBeenCalled();
+    });
+});

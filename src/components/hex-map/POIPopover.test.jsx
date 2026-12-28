@@ -3,11 +3,13 @@
 // POI story popover (map-campaign-weave §2) — the read-only card's render
 // contract: settlement face (playerDescription with the atmosphere fallback,
 // services count, rumor teaser, GM-only deep link), quest section with live
-// status pills, NPC/faction chips, the enter lane for enterable bound POIs,
-// the honest empty face for bound-but-dangling POIs, and the dismiss laws
-// (× button + Escape). The anchor math itself is pinned in hexViewMath's own
-// suite (popoverScreenAnchor is pure there); jsdom's zero-size rect answers
-// the container-corner fallback, which this file asserts as a style presence.
+// status pills, NPC/faction chips, the GM-only encounter section with its
+// host-gated Start button (encounter-map-bindings Phase 2), the enter lane
+// for enterable bound POIs, the honest empty face for bound-but-dangling
+// POIs, and the dismiss laws (× button + Escape). The anchor math itself is
+// pinned in hexViewMath's own suite (popoverScreenAnchor is pure there);
+// jsdom's zero-size rect answers the container-corner fallback, which this
+// file asserts as a style presence.
 import { createRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -34,6 +36,9 @@ const NPC = { name: 'Marta Copperkettle', attitude: 'positive' };
 const NPC_NEGATIVE = { name: 'Bronn the Grim', attitude: 'negative' };
 const NPC_NO_ATTITUDE = { name: 'The Quiet Stranger' };
 const FACTION = { id: 'f-1', name: 'The Iron Consortium' };
+// The encounters LANE row shape (server listRowOf): the raw kebab-case name
+// is the binding key; the card displays formatEncounterName(name).
+const ENCOUNTER = { name: 'goblin-ambush', savedAt: '2026-12-27T00:00:00.000Z', effectiveXP: 300 };
 
 const story = (overrides = {}) => ({
     settlement: null, quests: [], npcs: [], factions: [],
@@ -132,6 +137,52 @@ describe('POIPopover — quest / npc / faction sections', () => {
         expect(screen.getByTestId('poi-popover')).toBeInTheDocument();
         expect(screen.getByText('No published details here yet.')).toBeInTheDocument();
         expect(screen.queryByTestId('poi-popover-settlement')).not.toBeInTheDocument();
+    });
+});
+
+describe('POIPopover — encounter section (GM-only face, encounter-map-bindings Phase 2)', () => {
+    it('renders the formatted encounter name + the XP fact for a GM with the host handler', () => {
+        const onStartEncounter = vi.fn();
+        renderPopover({ story: story({ encounter: ENCOUNTER }), isLocalhost: true, onStartEncounter });
+
+        expect(screen.getByTestId('poi-popover-encounter')).toBeInTheDocument();
+        // The display name is formatEncounterName(raw lane name) — not the raw key.
+        expect(screen.getByText('Goblin Ambush')).toBeInTheDocument();
+        expect(screen.getByText(/300/)).toBeInTheDocument();
+    });
+
+    it('the Start button renders ONLY for GM + host handler and hands the RAW lane name over', () => {
+        const onStartEncounter = vi.fn();
+        renderPopover({ story: story({ encounter: ENCOUNTER }), isLocalhost: true, onStartEncounter });
+        fireEvent.click(screen.getByTestId('poi-popover-start-encounter'));
+        expect(onStartEncounter).toHaveBeenCalledTimes(1);
+        // The contract: the host receives the encounter's raw name (the lane
+        // index key) — the host owns confirm + service + toast.
+        expect(onStartEncounter).toHaveBeenCalledWith('goblin-ambush');
+    });
+
+    it('a visitor never sees the section — even with a resolved encounter in hand (empty-lane law + prop gate)', () => {
+        renderPopover({
+            story: story({ encounter: ENCOUNTER }),
+            isLocalhost: false,
+            onStartEncounter: vi.fn(),
+        });
+
+        expect(screen.queryByTestId('poi-popover-encounter')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('poi-popover-start-encounter')).not.toBeInTheDocument();
+    });
+
+    it('GM without the host handler sees the section but NO Start button (the host owns the door)', () => {
+        renderPopover({ story: story({ encounter: ENCOUNTER }), isLocalhost: true });
+
+        expect(screen.getByTestId('poi-popover-encounter')).toBeInTheDocument();
+        expect(screen.queryByTestId('poi-popover-start-encounter')).not.toBeInTheDocument();
+    });
+
+    it('a dangling encounter binding (nothing resolved) omits the section entirely — no ghost', () => {
+        renderPopover({ story: story(), isLocalhost: true, onStartEncounter: vi.fn() });
+
+        expect(screen.queryByTestId('poi-popover-encounter')).not.toBeInTheDocument();
     });
 });
 
