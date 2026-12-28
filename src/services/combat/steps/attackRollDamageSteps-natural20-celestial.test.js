@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 23:16:55
 // Lane: attackRollDamageSteps.js steps[12]/[13] — buildNatural20BonusesStep /
 // buildCelestialRevelationStep (attackRollBonuses.js:665/:746).
 //
@@ -125,10 +125,12 @@ function makeCtx(overrides = {}) {
   };
 }
 
-// Minimal passives ctx for the celestial step (bare ctx suffices — targetName-gated).
+// Minimal passives ctx for the celestial step (targetName-gated). Honest
+// producer level/PB (level 5 → floor(4/4)+2 = 3) — the eager level/PB gate
+// (gated.md item 9) refuses a row without one.
 function celCtx(passives, overrides = {}) {
   return makeCtx({
-    playerStats: { name: 'TestChar', automation: { passives } },
+    playerStats: { name: 'TestChar', level: 5, proficiency: 3, automation: { passives } },
     ...overrides,
   });
 }

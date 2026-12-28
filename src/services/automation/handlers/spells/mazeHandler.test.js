@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * mazeHandler MAIN lane — of the maze pair (spells/):
  *
@@ -285,10 +285,11 @@ describe('mazeHandler.handle - activation contract', () => {
       until: 'combat',
     });
 
-    // concentrationDc = 8 + proficiency(6) + CON bonus(2 — array-form CON on
-    // playerStats counts via getAbilityModifier(abilities, 'CON'); fixed
-    // 2026-12-15, Cat-1 family — the pre-fix object-read missed the ARRAY) = 16.
-    expect(concentrationService.addConcentration).toHaveBeenCalledWith(baseCombatContext, 'TestCaster', 'Maze', 16);
+    // SP-103 canonical (shapechangeService twin): the concentration DC IS the
+    // caster's spell-save DC — the cached builder value (17) rides verbatim;
+    // the retired invented 8+PB+CON formula (16 = 8+6+2) is struck (Class A,
+    // gated item 2).
+    expect(concentrationService.addConcentration).toHaveBeenCalledWith(baseCombatContext, 'TestCaster', 'Maze', 17);
 
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'ability_use',

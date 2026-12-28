@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * hypnoticPatternHandler.test.js — cast-resolution lane (FIRST of the hypnoticPattern pair).
  *
@@ -341,7 +341,7 @@ describe('hypnoticPatternHandler.handle', () => {
   });
 
   describe('concentration registration', () => {
-    it('registers on the combat summary (proficiency-computed DC, spellAbilities.saveDc override wins), persists, broadcasts — and skips everything when no summary exists', async () => {
+    it('registers on the combat summary (the cached spell-save DC verbatim), refuses a fabricated DC on a corrupt row, persists, broadcasts — and skips everything when no summary exists', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       const summary = { creatures: [{ name: 'TestCaster', gridX: 5, gridY: 10 }] };
       getCombatSummary.mockReturnValue(summary);
@@ -352,24 +352,33 @@ describe('hypnoticPatternHandler.handle', () => {
         promise: Promise.resolve({ success: true }),
       });
 
-      // No spellAbilities.saveDc — DC = 8 + proficiency (4) = 12
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-      expect(addConcentration).toHaveBeenCalledWith(summary, 'TestCaster', 'Hypnotic Pattern', 12);
+      // No spellAbilities.saveDc — the builder caches saveDc for EVERY
+      // spellcaster, so absence is corrupt-only: Class A (gated item 2) —
+      // the retired `|| 8 + (proficiency || 2)` tail (which fabricated
+      // 12 = 8+4) is STRUCK; loud refusal, ZERO stamp.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await handle(makeAction(), makePlayerStats(), campaignName, null);
+        expect(addConcentration).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
+
+      // spellAbilities.saveDc present — the cached spell-save DC rides verbatim
+      await handle(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 17 } }), campaignName, null);
+      expect(addConcentration).toHaveBeenCalledWith(summary, 'TestCaster', 'Hypnotic Pattern', 17);
       expect(storage.set).toHaveBeenCalledWith('combatSummary', summary, campaignName);
       expect(dispatchEventSpy).toHaveBeenCalledWith(expect.objectContaining({
         type: 'combat-summary-updated',
       }));
-
-      // spellAbilities.saveDc present — used verbatim instead of the computed DC
-      await handle(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 17 } }), campaignName, null);
-      expect(addConcentration).toHaveBeenCalledWith(summary, 'TestCaster', 'Hypnotic Pattern', 17);
 
       // No combat summary — the whole registration lane is skipped
       getCombatSummary.mockReturnValue(null);
       addConcentration.mockClear();
       storage.set.mockClear();
       dispatchEventSpy.mockClear();
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 17 } }), campaignName, null);
       expect(addConcentration).not.toHaveBeenCalled();
       expect(storage.set).not.toHaveBeenCalled();
       expect(dispatchEventSpy).not.toHaveBeenCalled();

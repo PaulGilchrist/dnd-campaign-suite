@@ -1,29 +1,11 @@
 marker	mtime	reason	file
-2026-12-23	2026-12-23 17:45:03	genuine-backlog	src/components/char-sheet/modals/shared/SaveAttackAoeModal.magical-ambush.test.jsx
-2026-12-23	2026-12-23 16:18:05	genuine-backlog	src/components/char-sheet/modals/shared/SleepModal.test.jsx
-2026-12-23	2026-12-23 19:51:24	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useMetamagicHandler.s293-unpaid-refusal.test.js
-2026-12-23	2026-12-23 19:50:58	genuine-backlog	src/hooks/combat/useSpellMetamagicGates.s293-unpaid-refusal.test.js
-2026-12-23	2026-12-23 16:59:44	genuine-backlog	src/services/combat/conditions/hiddenStateService.test.js
-2026-12-23	2026-12-23 17:19:56	genuine-backlog	src/services/rules/effects/restRules-constants.s295-spell-thief.test.js
-2026-12-23	2026-12-23 19:49:36	genuine-backlog	src/services/rules/effects/restRules-longRest.raceGrant.test.js
-2026-12-23	2026-12-23 16:39:10	genuine-backlog	src/services/rules/features/colorSprayService.hpPool.test.js
-2026-12-23	2026-12-23 16:14:23	genuine-backlog	src/services/rules/features/crownOfMadnessService.turnEnd.test.js
-2026-12-23	2026-12-23 16:04:54	genuine-backlog	src/services/rules/features/hpPoolResolution.test.js
-2026-12-23	2026-12-23 16:08:49	genuine-backlog	src/services/rules/features/sleepService.hpPool.test.js
-2026-12-23	2026-12-23 17:46:31	genuine-backlog	src/services/rules/spells/spellCastService/execution/index.magicalAmbushTransport.test.js
-2026-12-23	2026-12-23 16:39:46	genuine-backlog	src/services/rules/spells/spellCastService/execution/modalSpells.colorSpray.test.js
-2026-12-23	2026-12-23 13:58:05	genuine-backlog	src/components/char-sheet/modals/StepsOfTheFeyTauntModal.integration.test.jsx
-2026-12-23	2026-12-23 13:26:24	genuine-backlog	src/components/char-sheet/modals/StepsOfTheFeyTauntModal.noUses.test.jsx
-2026-12-23	2026-12-23 12:13:12	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow.greaseStamp.test.js
-2026-12-23	2026-12-23 15:13:05	genuine-backlog	src/services/automation/handlers/class-warlock/archfeyPresenceHandlers.test.js
-2026-12-23	2026-12-23 14:15:34	genuine-backlog	src/services/automation/handlers/class-warlock/mistyEscapeHandler.test.js
-2026-12-23	2026-12-23 09:24:32	genuine-backlog	src/services/rules/features/hypnoticPatternService.test.js
-2026-12-23	2026-12-23 01:15:48	genuine-backlog	src/hooks/combat/spellGates.stoneskin-routing.test.js
-2026-12-23	2026-12-23 02:38:11	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useMultiTargetHandler.test.js
-2026-12-23	2026-12-23 07:25:47	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.charm-runner-transport.test.js
-2026-12-23	2026-12-23 02:41:19	genuine-backlog	src/hooks/combat/useSpellMetamagicFlow/useSimpleSpellHandlers.corrupt-pending.test.js
+-	2026-12-27 22:43:42	unmarked	src/components/char-sheet/WizardCantripSwapModal.test.jsx
+-	2026-12-27 21:28:19	unmarked	src/services/automation/handlers/combat/attackRiderHandler.veil-wiring.test.js
+-	2026-12-27 21:51:39	unmarked	src/services/automation/handlers/combat/saveAttackHandler.range.test.js
+-	2026-12-27 22:36:44	unmarked	src/services/combat/automation/automationExpressions.favoredEnemy.test.js
+-	2026-12-28 00:31:27	unmarked	src/services/combat/automation/automationExpressions.getSaveDc.test.js
+-	2026-12-27 23:29:52	unmarked	src/services/rules/core/spellCalc2024-elfish-cantrip-swap.test.js
 2026-12-23	2026-12-23 01:03:22	genuine-backlog	src/services/combat/automation/automationService.buildAttackInfo.test.js
-2026-12-23	2026-12-23 01:03:58	genuine-backlog	src/services/combat/automation/automationService.core.test.js
 2026-12-23	2026-12-23 00:05:00	genuine-backlog	src/services/rules/effects/clearExpirationEffects.aura-of-purity.test.js
 2026-12-23	2026-12-23 00:44:49	genuine-backlog	src/services/rules/effects/clearExpirationEffects.holy-aura.test.js
 2026-12-24	2026-12-27 10:46:17	edited-since-maintained	src/components/hex-map/hooks/useHexMapSSESync.test.js
@@ -62,6 +44,7 @@ marker	mtime	reason	file
 2026-12-25	2026-12-26 16:10:36	edited-since-maintained	src/components/hex-map/hooks/usePoiStoryData.test.js
 2026-12-25	2026-12-26 15:28:47	edited-since-maintained	src/services/maps/poiStory.test.js
 2026-12-26 12:11:07	2026-12-27 04:46:25	edited-since-maintained	src/components/maps-manager/MapsManager.rename-aria-label.test.jsx
+2026-12-26 12:11:07	2026-12-27 21:39:25	edited-since-maintained	src/services/automation/handlers/healing/healingHandler.handOfHealing.full-hp-refusal.test.js
 2026-12-26 12:11:07	2026-12-26 18:26:02	edited-since-maintained	src/components/encounter/EncounterMonsterTable.test.jsx
 2026-12-26 12:11:07	2026-12-26 16:58:32	edited-since-maintained	src/components/map/Map.description-panel.test.jsx
 2026-12-26 12:11:07	2026-12-26 18:26:13	edited-since-maintained	src/services/encounters/monsterBestiarySearch.test.js
@@ -234,7 +217,6 @@ marker	mtime	reason	file
 2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/divine/HealingPoolModal.live-conditions-echo.test.jsx
 2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/divine/HealingPoolModal.amount-capacity.test.jsx
 2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/char-sheet/modals/divine/HealingPoolModal.overheal.test.jsx
-2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/healing/healingHandler.handOfHealing.full-hp-refusal.test.js
 2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/healing/healingHandler.monk-actual-heal-payload.test.js
 2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/services/automation/handlers/healing/healingHandler.touchTargetLiveHp.test.js
 2026-12-26 12:11:07	2026-12-26 12:11:07	genuine-backlog	src/components/campaign-builder/AiDesignerSection.aria-labels.test.jsx
@@ -369,7 +351,6 @@ marker	mtime	reason	file
 2026-12-26 23:25:24	2026-12-27 09:07:26	edited-since-maintained	src/components/hex-map/TravelPanel.next-hex-terrain.test.jsx
 2026-12-27 00:07:55	2026-12-27 09:18:11	edited-since-maintained	src/components/hex-map/TravelPanel.stale-refusal.test.jsx
 2026-12-27 00:17:30	2026-12-27 09:14:13	edited-since-maintained	src/components/hex-map/PartyMarkerLayer.context-menu-real-mouse.test.jsx
-2026-12-27 00:27:44	2026-12-27 11:09:32	edited-since-maintained	src/hooks/management/useTravelChallengeLanes.test.js
 2026-12-27 00:30:46	2026-12-27 10:46:54	edited-since-maintained	src/hooks/management/useTravelManagement.travel-route.test.js
 2026-12-27 00:32:57	2026-12-27 10:47:18	edited-since-maintained	src/services/campaign/randomEventService.route-bias.test.js
 2026-12-27 00:49:00	2026-12-27 09:02:12	edited-since-maintained	src/components/hex-map/hooks/useTravelRoutePlanning.test.js

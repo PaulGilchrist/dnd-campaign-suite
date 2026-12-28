@@ -21,6 +21,10 @@
 //   - damaged leg unchanged: spend (storedFP − 1), choke heal, honest
 //     ability_use row, modal payload
 //   - pool drained while the picker dwelt open → zero-spend refusal
+//   - monk Focus ladder validate-first (gated#14, #11 loud-gate twin): 2024
+//     authored face honored (explicit 0 SILENT — `== null` not `||`), 2024
+//     absent/corrupt face loud (console.error) + zero-spend refusal, 5e
+//     rule-true absence silent (the ki ladder rung still honored)
 //   - out-of-combat self lanes (cs null): full → popup refusal; damaged →
 //     CLA-092 applyHealingDirectly fallback intact
 //
@@ -262,5 +266,95 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
     const confirmed = await result.payload.confirmHeal('Bandit 1');
 
     expect(confirmed).toEqual({ refusal: 'Bandit 1 is already at full HP. No ki spent.' });
+  });
+
+  // ── gated#14 (2026-12-27) — monk Focus ladder validate-first (the #11
+  // classRules2024.getFocusPoints loud-gate twin): resolveMonkFocusPoints'
+  // class-ladder rung used to read `classLevel?.focus_points || ...` — the
+  // direct `||` read SHADOWED the loud gate (absent laundered into the next
+  // rung, corrupt/absent silently defaulted through the `|| 0` tail). These
+  // faces pin the fixed ladder through the out-of-combat SELF lane (bucket
+  // unset → class ladder), the census the bucket-mocked faces above never
+  // reach. DATA-SCHEMA-AWARE: 2024 authors focus_points on EVERY Monk row
+  // (20/20 — explicit 0 at lv1) → absence = corrupt → loud; 5e authors
+  // ki_points instead (focus_points rule-true absent) → silent ki rung.
+  describe('monk Focus ladder — validate-first loud gate (gated#14)', () => {
+    // Bucket unset on every key: the full-HP gate falls back to the fixture's
+    // 150/183 damaged face and the focus resolver falls to the class ladder.
+    const openSelfLadder = () => {
+      getRuntimeValue.mockReturnValue(null);
+      targetResolver.resolveTarget.mockResolvedValue(null);
+      damageUtils.getCombatContext.mockResolvedValue(null);
+    };
+
+    it('2024 authored face honored: the level-matching focus_points ladder funds the commit (5 → spend 4), silent', async () => {
+      openSelfLadder();
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const ps = { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 5 }] } };
+
+      const result = await handle(hohAction, ps, campaignName, null, []);
+
+      expect(result.type).toBe('modal');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 4, campaignName);
+      expect(errSpy).not.toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+
+    it('2024 AUTHORED 0 stays honored AND silent (`== null` not `||`) — zero-pool refusal, zero spend, no console.error', async () => {
+      openSelfLadder();
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // The disk's lv1 face: an explicit authored 0 must NOT fall through the
+      // ladder (the old `||` laundered it into the getClassFeatures rung).
+      const ps = { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 0 }] } };
+
+      const result = await handle(hohAction, ps, campaignName, null, []);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe('No Focus Points remaining.');
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(errSpy).not.toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+
+    it('2024 ABSENT focus_points (corrupt row) refuses LOUD — exact console.error, zero spend, zero roll, zero rows', async () => {
+      openSelfLadder();
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // The level-matching row exists but authors NO focus_points — a corrupt
+      // 2024 row (the disk authors it on every Monk row), never a grant.
+      const ps = { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20 }] } };
+
+      const result = await handle(hohAction, ps, campaignName, null, []);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe('No Focus Points remaining.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[healingHandler] resolveMonkFocusPoints: refusing to fabricate — the level-matching class_levels entry authors no focus_points (character:',
+        'Disciplined_Monk', 'class:', 'Monk', 'level:', 20, 'raw:', undefined, ')',
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+
+    it('5e rule-true absence stays SILENT — the focus_points rung is 5e-dead, the ki ladder (getClassFeatures maxFocusPoints) funds the commit', async () => {
+      openSelfLadder();
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // 5e Monk rows carry NO focus_points (ki lives in class_specific) — the
+      // absence is rule-true, so the loud gate must NOT fire (parity: a 5e
+      // monk is never disadvantaged) and the ki ladder rung still resolves.
+      classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 12, maxFocusPoints: 5 });
+      const ps = { ...monkStats, rules: '5e', class: { name: 'Monk', class_levels: [{ level: 20 }] } };
+
+      const result = await handle(hohAction, ps, campaignName, null, []);
+
+      expect(result.type).toBe('modal');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 4, campaignName);
+      expect(errSpy).not.toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
   });
 });

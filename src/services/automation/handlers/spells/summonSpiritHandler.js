@@ -26,7 +26,10 @@ function getSlotLevel(action) {
 }
 
 function getSpellSaveDc(playerStats) {
-    return playerStats.spellAbilities?.saveDc || (8 + (playerStats.proficiency || 2));
+    // Class A (gated item 2 / ledger #479): the retired `|| (8 + (proficiency || 2))`
+    // tail FABRICATED a DC on a corrupt row — the raw cached builder value rides;
+    // the caller (applySummonDuration) refuses loudly on its absence.
+    return playerStats.spellAbilities?.saveDc;
 }
 
 function getSpellAttackModifier(playerStats) {
@@ -427,7 +430,17 @@ async function refuseUnpaidSummon(action, playerStats, campaignName, reason) {
 function applySummonDuration({ noConcentration, createThrall, casterName, action, auto, playerStats, combatSummary, campaignName }) {
     const effects = [{ type: 'remove_summoned_creatures', spell: action.name }];
     if (!noConcentration) {
-        addConcentration(combatSummary, casterName, action.name, getSpellSaveDc(playerStats));
+        // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration DC
+        // IS the caster's spell-save DC (the cached builder value), never an invented
+        // formula. Class A (gated item 2): the retired `|| 8 + (proficiency || 2)`
+        // tail (struck in getSpellSaveDc) FABRICATED a DC on a corrupt row — loud
+        // refusal + skip the stamp, never a fabricated concentration DC.
+        const concentrationDc = getSpellSaveDc(playerStats);
+        if (!concentrationDc) {
+            console.error('[summonSpirit] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+        } else {
+            addConcentration(combatSummary, casterName, action.name, concentrationDc);
+        }
         const durationText = String(action.spell?.duration || auto.duration || '');
         const expiry = summonDurationExpiry(durationText);
         // LOUD-refusal symmetry (no-fallback law / MA-1215, same verdict as the

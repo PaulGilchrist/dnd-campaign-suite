@@ -106,10 +106,19 @@ async function handleMantleOfMajesty(action, auto, playerStats, campaignName) {
     // Set concentration on combat summary so initiative tracker shows it
     const combatSummary = getCombatSummary(campaignName);
     if (combatSummary) {
-        const dc = playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-        addConcentration(combatSummary, playerStats.name, 'Mantle of Majesty', dc);
-        storage.set('combatSummary', combatSummary, campaignName);
-        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration
+        // DC IS the caster's spell-save DC (the cached builder value), never an
+        // invented formula. Class A (gated item 2): the retired
+        // `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row —
+        // loud refusal + skip the stamp.
+        const dc = playerStats.spellAbilities?.saveDc;
+        if (!dc) {
+            console.error('[spellCast] Mantle of Majesty: playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', playerStats.name);
+        } else {
+            addConcentration(combatSummary, playerStats.name, 'Mantle of Majesty', dc);
+            storage.set('combatSummary', combatSummary, campaignName);
+            window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        }
     }
 
     await addEntry(campaignName, {

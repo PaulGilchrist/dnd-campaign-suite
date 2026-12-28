@@ -24,6 +24,7 @@ import FeatureChoiceModal from './FeatureChoiceModal.jsx';
 import AspectOfTheWildsModal from './AspectOfTheWildsModal.jsx';
 import ElfisLineageModal from './ElfisLineageModal.jsx';
 import GnomishLineageModal from './GnomishLineageModal.jsx';
+import WizardCantripSwapModal from './WizardCantripSwapModal.jsx';
 import FeyReinforcementsModal from './modals/FeyReinforcementsModal.jsx';
 import MistyWandererModal from './modals/MistyWandererModal.jsx';
 import FiendishLegacyModal from './modals/FiendishLegacyModal.jsx';
@@ -172,6 +173,7 @@ function CharSpecialActionsModals({
     encouragingSongModal,
     elfishLineageModal,
     gnomishLineageModal, setGnomishLineageModal,
+    wizardCantripSwapModal, setWizardCantripSwapModal,
     feyReinforcementsModal, setFeyReinforcementsModal,
     fiendishLegacyModal, setFiendishLegacyModal,
     featureChoiceModal,
@@ -201,6 +203,7 @@ function CharSpecialActionsModals({
     handleElfisLineageConfirm,
     setElfisLineageModal,
     handleGnomishLineageConfirm,
+    handleWizardCantripSwapConfirm,
     setPopupHtml,
 }) {
     const MODAL_BLOCKS = [
@@ -454,6 +457,13 @@ function CharSpecialActionsModals({
                     gnomishLineageModal={gnomishLineageModal}
                     handleGnomishLineageConfirm={handleGnomishLineageConfirm}
                     handleGnomishLineageSkip={() => setGnomishLineageModal(null)}
+                />
+            )],
+            [wizardCantripSwapModal, () => (
+                <WizardCantripSwapModal
+                    wizardCantripSwapModal={wizardCantripSwapModal}
+                    handleWizardCantripSwapConfirm={handleWizardCantripSwapConfirm}
+                    handleWizardCantripSwapSkip={() => setWizardCantripSwapModal(null)}
                 />
             )],
             [feyReinforcementsModal, () => (

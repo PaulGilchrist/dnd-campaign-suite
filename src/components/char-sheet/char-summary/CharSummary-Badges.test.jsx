@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-27 21:30:11
 //
 // Coverage ownership: the three SUMMARY_BADGE_SPECS badges driven by runtime combat state
 // that no other CharSummary-* sibling asserts:
@@ -245,21 +245,21 @@ describe('CharSummary — Barkskin summary badge (edition-pair tooltip)', () => 
             name: "a 5e caster keeps the 'Concentration, up to 1 hour' claim (5e disk row: concentration:true, 'Up to 1 hour')",
             buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster5e' },
             characters: [{ name: 'Caster5e', rules: '5e' }],
-            expectedLabel: 'Barkskin (AC 16)',
+            expectedLabel: 'Barkskin (floor 16)',
             expectedTooltip: "Barkskin: AC can't be less than 16. Concentration, up to 1 hour.",
         },
         {
             name: "a 2024 caster claims NO concentration (2024 disk row: concentration:false, duration '1 hour')",
             buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster2024' },
             characters: [{ name: 'Caster2024', rules: '2024' }],
-            expectedLabel: 'Barkskin (AC 17)',
+            expectedLabel: 'Barkskin (floor 17)',
             expectedTooltip: "Barkskin: AC can't be less than 17. Lasts 1 hour.",
         },
         {
             name: "a rules-absent caster resolves to the 5e arm (rulesFactory rules || '5e' canonical, mirroring barkskinAcFloor)",
             buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'CasterNoRules' },
             characters: [{ name: 'CasterNoRules' }],
-            expectedLabel: 'Barkskin (AC 16)',
+            expectedLabel: 'Barkskin (floor 16)',
             expectedTooltip: "Barkskin: AC can't be less than 16. Concentration, up to 1 hour.",
         },
     ])('$name', ({ buff, characters, expectedLabel, expectedTooltip }) => {

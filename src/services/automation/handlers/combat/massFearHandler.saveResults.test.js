@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 17:47:22
+// @maintained-by-ai 2026-12-27 23:09:06
 // Lane: save-prompt emission config + saveResults processing (condition writes
 // incl. dedupe, expiration write shape, mixed results) for resolveMassFear,
 // PLUS the fixpass#1100 (S8) ruling #34(i) per-target condition-immunity gate
@@ -358,12 +358,20 @@ describe('massFearHandler.resolveMassFear - condition immunity (ruling #34(i))',
 // authors range '10_ft'; a corrupt/missing option.range refuses LOUDLY with
 // ZERO writes — never laundered into the fear-target collection as a
 // fabricated '10_ft' radius (the retired `option.range || '10_ft'` tail).
+// Gated item 16 (2026-12-27): the NaN face — a fully non-numeric range string
+// parseInt'd to a NaN radius that flowed to the silent "No targets in range"
+// popup — refuses at the same guard, one step further than #1115.
 describe('massFearHandler.resolveMassFear - corrupt-range refusal (Class A #1115)', () => {
   beforeEach(() => armMocks(false));
 
   it.each([
     ['the option carries no range', { range: undefined }],
     ['the option range is an empty string', { range: '' }],
+    // Gated item 16: non-numeric strings pass the old string check and
+    // parseInt'd to NaN — the guard now returns null for them too, so the
+    // NaN radius never reaches isWithinRange ("No targets" fabrication).
+    ['the option range is fully non-numeric', { range: 'abc' }],
+    ['the option range is still NaN after the _ft strip', { range: 'feet_ft' }],
   ])('%s: refuses with popup + refusal row, zero prompts and zero writes', async (_label, optionOverride) => {
     // The guard is LOUD by contract (console.error + refusal row + popup).
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

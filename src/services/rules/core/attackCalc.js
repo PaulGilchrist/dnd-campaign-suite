@@ -207,7 +207,20 @@ function pushMartialArtsBenefits(attacks, playerStats, dexterity, proficiency) {
         console.error('attackCalc: Dexterity row missing — refusing Martial Arts unarmed rows (#1243)');
         return;
     }
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
+    // #17/#18 family (adjudication 2026-12-27, short-list item 11 — index-read
+    // core-calc find-hardening): the index read class_levels[level-1] MISSED the
+    // level-matching row on sparse/shifted ladders (the #18 fleet defect — the
+    // CharClassFeatures.getClassLevel / charSummaryCalc.js twins; the 2024 twin
+    // attackCalc2024.js:488 already reads BY LEVEL). On a sparse ladder the miss
+    // silently cost a HEALTHY Monk his Martial Arts benefits (the dice gate below
+    // refused on the absent face), and a shifted ladder silently swapped the
+    // WRONG level's die. The fleet .find idiom reads the row BY LEVEL. The
+    // fixpass#950/#953/#1006 dice-validation gate below stays the honest refusal
+    // (keep-with-evidence — an ALREADY-LANDED loud gate): an absent row (find
+    // miss) routes into it — loud console.error + zero fabricated rows (the
+    // #1243 idiom). ONE log per refusal — no second gate here (the lane's
+    // exactly-once log contract, attackCalc-5e-martial-arts-gate.test.js).
+    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
     const martialArts = classLevel?.class_specific?.martial_arts;
     // fixpass#950 (F15, Class C family extension of #947): validate the die
     // BEFORE building the expression — the former object-truthy guard let a

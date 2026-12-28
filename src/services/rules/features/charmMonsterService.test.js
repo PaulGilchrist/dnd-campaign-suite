@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 00:33:37
 // CLA-219 + producer lane: charmMonsterService rebuilds the Charm Monster action on its way to
 // executeHandler. This is the ONLY lane exercising the REAL service — every hook consumer
 // (useComplexSpellHandlers/useSimpleSpellHandlers lanes) mocks it, and
@@ -89,18 +89,26 @@ describe('charmMonsterService.triggerCharmMonster (producer lane)', () => {
         expect(result).toBe(HANDLED);
     });
 
-    it('DC chain is produced here: metaCtx.spellSaveDc beats card saveDc beats 8+proficiency beats 8+2; no-flag metaCtx coerces metamagicHeighten false', async () => {
+    it('DC chain is produced here: metaCtx.spellSaveDc beats card saveDc — a corrupt row refuses loudly (Class A, gated item 2); no-flag metaCtx coerces metamagicHeighten false', async () => {
         const profOnlyCaster = { name: 'Rook', proficiency: 5 };
         const bareCaster = { name: 'Rook' };
 
         await triggerCharmMonster(spell, { targetName: 'Bandit 1', spellSaveDc: 17 }, caster, 'test-campaign', null);
-        await triggerCharmMonster(spell, { targetName: 'Bandit 1' }, profOnlyCaster, 'test-campaign', null);
-        await triggerCharmMonster(spell, { targetName: 'Bandit 1' }, bareCaster, 'test-campaign', null);
+        // 17 (metaCtx beats caster card 14) — the book-true rung.
+        expect(executeHandler.mock.calls.map(([a]) => a.automation.saveDc)).toEqual([17]);
 
-        // 17 (metaCtx beats caster card 14), 13 (8+prof 5), 10 (8+default prof 2) — distinguishable by design
-        expect(executeHandler.mock.calls.map(([a]) => a.automation.saveDc)).toEqual([17, 13, 10]);
-        // CLA-219 control: absent flag arrives at the handler as explicit false, once per rebuild
-        expect(executeHandler.mock.calls[2][0].metaCtx).toEqual({ characters: [], metamagicHeighten: false });
+        // The retired `|| 8 + (proficiency || 2)` rungs FABRICATED 13 (8+prof 5)
+        // / 10 (the `|| 2` floor) on rows without a cached saveDc — the builder
+        // caches saveDc for EVERY spellcaster, so absence is corrupt-only →
+        // loud refusal, ZERO dispatch.
+        await expect(triggerCharmMonster(spell, { targetName: 'Bandit 1' }, profOnlyCaster, 'test-campaign', null))
+            .rejects.toThrow('spell save DC is required for charm monster');
+        await expect(triggerCharmMonster(spell, { targetName: 'Bandit 1' }, bareCaster, 'test-campaign', null))
+            .rejects.toThrow('spell save DC is required for charm monster');
+        expect(executeHandler).toHaveBeenCalledTimes(1);
+
+        // CLA-219 control: absent flag arrives at the handler as explicit false, on the metaCtx rung's rebuild
+        expect(executeHandler.mock.calls[0][0].metaCtx).toEqual({ characters: [], metamagicHeighten: false });
     });
 
     it('single-target save advantage truth: hurt NPC true, full-health NPC false, downed NPC false, runtime-store player hurt true', async () => {

@@ -674,7 +674,19 @@ const RangerFeatures = function RangerFeatures({ playerStats, campaignName }) {
                   <TrackedResourceInput label="Dread Ambush" resourceKey="dreadAmbushUses" playerName={playerStats.name} getMax={() => Math.max(1, (playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0))} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
               )}
               {playerStats.level >= 2 && (
-                  <TrackedResourceInput label="Favored Enemy" resourceKey="favoredEnemyUses" playerName={playerStats.name} getMax={() => Math.max(1, (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level)?.favored_enemy || 0)} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
+                  <TrackedResourceInput label="Favored Enemy" resourceKey="favoredEnemyUses" playerName={playerStats.name} getMax={() => {
+                      // Schema-aware favored_enemy max (gated.md item 8, 2026-12-27):
+                      // the 2024 disk authors favored_enemy on EVERY Ranger row, so an
+                      // absent face is a CORRUPT row — loud refusal + honest floor (the
+                      // display twin of classRules2024.getFavoredEnemy); the 5e disk
+                      // authors zero rows (the 2014 Favored Enemy grants no use-count) —
+                      // a rule-true absence rides the honest floor SILENTLY.
+                      const authored = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level)?.favored_enemy;
+                      if (playerStats.rules === '2024' && authored == null) {
+                          console.error('[CharClassFeatures] Ranger favored_enemy is missing — refusing to fabricate (the 2024 disk authors it on every Ranger row):', playerStats.name, playerStats.level);
+                      }
+                      return Math.max(1, authored || 0);
+                  }} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
               )}
               {playerStats.level > 2 && playerStats.expertise && playerStats.expertise.length > 0 && <div><b>Expertise: </b>{playerStats.expertise.join(', ')}</div>}
               {playerStats.class.fightingStyles && playerStats.level > 1 && <div><b>Fighting Styles: </b>{(

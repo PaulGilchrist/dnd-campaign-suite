@@ -44,6 +44,19 @@ import { markCritDoubledGroups } from '../../services/combat/critFormulaStamp.js
 import { resolveDiceExpression } from '../../services/combat/automation/automationExpressions.js';
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
 
+// Attack-rider maneuver-name seam (module helper — validate-first, the
+// no-fallback law, family #2's proven shape): the maneuver identity lane
+// matches definitions by a usable non-empty string name (findManeuver:
+// allManeuvers.find(m => m.name === maneuverName)) — the old
+// `maneuver?.name || maneuver` fallback leaked the raw object, which can
+// never match a definition and renders "[object Object]" into the not-found
+// popup. null = the loud-refusal sentinel (zero service calls). Hoisted so
+// the resume handler stays under the complexity cap.
+function usableManeuverName(maneuver) {
+    if (!maneuver || typeof maneuver.name !== 'string' || maneuver.name.trim() === '') return null;
+    return maneuver.name;
+}
+
 function pipelineCtxValue(pipelineCtx, pendingCtxOverrides, key) {
     return pipelineCtx?.[key] || pendingCtxOverrides?.[key] || null;
 }
@@ -1321,7 +1334,15 @@ export default function useAttackDamageResolution({
         const currentFormula = current.formula ?? null;
         const currentTotal = current.total ?? 0;
         const currentRolls = current.rolls ?? [];
-        const maneuverName = maneuver?.name || maneuver;
+        // Validate-first (no-fallback law, family #2's proven shape — the
+        // usableManeuverName helper above): a nameless maneuver is refused
+        // loudly; zero service calls, the prompt stays and the skip face
+        // remains the user's exit.
+        const maneuverName = usableManeuverName(maneuver);
+        if (maneuverName === null) {
+            console.error('[useAttackDamageResolution] attack-rider maneuver refused — the maneuver carries no usable name (the identity lane matches definitions by a non-empty string name):', maneuver);
+            return;
+        }
         const attackInfo = buildRiderAttackInfo(attack, popupHtmlData);
         // MN-015: forward the Combat Superiority feature's save DC spec
         // (classes.json automation saveDc:'ability', saveAbility:['STR','DEX'])

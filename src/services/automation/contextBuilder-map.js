@@ -46,9 +46,7 @@ export function buildAttackContext({ attack, playerStats, campaignName, mapName,
             const targetPos = resolveTargetPosition(mapData, cs, playerStats.name, attackerPlayer);
 
             if (base.forcedMode === undefined) {
-                const { mapAdv, mapDis } = await accumulateAuraCounts(base, playerStats, campaignName, mapData, targetPos);
-                base._mapAdv = mapAdv;
-                base._mapDis = mapDis;
+                await applyMapAuraMode(base, playerStats, campaignName, mapData, targetPos);
             }
 
             const numericRange = rangeToFeet(attack.range) || 0;
@@ -128,11 +126,12 @@ export function applyDeclaredManeuverReach(feats, attack, playerStats, campaignN
 
 function resolveMapMode(base) {
     if (base.forcedMode !== undefined) return;
-    const totalMapAdv = base._mapAdv || 0;
-    const totalMapDis = (base._mapDis || 0) + (base._rangeDis || 0) + (base._meleeDis || 0);
-    if (totalMapAdv > totalMapDis) {
-        base.forcedMode = 'advantage';
-    } else if (totalMapDis > totalMapAdv) {
+    // Auras are resolved by applyMapAuraMode (apply-model — an aura APPLIES its
+    // effect; no cancel), so no aura count remains here to offset them. Only the
+    // map's own range + melee-proximity disadvantage rides this fold: with no
+    // advantage source left, any disadvantage forces the mode.
+    const totalMapDis = (base._rangeDis || 0) + (base._meleeDis || 0);
+    if (totalMapDis > 0) {
         base.forcedMode = 'disadvantage';
     }
 }
@@ -197,10 +196,18 @@ function resolveTargetPosition(mapData, cs, attackerName, attackerPlayer) {
     return null;
 }
 
+// Apply-model aura resolution (adjudication 2026-12-27 item 1 — sync-lane parity).
+// The map lane's old count-and-cancel (accumulateAuraCounts + resolveMapMode's
+// tie fold: 1 advantage aura + 1 disadvantage aura → no mode) was APP-INVENTED —
+// the book has NO aura-cancel concept. BOOK-TRUE apply model: an aura APPLIES its
+// stated effect to creatures in range; two auras of the SAME type do not
+// double-apply (the effect is applied once) and do NOT cancel each other.
+// Resolver order mirrors the sync lane's resolveAttackModeResolvers aura leg
+// (wolf → duplicity → lion) FIRST MATCH WINS — identical to the book-true
+// reference lane contextBuilder-sync.js resolveWolfAura/resolveDuplicityAura/
+// resolveLionAura, which also thread an advantageReason (attribution parity).
 // When the target has no map position, aura checks fall back to skipRangeCheck mode.
-async function accumulateAuraCounts(base, playerStats, campaignName, mapData, targetPos) {
-    let mapAdv = 0;
-    let mapDis = 0;
+async function applyMapAuraMode(base, playerStats, campaignName, mapData, targetPos) {
     const auraOpts = targetPos
         ? { targetPos, attackerName: playerStats.name, campaignName, mapData }
         : { attackerName: playerStats.name, campaignName, mapData, skipRangeCheck: true };
@@ -215,11 +222,17 @@ async function accumulateAuraCounts(base, playerStats, campaignName, mapData, ta
         : { attackerName: playerStats.name, targetName: base.targetName, campaignName, mapData, skipRangeCheck: true };
     const wolfResult = await getWolfAdvantageAgainst(wolfOpts);
     if (wolfResult.advantage) {
-        mapAdv++;
+        base.forcedMode = 'advantage';
+        base.advantageReason = targetPos
+            ? `Wolf rage aura — enemy of raging ${wolfResult.source} within 5 ft`
+            : `Wolf rage aura — enemy of raging ${wolfResult.source} — proximity unmeasured — GM-enforced`;
+        return;
     }
     const duplicityResult = await getDuplicityAdvantageAgainst(auraOpts);
     if (duplicityResult.advantage) {
-        mapAdv++;
+        base.forcedMode = 'advantage';
+        base.advantageReason = 'Improved Duplicity';
+        return;
     }
     // targetName threaded for the Lion self-target exclusion ("attacks against
     // targets other than you" — lionAuraUtils.js); wolf now carries its own
@@ -230,24 +243,26 @@ async function accumulateAuraCounts(base, playerStats, campaignName, mapData, ta
         : { attackerName: playerStats.name, targetName: base.targetName, campaignName, mapData, skipRangeCheck: true };
     const lionResult = await getLionDisadvantageAgainst(lionOpts);
     if (lionResult.disadvantage) {
-        mapDis++;
+        base.forcedMode = 'disadvantage';
+        base.advantageReason = targetPos
+            ? `Lion rage aura — enemy of raging ${lionResult.source} within 5 ft`
+            : `Lion rage aura — enemy of raging ${lionResult.source} — proximity unmeasured — GM-enforced`;
     }
     // NOTE: Protection (te.effect === 'protection') is deliberately NOT
-    // accumulated here. The sync lane owns it: resolveAttackModeResolvers
+    // resolved here. The sync lane owns it: resolveAttackModeResolvers
     // (contextBuilder-sync.js) runs FIRST and sets forcedMode whenever a
-    // protection te targets the target, which skips this whole accumulate pass
-    // (the forcedMode-undefined guard above). A second read here could only
-    // ever duplicate or contradict that authoritative first-match-wins
+    // protection te targets the target, which skips this whole aura pass
+    // (the forcedMode-undefined guard at the call site). A second read here
+    // could only ever duplicate or contradict that authoritative first-match-wins
     // decision — the dead map-lane twin was deleted (Class E, adjudication
     // batch 2026-12-27 item #14); live coverage is pinned at
     // contextBuilder-sync.target-effects.test.js.
-    // NOTE: Corona of Light is intentionally NOT counted here. RAW: "Disadvantage
+    // NOTE: Corona of Light is intentionally NOT resolved here. RAW: "Disadvantage
     // on saving throws against spells that deal Fire or Radiant damage" — a
     // SAVE-lane effect. Its consumers live in handleNpcSaveDamage/handlePlayerSaveDamage/
     // aoeService/DivineSparkModal; applying it to the ATTACK roll penalized the
     // bearer's own allies on matching weapon attacks (see
     // .opencode/plans/resolved/bug-corona-save-disadv-applied-to-attack-roll.md).
-    return { mapAdv, mapDis };
 }
 
 function applyRangeEffect({ base, attack, attackerPlayer, targetPos, isRanged, effectiveRangeBonus, feats }) {

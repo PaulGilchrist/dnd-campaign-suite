@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 // SP-128 cast lane: expeditiousRetreatService.triggerExpeditiousRetreat body.
 // Owns "cast stamp + grant flag" (delegated VERBATIM by dashHandler.test.js:5-6
 // "cast stamp + grant flag → rules/features/expeditiousRetreatService.test.js"
@@ -81,13 +81,15 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
 
     it('casts in-combat: stamps concentration, grant flag, offer, log, popup — exact bytes', async () => {
         const result = await triggerExpeditiousRetreat(
-            { name: 'ExpEdItIoUs ReTrEaT' }, {}, { name: CASTER, proficiency: 2, abilities: [{ name: 'Constitution', totalScore: 10, bonus: 0 }] }, CAMPAIGN, MAP,
+            { name: 'ExpEdItIoUs ReTrEaT' }, {}, { name: CASTER, proficiency: 2, spellAbilities: { saveDc: 15 }, abilities: [{ name: 'Constitution', totalScore: 10, bonus: 0 }] }, CAMPAIGN, MAP,
         );
 
         // Exact-bytes grant writes below pin the wire literals directly — the lane
         // contract is literals, not symbols (see header).
-
-        expect(addConcentration).toHaveBeenCalledWith(cs, CASTER, 'Expeditious Retreat', 10);
+        // SP-103 canonical: the concentration DC IS the caster's spell-save DC —
+        // the cached builder value (15) rides verbatim (the retired invented
+        // 8+PB+CON formula is struck — Class A, gated item 2).
+        expect(addConcentration).toHaveBeenCalledWith(cs, CASTER, 'Expeditious Retreat', 15);
         expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, CAMPAIGN);
         expect(dispatchSpy).toHaveBeenCalledTimes(1);
         expect(dispatchSpy.mock.calls[0][0]).toEqual(expect.objectContaining({ type: 'combat-summary-updated' }));
@@ -141,20 +143,23 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
         });
     });
 
-    describe("concentration DC formula: 8 + (proficiency || 2) + getAbilityModifier(abilities, 'CON')", () => {
-        // Pre-fix this lane silently dropped CON (object `.CON` access on the prod
-        // ARRAY → undefined → 0). Fixed 2026-12-15 (Cat-1 family) to the
-        // getAbilityModifier accessor — array find by full name → bonus. The
-        // array-form CON rows below ARE the regression: re-introducing an
-        // object-read fails the count row (array.CON → undefined → 0).
-        it.each([
-            ['proficiency + array-form CON bonus counts by name (CON not first in array)', { proficiency: 2, abilities: [{ name: 'Strength', totalScore: 10, bonus: 0 }, { name: 'Constitution', totalScore: 16, bonus: 3 }] }, 13],
-            ['prof 0 → || defaults 2; abilities missing → accessor ??0 crash-safe', { proficiency: 0 }, 10],
-            ['array WITHOUT a Constitution entry → name lookup misses → +0', { proficiency: 2, abilities: [{ name: 'Strength', totalScore: 16, bonus: 3 }] }, 10],
-        ])('%s → DC %i', async (_label, statsPatch, expectedDc) => {
-            await cast({ name: CASTER, ...statsPatch });
+    describe('concentration DC: SP-103 canonical — the cached spell-save DC rides verbatim; a corrupt row refuses loudly (Class A, gated item 2)', () => {
+        // The retired invented 8+PB+CON formula (and its `|| 2` tail) is struck:
+        // the builder caches spellAbilities.saveDc for EVERY spellcaster, so
+        // absence is corrupt-only → loud refusal, ZERO stamp.
+        it('refuses to stamp a fabricated concentration DC on a row without a cached saveDc', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await cast(); // default stats: no spellAbilities
 
-            expect(addConcentration).toHaveBeenCalledWith(cs, CASTER, 'Expeditious Retreat', expectedDc);
+                expect(addConcentration).not.toHaveBeenCalled();
+                expect(errorSpy).toHaveBeenCalled();
+                // The grant + log + popup legs still land (the stamp refusal is
+                // scoped to the concentration face).
+                expect(setRuntimeValue).toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
     });
 

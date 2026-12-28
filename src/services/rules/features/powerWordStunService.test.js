@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * powerWordStunService lane — ZERO-STORE ENVELOPE FORWARDER (powerWordStunService.js).
  * Sole export triggerPowerWordStun; sole production caller triggerSpells.js
@@ -120,8 +120,6 @@ describe('powerWordStunService', () => {
         it.each([
             { desc: 'metaCtx.spellSaveDc 20 beats stats 15; metaCtx.slotLevel 9 beats spell.level 8', spell: { name: 'Power Word Stun', level: 8 }, metaCtx: { spellSaveDc: 20, slotLevel: 9 }, stats: baseStats, dc: 20, slot: 9 },
             { desc: 'mixed-case gate fold, name byte stays exact; null metaCtx via optional chain; stats tier 15; spell.level slot fallback', spell: { name: 'PoWeR wOrD StUn', level: 8 }, metaCtx: null, stats: baseStats, dc: 15, slot: 8 },
-            { desc: 'proficiency formula tier 8+3=11 when no spellAbilities', spell: { name: 'Power Word Stun', level: 8 }, metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 }, dc: 11, slot: 8 },
-            { desc: 'missing proficiency defaults 8+2=10; spell.level carries the disk 8', spell: { name: 'power word stun', level: 8 }, metaCtx: {}, stats: { name: 'Wizard' }, dc: 10, slot: 8 },
             { desc: ':0-chain: spellSaveDc 0 swallowed to stats tier, slotLevel 0 swallowed to spell.level 7', spell: { name: 'Power Word Stun', level: 7 }, metaCtx: { spellSaveDc: 0, slotLevel: 0 }, stats: baseStats, dc: 15, slot: 7 },
         ])('envelope: $desc', async ({ spell, metaCtx, stats, dc, slot }) => {
             const sentinel = { type: 'popup', payload: { type: 'automation_info', name: 'Power Word Stun' } };
@@ -140,6 +138,26 @@ describe('powerWordStunService', () => {
             expect(argMap).toBe(mapName);
             expect(result).toBe(sentinel);
             expect(consoleSpy).not.toHaveBeenCalled();
+        });
+
+        // Class A (gated item 2 — spell-save-DC formula family): the retired
+        // `|| 8 + (proficiency || 2)` rung FABRICATED a DC on a corrupt row —
+        // the builder caches spellAbilities.saveDc for EVERY spellcaster, so
+        // absence (or a corrupt 0) is corrupt-only → loud refusal, ZERO dispatch.
+        it.each([
+            { desc: 'corrupt row: no cached saveDc, proficiency 3 — the retired `8 + proficiency` rung fabricated 11', stats: { name: 'Wizard', proficiency: 3 } },
+            { desc: 'corrupt row: missing proficiency — the retired `8 + 2` rung fabricated 10', stats: { name: 'Wizard' } },
+        ])('envelope: $desc refuses a fabricated DC (Class A, gated item 2)', async ({ stats }) => {
+            executeHandler.mockResolvedValue({ type: 'popup', payload: { type: 'automation_info', name: 'Power Word Stun' } });
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await expect(triggerPowerWordStun({ name: 'Power Word Stun', level: 8 }, {}, stats, campaignName, mapName))
+                    .rejects.toThrow('spell save DC is required for power word stun');
+                expect(executeHandler).not.toHaveBeenCalled();
+                expect(errorSpy).toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
 
         // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch

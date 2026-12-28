@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 20:14:35
+// @maintained-by-ai 2026-12-27 21:57:10
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -200,11 +200,15 @@ describe('FighterFeatures', () => {
   });
 
   it('renders the mastery value and opens the mastery modal when clicked', () => {
-    const section = renderFighter(fighterStats(5, { weapon_mastery: 'Piercing' }));
-    expect(section.textContent).toContain('Weapon Mastery: Piercing');
+    // weapon_mastery is a NUMBER on disk (2024 classes.json — Fighter L5
+    // authors 4) and every consumer reads it as a count (classRules2024
+    // getWeaponMastery, WeaponKindMasteryModal maxKinds) — the display must
+    // render the authored number, never a fabricated string name.
+    const section = renderFighter(fighterStats(5, { weapon_mastery: 4 }));
+    expect(section.textContent).toContain('Weapon Mastery: 4');
     expect(screen.queryByText('WeaponKindMasteryModal')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Piercing'));
+    fireEvent.click(screen.getByText('4'));
 
     expect(screen.getByText('WeaponKindMasteryModal')).toBeInTheDocument();
   });

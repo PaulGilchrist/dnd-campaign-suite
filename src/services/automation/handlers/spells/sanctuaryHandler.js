@@ -11,10 +11,24 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const playerName = playerStats.name;
     const targetName = action.metaCtx?.targetName || 'Unknown';
 
-    const saveDc = playerStats.spellAbilities?.saveDc || (() => {
-        console.error('[sanctuary] Missing spellAbilities.saveDc for', playerStats.name, '— defaulting to 8. Proficiency:', playerStats.proficiency);
-        return 8 + (playerStats.proficiency || 2);
-    })();
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` default FABRICATED a DC on a corrupt row (the
+    // builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only; the book defines Sanctuary's DC as the caster's spell-save
+    // DC). Validate-first: loud refusal — the cast is refused with ZERO writes
+    // (no targetEffects stamp carrying a fabricated DC).
+    const saveDc = playerStats.spellAbilities?.saveDc;
+    if (!saveDc) {
+        console.error('[sanctuary] playerStats.spellAbilities.saveDc is missing — refusing to cast with a fabricated DC (corrupt character row):', playerStats.name);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: SPELL_NAME,
+                description: `${SPELL_NAME} requires a spell save DC — the caster's character row is corrupt (no spellAbilities.saveDc). Cast refused.`,
+            },
+        };
+    }
 
     // Apply sanctuary target effect to campaign targetEffects
     const allTargetEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../automation/index.js', () => ({
@@ -193,8 +193,8 @@ describe('dominatePersonService.triggerDominatePerson', () => {
     expect(executeHandler.mock.calls[1][4]).toBeUndefined();
   });
 
-  it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {
-    // DC tiers mutually distinguishable: 16 > 15 (spellAbilities) > 12 (8+prof 4) > 10 (prof default 2).
+  it('producer tier tables: saveDc and slot each resolve metaCtx > spell (book-true rungs)', async () => {
+    // DC tiers mutually distinguishable: 16 > 15 (spellAbilities).
     // Slot tiers: metaCtx 7 beats upcast spell.level 6; falsy slotLevel 0 falls through to
     // spell.level 6; spell.level carries the 5 disk canon — both-nullish refuses loudly
     // (Class A B5-13, pinned below).
@@ -203,8 +203,6 @@ describe('dominatePersonService.triggerDominatePerson', () => {
       { label: 'spellAbilities.saveDc and spell.level 5 canon', meta: { targetName: 'Villager' }, spell: makeSpell(), stats: makePlayerStats(), dc: 15, slot: 5 },
       { label: 'upcast spell.level beats default', meta: { targetName: 'Villager' }, spell: makeSpell({ level: 6 }), stats: makePlayerStats(), dc: 15, slot: 6 },
       { label: 'falsy slotLevel 0 falls to spell.level', meta: { targetName: 'Villager', slotLevel: 0 }, spell: makeSpell({ level: 6 }), stats: makePlayerStats(), dc: 15, slot: 6 },
-      { label: 'derived 8+proficiency', meta: { targetName: 'Villager' }, spell: { name: 'Dominate Person', level: 5 }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 12, slot: 5 },
-      { label: 'proficiency default 2', meta: { targetName: 'Villager' }, spell: { name: 'Dominate Person', level: 5 }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 5 },
     ];
     for (const row of rows) {
       reseed();
@@ -223,6 +221,25 @@ describe('dominatePersonService.triggerDominatePerson', () => {
         // #1002: 5th arg = metaCtx?.characters — no roster on these rows → undefined.
         undefined,
       );
+    }
+  });
+
+  it('refuses a fabricated DC on a corrupt row — the retired `|| 8 + (proficiency || 2)` rung is struck (Class A, gated item 2)', async () => {
+    reseed();
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Villager', type: 'npc', currentHp: 10, maxHp: 10 }] });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // The retired rungs FABRICATED 12 (8+prof 4) / 10 (the `|| 2` floor) on
+      // rows without a cached saveDc — the builder caches saveDc for EVERY
+      // spellcaster, so absence is corrupt-only → loud refusal, ZERO dispatch.
+      await expect(triggerDominatePerson({ name: 'Dominate Person', level: 5 }, { targetName: 'Villager' }, makePlayerStats({ spellAbilities: undefined }), campaignName, null))
+        .rejects.toThrow('spell save DC is required for dominate person');
+      await expect(triggerDominatePerson({ name: 'Dominate Person', level: 5 }, { targetName: 'Villager' }, makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), campaignName, null))
+        .rejects.toThrow('spell save DC is required for dominate person');
+      expect(executeHandler).not.toHaveBeenCalled();
+      expect(consoleSpy).toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
     }
   });
 

@@ -1,6 +1,7 @@
 import { cloneDeep } from 'lodash';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import utils from '../../ui/utils.js';
+import { resolveFiendishLegacy } from '../../automation/handlers/class-other/fiendishLegacyHandler.js';
 
 const HALF_CASTER_SLOTS = {
     1: { 1: 2 },
@@ -185,16 +186,39 @@ function readLineageCantrips(lineageData, playerName) {
     return cantripNames;
 }
 
-function resolveLineageName(playerStats, playerSummary) {
-    const raceName = playerSummary?.race?.name;
-    const subraceName = playerSummary?.race?.subrace?.name;
-    // Ruling 5.5(1): the Tiefling subrace name IS the fiendish-legacy option name
-    // (exact match — no suffix stripping); the sheet-chooser runtime selection
-    // refines when no subrace is set (CLA-118 shape).
-    if (raceName === 'Tiefling') {
-        return subraceName
-            || getRuntimeValue(playerStats?.name, '_fiendishLegacySelection', playerSummary?.campaignName);
+// High Elf wizardCantripSwap (2024 PHB: "You know the prestidigitation cantrip.
+// Whenever you finish a Long Rest, you can replace that cantrip with a different
+// cantrip from the Wizard spell list"): resolve the grant face for the swappable
+// slot. The runtime seed (_elfishLineageWizardCantrip — confirmElfisLineage seeds
+// it from disk, the validated changeElfisLineageCantrip lane swaps it) REPLACES
+// the disk option's single known cantrip; unstamped → the disk baseline stands
+// (the book's default cantrip). Same runtime-read idiom as the fiendish legacy
+// choice in applyLineageFeatureSpells: getRuntimeValue keyed on the feature
+// type, honestly absent when no choice has been made. A corrupt seed is LOUD
+// and keeps the disk baseline — never a fabricated value. Non-elfish features
+// and options without the flag pass the baseline face through untouched.
+function resolveWizardCantripSwapFace(feature, lineageData, playerStats, playerSummary, baselineCantrips) {
+    if (feature.type !== 'elfish_lineage' || !lineageData.wizardCantripSwap) return baselineCantrips;
+    const seed = getRuntimeValue(playerStats?.name, '_elfishLineageWizardCantrip', playerSummary?.campaignName);
+    if (typeof seed === 'string' && seed.trim()) return [seed];
+    if (seed != null) {
+        console.error(`[spellCalc2024] applyLineageFeatureSpells: corrupt wizard-cantrip swap seed for ${playerStats?.name}: ${JSON.stringify(seed)} — granting the disk baseline cantrip instead`);
     }
+    return baselineCantrips;
+}
+
+// Fiendish Legacy is TIEFLING-ONLY (2024 PHB): the fiendish_legacy feature
+// resolves ONLY through the gated resolver (fiendishLegacyHandler.resolveFiendishLegacy
+// — the ONE gate + resolution channel: subrace authoritative per ruling 5.5(1),
+// the sheet-chooser runtime selection refines a subrace-less Tiefling per the
+// CLA-118/CLA-139 shape). A non-Tiefling resolves null — Fiendish Legacy never
+// grants to another race, and the chooser key is never read for one. The other
+// lineages (elfish/gnomish) resolve by exact subrace name.
+function resolveLineageName(feature, playerSummary) {
+    if (feature.type === 'fiendish_legacy') {
+        return resolveFiendishLegacy(playerSummary, playerSummary?.campaignName) || null;
+    }
+    const subraceName = playerSummary?.race?.subrace?.name;
     if (!subraceName) return null;
     return subraceName;
 }
@@ -204,7 +228,7 @@ function resolveLineageName(playerStats, playerSummary) {
 // CLA-118: the ladder spells (levelNSpell keys, races.json:386+) unlock at the
 // character level encoded in the key — never grant them below that gate.
 function applyLineageFeatureSpells(spellAbilities, feature, playerStats, playerSummary) {
-    const lineageName = resolveLineageName(playerStats, playerSummary);
+    const lineageName = resolveLineageName(feature, playerSummary);
     if (!lineageName) return;
     const lineageData = feature.options?.find(o => o.name === lineageName);
     if (!lineageData) return;
@@ -243,8 +267,13 @@ function applyLineageFeatureSpells(spellAbilities, feature, playerStats, playerS
     let levelSpellCount = 0;
 
     // S305 FACE 1: the cantrip grant face is the `cantrips` ARRAY — one
-    // canonical shape (reader above; validate-first).
-    for (const cantripName of readLineageCantrips(lineageData, playerStats?.name)) {
+    // canonical shape (reader above; validate-first). The wizardCantripSwap
+    // face resolver refines it for the High Elf swap slot (helper above).
+    const cantripNames = resolveWizardCantripSwapFace(
+        feature, lineageData, playerStats, playerSummary,
+        readLineageCantrips(lineageData, playerStats?.name)
+    );
+    for (const cantripName of cantripNames) {
         cantripCount++;
         addAlwaysPrepared(spellAbilities, cantripName);
         stampLegacyAbility(cantripName);
@@ -598,16 +627,38 @@ function stampRitualMasterRituals(spellAbilities, playerStats) {
     });
 }
 
-// Resolve the character's spellcasting table: class_levels at the current level,
+// Resolve the character's spellcasting table: the level-matching class_levels row,
 // then the resolved major's own table — gated on required_major. 2024 majors keep
 // spellcasting on the major itself; classRules2024.getHighestMajorLevel returns a
 // plain feature-level number with no table to read off it, so the former
 // `getHighestMajorLevel(...)?.spellcasting` step was dead on arrival (run2#1909).
 function resolveCharacterSpellcasting(playerStats) {
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
+    // #17/#18 family (adjudication 2026-12-27, short-list item 11 — index-read
+    // core-calc find-hardening): the index read class_levels[level-1] MISSED the
+    // level-matching row on sparse/shifted ladders (the #18 fleet defect — the
+    // CharClassFeatures.getClassLevel / charSummaryCalc.js twins), silently
+    // defaulting a corrupt/absent class level to the major table or null. The
+    // fleet .find idiom reads the row BY LEVEL. The disk authors a dense 20-row
+    // ladder for EVERY class (getClass merges it from disk and RESTORES it after
+    // the summary merge; the only empty-ladder producer is the unknown-class
+    // fallback), so an absent row at the character level is a CORRUPT/ABSENT
+    // class level: loud console.error + honest fall-through (the #11
+    // continuation-twin shape) — the rule-derived major ladder below still fires
+    // for a corrupt class row.
+    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+    if (!classLevel) {
+        console.error('[spellCalc2024] resolveCharacterSpellcasting: refusing to fabricate — the level-matching class_levels row is absent (corrupt/absent class ladder); falling through to the major table (class:', playerStats.class?.name, 'level:', playerStats.level, ')');
+    }
     let spellcasting = classLevel?.spellcasting;
 
     if (!spellcasting) {
+        // Rule-derived ladder (keep-with-evidence, disk census 2026-12-27): the
+        // 2024 disk authors class-row spellcasting on rows 3-20 for EVERY class
+        // (Fighter/Monk author rows 1-2 WITHOUT a table — rule-true, the subclass
+        // tables start at lv3; all other classes author 20/20, required_major-
+        // gated), and Warrior of Mercy is the only major carrying its own table.
+        // An absent class-row face is rule-true for martial hosts and lv1-2
+        // Fighter/Monk: silent fall-through to the major table, never loud.
         spellcasting = playerStats.class.major?.spellcasting;
     }
     if (!spellcasting) {

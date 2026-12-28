@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /**
@@ -224,12 +224,19 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     );
   });
 
-  it('SP-103: concentration DC = spellAbilities.saveDc when present, else the 8 + proficiency fallback; spell name falls back to the literal "Shapechange"', async () => {
-    // Both branches of `playerStats.spellAbilities?.saveDc || 8 + proficiency`
-    // in ONE lane: fallback first, then the preference (the `.CON?.bonus`
-    // object-access bug class is absent — see header abilities-ARRAY note).
-    await confirmShapechangeTransform(confirmArgs({ spell: {} }));
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Shapechange', 13); // 8 + 5
+  it('SP-103: concentration DC = the cached spellAbilities.saveDc verbatim; a corrupt row (no saveDc) is refused loudly with ZERO stamp; spell name falls back to the literal "Shapechange"', async () => {
+    // Corrupt row first (no cached saveDc): the builder caches saveDc for
+    // EVERY spellcaster, so absence is corrupt-only — Class A (gated item 2):
+    // the retired `|| 8 + (proficiency || 2)` tail (which fabricated 13 = 8+5)
+    // is struck → loud refusal, ZERO stamp.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await confirmShapechangeTransform(confirmArgs({ spell: {} }));
+      expect(addConcentration).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
 
     // Fresh combat context: without it the second confirm would fold into the
     // form-change path (shapechangeOriginal now present) and skip the stamp.

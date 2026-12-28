@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 // Crown of Madness cast lane — canonical home for crownOfMadnessHandler.handle.
 // Live path (grep-verified 2026-10-16): spellCastService triggerSpells.js:255 'crown of madness'
 // → crownOfMadnessService.triggerCrownOfMadness → executeHandler → automation/index.js:549
@@ -426,7 +426,9 @@ describe('crownOfMadnessHandler.handle', () => {
     it('persists expiration latch + concentration + combatSummary write-back and event', async () => {
       setupBaseMocks({ success: false });
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      // Book-true fixture: the builder caches spellAbilities.saveDc for EVERY
+      // spellcaster — the concentration stamp rides that exact DC (17).
+      await handle(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 17 }, proficiency: 4 }), campaignName, null);
 
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestCaster',
@@ -436,21 +438,34 @@ describe('crownOfMadnessHandler.handle', () => {
         rounds: 10,
         until: 'combat',
       });
-      expect(addConcentration).toHaveBeenCalledWith(combatSummaryRef, 'TestCaster', 'Crown of Madness', 12);
+      expect(addConcentration).toHaveBeenCalledWith(combatSummaryRef, 'TestCaster', 'Crown of Madness', 17);
       expect(storage.set).toHaveBeenCalledWith('combatSummary', combatSummaryRef, campaignName);
       expect(windowEvents.filter(e => e.type === 'combat-summary-updated')).toHaveLength(1);
     });
 
-    it.each([
-      { spellAbilities: { saveDc: 17 }, proficiency: 4, expected: 17 },
-      { proficiency: 4, expected: 12 },
-      { proficiency: undefined, expected: 10 },
-    ])('concentration DC own formula: $expected', async ({ spellAbilities, proficiency, expected }) => {
+    it('stamps the cached spell-save DC verbatim when present (book-true, exact)', async () => {
       setupBaseMocks({ success: false });
 
-      await handle(makeAction(), makePlayerStats({ spellAbilities, proficiency }), campaignName, null);
+      await handle(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 17 }, proficiency: 4 }), campaignName, null);
 
-      expect(addConcentration).toHaveBeenCalledWith(combatSummaryRef, 'TestCaster', 'Crown of Madness', expected);
+      expect(addConcentration).toHaveBeenCalledWith(combatSummaryRef, 'TestCaster', 'Crown of Madness', 17);
+    });
+
+    it.each([
+      { label: 'no saveDc, proficiency 4 — the retired `|| 8 + (proficiency || 2)` tail fabricated 12', stats: { proficiency: 4 } },
+      { label: 'no saveDc, no proficiency — the retired `|| 2` tail fabricated 10', stats: { proficiency: undefined } },
+    ])('refuses to stamp a fabricated concentration DC — $label (Class A, gated item 2)', async ({ stats }) => {
+      setupBaseMocks({ success: false });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        await handle(makeAction(), makePlayerStats({ spellAbilities: undefined, ...stats }), campaignName, null);
+
+        expect(addConcentration).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
 
     it('null combatSummary: skips concentration and persist, charm still lands', async () => {
@@ -474,7 +489,7 @@ describe('crownOfMadnessHandler.handle', () => {
       addEntry.mockRejectedValue(new Error('log failure'));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const result = await handle(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 17 } }), campaignName, null);
 
       await vi.waitFor(() => {
         expect(consoleSpy).toHaveBeenCalledWith('[crownOfMadness] Error:', expect.any(Error));

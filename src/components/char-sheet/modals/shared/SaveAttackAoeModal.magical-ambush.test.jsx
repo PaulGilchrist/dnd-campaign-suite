@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 23:42:53
 // S296 (owner ruling 2026-12-23 — Class C family-extension of S287, #1351):
 // Magical Ambush picker-route pins. S287 built the overlay-armed fold
 // (aoeService processAoeNpcs + sendAoePlayerSaves); THE SAME bug family
@@ -8,32 +8,35 @@
 // te and NEVER consulted the Magical Ambush cast-seam signal, so the rogue's
 // own subclass feature did not auto-disadvantage the affected targets.
 //
-// The signal (S287 shape, stamped at the execution/index.js CLA-219 chokepoint
-// and threaded by savePath's buildSaveAttackAoePopup) folds per-creature
-// per-ruleset — EXACTLY mirroring the S287 aoeService fold:
+// The signal (stamped at the execution/index.js CLA-219 chokepoint, threaded
+// by savePath's buildSaveAttackAoePopup) folds per-creature via
+// ambushDisadvantagesCreature — the resolver's own unit lives in
+// hiddenStateService.test.js; these pins prove the MODAL lanes consume it:
 //   2024 { mode:'invisible', armed }  → armed disadvantages EVERY creature.
 //   2014 { mode:'hidden', hiddenFromAll, hiddenFrom } → only the covered
 //       observers (per-observer hidden state).
-// Book text both rulesets (public/data/classes.json 2014 Arcane Trickster 9 +
-// public/data/2024/classes.json 2024 Arcane Trickster 9): "any saving throw it
-// makes against the spell" — the picker forces exactly those. Sage Advice
-// (Crawford 2017-08-03): "works with any spell that forces a creature to make
-// a saving throw" — area saves included.
+// Book text both rulesets: "any saving throw it makes against the spell" —
+// the picker forces exactly those, on BOTH the NPC save lane and the player
+// prompt lane (Sage Advice 2017: area saves included).
 //
-// Harness mirrors SaveAttackAoeModal.corona.test.jsx (same family kit).
+// Harness mirrors SaveAttackAoeModal.corona.test.jsx (same family kit, real
+// mount). One test per signal shape, each asserting both lanes:
+//   absent → byte-inert control · universal shapes (2024 armed, 2014
+//   hidden-from-all) → every creature pays · armed:false → byte-inert ·
+//   2014 hidden-from-cover → only the covered observer pays.
 //
 // RNG — BRANCH-SEMANTICS proof, draw-order-independent. computeNpcSave draws
 // two consecutive dice (raw1, raw2) then keeps min() ONLY when the disadvantage
 // branch is live, else raw1. The position-independent alternating stream hands
 // every target one 0.95 (→20) and one 0.05 (→2) per consecutive pair, so each
 // target's saveRawRolls is always the distinct pair {20, 2}. The proof of the
-// fold is therefore WHICH die is kept, not the draw coincidence:
+// fold is therefore WHICH die is kept:
 //   disadvantage live → saveRoll === min(raw1, raw2) === 2, mode 'disadvantage'
-//   disadvantage off  → saveRoll === raw1 (first die), mode 'normal'
-// A mutant that un-threads the signal flips a covered target's kept die back to
-// the first-die (normal) branch and reddens these pins. Single-target rows add
-// the clean outcome face (a 20 would beat DC 15; the disadvantage flips it to a
-// failing 2).
+//       (a would-be 20 save flips to a failing 2 — the outcome face)
+//   disadvantage off  → saveRoll === raw1 (first die), mode 'normal'.
+// A mutant that un-threads the signal from either lane, truthiness-checks the
+// signal object, ignores armed/hiddenFromAll/hiddenFrom, or drops the min()
+// branch reddens these pins.
 
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -193,66 +196,40 @@ afterEach(() => randomSpy.mockRestore());
 // ── Tests ──
 
 describe('SaveAttackAoeModal - Magical Ambush picker route (S296)', () => {
-  it('NPC face, 2024 armed (single target): the disadvantage flips a would-be save (20) to a failing 2 — min kept, mode:"disadvantage"', async () => {
-    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={INVISIBLE_ARMED} />);
-    await pick('Goblin One');
-    expectDisadvantaged(saveDamageLog('Goblin One'));
-  });
-
-  it('NPC face, no signal (single target): byte-inert control — first die (20) kept, mode:"normal", the save passes', async () => {
+  it('no signal (honest absence): both lanes byte-inert — NPC keeps the first die (20, the save passes), prompt disadvantage:false', async () => {
     render(<SaveAttackAoeModal {...baseProps} />);
-    await pick('Goblin One');
+    await pick('Goblin One', 'Player One');
     const log = saveDamageLog('Goblin One');
     expectNormal(log);
-    expect(log.saveRoll).toBe(20); // first die of the deterministic single-target pair
+    expect(log.saveRoll).toBe(20); // first die of the deterministic pair
     expect(log.saveResult).toBe('success'); // 20+2 >= DC 15
+    expect(promptFor('Player One').disadvantage).toBe(false);
   });
 
-  it('NPC face, 2024 armed (multi target): EVERY creature in the area is disadvantaged — both goblins keep the min', async () => {
-    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={INVISIBLE_ARMED} />);
-    await pick('Goblin One', 'Goblin Two');
+  it.each([
+    ['2024 invisible armed', INVISIBLE_ARMED],
+    ['2014 hidden-from-all', HIDDEN_FROM_ALL],
+  ])('%s universal shape: EVERY creature pays on both lanes — NPC would-be 20 save flips to a failing 2, every prompt disadvantage:true', async (_label, magicalAmbush) => {
+    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={magicalAmbush} />);
+    await pick('Goblin One', 'Goblin Two', 'Player One', 'Player Two');
     expectDisadvantaged(saveDamageLog('Goblin One'));
     expectDisadvantaged(saveDamageLog('Goblin Two'));
-  });
-
-  it('NPC face, 2024 disarmed: armed:false is byte-inert — both goblins stay on the first-die (normal) branch', async () => {
-    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={INVISIBLE_DISARMED} />);
-    await pick('Goblin One', 'Goblin Two');
-    expectNormal(saveDamageLog('Goblin One'));
-    expectNormal(saveDamageLog('Goblin Two'));
-  });
-
-  it('NPC face, 2014 hidden-from-all: the GM-stamped universal hidden row disadvantages EVERY creature', async () => {
-    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={HIDDEN_FROM_ALL} />);
-    await pick('Goblin One', 'Goblin Two');
-    expectDisadvantaged(saveDamageLog('Goblin One'));
-    expectDisadvantaged(saveDamageLog('Goblin Two'));
-  });
-
-  it('NPC face, 2014 hidden-from-cover: ONLY the covered observer is disadvantaged — the uncovered goblin stays normal', async () => {
-    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={hiddenFrom('Goblin One')} />);
-    await pick('Goblin One', 'Goblin Two');
-    expectDisadvantaged(saveDamageLog('Goblin One'));
-    expectNormal(saveDamageLog('Goblin Two'));
-  });
-
-  it('PC face, 2024 armed: every player prompt carries disadvantage:true (CLA-063 machine truth)', async () => {
-    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={INVISIBLE_ARMED} />);
-    await pick('Player One', 'Player Two');
     expect(promptFor('Player One').disadvantage).toBe(true);
     expect(promptFor('Player Two').disadvantage).toBe(true);
   });
 
-  it('PC face, 2024 disarmed: prompts stay byte-inert disadvantage:false', async () => {
+  it('2024 disarmed (armed:false): both lanes byte-inert — NPC stays on the first-die (normal) branch, prompt disadvantage:false', async () => {
     render(<SaveAttackAoeModal {...baseProps} magicalAmbush={INVISIBLE_DISARMED} />);
-    await pick('Player One', 'Player Two');
+    await pick('Goblin One', 'Player One');
+    expectNormal(saveDamageLog('Goblin One'));
     expect(promptFor('Player One').disadvantage).toBe(false);
-    expect(promptFor('Player Two').disadvantage).toBe(false);
   });
 
-  it('PC face, 2014 hidden-from-cover: only the covered player\'s prompt carries disadvantage:true', async () => {
-    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={hiddenFrom('Player One')} />);
-    await pick('Player One', 'Player Two');
+  it('2014 hidden-from-cover: ONLY the covered observer pays — on both lanes the uncovered creature stays normal/false', async () => {
+    render(<SaveAttackAoeModal {...baseProps} magicalAmbush={hiddenFrom('Goblin One', 'Player One')} />);
+    await pick('Goblin One', 'Goblin Two', 'Player One', 'Player Two');
+    expectDisadvantaged(saveDamageLog('Goblin One'));
+    expectNormal(saveDamageLog('Goblin Two'));
     expect(promptFor('Player One').disadvantage).toBe(true);
     expect(promptFor('Player Two').disadvantage).toBe(false);
   });

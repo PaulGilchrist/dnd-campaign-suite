@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:37:08
 // Owner of the Stone Skin automation handler contract: activeBuffs/stoneSkinDamageTypes
 // runtime writes, buff replace/append merge semantics, the expiry backstop clock wiring
 // (authored duration → clauseDurationClock, owner duration law), concentration
@@ -327,7 +327,7 @@ describe('stoneSkinHandler', () => {
       }
     });
 
-    it('sources the concentration save DC from spellAbilities.saveDc, falling back to 8 + proficiency', async () => {
+    it('sources the concentration save DC from spellAbilities.saveDc; refuses a fabricated DC on a corrupt row (Class A, gated item 2)', async () => {
       const summary = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
       stubApplyReads([]);
 
@@ -345,20 +345,23 @@ describe('stoneSkinHandler', () => {
         TARGET_NAME
       );
 
-      await applyStoneSkin(
-        makeAction(),
-        makePlayerStats({ proficiency: 4 }),
-        CAMPAIGN_NAME,
-        TARGET_NAME
-      );
-      // 8 + 4 = 12
-      expect(concentrationService.addConcentration).toHaveBeenLastCalledWith(
-        summary,
-        PLAYER_NAME,
-        'Stone Skin',
-        12,
-        TARGET_NAME
-      );
+      // Corrupt row: no cached saveDc — the builder caches saveDc for EVERY
+      // spellcaster, so absence is corrupt-only → loud refusal, stamp skipped
+      // (the retired `|| 8 + proficiency` rung baked 12).
+      concentrationService.addConcentration.mockClear();
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await applyStoneSkin(
+          makeAction(),
+          makePlayerStats({ proficiency: 4 }),
+          CAMPAIGN_NAME,
+          TARGET_NAME
+        );
+        expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
   });
 

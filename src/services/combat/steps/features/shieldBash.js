@@ -3,7 +3,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { parseMagicItemName } from '../../../rules/core/attackCalc.js';
 import { addEntry } from '../../../ui/logService.js';
 import { createSaveListener, logSaveDismissed } from '../../../automation/common/savePrompt.js';
-import { checkOncePerTurnWithSkip } from '../../../automation/common/oncePerTurn.js';
+import { checkOncePerTurnWithSkip, markOncePerTurn } from '../../../automation/common/oncePerTurn.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
@@ -329,11 +329,11 @@ export async function applyShieldBashEffect({ action, playerStats, campaignName,
     }).catch((e) => { console.error("[shieldBash:log-error]", e); });
   }
 
-  // Mark oncePerTurn as used — stamp the holder's name (FT-074): the
-  // cs.activeCreatureName mirror can be stale mid-combat and corrupt re-arm.
-  const cs = await getCombatContext(campaignName);
-  const currentRound = cs?.round || 1;
-  await setRuntimeValue(playerStats.name, '_Shield_Bash_usedRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);
+  // Mark oncePerTurn as used via the fleet-standard markOncePerTurn writer
+  // (#478 latch family): stamps { round, activeCreature: holder } on the
+  // holder's own store — the cs.activeCreatureName mirror can be stale
+  // mid-combat and corrupt re-arm (FT-074/FT-082).
+  await markOncePerTurn('Shield Bash', '_Shield_Bash_usedRound', playerStats, campaignName);
 
   return {
     type: 'popup',

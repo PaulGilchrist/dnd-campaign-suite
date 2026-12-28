@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 // Bane base lane: trigger-spell envelope construction + save-prompt wiring for
 // applyBaneEffect. buildSaveDc stays MOCKED here as the isolation boundary — the
 // composed caster DC producer, explicit-numeric merge order, and lv2 wrapper level
@@ -200,18 +200,31 @@ describe('applyBaneEffect', () => {
         expect(result.payload.description).toBe('2 of 2 target(s) affected by Bane.');
     });
 
-    it.each([
-        ['caster spellAbilities.saveDc when buildSaveDc returns falsy', PLAYER_STATS, 13],
-        ['8 + proficiency when spellAbilities is absent', { name: 'Bard', proficiency: 3 }, 11],
-    ])('falls back to %s', async (_label, stats, expectedDc) => {
+    it('falls back to caster spellAbilities.saveDc when buildSaveDc returns falsy', async () => {
         buildSaveDc.mockReturnValue(null);
 
-        await applyBaneEffect(makeSpell(), stats, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
+        await applyBaneEffect(makeSpell(), PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME, ['Goblin']);
 
         expect(createSaveListener).toHaveBeenCalledWith(
             CAMPAIGN_NAME,
-            expect.objectContaining({ saveDc: expectedDc }),
+            expect.objectContaining({ saveDc: 13 }),
         );
+    });
+
+    it('refuses a fabricated DC on a corrupt row — the retired `|| 8 + (proficiency || 2)` rung is struck (Class A, gated item 2)', async () => {
+        buildSaveDc.mockReturnValue(null);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // The retired rung FABRICATED 11 (8 + proficiency 3) on a row without
+            // a cached saveDc — the builder caches saveDc for EVERY spellcaster,
+            // so absence is corrupt-only → loud refusal, ZERO save-listener writes.
+            await expect(applyBaneEffect(makeSpell(), { name: 'Bard', proficiency: 3 }, CAMPAIGN_NAME, MAP_NAME, ['Goblin']))
+                .rejects.toThrow('spell save DC is required for bane');
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     // One test pins the whole observable output of a failed save: the exact

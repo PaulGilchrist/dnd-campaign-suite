@@ -103,7 +103,19 @@ function refuseCorruptPendingSpellLevel(pending, seam) {
 
 const allTargets = (d, pending) => pending.creatureTargets
 const toArray = (value) => (Array.isArray(value) ? value : [value])
-const computeSaveDc = (d, pending) => pending.spellSaveDc || d.playerStats.spellAbilities?.saveDc || 8 + (d.playerStats.proficiency || 2)
+// Class A (gated item 2 — spell-save-DC formula family): the retired
+// `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row (the
+// builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+// corrupt-only). Validate-first: loud console.error + honest null (the
+// handler's buildSaveDc no-saveDc contract is the downstream loud face) —
+// never a fabricated DC.
+const computeSaveDc = (d, pending) => {
+  const dc = pending.spellSaveDc || d.playerStats.spellAbilities?.saveDc
+  if (!dc) {
+    console.error(`[useSimpleSpellHandlers] "${pending.spellName}": spell save DC is missing (pending.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):`, d.playerStats?.name)
+  }
+  return dc
+}
 
 function showPopupIfPayload(d, popup) {
   if (popup?.payload && d.setPopupHtml) d.setPopupHtml(popup.payload)

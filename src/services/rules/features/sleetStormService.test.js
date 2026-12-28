@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerSleetStorm } from './sleetStormService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -62,15 +62,15 @@ describe('sleetStormService', () => {
         expect(returned).toBe(result);
     });
 
-    // Ladder: metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (proficiency || 2).
-    // One row per distinct rung outcome + the two falsy-mechanism edges a
-    // future "cleanup" would silently change (?. -> . crash; || -> ?? fabricates 0).
+    // Ladder: metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc — the
+    // retired `|| 8 + (proficiency || 2)` rung is STRUCK (Class A, gated item
+    // 2): the builder caches saveDc for EVERY spellcaster, so a row without
+    // one is corrupt-only → loud refusal, never a fabricated DC. One row per
+    // distinct book-true rung outcome + the falsy-mechanism edge.
     it.each([
         { label: 'prefers metaCtx.spellSaveDc over playerStats', metaCtx: { spellSaveDc: 18 }, stats: playerStats, expected: 18 },
         { label: 'null metaCtx is null-safe, falls back to playerStats', metaCtx: null, stats: playerStats, expected: 15 },
         { label: 'metaCtx.spellSaveDc:0 is falsy, falls back', metaCtx: { spellSaveDc: 0 }, stats: playerStats, expected: 15 },
-        { label: 'falsy saveDc falls through to 8 + proficiency', metaCtx: {}, stats: { spellAbilities: { saveDc: 0 }, proficiency: 5 }, expected: 13 },
-        { label: 'defaults to 8 + 2 on empty stats', metaCtx: {}, stats: {}, expected: 10 },
     ])('saveDc resolution: $label', async ({ metaCtx, stats, expected }) => {
         await triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, metaCtx, stats, campaignName, mapName);
 
@@ -78,6 +78,21 @@ describe('sleetStormService', () => {
         const [action] = executeHandler.mock.calls[0];
         // Full-set automation object: type and saveType are constants of this lane.
         expect(action.automation).toStrictEqual({ type: 'sleet_storm', saveDc: expected, saveType: 'DEX' });
+    });
+
+    it.each([
+        { label: 'corrupt row: falsy saveDc + proficiency 5 — the retired rung fabricated 13', metaCtx: {}, stats: { spellAbilities: { saveDc: 0 }, proficiency: 5 } },
+        { label: 'corrupt row: empty stats — the retired `8 + 2` rung fabricated 10', metaCtx: {}, stats: {} },
+    ])('saveDc corrupt row: refuses a fabricated DC — $label (Class A, gated item 2)', async ({ metaCtx, stats }) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await expect(triggerSleetStorm({ name: 'Sleet Storm', level: 3 }, metaCtx, stats, campaignName, mapName))
+                .rejects.toThrow('spell save DC is required for sleet storm');
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     it.each([

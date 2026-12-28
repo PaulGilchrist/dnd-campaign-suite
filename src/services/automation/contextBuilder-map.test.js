@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 23:31:23
 // ── contextBuilder MAP lane: buildAttackContext with a mapName ─────────
 // Owns the whole map lane of contextBuilder-map.js: sync delegation,
 // map/NPC loading, target-position resolution, range + improved-illusion
@@ -13,11 +13,12 @@
 //
 // AURA-LANE GATING: the REAL buildAttackContextSync runs first and its own
 // aura resolvers (contextBuilder-sync.js resolveAttackModeResolvers) PREEMPT
-// the map lane's accumulateAuraCounts whenever they set forcedMode. The sync
+// the map lane's applyMapAuraMode whenever they set forcedMode. The sync
 // lane's aura-util opts never carry mapData; the map lane's always do — so
 // mapLaneAuraOnly() gates each aura mock on mapData and the aura rows below
-// exercise the MAP lane's count-and-cancel fold, not the sync lane's
-// first-match-wins preemption (contextBuilder-sync.wolf-aura.test.js's lane).
+// exercise the MAP lane's apply-model fold (adjudication 2026-12-27 item 1:
+// FIRST MATCH WINS — auras APPLY; the old count-and-cancel tie was app-invented
+// and is gone). Both lanes now share the sync lane's first-match-wins idiom.
 //
 // Lane notes (do not confuse these cover implementations):
 // - common/damageRoll.js computeMapAwareContext is a separate, simpler
@@ -539,17 +540,34 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
     it.each([
       ['duplicity aura advantage', () => mapLaneAuraOnly(getDuplicityAdvantageAgainst, { advantage: true }), 'advantage'],
       ['lion aura disadvantage', () => mapLaneAuraOnly(getLionDisadvantageAgainst, { disadvantage: true }), 'disadvantage'],
-      // The map lane COUNTS and cancels (resolveMapMode compares totals):
-      // wolf advantage + lion disadvantage tie out to no forcedMode.
-      ['wolf advantage + lion disadvantage cancel out', () => {
-        mapLaneAuraOnly(getWolfAdvantageAgainst, { advantage: true });
+      // Apply-model (adjudication 2026-12-27 item 1 — sync-lane parity): auras
+      // APPLY; the map lane's old count-and-cancel tie (wolf adv + lion dis → no
+      // mode) was app-invented — the book has NO aura-cancel concept. First match
+      // wins (sync-lane resolver order): the wolf advantage applies and the lion
+      // does NOT cancel it.
+      ['wolf advantage + lion disadvantage → wolf applies (no cancel)', () => {
+        mapLaneAuraOnly(getWolfAdvantageAgainst, { advantage: true, source: 'WolfBarbarian' });
         mapLaneAuraOnly(getLionDisadvantageAgainst, { disadvantage: true });
-      }, undefined],
+      }, 'advantage'],
+      // Strongest-form apply-model pin: two SAME-type auras → the effect applies
+      // ONCE and does NOT cancel (no tie-out to no mode, no double-apply).
+      ['wolf + duplicity both advantage → applies once (no cancel)', () => {
+        mapLaneAuraOnly(getWolfAdvantageAgainst, { advantage: true, source: 'WolfBarbarian' });
+        mapLaneAuraOnly(getDuplicityAdvantageAgainst, { advantage: true });
+      }, 'advantage'],
     ])('map auras: %s', async (_label, arrange, expected) => {
       setupTargetOnMap();
       arrange();
       const result = await buildAttack();
       expect(result.forcedMode).toBe(expected);
+    });
+
+    it('threads the aura attribution reason (sync-lane effect-application idiom)', async () => {
+      setupTargetOnMap();
+      mapLaneAuraOnly(getWolfAdvantageAgainst, { advantage: true, source: 'WolfBarbarian' });
+      const result = await buildAttack();
+      expect(result.forcedMode).toBe('advantage');
+      expect(result.advantageReason).toBe('Wolf rage aura — enemy of raging WolfBarbarian within 5 ft');
     });
 
     it('corona is NEVER counted into mapDis on the attack lane (save-only effect)', async () => {

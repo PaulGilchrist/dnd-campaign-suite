@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 22:54:13
 // Attack-rider maneuver dispatch lane (Fighter superiority): the hook-side seam
 // between resolveAttackDamage's pause, handleAttackRiderManeuverUse/Skip, and the
 // rider service — dispatch result shapes, die→damage folding, ledger flush, popup
@@ -579,5 +579,33 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
         const precisionEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.name === 'Precision Attack' && e.type === 'ability_use');
         expect(precisionEntry?.description ?? '').not.toMatch(/Added .* to the attack roll/);
         expect(resume).toHaveBeenCalledWith(stashCtx, resumeRef);
+    });
+
+    // ── Object-leak family (Class C family-extension — #2's proven shape) ─
+
+    it('a nameless maneuver is loudly refused — zero service calls, prompt and pipeline untouched', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { resume, resumeRef } = pausedAtManeuvers(false);
+        const { api, setModalState, setPopupHtml } = UseAttackDamageResolution({ resumeRef });
+
+        // The old `maneuver?.name || maneuver` fallback leaked the raw object
+        // as the maneuverName — the service could never match it to a
+        // definition and rendered "[object Object]" into the not-found popup.
+        const result = await api.handleAttackRiderManeuverUse(
+            { effect: 'damage_bonus' }, ATTACK, { hit: true, isCrit: false },
+            { formula: '1d8+3', total: 8, rolls: [5, 3] },
+        );
+
+        expect(result).toBeUndefined();
+        expect(executeAttackRiderManeuver).not.toHaveBeenCalled();
+        expect(setModalState).not.toHaveBeenCalled();
+        expect(setPopupHtml).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(resume).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('attack-rider maneuver refused'),
+            { effect: 'damage_bonus' },
+        );
+        errorSpy.mockRestore();
     });
 });

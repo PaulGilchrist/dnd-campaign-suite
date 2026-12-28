@@ -159,8 +159,17 @@ async function resolveCharmTarget(playerStats, campaignName) {
 }
 
 function resolveCharmSaveDc(metaCtx, playerStats) {
-    const fallback = 8 + (playerStats.proficiency || 2);
-    return metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || fallback;
+    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc;
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` fallback FABRICATED a DC on a corrupt row
+    // (the builder caches spellAbilities.saveDc for EVERY spellcaster —
+    // absence is corrupt-only) — validate-first, loud refusal, never a
+    // fabricated DC.
+    if (!spellSaveDc) {
+        console.error('[charmPersonService] resolveCharmSaveDc: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error('spell save DC is required for charm person');
+    }
+    return spellSaveDc;
 }
 
 export async function triggerCharmPerson(spell, metaCtx, playerStats, campaignName, mapName) {

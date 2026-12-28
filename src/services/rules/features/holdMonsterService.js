@@ -11,7 +11,15 @@ export async function triggerHoldMonster(spell, metaCtx, playerStats, campaignNa
     const spellName = (spell.name || '').toLowerCase();
     if (!HOLD_SPELL_NAMES.has(spellName)) return null;
 
-    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
+    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc;
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row (the
+    // builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only) — validate-first, loud refusal, never a fabricated DC.
+    if (!spellSaveDc) {
+        console.error('[holdMonsterService] triggerHoldMonster: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error('spell save DC is required for hold monster');
+    }
     if (metaCtx?.slotLevel == null && spell.level == null) {
         console.error('[holdMonsterService] triggerHoldMonster: slot level is missing (metaCtx.slotLevel and spell.level)');
         throw new Error('slot level is required for hold monster');

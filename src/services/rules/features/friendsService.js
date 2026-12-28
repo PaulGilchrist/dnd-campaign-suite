@@ -6,7 +6,6 @@ import { addEntry } from '../../ui/logService.js';
 import { addConcentration } from '../../combat/concentration/concentrationService.js';
 import storage from '../../ui/storage.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
-import { getAbilityModifier } from '../../shared/abilityLookup.js';
 
 /**
  * Check whether a creature (by name) is a Humanoid.
@@ -107,7 +106,17 @@ function resolveTargetHealth(targetCreature, targetName, playerStats, campaignNa
 
 // Set concentration on the caster so the badge shows in the initiative tracker
 function setFriendsConcentrationBadge(csForConc, playerStats, campaignName) {
-    const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
+    // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration DC
+    // IS the caster's spell-save DC (the cached builder value — 8 + PB +
+    // spellcasting-ability mod), never the app-invented 8+PB+CON formula that
+    // drops the spellcasting-ability modifier. Class A (gated item 2): the
+    // retired `|| 2` proficiency tail FABRICATED a DC on a corrupt row — loud
+    // refusal + skip the stamp.
+    const concentrationDc = playerStats.spellAbilities?.saveDc;
+    if (!concentrationDc) {
+        console.error('[friends] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', playerStats.name);
+        return;
+    }
     addConcentration(csForConc, playerStats.name, 'Friends', concentrationDc);
     storage.set('combatSummary', csForConc, campaignName);
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));
@@ -128,7 +137,15 @@ async function runFriendsHandler(action, playerStats, campaignName, mapName, met
 
 // Resolve save DC / slot level from meta context with character fallbacks.
 function resolveFriendsSaveContext(metaCtx, spell, playerStats) {
-    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
+    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc;
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row (the
+    // builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only) — validate-first, loud refusal, never a fabricated DC.
+    if (!spellSaveDc) {
+        console.error('[friendsService] resolveFriendsSaveContext: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error('spell save DC is required for friends');
+    }
     if (metaCtx?.slotLevel == null && spell.level == null) {
         console.error('[friendsService] resolveFriendsSaveContext: slot level is missing (metaCtx.slotLevel and spell.level)');
         throw new Error('slot level is required for friends');

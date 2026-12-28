@@ -27,7 +27,10 @@ const WARPING_IMPLOSION_DEFAULTS = {
 // same contract via buildSaveDc in warpingImplosionHandler.js).
 function warpingSaveDc(auto, playerStats) {
     if (auto.saveDc !== 'ability') return typeof auto.saveDc === 'number' ? auto.saveDc : auto.saveDc || null
-    return getSaveDc(playerStats, auto.saveAbility || 'CHA', playerStats.proficiency || 0)
+    // Class A (gated item 2 / ledger #479): the `|| 0` tail is struck — PB rides
+    // RAW so getSaveDc is the ONE site that validates it (loud refusal on a
+    // corrupt/absent face, never a fabricated 0).
+    return getSaveDc(playerStats, auto.saveAbility || 'CHA', playerStats.proficiency)
 }
 
 export const sorceryHandlers = {

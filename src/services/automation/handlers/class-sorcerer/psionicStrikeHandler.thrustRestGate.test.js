@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 22:24:51
 // CLA-355: Telekinetic Thrust once-per-rest uses gate + seed registration.
 // Owns the telekineticThrustUses lane in BOTH handlers: the psionicStrike
 // chain (resolveThrustChain) and the manual thrust row
@@ -139,6 +139,7 @@ function makeStats(overrides = {}) {
     return {
         name: 'PsiTester',
         level: 18,
+        proficiency: 6, // honest producer PB (level 18 → floor(17/4)+2 = 6) — the eager level/PB gate (gated.md item 9) refuses a row without one
         rules: '2024',
         _trackedResources: {
             psionicEnergy: { max: 12 },

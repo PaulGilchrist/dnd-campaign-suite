@@ -1,33 +1,27 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-28 01:26:41
 // ── CORE LANE: automationService local surfaces + expression-application facade ───
-// Family split (automationService.*, full map):
-//   • THIS FILE — four unique faces, verified against every sibling owner:
-//       1. hasAutomation truth table (local, automationService.js:10 — sole owner)
+// Family split (automationService.*, verified against every sibling owner):
+//   • THIS FILE — four unique faces:
+//       1. hasAutomation truth table (local, automationService.js:13 — sole owner)
 //       2. facade re-export surface: exact keys + same-function identity bytes (#796)
-//       3. evaluateAutoExpression console discipline (dice/clamp silent, malformed
-//          warns once with text) — automationExpressions.test.js pins no console bytes
+//       3. evaluateAutoExpression console discipline — dice/clamp silence PLUS BOTH
+//          malformed warn branches (not-arithmetic; arithmetic-SHAPED-but-unparseable
+//          eval-catch). automationExpressions.test.js explicitly delegates this whole
+//          logging contract here (its :832 comment) and pins no console bytes itself.
 //       4. resolveNumericExpression numeric-application contract — covered NOWHERE
-//          else (engine-owner file omits it entirely; roller internals are diceRoller's)
-//   • automationService.buildAttackInfo.test.js — the buildAttackInfo re-export
-//     identity pin ONLY. S137 (fixpass#1204): its former getAutomationInfo
-//     guard-battery/delegation/array-scan describes were DELETED WITH the
-//     function (zero prod callers — #1181's face-[d] trace, re-verified at
-//     current bytes; deletion record: that file's header). The re-export itself
-//     is LIVE (rules-fightingStyles.js:4 ← rules.js:507/:510, 2024 lane) and
-//     its identity pin + this file's EXPECTED_SURFACE entry both stay.
+//          else (the engine-owner file covers token-refusal nulls only; roller
+//          internals are diceRoller's)
+//   • automationService.buildAttackInfo.test.js — buildAttackInfo re-export identity
+//     pin ONLY (consumer: rules-fightingStyles.js:4 ← rules.js:507/:510, 2024 lane).
 //   • automationService.collection.test.js — catalog categorization (#972/#957/#960).
 //   • automationService.modifiers.test.js — getEvasionEffects + getAllSaveProficiencies
 //     rows (imports via facade — those local entry points are cited there, not here).
 //   • automationService.interactive.* — isInteractiveAutomation rows (#961).
 //   • automationPassives.* — passive predicates (#965-#970).
 //   • automationExpressions.test.js — expression ENGINE bytes: token table,
-//     arithmetic eval, _min_ clamps, falsy passthrough (cited, not re-run here).
-// Old → new: hasAutomation 2→1 folded table; getAutomationInfo 3→0 (rec #971);
-// evaluateAutoExpression 6→0 engine bytes (cited to owner) + console 3→1 folded;
-// resolveNumericExpression 6→5 strengthened — the 20-iteration real-random loop and
-// the range-only asserts are retired for stubbed-dice exact bytes, and the _min_
-// clamp case now uses prof 2 so the clamp actually BINDS (raw 2 → 3).
+//     arithmetic eval, _min_ clamps, sentinel passthrough, token-refusal nulls
+//     (cited, not re-run here).
 // Determinism: Math.random stubbed for every dice byte; zero timers, zero network.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
@@ -123,7 +117,7 @@ describe('hasAutomation', () => {
 describe('evaluateAutoExpression console discipline', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it('keeps dice and clamped-dice string fallbacks silent; malformed input warns once with its text', () => {
+  it('keeps dice and clamped-dice string fallbacks silent; both malformed branches warn once with their text', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     // Dice is a documented outcome for diceRoller — exact bytes, zero noise.
     expect(evaluateAutoExpression('1d8 + 3', makePlayerStats())).toBe('1d8 + 3')
@@ -131,10 +125,17 @@ describe('evaluateAutoExpression console discipline', () => {
     // Clamped dice rolls AFTER the clamp — exact bytes, zero noise.
     expect(evaluateAutoExpression('proficiency_bonus_d4_min_3', makePlayerStats({ proficiency: 3 }))).toBe('Math.max(3, (3d4))')
     expect(warn).not.toHaveBeenCalled()
-    // Genuinely malformed: passthrough string + exactly one warning naming it.
+    // Malformed branch 1 — not arithmetic, not dice: passthrough + exactly one
+    // warning naming it.
     expect(evaluateAutoExpression('@@invalid@@', makePlayerStats())).toBe('@@invalid@@')
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn.mock.calls[0]).toContain('@@invalid@@')
+    // Malformed branch 2 — arithmetic-SHAPED but unparseable ('1 -' passes the
+    // pure-arithmetic gate, then throws inside new Function): the eval-catch
+    // warns once too, verbatim expression intact.
+    expect(evaluateAutoExpression('1 -', makePlayerStats())).toBe('1 -')
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn.mock.calls[1]).toContain('1 -')
   })
 })
 

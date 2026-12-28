@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, isForcecageBlocked } from './forcecageHandler.js';
@@ -59,6 +59,10 @@ function makePlayerStats(overrides = {}) {
     name: 'TestCaster',
     level: 13,
     proficiency: 5,
+    // Book-true fixture: the builder caches spellAbilities.saveDc for EVERY
+    // spellcaster (8 + CHA 4 + prof 5 = 17 — the same DC the 'ability' leg
+    // resolves); the concentration stamp rides this cached value verbatim.
+    spellAbilities: { saveDc: 17 },
     abilities: [{ name: 'Charisma', bonus: 4 }],
     ...overrides,
   };
@@ -174,12 +178,13 @@ describe('forcecageHandler.handle', () => {
         { target: 'Orc', effect: 'forcecage', source: 'TestCaster', dc: 17, saveAbility: 'CHA', duration: 'concentration', concentration: true },
       ]);
 
-      // Concentration registered at the 8+proficiency fallback DC (prof 5 → 13).
+      // Concentration registered at the cached spell-save DC (17 — the
+      // book-true 8 + CHA 4 + prof 5 the builder caches).
       expect(concentrationService.addConcentration).toHaveBeenCalledWith(
         expect.anything(),
         'TestCaster',
         'Forcecage',
-        13,
+        17,
       );
       // G2 D3 (2024 leg): concentration KEPT + authored-hour backstop clock
       // {600,'rest'} (canonical parser on the disk row's 'Concentration, up to
@@ -274,7 +279,7 @@ describe('forcecageHandler.handle', () => {
         // STRONGEST edition-divergence form: the concentration claim rides its
         // OWN intact flag byte — a corrupt duration must NEVER erase it (the
         // 5e no-concentration laundering face) nor fabricate one.
-        expect(concentrationService.addConcentration).toHaveBeenCalledWith(expect.anything(), 'TestCaster', 'Forcecage', 13);
+        expect(concentrationService.addConcentration).toHaveBeenCalledWith(expect.anything(), 'TestCaster', 'Forcecage', 17);
         expect(teStore).toEqual([
           { target: 'Goblin', effect: 'forcecage', source: 'TestCaster', dc: 17, saveAbility: 'CHA', duration: 'concentration', concentration: true },
         ]);

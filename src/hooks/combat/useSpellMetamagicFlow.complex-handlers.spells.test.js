@@ -1,12 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:57:46
 // Complex-spell routing table for the sheet-confirm metamagic flow.
 // Owns: the area-lane executeHandler automation payload STAMPS (Globe /
 // Antimagic Field — useAreaEffectHandlers; the cast row, slot payment, pending
 // clear and the SP-005 unpaid refusal are shared-seam faces pinned with the
 // REAL seam in useAreaEffectHandlers.unpaid-confirm.test.js), the save-DC lane
 // payload pins (Stinking Cloud / Confusion runners runStinkingCloud/
-// runConfusion in useSimpleSpellHandlers — saveDc 8+PB, saveType, the
+// runConfusion in useSimpleSpellHandlers — saveDc = the cached book DC
+// (8 + PB + ability mod) or the loud corrupt-row refusal, saveType, the
 // Stinking Cloud roster 5th arg, the silent-handler popup leg), the Stinking
 // Cloud Results popup mount (improve-condition-aoe-results-face), the
 // single-target heal transport (Cure Wounds lv1 payload pin — the base
@@ -273,9 +274,16 @@ describe('useSpellMetamagicFlow — save-DC confirm lane', () => {
   });
 
   for (const row of SAVE_DC_ROWS) {
-    it(`${row.spell}: pays the slot, executes with saveDc 8+prof / ${row.saveType}, and a silent handler mounts no popup`, async () => {
+    it(`${row.spell}: pays the slot, executes with the cached book save DC 15 (8 + PB 3 + CHA 4) / ${row.saveType}, and a silent handler mounts no popup`, async () => {
       const spell = SPELL_ROWS[row.spell];
-      const stats = makePlayerStats();
+      // Book-true spellcasting face (#2 formula family / SP-103): the builder
+      // caches the book DC — 8 + PB 3 + CHA 4 = 15 — and the runner threads
+      // that cached face into the automation payload (computeSaveDc), never a
+      // re-derived or fabricated number.
+      const stats = makePlayerStats({
+        abilities: [{ name: 'Charisma', bonus: 4 }],
+        spellAbilities: { saveDc: 15, modifier: 4, spellCastingAbility: 'Charisma' },
+      });
       // Explicit null resolve — self-contained: the Results-payload test below
       // re-stamps executeHandler's implementation and vi.clearAllMocks keeps
       // implementations (mockClear), so ordering must never decide this leg.
@@ -291,7 +299,7 @@ describe('useSpellMetamagicFlow — save-DC confirm lane', () => {
         expect.objectContaining({
           automation: {
             type: row.automationType,
-            saveDc: 8 + stats.proficiency,
+            saveDc: 15, // 8 + PB 3 + CHA 4 — the book formula baked into the cached builder DC
             saveType: row.saveType,
           },
           metaCtx: expect.objectContaining({ targets: ['Goblin A', 'Goblin B'] }),
@@ -309,6 +317,38 @@ describe('useSpellMetamagicFlow — save-DC confirm lane', () => {
       expect(result.current[row.pending]).toBeNull();
     });
   }
+
+  // Class A (gated item 2 — #2 formula family): the retired `|| 8 + (proficiency || 2)`
+  // tail FABRICATED a DC on a corrupt row (the builder caches spellAbilities.saveDc
+  // for EVERY spellcaster — absence is corrupt-only). Validate-first: loud
+  // console.error + the DC rides through ABSENT (the handler's buildSaveDc
+  // no-saveDc contract is the downstream loud face) — never a fabricated number.
+  it('a row with NO cached spellcasting face refuses a fabricated DC — loud console.error, saveDc rides ABSENT, execution still proceeds', async () => {
+    const spell = SPELL_ROWS['Stinking Cloud'];
+    const stats = makePlayerStats(); // proficiency 3 but NO spellAbilities — corrupt-only face
+    executeHandler.mockResolvedValue(null);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { result } = await renderGated(spell, { playerStats: stats });
+      expect(result.current.pendingStinkingCloud).not.toBeNull();
+
+      await act(async () => {
+        await result.current.handleStinkingCloudConfirm(['Goblin A']);
+      });
+
+      expect(errSpy).toHaveBeenCalledWith(
+        '[useSimpleSpellHandlers] "Stinking Cloud": spell save DC is missing (pending.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):',
+        'TestSorcerer'
+      );
+      // The DC rides ABSENT — never a fabricated 8+prof rung.
+      const [action] = executeHandler.mock.calls[0];
+      expect(action.automation.saveDc).toBeUndefined();
+      expect(prepareSpellCast).toHaveBeenCalled();
+      expect(result.current.pendingStinkingCloud).toBeNull();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 
   // improve-condition-aoe-results-face (2026-11-24): the chooser lane used to
   // DROP the handler's resolved popup — the condition chain closed silently

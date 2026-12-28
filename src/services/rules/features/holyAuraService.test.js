@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:37:08
 // Producer lane for holyAuraService.js:18-55 (sole export triggerHolyAura; LIVE —
 // handleHolyAura at spells/spellCastService/execution/triggerSpells.js:425-427 is its
 // only production call site, and every spellCastService* lane MOCKS this service, so
@@ -89,23 +89,35 @@ const lastAction = () => executeHandler.mock.calls[0][0];
 
 describe('triggerHolyAura', () => {
     describe('saveDc producer chain (:19) + store write tuple (:46)', () => {
-        it.each([
-            // composed upstream (spellCalc.js:555 8+CHA5+prof4); fallback 8+prof=12 clashes with nothing here
-            ['composed spellAbilities.saveDc passthrough', paladin({ saveDc: 17, proficiency: 4 }), 17],
-            ['fallback 8+prof (prof 3), no spellAbilities', paladin({ proficiency: 3 }), 11],
-            ['fallback ignores CHA modifier (prof 5 +5 -> 13, mirrors spellCalc.js:551)', paladin({ modifier: 5, proficiency: 5 }), 13],
-            ['missing proficiency -> NaN (no ||0/||2 coercion; JSON round-trip -> null, consumer gate holyAuraDamageService.js:31)', paladin(), NaN],
-        ])('%s', async (_label, stats, expectedDc) => {
+        it('composed spellAbilities.saveDc passthrough (book-true tier)', async () => {
+            const stats = paladin({ saveDc: 17, proficiency: 4 });
             await triggerHolyAura(DISK_5E, {}, stats, CAMPAIGN, MAP);
             // write budget: exactly one, exact tuple — toEqual is value-exact (NaN matches NaN,
             // '17' would NOT match 17), so it fully pins the persisted DC
-            expect(writes).toEqual([[stats.name, STORE_KEY, expectedDc, CAMPAIGN]]);
+            expect(writes).toEqual([[stats.name, STORE_KEY, 17, CAMPAIGN]]);
             expect(executeHandler).toHaveBeenCalledTimes(1);
             const [action, statsArg, campaignArg, mapArg] = executeHandler.mock.calls[0];
-            expect(action.dc).toBe(expectedDc);
+            expect(action.dc).toBe(17);
             expect(statsArg).toBe(stats); // passthrough identity into the handler
             expect(campaignArg).toBe(CAMPAIGN);
             expect(mapArg).toBe(MAP);
+        });
+
+        // Class A (gated item 2 — spell-save-DC formula family): the retired
+        // `|| 8 + proficiency` rung FABRICATED a DC on corrupt rows (11 / 13 /
+        // NaN — dropping the spellcasting-ability modifier, and fabricating NaN
+        // on a missing PB). The builder caches spellAbilities.saveDc for EVERY
+        // spellcaster, so absence is corrupt-only → loud refusal, ZERO writes.
+        it.each([
+            ['no spellAbilities, proficiency 3 — the retired rung fabricated 11', paladin({ proficiency: 3 })],
+            ['modifier 5 + proficiency 5 — the retired rung fabricated 13 (ignoring the ability)', paladin({ modifier: 5, proficiency: 5 })],
+            ['missing proficiency — the retired rung fabricated NaN', paladin()],
+        ])('%s refuses a fabricated DC (Class A, gated item 2)', async (_label, stats) => {
+            await expect(triggerHolyAura(DISK_5E, {}, stats, CAMPAIGN, MAP))
+                .rejects.toThrow('spell save DC is required for holy aura');
+            expect(writes).toEqual([]);
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalled();
         });
     });
 

@@ -118,7 +118,10 @@ export const reactionHandlers = {
 
     'reaction_damage': (feature, playerStats) => {
         const auto = feature.automation
-        const prof = playerStats.proficiency || 0
+        // Class A (gated item 2 / ledger #479): PB rides RAW into resolveReactionSaveDc's
+        // getSaveDc — the ONE site that validates it (loud refusal on a corrupt/absent
+        // face, never the fabricated 0 the retired `|| 0` tail baked).
+        const prof = playerStats.proficiency
         return {
             type: 'reaction_damage',
             name: feature.name,
@@ -236,7 +239,10 @@ export const reactionHandlers = {
 
     'beguiling_defenses': (feature, playerStats) => {
         const auto = feature.automation
-        const prof = playerStats.proficiency || 0
+        // Class A (gated item 2 / ledger #479): PB rides RAW into getSaveDc below —
+        // the ONE site that validates it (loud refusal on a corrupt/absent face,
+        // never the fabricated 0 the retired `|| 0` tail baked).
+        const prof = playerStats.proficiency
         // No-fallback law (charter Class A — the #1098 automation-row Radiant
         // family, the #1106 searing_vengeance builder-face sibling in THIS
         // file): the retired `|| 'Psychic'` tail fabricated the retaliation

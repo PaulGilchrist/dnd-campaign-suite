@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 // Flesh to Stone CAST-lane constructor contract (triggerFleshToStone).
 // Owner boundary: this file pins ONLY the action envelope this service builds
 // and hands to executeHandler (dispatch: automation/index.js:539
@@ -86,8 +86,6 @@ describe('fleshToStoneService', () => {
         it.each([
             { desc: 'happy path — lowercase name folds the gate; metaCtx DC + slotLevel win', spell: { name: 'flesh to stone', level: 6, school: 'Transmutation' }, metaCtx: { spellSaveDc: 18, slotLevel: 7 }, stats: playerStats, dc: 18, slot: 7 },
             { desc: 'saveDc falls back to spellAbilities.saveDc when metaCtx carries none', spell: { name: 'Flesh to Stone', level: 6 }, metaCtx: {}, stats: playerStats, dc: 15, slot: 6 },
-            { desc: 'saveDc computes 8+proficiency when spellAbilities is absent', spell: { name: 'Flesh to Stone', level: 6 }, metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 }, dc: 11, slot: 6 },
-            { desc: 'saveDc defaults proficiency 2 on empty stats', spell: { name: 'Flesh to Stone', level: 6 }, metaCtx: {}, stats: {}, dc: 10, slot: 6 },
             { desc: 'null metaCtx survives the optional chain', spell: { name: 'Flesh to Stone', level: 6 }, metaCtx: null, stats: playerStats, dc: 15, slot: 6 },
             { desc: 'metaCtx.slotLevel beats spell.level', spell: { name: 'Flesh to Stone', level: 3 }, metaCtx: { slotLevel: 7 }, stats: playerStats, dc: 15, slot: 7 },
             { desc: 'level 0 flows as the real level 0 (no fabricated default)', spell: { name: 'Flesh to Stone', level: 0 }, metaCtx: {}, stats: playerStats, dc: 15, slot: 0 },
@@ -104,6 +102,26 @@ describe('fleshToStoneService', () => {
             expect(campaign).toBe(campaignName);
             expect(map).toBe(mapName);
             expect(result).toBe(sentinel);
+        });
+
+        // Class A (gated item 2 — spell-save-DC formula family): the retired
+        // `|| 8 + (proficiency || 2)` rung FABRICATED a DC on a corrupt row —
+        // the builder caches spellAbilities.saveDc for EVERY spellcaster, so
+        // absence (or a corrupt 0) is corrupt-only → loud refusal, ZERO dispatch.
+        it.each([
+            { desc: 'corrupt row: no cached saveDc, proficiency 3 — the retired `8 + proficiency` rung fabricated 11', stats: { name: 'Wizard', proficiency: 3 } },
+            { desc: 'corrupt row: empty stats — the retired `8 + 2` rung fabricated 10', stats: {} },
+        ])('saveDc $desc refuses a fabricated DC (Class A, gated item 2)', async ({ stats }) => {
+            executeHandler.mockResolvedValue(sentinel);
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await expect(triggerFleshToStone({ name: 'Flesh to Stone', level: 6 }, {}, stats, campaignName, mapName))
+                    .rejects.toThrow('spell save DC is required for flesh to stone');
+                expect(executeHandler).not.toHaveBeenCalled();
+                expect(consoleSpy).toHaveBeenCalled();
+            } finally {
+                consoleSpy.mockRestore();
+            }
         });
 
         // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero

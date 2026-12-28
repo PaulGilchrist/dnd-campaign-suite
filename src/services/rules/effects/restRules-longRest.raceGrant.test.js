@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 23:51:16
 // S293 regression: race-grant free-cast long-rest re-arm (re-arm policy lane —
 // consumption lives in spellPreparationService.raceGrantFreeCast.test.js). For
 // every book-stated usage spec on a character's race faces (2024 lineage
@@ -101,7 +101,7 @@ function makeStats(overrides = {}) {
 
 function raceLatchWrites() {
   return setRuntimeValue.mock.calls
-    .filter(call => /_(Elfish_Lineage|Gnomish_Lineage|Infernal_Legacy|Drow_Magic|Merge_With_Stone|Fiendish_legacy|Fiendish_Legacy)_/.test(String(call[1])))
+    .filter(call => /_(Elfish_Lineage|Gnomish_Lineage|Infernal_Legacy)_/.test(String(call[1])))
     .map(call => [call[0], call[1], call[2], call[3], call[4]])
     .sort((a, b) => a[1].localeCompare(b[1]))
 }

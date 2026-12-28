@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 22:55:11
 // Base spellCalc coverage: the spellcasting gate (class row, subclass-row fallback
 // and required_major), DC math, race-trait containers and grants (subrace faces:
 // High Elf / Forest Gnome / Dark Elf / Earth Genasi; the Tiefling race-level
@@ -55,7 +55,10 @@ const ABILITIES = [
 ];
 
 // Level-5 default with the standard proficiency formula. Class overrides merge onto
-// the full Wizard scaffold so callers never rebuild class_levels by hand.
+// the full Wizard scaffold so callers never rebuild class_levels by hand. The ladder
+// rows are LEVEL-KEYED (#18 find-hardening, adjudication 2026-12-27 item 11): the
+// resolver reads the class row by level (find), never by position — the old
+// positional fixture shape (level-less rows) is retired with the fix.
 const makePlayerStats = (overrides = {}) => {
   const level = overrides.level ?? 5;
   return {
@@ -68,7 +71,7 @@ const makePlayerStats = (overrides = {}) => {
       spell_casting_ability: 'Intelligence',
       major: null,
       subclass: null,
-      class_levels: Array.from({ length: level }, () => ({ spellcasting: null })),
+      class_levels: Array.from({ length: level }, (_, i) => ({ level: i + 1, spellcasting: null })),
       ...(overrides.class || {}),
     },
     race: { name: 'Human', subrace: null, ...(overrides.race || {}) },
@@ -77,7 +80,8 @@ const makePlayerStats = (overrides = {}) => {
 };
 
 const setSpellcasting = (playerStats, spellcasting) => {
-  playerStats.class.class_levels[playerStats.level - 1] = { spellcasting };
+  const row = playerStats.class.class_levels.find(cl => cl.level === playerStats.level);
+  row.spellcasting = spellcasting;
 };
 
 const spellcasting = (opts = {}) => ({
@@ -158,6 +162,61 @@ describe('spellCalc', () => {
         spellCastingAbility: 'Intelligence',
         schoolLimits: ['abjuration', 'evocation'],
         saveDc: 15, // 8 + INT 4 + prof 3 at level 5
+      });
+    });
+
+    // #17/#18 family (adjudication 2026-12-27, short-list item 11 — index-read
+    // core-calc find-hardening): resolveClassSpellcasting reads the class row BY
+    // LEVEL (the fleet .find idiom), never by position. The pins falsify the old
+    // [level-1] index read: a sparse ladder MISSED the level-matching row (a
+    // healthy caster's table silently fell through to null) and a shifted ladder
+    // silently resolved the WRONG level's row. An absent row at the character
+    // level is a corrupt/absent class level: loud refusal + honest fall-through.
+    describe('#18 find-hardening — the class row is read BY LEVEL, never by position', () => {
+      it('a sparse ladder resolves the level-matching row (the [level-1] index read missed it)', () => {
+        // lv5 Wizard whose ladder carries ONLY the lv1 and lv5 rows: the old index
+        // read class_levels[4] found nothing — the healthy table silently fell
+        // through to null. find reads the lv5 row by level.
+        const stats = makePlayerStats({
+          class: {
+            class_levels: [
+              { level: 1, spellcasting: null },
+              { level: 5, spellcasting: spellcasting({ cantrips_known: 3 }) },
+            ],
+          },
+        });
+        const result = getSpellAbilities([], stats);
+        expect(result).not.toBeNull();
+        expect(result.cantrips_known).toBe(3);
+      });
+
+      it('a shifted ladder reads the level-matching row, never the positional row', () => {
+        // lv5 character; the ladder skips lv4, so the lv5 row sits at INDEX 3 and
+        // the lv6 row at INDEX 4. The old index read class_levels[4] silently
+        // resolved the lv6 row (a DIFFERENT level's table); find reads lv5.
+        const stats = makePlayerStats({
+          class: {
+            class_levels: [
+              { level: 1, spellcasting: null },
+              { level: 2, spellcasting: null },
+              { level: 3, spellcasting: null },
+              { level: 5, spellcasting: spellcasting({ cantrips_known: 5 }) },
+              { level: 6, spellcasting: spellcasting({ cantrips_known: 99 }) },
+            ],
+          },
+        });
+        const result = getSpellAbilities([], stats);
+        expect(result.cantrips_known).toBe(5); // the lv5 row, not the lv6 positional trap
+      });
+
+      it('an absent row at the character level refuses LOUD and falls through honestly', () => {
+        // Corrupt/absent class level (no lv5 row): loud console.error + honest
+        // null — the subclass ladder is still consulted (none on this fixture).
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const stats = makePlayerStats({ class: { class_levels: [{ level: 1, spellcasting: null }] } });
+        expect(getSpellAbilities([], stats)).toBeNull();
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('the level-matching class_levels row is absent'))).toBe(true);
+        errSpy.mockRestore();
       });
     });
 

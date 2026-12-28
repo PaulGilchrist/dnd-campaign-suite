@@ -180,13 +180,22 @@ export async function applyProtectionFromEnergy(action, playerStats, campaignNam
         { type: 'remove_active_buff', buffName: action.name }
     ], campaignName, ...clauseDurationClock(duration) });
 
-    const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
+    // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration DC
+    // IS the caster's spell-save DC (the cached builder value — 8 + PB +
+    // spellcasting-ability mod), never the silent `|| 8 + proficiency` rung
+    // that drops the ability modifier (and fabricates NaN on a missing PB).
+    // Class A (gated item 2): loud refusal + skip the stamp on a corrupt row.
+    const spellSaveDc = playerStats.spellAbilities?.saveDc;
     const combatSummary = getCombatSummary(campaignName);
-    // SP-093: addConcentration mutates the cached summary only — persist it (fearHandler
-    // pattern) so the caster's concentration is durably registered (CLA-170 family).
-    addConcentration(combatSummary, playerStats.name, 'Protection from Energy', spellSaveDc, targetName);
-    storage.set('combatSummary', combatSummary, campaignName);
-    window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+    if (!spellSaveDc) {
+        console.error('[protectionFromEnergy] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', playerStats.name);
+    } else {
+        // SP-093: addConcentration mutates the cached summary only — persist it (fearHandler
+        // pattern) so the caster's concentration is durably registered (CLA-170 family).
+        addConcentration(combatSummary, playerStats.name, 'Protection from Energy', spellSaveDc, targetName);
+        storage.set('combatSummary', combatSummary, campaignName);
+        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+    }
 
     await addEntry(campaignName, {
         type: 'ability_use',

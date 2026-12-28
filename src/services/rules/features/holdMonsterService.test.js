@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 // hold monster/monster-person TWIN lane, PRODUCER-side envelope builder (there is NO separate
 // holdPersonService.js — grep-confirmed 2026-10-20: one service serves both twins, so this
 // single lane owns BOTH name-gate halves; #1344 family verdict 'each charm service keeps its own
@@ -129,15 +129,13 @@ describe('holdMonsterService.triggerHoldMonster', () => {
         }
     });
 
-    // DC chain tiers, mutually distinguishable (card 15 vs composed 8+3=11 vs floor 8+2=10);
-    // prof=0 row pins the `|| 2` coercion quirk (`|| 0` would give 8).
+    // DC chain tiers, mutually distinguishable (metaCtx 18 vs card 15) — the
+    // book-true rungs. The retired `|| 8 + (proficiency || 2)` rung is struck
+    // (Class A, gated item 2): a row without a cached saveDc is corrupt-only.
     it.each([
-        ['metaCtx beats card+composed', { spellSaveDc: 18 }, playerStats, 18],
-        ['card beats composed', {}, playerStats, 15],
+        ['metaCtx beats card', { spellSaveDc: 18 }, playerStats, 18],
+        ['card beats nothing below it', {}, playerStats, 15],
         ['null metaCtx falls to card', null, playerStats, 15],
-        ['composed when no card saveDc', {}, { name: 'Wizard', proficiency: 3 }, 11],
-        ['floor: no saveDc no prof', {}, {}, 10],
-        ['quirk || 2: prof=0 => 10 not 8', {}, { name: 'Zero', proficiency: 0 }, 10],
     ])('DC tier: %s', async (_label, metaCtx, stats, expectedDc) => {
         executeHandler.mockResolvedValue(okResult);
 
@@ -145,6 +143,23 @@ describe('holdMonsterService.triggerHoldMonster', () => {
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
         expect(executeHandler.mock.calls[0][0].automation.saveDc).toBe(expectedDc);
+    });
+
+    it.each([
+        ['corrupt row: no cached saveDc, proficiency 3 — the retired `8 + proficiency` rung fabricated 11', {}, { name: 'Wizard', proficiency: 3 }],
+        ['corrupt row: no saveDc no prof — the retired `8 + 2` rung fabricated 10', {}, {}],
+        ['corrupt row: prof=0 — the retired `|| 2` coercion fabricated 10', {}, { name: 'Zero', proficiency: 0 }],
+    ])('DC tier: %s refuses a fabricated DC (Class A, gated item 2)', async (_label, metaCtx, stats) => {
+        executeHandler.mockResolvedValue(okResult);
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await expect(triggerHoldMonster({ name: 'Hold Monster', level: 5 }, metaCtx, stats, campaignName, mapName))
+                .rejects.toThrow('spell save DC is required for hold monster');
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalled();
+        } finally {
+            consoleSpy.mockRestore();
+        }
     });
 
     // Slot chain (Class A B5-13): metaCtx > spell.level; both-nullish refuses loudly.

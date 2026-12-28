@@ -1,15 +1,56 @@
 import { getAbilityModifier } from '../../shared/abilityLookup.js'
 import { canRollExpression, rollExpression, rollExpressionMaximized } from '../../dice/diceRoller.js'
 
+// No-fallback law (charter Class A — gated.md item 9 census, 2026-12-27):
+// the eager token faces `ps.level || 1` / `prof || 0` (buildDiceTokenValues)
+// and resolveUses' `|| 1` tail / `proficiency || 0` branch are DELETED.
+// CENSUS (absence-carrier type): BOTH faces are CORRUPT-absence carriers —
+// the book's character tables put EVERY character at level 1-20, and the
+// proficiency bonus is derived from that level (floor((level-1)/4)+2 →
+// +2..+6; never 0, never absent — the app's own producers compute both on
+// every character). There is NO rule-true absence for either face (contrast
+// the slotLevel census in buildDiceTokenValues — a cantrip genuinely has no
+// slot level — and the class-die resolvers, where absence is legitimate for
+// a class that never authors the die). So an absent/corrupt face IS a corrupt
+// character row. Validate-first, the family idiom (finiteness/numeric-ness,
+// not typeof — fixpass#1006 no-over-refusal): an explicit authored value
+// rides as-is, SILENTLY; a missing/corrupt face (0, negative, fractional,
+// non-numeric, absent) is refused LOUDLY here — the ONE site that can see the
+// raw value — returning null. buildDiceTokenPairs emits NO pair for a null
+// (the psionic/martialArts/healerKit no-pair idiom, applied at the ONE list
+// site): the token survives verbatim and the consumer's loud refusal fires
+// (evaluateAutoExpression warn / resolveNumericExpression console.error).
+// Never a fabricated value. Sibling precedent for the same face:
+// rules-magicItems.js:198 (proficiency not-a-number → loud refusal).
+function resolveCharacterLevel(ps) {
+    const level = Number(ps?.level)
+    if (Number.isInteger(level) && level > 0) return level
+    console.error('[automationExpressions] playerStats.level is missing or corrupt — refusing to fabricate a level (every character authors 1-20):', ps?.name, ps?.level)
+    return null
+}
+
+function resolveCharacterProficiency(ps) {
+    const prof = Number(ps?.proficiency)
+    if (Number.isInteger(prof) && prof > 0) return prof
+    console.error('[automationExpressions] playerStats.proficiency is missing or corrupt — refusing to fabricate a proficiency bonus (derived from level, +2..+6 — never 0 or absent):', ps?.name, ps?.proficiency)
+    return null
+}
+
 function resolveUses(playerStats, usesSpec) {
     if (typeof usesSpec === 'number') return usesSpec
-    if (usesSpec === 'proficiency_bonus') return playerStats.proficiency || 0
+    // No-fallback law (Class A — item 9 census): the `proficiency || 0`
+    // branch is DELETED — PB is a corrupt-absence carrier: missing/corrupt →
+    // loud refusal (null), never a fabricated 0.
+    if (usesSpec === 'proficiency_bonus') return resolveCharacterProficiency(playerStats)
     if (typeof usesSpec === 'string' && usesSpec.endsWith('_level')) {
         const className = usesSpec.replace('_level', '')
         if (playerStats.class?.name?.toLowerCase() === className) return playerStats.level
         return playerStats.class?.levels || playerStats.level || 0
     }
-    return playerStats.level || 1
+    // No-fallback law (Class A — item 9 census): the `level || 1` tail is
+    // DELETED — level is a corrupt-absence carrier: missing/corrupt → loud
+    // refusal (null), never a fabricated level 1.
+    return resolveCharacterLevel(playerStats)
 }
 
 function resolveScaling(playerStats, scaling) {
@@ -35,8 +76,23 @@ function resolveScaling(playerStats, scaling) {
     return result
 }
 
+// No-fallback law (charter Class A — gated.md item 2 / ledger #479, the
+// spell-save-DC formula family): the retired `(proficiency || 0)` tail
+// FABRICATED a DC-0-PB term onto a corrupt/absent proficiency. PB is a
+// corrupt-absence carrier (derived from level, +2..+6 — never 0, never
+// absent; resolveCharacterProficiency's census above). Validate-first on the
+// raw face — the ONE site that can see it — loud console.error + honest null
+// (this lane's own absence idiom: the info-builder cluster contract renders
+// null as "honest absence, NEVER a fabricated DC" — save.js:22-26 / sorcery.js:24-25),
+// never a fabricated number. Callers pass playerStats.proficiency RAW (the
+// pre-fix `|| 0` tails at save.js/sorcery.js/reaction.js are struck too).
 function getSaveDc(playerStats, ability, proficiency) {
-    return 8 + getAbilityModifier(playerStats.abilities, ability) + (proficiency || 0)
+    const prof = Number(proficiency)
+    if (!Number.isInteger(prof) || prof <= 0) {
+        console.error('[automationExpressions] getSaveDc: proficiency is missing or corrupt — refusing to fabricate a proficiency bonus (derived from level, +2..+6 — never 0 or absent):', playerStats?.name, proficiency)
+        return null
+    }
+    return 8 + getAbilityModifier(playerStats.abilities, ability) + prof
 }
 
 function resolveHealingPoolExpression(baseExpression, scaling, playerStats) {
@@ -252,6 +308,45 @@ function resolveRageDamage(levelEntry) {
     return null
 }
 
+// Schema-aware favored_enemy gate (gated.md item 8 adjudication,
+// 2026-12-27 — Class A parity): the pre-fix face
+// `classLevelEntry.favored_enemy || 0` was RULESET-BLIND — one silent
+// 0-fabrication fallback for BOTH rulesets. CENSUS (data-schema-aware,
+// disk-pinned in automationExpressions.favoredEnemy.test.js): the 2024 disk
+// (public/data/2024/classes.json) authors favored_enemy on EVERY Ranger
+// class_levels row (20/20 — lv1-4=2, lv5-8=3, lv9-12=4, lv13-16=5,
+// lv17-20=6) and consumes it through the Favored Enemy feature's
+// `favored_enemy_min_1` free-cast uses expression; the 5e disk
+// (public/data/classes.json) authors ZERO rows — the 2014 Favored Enemy
+// grants no use-count (classRules.js getRangerFeatures hardcodes
+// favoredEnemies: 0; the 5e class_specific.favored_enemies is TYPES, not
+// uses). So ABSENCE is CORRUPT on the 2024 side (a Ranger row that lost its
+// count is a corrupt row → loud refusal — the token-engine twin of the
+// landed classRules2024.getFavoredEnemy gate) and RULE-TRUE on the 5e side
+// (every 5e character legitimately lacks the field → the honest 0 rides
+// SILENTLY — the slotLevel KEEP-WITH-EVIDENCE idiom; the 5e face stays
+// byte-identical to the pre-fix behavior). Ruleset key:
+// playerStats.rules === '2024' — canonical default '5e' (rulesFactory.js:27;
+// the classFeatures.js:18 routing idiom). The loud face is class-scoped to
+// Ranger because this builder runs EAGERLY for every character's every
+// expression resolution — a 2024 non-Ranger row legitimately lacks the
+// field (only Ranger rows author it), and logging there would fire for
+// every non-Ranger (the eager-builder split this module codifies for the
+// die tokens). An authored face validates integer-and-positive (the #1006
+// die-family idiom — the disk ladder is 2-6, never 0/fractional) or refuses
+// LOUDLY; an explicit authored value rides SILENTLY.
+function resolveFavoredEnemy(playerStats, classLevelEntry) {
+    const authored = classLevelEntry.favored_enemy
+    if (playerStats?.rules !== '2024') return authored || 0
+    if (playerStats.class?.name?.toLowerCase() !== 'ranger') return null
+    if (authored !== undefined) {
+        const count = Number(authored)
+        if (Number.isInteger(count) && count > 0) return count
+    }
+    console.error('[automationExpressions] Ranger favored_enemy is missing or corrupt — refusing to fabricate a free-cast count (the 2024 disk authors 2-6 on every Ranger row):', playerStats.name, playerStats.level, authored)
+    return null
+}
+
 function buildClassFeatureDiceTokens(playerStats, classLevelEntry) {
     return {
         rageDamage: resolveRageDamage(classLevelEntry),
@@ -259,7 +354,7 @@ function buildClassFeatureDiceTokens(playerStats, classLevelEntry) {
         superiorityDie: getSuperiorityDieSize(playerStats),
         psionicEnergyDie: getPsionicEnergyDieSize(playerStats),
         martialArtsDie: resolveMartialArtsDie(classLevelEntry),
-        favoredEnemy: classLevelEntry.favored_enemy || 0,
+        favoredEnemy: resolveFavoredEnemy(playerStats, classLevelEntry),
         allyHitDie: getAllyHitDieSize(playerStats),
     }
 }
@@ -290,8 +385,31 @@ function buildDiceTokenValues(playerStats, slotLevel, extraTokens) {
     // eager-builder split), never a fabricated value.
     const classLevelEntry = classLevels.find(cl => cl.level === ps.level) || {}
     return {
-        prof: ps.proficiency || 0,
-        level: ps.level || 1,
+        // No-fallback law (charter Class A — gated.md item 9 census,
+        // 2026-12-27): the `prof || 0` / `ps.level || 1` faces are DELETED —
+        // both are CORRUPT-absence carriers (every character row authors a
+        // level 1-20 and a PB derived from it; see resolveCharacterLevel/
+        // resolveCharacterProficiency for the full census). A missing/corrupt
+        // face is refused LOUDLY with null; buildDiceTokenPairs emits NO pair
+        // for a null (the no-pair idiom): the token survives verbatim and the
+        // consumer's loud refusal fires. Never a fabricated level 1 / PB 0.
+        prof: resolveCharacterProficiency(ps),
+        level: resolveCharacterLevel(ps),
+        // KEEP-WITH-EVIDENCE (gated.md item 9 census, 2026-12-27): the
+        // `slotLevel || 1` face STAYS — its absence carrier is RULE-TRUE, the
+        // S207 opposite of the level/PB faces above. A cantrip has NO slot
+        // level (book): the parameter legitimately has no value in a
+        // cantrip/slot-less context, and the cast lane carries the cantrip
+        // face through the SEPARATE spell_level token instead (Q7 owner
+        // ruling 2026-12-19 — '1 + spell_level', the extraTokens binding
+        // below; #755 residual). Every disk author of spell_slot_level/
+        // spellSlotLevel is a slot-ONLY context where the caller supplies the
+        // slot (Aid — a 2nd-level spell; Disciple of Life + Blessed Healer —
+        // "a spell of 1st level or higher"; Divine Smite — "expend one spell
+        // slot"; Arcane Ward — "1st level or higher"), so the default is
+        // inert for every rule-true absence that exists on disk. Converting
+        // it to a loud gate would fabricate a refusal where the book is
+        // silent. An explicit authored slot rides as-is.
         slotLevel: slotLevel || 1,
         // No-fallback law (charter Class A — fixpass#1044): the
         // `|| 'intelligence'` default is DELETED — see
@@ -323,7 +441,11 @@ function buildDiceTokenPairs(v) {
         // d6 for every non-bard AND every 5e bard whose die lives under
         // class_specific).
         ...(Number.isInteger(v.bardicDie) && v.bardicDie > 0 ? [[/bardic_inspiration_die/g, v.bardicDie]] : []), // #1006 integer-and-positive
-        [/proficiency_bonus_d4/g, `${Math.max(1, v.prof)}d4`],
+        // No-fallback law (Class A — item 9 census): a REFUSED (null)
+        // proficiency drops BOTH pairs — the d4 pair's value is null too (the
+        // filter below drops it; the token survives verbatim), never a
+        // fabricated '1d4' from Math.max(1, null).
+        [/proficiency_bonus_d4/g, v.prof !== null ? `${Math.max(1, v.prof)}d4` : null],
         [/proficiency_bonus/g, v.prof],
         [/monk level/gi, v.level],
         [/monk_level/gi, v.level],
@@ -370,6 +492,10 @@ function buildDiceTokenPairs(v) {
         ...(Number.isInteger(v.martialArtsDie) && v.martialArtsDie > 0 // #1006 integer-and-positive
             ? [[/\[martial_arts_die\]/g, v.martialArtsDie], [/martial_arts_die/g, v.martialArtsDie]]
             : []),
+        // Schema-aware (gated.md item 8): v.favoredEnemy is null on a 2024
+        // corrupt/absent Ranger face (resolveFavoredEnemy) — the filter below
+        // drops the pair and the token survives verbatim for the consumer's
+        // loud refusal; the 5e rule-true absence rides the honest 0.
         [/favored_enemy/gi, v.favoredEnemy],
         [/ally_hit_die/g, v.allyHitDie],
         // healer_kit (5e Healer feat, public/data/feats.json
@@ -412,7 +538,15 @@ function buildDiceTokenPairs(v) {
         [/INT modifier/gi, v.intelligence],
         [/WIS modifier/gi, v.wisdom],
         [/CHA modifier/gi, v.charisma],
-    ]
+    // No-fallback law (charter Class A — gated.md item 9 census, 2026-12-27):
+    // a REFUSED (null) level/proficiency face emits NO fold — the pair is
+    // dropped HERE, at the ONE list site (the no-pair idiom of the die-token
+    // conditionals above, generalized): the token survives verbatim in the
+    // expression and the consumer's loud refusal fires (evaluateAutoExpression
+    // warn / resolveNumericExpression console.error + null). Every other value
+    // in the list is a number or a guarded conditional, so the filter drops
+    // refused faces and nothing else. Never a fabricated value.
+    ].filter(([, value]) => value !== null)
 }
 
 // fixpass#385: sign-aware fold at the ONE token fold site (the #383

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * heroismService lane — PRODUCER of the cast-time stamps for 'Heroism'
  * (Concentration, up to 1 minute); per-turn grant, expiry dispatch and
@@ -341,8 +341,6 @@ describe('heroismService', () => {
 
         it.each([
             { label: 'saveDc 13 passthrough', spellAbilities: { modifier: 3, saveDc: 13 }, proficiency: 3, dc: 13 },
-            { label: 'no saveDc — 8 + proficiency (||0 coercion class)', spellAbilities: { modifier: 3 }, proficiency: 3, dc: 11 },
-            { label: 'no saveDc, no proficiency — floor 8', spellAbilities: { modifier: 3 }, proficiency: undefined, dc: 8 },
         ])('concentration: $label', async ({ spellAbilities, proficiency, dc }) => {
             const summary = { creatures: [{ name: 'Bard' }] };
             strictStore({
@@ -358,9 +356,38 @@ describe('heroismService', () => {
             expect(dispatchSpy.mock.calls.map(c => c[0].type)).toEqual(['combat-summary-updated']);
         });
 
+        // Class A (gated item 2 — spell/concentration DC formula family): the
+        // retired `|| (8 + (proficiency || 0))` tail FABRICATED the
+        // concentration DC on corrupt rows — the builder caches saveDc for EVERY
+        // spellcaster, so absence is corrupt-only → loud refusal with ZERO writes
+        // (the #1131 idiom).
+        it.each([
+            { label: 'no saveDc, proficiency 3 — the retired rung fabricated 11', spellAbilities: { modifier: 3 }, proficiency: 3 },
+            { label: 'no saveDc, no proficiency — the retired floor fabricated 8', spellAbilities: { modifier: 3 }, proficiency: undefined },
+        ])('concentration: $label refuses the cast with zero writes (Class A, gated item 2)', async ({ spellAbilities, proficiency }) => {
+            const summary = { creatures: [{ name: 'Bard' }] };
+            strictStore({
+                'Fighter.activeBuffs': [],
+                'Fighter.turnStartEffects': [],
+                'campaign.targetEffects': [],
+            });
+            getCombatSummary.mockReturnValue(summary);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await applyHeroism(action(), STATS({ spellAbilities, proficiency }), CAM, MAP, ['Fighter']);
+
+                expect(result).toBeNull();
+                expect(addConcentration).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(errorSpy).toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
+        });
+
         it.each([
             { label: 'mod -1 stamped faithfully — downstream clamps (#1324)', stats: STATS({ spellAbilities: { modifier: -1, saveDc: 8 } }), act: action(), amount: -1 },
-            { label: 'spellAbilities absent — ?. || 0 coercion', stats: STATS({ spellAbilities: undefined }), act: action(), amount: 0 },
+            { label: 'spellAbilities without a modifier — ?. || 0 coercion', stats: STATS({ spellAbilities: { saveDc: 13 } }), act: action(), amount: 0 },
             { label: 'expr 2d4 — unknown-expression else branch, 0, no dice rolled', stats: STATS(), act: action({ tempHpExpression: '2d4' }), amount: 0 },
         ])('temp-HP producer ladder: $label', async ({ stats, act, amount }) => {
             strictStore({

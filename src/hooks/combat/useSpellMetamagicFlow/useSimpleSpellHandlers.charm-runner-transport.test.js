@@ -1,17 +1,19 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23: fixpass#1268 (S230 — the charm `_metaCtx`
-// wrong-key read classification, Class E dead-read deletion).
-// The gated charm runner's metaOf transports EXACTLY the picker selection + the
-// roster. The dead `...(p._metaCtx || {})` spread (CLA-219 a9f464b2c — dead from
-// birth: the gate never armed a carrier under ANY key) is deleted; these pins
-// falsify ANY re-add: the fixture pending carries BOTH carrier keys (`_metaCtx`
-// + `metaCtx`) with distinguishable values — a shape that never occurs in
-// production — and the service call is pinned EXACT, so a spread of either key
-// (wrong-key or "corrected") reddens. The services rebuild action.metaCtx from
-// NAMED fields only (charmPersonService :108-114/:139-143, charmMonsterService
-// :51-55/:81-83) — a carrier could never reach the handler anyway.
-// Mock template: confirm-targets-sweep (the factory-alias seam — no React
-// runtime; the runner closure is createConfirmHandler's 2nd arg).
+// @maintained-by-ai 2026-12-28 01:22:14
+// Gated charm runner transport (fixpass#1268, Class E dead-read deletion — falsifier):
+// the runner closure handed to createConfirmHandler must call the charm service with
+// EXACTLY (spell, { <targetsKey>: picker-selection, characters: pending roster },
+// playerStats, campaignName, null) — the selection + the roster, NOTHING else. The
+// retired `...(p._metaCtx || {})` spread (CLA-219, dead from birth: the charm gate
+// arms NO metaCtx carrier under any key) is re-add-falsified here — the fixture
+// pending carries BOTH carrier keys with distinguishable values (a production-
+// impossible shape), and the EXACT call pin reddens on a spread of either key. The
+// rich pending shape (spellLevel/castingTime/range/candidate list) additionally pins
+// that no other pending field leaks into the transport. The service→action rebuild is
+// pinned by the service tests (charmPersonService.test.js / charmMonsterService.test.js)
+// — this file owns the runner→service transport only (confirmTargets cast-log face:
+// confirm-targets-sweep). Seam: confirm-targets-sweep factory-alias template (no
+// React runtime; the runner closure is createConfirmHandler's 2nd arg).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/automation/index.js');
@@ -35,11 +37,6 @@ vi.mock('../../runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
 }));
-vi.mock('../../../services/rules/spells/spellPreparationService.js', () => ({
-    prepareSpellCast: vi.fn(() => Promise.resolve({ modifiedSpell: {}, metaCtx: {} })),
-    isFreeCastAuthorized: vi.fn(() => false),
-    isWizardRitualAdeptSpell: vi.fn(() => false),
-}));
 
 import { useSimpleSpellHandlers } from './useSimpleSpellHandlers.js';
 import { triggerCharmPerson } from '../../../services/rules/features/charmPersonService.js';
@@ -48,10 +45,9 @@ import { triggerCharmMonster } from '../../../services/rules/features/charmMonst
 const CAMPAIGN = 'test-campaign';
 const playerStats = { name: 'FixtureCaster' };
 
-// Factory seam (confirm-targets-sweep template): capture the runner closure
-// createConfirmHandler receives — `(pending, result) => spec.run(deps, pending,
-// result)`. Pure factory, no React runtime (the alias keeps rules-of-hooks lint
-// quiet).
+// Factory seam: capture the runner closure createConfirmHandler receives —
+// `(pending, result) => spec.run(deps, pending, result)`. Pure factory, no React
+// runtime (the alias keeps rules-of-hooks lint quiet).
 function captureRunners() {
     const runners = {};
     const buildHandlers = useSimpleSpellHandlers;
@@ -67,7 +63,6 @@ function captureRunners() {
         getPending: () => null,
         cfClearPending: vi.fn(),
         onExecute: vi.fn(),
-        characters: [],
     });
     return runners;
 }
@@ -91,38 +86,33 @@ function makeCharmPending(name) {
     };
 }
 
-describe('gated charm runner transport — selection + roster ONLY (fixpass#1268, Class E dead-read deletion)', () => {
+// Both charm runners share ONE transport contract, each pinning its own service
+// call EXACT. The selections differ from the creatureTargets candidate list so a
+// wrong-list transport (the allTargets default) reddens too.
+const CHARM_TRANSPORTS = [
+    { runner: 'charmPerson', service: triggerCharmPerson, spellName: 'Charm Person', targetsKey: 'charmPersonTargets', selection: ['Goblin'] },
+    { runner: 'charmMonster', service: triggerCharmMonster, spellName: 'Charm Monster', targetsKey: 'charmMonsterTargets', selection: ['Orc'] },
+];
+
+describe('gated charm runner transport — selection + roster ONLY (fixpass#1268 falsifier)', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('charmPerson: the service receives EXACTLY { charmPersonTargets, characters } — no pending metaCtx carrier passes through', async () => {
+    it('each charm runner calls its service EXACTLY once with { targets, characters } — no pending carrier or extra field passes through', async () => {
         const runners = captureRunners();
-        const pending = makeCharmPending('Charm Person');
 
-        await runners.charmPerson(pending, ['Goblin']);
+        for (const { runner, service, spellName, targetsKey, selection } of CHARM_TRANSPORTS) {
+            const pending = makeCharmPending(spellName);
 
-        expect(triggerCharmPerson).toHaveBeenCalledTimes(1);
-        expect(triggerCharmPerson).toHaveBeenCalledWith(
-            pending.spell,
-            { charmPersonTargets: ['Goblin'], characters: ['RosterHero'] },
-            playerStats,
-            CAMPAIGN,
-            null,
-        );
-    });
+            await runners[runner](pending, selection);
 
-    it('charmMonster: same transport contract — EXACTLY { charmMonsterTargets, characters }', async () => {
-        const runners = captureRunners();
-        const pending = makeCharmPending('Charm Monster');
-
-        await runners.charmMonster(pending, ['Orc']);
-
-        expect(triggerCharmMonster).toHaveBeenCalledTimes(1);
-        expect(triggerCharmMonster).toHaveBeenCalledWith(
-            pending.spell,
-            { charmMonsterTargets: ['Orc'], characters: ['RosterHero'] },
-            playerStats,
-            CAMPAIGN,
-            null,
-        );
+            expect(service, `${runner}: service must be called exactly once`).toHaveBeenCalledTimes(1);
+            expect(service, `${runner}: transport must be EXACTLY { ${targetsKey}, characters } — no carrier or extra pending field`).toHaveBeenCalledWith(
+                pending.spell,
+                { [targetsKey]: selection, characters: ['RosterHero'] },
+                playerStats,
+                CAMPAIGN,
+                null,
+            );
+        }
     });
 });

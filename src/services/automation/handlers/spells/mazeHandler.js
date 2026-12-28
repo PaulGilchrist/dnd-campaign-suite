@@ -7,7 +7,6 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
-import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Maze
 // authored 'Up to 10 minutes' (disk 5e spells.json, concentration:true) / 2024
@@ -210,8 +209,18 @@ async function applyMazeBanishment({ campaignName, casterName, action, targetNam
 
     // Track concentration
     if (casterCreature) {
-        const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
-        addConcentration(cs, casterName, action.name, concentrationDc);
+        // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration DC
+        // IS the caster's spell-save DC (the cached builder value — 8 + PB +
+        // spellcasting-ability mod), never the app-invented 8+PB+CON formula that
+        // drops the spellcasting-ability modifier. Class A (gated item 2): the
+        // retired `|| 2` proficiency tail FABRICATED a DC on a corrupt row — loud
+        // refusal + skip the stamp.
+        const concentrationDc = playerStats.spellAbilities?.saveDc;
+        if (!concentrationDc) {
+            console.error('[maze] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+        } else {
+            addConcentration(cs, casterName, action.name, concentrationDc);
+        }
     }
 
     // Log to campaign journal

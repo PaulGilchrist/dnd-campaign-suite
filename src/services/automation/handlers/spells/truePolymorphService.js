@@ -5,7 +5,6 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
-import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { handle as runTruePolymorphHandler } from './truePolymorphHandler.js';
 import { revertPolymorph } from './polymorphService.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
@@ -40,7 +39,15 @@ export async function applyTruePolymorph(spell, metaCtx, playerStats, campaignNa
     const spellName = (spell.name || '').toLowerCase();
     if (spellName !== 'true polymorph') return null;
 
-    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
+    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc;
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row (the
+    // builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only) — validate-first, loud refusal, never a fabricated DC.
+    if (!spellSaveDc) {
+        console.error('[truePolymorphService] applyTruePolymorph: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error('spell save DC is required for true polymorph');
+    }
     const slotLevel = resolveTruePolymorphSlotLevelOrRefuse(metaCtx, spell);
 
     const action = {
@@ -82,8 +89,20 @@ function resolveSummonInitiative(casterName, campaignName) {
 }
 
 async function addCasterConcentration(cs, casterName, concentrationSpellName, playerStats, campaignName) {
-    const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
-    addConcentration(cs, casterName, concentrationSpellName, concentrationDc);
+    // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration DC
+    // IS the caster's spell-save DC (the cached builder value — 8 + PB +
+    // spellcasting-ability mod), never the app-invented 8+PB+CON formula that
+    // drops the spellcasting-ability modifier. Class A (gated item 2): the
+    // retired `|| 2` proficiency tail FABRICATED a DC on a corrupt row — loud
+    // refusal + skip the STAMP only (the cs persist below is unconditional:
+    // the summon/transform lane mutations must still land — the :325 race-law
+    // pin depends on it).
+    const concentrationDc = playerStats.spellAbilities?.saveDc;
+    if (!concentrationDc) {
+        console.error('[truePolymorph] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+    } else {
+        addConcentration(cs, casterName, concentrationSpellName, concentrationDc);
+    }
     await storage.set('combatSummary', cs, campaignName);
     setCombatSummaryCache(cs, campaignName);
 }

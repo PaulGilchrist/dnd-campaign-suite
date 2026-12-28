@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:37:08
 // Owner of the protection_from_energy automation handler contract: popup payload
 // shapes, activeBuffs/protectionFromEnergyDamageType runtime writes, expiry,
 // concentration registration (SP-093), and logging. Two-stage UI flow gating lives in
@@ -384,26 +384,39 @@ describe('protectionFromEnergyHandler', () => {
       );
     });
 
-    it('derives the concentration save DC from spellAbilities.saveDc, falling back to 8 + proficiency', async () => {
+    it('derives the concentration save DC from spellAbilities.saveDc (book-true tier)', async () => {
       const cs = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
-      const cases = [
-        [makePlayerStats({ spellAbilities: { saveDc: 13 }, proficiency: 3 }), 13],
-        [makePlayerStats({ proficiency: 3 }), 11], // 8 + proficiency(3)
-      ];
-      for (const [ps, expectedDc] of cases) {
-        vi.clearAllMocks();
-        useRuntimeState.getRuntimeValue.mockReturnValue(null);
-        combatData.getCombatSummary.mockReturnValue(cs);
+      vi.clearAllMocks();
+      useRuntimeState.getRuntimeValue.mockReturnValue(null);
+      combatData.getCombatSummary.mockReturnValue(cs);
 
-        await applyProtectionFromEnergy(makeAction(), ps, CAMPAIGN_NAME, TARGET_NAME, 'fire');
+      await applyProtectionFromEnergy(makeAction(), makePlayerStats({ spellAbilities: { saveDc: 13 }, proficiency: 3 }), CAMPAIGN_NAME, TARGET_NAME, 'fire');
 
-        expect(concentrationService.addConcentration).toHaveBeenCalledWith(
-          cs,
-          PLAYER_NAME,
-          'Protection from Energy',
-          expectedDc,
-          TARGET_NAME
-        );
+      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
+        cs,
+        PLAYER_NAME,
+        'Protection from Energy',
+        13,
+        TARGET_NAME
+      );
+    });
+
+    it('refuses to stamp a fabricated concentration DC on a corrupt row (Class A, gated item 2)', async () => {
+      const cs = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
+      vi.clearAllMocks();
+      useRuntimeState.getRuntimeValue.mockReturnValue(null);
+      combatData.getCombatSummary.mockReturnValue(cs);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        // Corrupt row: no cached saveDc — the builder caches saveDc for EVERY
+        // spellcaster, so absence is corrupt-only → loud refusal, stamp skipped
+        // (the retired `|| 8 + proficiency` rung baked 11).
+        await applyProtectionFromEnergy(makeAction(), makePlayerStats({ proficiency: 3 }), CAMPAIGN_NAME, TARGET_NAME, 'fire');
+
+        expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
       }
     });
 

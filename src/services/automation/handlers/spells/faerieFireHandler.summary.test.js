@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 03:51:26
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * faerieFire TRIO lane #1909 — faerieFireSummary template + runtime-store fallbacks
  * (faerieFireHandler.js). Canonical TRIO SEAM MAP lives in faerieFireHandler.handle.test.js
@@ -303,28 +303,31 @@ describe('faerieFireHandler.summary', () => {
     });
   });
 
-  describe('concentration DC proficiency fallback (areaSpellUtils registerSpellConcentration)', () => {
-    // Row 2 is the falsy-zero leg (0 || 2 → 2): it discriminates || from ?? — the
-    // AMF sibling pins proficiency undefined, hypnotic-pattern pins 4; neither pins 0.
+  describe('concentration DC refusal on a corrupt row (areaSpellUtils registerSpellConcentration — Class A, gated item 2)', () => {
+    // The retired `|| 8 + (proficiency || 2)` tail FABRICATED 11 (prof 3) / 10
+    // (falsy prof 0 → `|| 2`) on a row with no cached saveDc. The builder
+    // caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only → loud refusal, ZERO stamp.
     it.each([
-      ['proficiency 3', { proficiency: 3 }, 11],
-      ['falsy proficiency 0', { proficiency: 0 }, 10],
-    ])('should compute concentration DC from proficiency when spellAbilities.saveDc is missing (%s)', async (_label, stats, expectedDc) => {
+      ['proficiency 3 (the tail fabricated 11)', { proficiency: 3 }],
+      ['falsy proficiency 0 (the tail fabricated 10 via `|| 2`)', { proficiency: 0 }],
+    ])('refuses to stamp a fabricated concentration DC — %s', async (_label, stats) => {
       const summary = { creatures: [{ name: 'TestCaster' }, { name: 'Goblin' }] };
       combatData.getCombatSummary.mockReturnValue(summary);
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: true }));
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      const playerStats = makePlayerStats({ spellAbilities: undefined, ...stats });
-      await handle(makeAction(), playerStats, campaignName, null);
+      try {
+        const playerStats = makePlayerStats({ spellAbilities: undefined, ...stats });
+        await handle(makeAction(), playerStats, campaignName, null);
 
-      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
-        summary,
-        'TestCaster',
-        'Faerie Fire',
-        expectedDc,
-      );
+        expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 

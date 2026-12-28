@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Lane map: antimagicFieldHandler.js (#1868) ─────────────────────────
@@ -230,17 +230,29 @@ describe('antimagicFieldHandler.handle — activation', () => {
         expect(dispatchSpy).toHaveBeenCalledWith(new CustomEvent('combat-summary-updated'));
     });
 
-    it('derives the fallback concentration DC locally: 8 + proficiency, or 8 + 2 with neither (Q4)', async () => {
+    it('refuses to stamp a fabricated concentration DC when spellAbilities.saveDc is missing — loud, ZERO stamp (Class A, gated item 2)', async () => {
         const summary = { creatures: [] };
         stubActivate({ summary });
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        // No saveDc, proficiency 4 → 8 + 4 = 12 (proves proficiency feeds the ladder).
-        await handle(makeAction(), makePlayerStats({ spellAbilities: undefined, proficiency: 4 }), campaignName, null);
-        expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'TestWizard', 'Antimagic Field', 12);
+        try {
+            // No saveDc, proficiency 4 — the retired `|| 8 + (proficiency || 2)`
+            // tail FABRICATED 12; the builder caches spellAbilities.saveDc for
+            // EVERY spellcaster, so absence is corrupt-only → loud refusal.
+            await handle(makeAction(), makePlayerStats({ spellAbilities: undefined, proficiency: 4 }), campaignName, null);
+            expect(concentrationService.addConcentration).not.toHaveBeenCalled();
 
-        // Neither saveDc nor proficiency → 8 + 2 = 10 default.
-        await handle(makeAction(), makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), campaignName, null);
-        expect(concentrationService.addConcentration).toHaveBeenLastCalledWith(summary, 'TestWizard', 'Antimagic Field', 10);
+            // Neither saveDc nor proficiency — the retired `|| 2` tail FABRICATED
+            // 10; same loud refusal, ZERO stamp.
+            await handle(makeAction(), makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), campaignName, null);
+            expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+            expect(errSpy).toHaveBeenCalledWith(
+                expect.stringContaining('concentration DC'),
+                expect.anything(),
+            );
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 
     it('skips concentration, summary write, and dispatch entirely when combatSummary is null, but still toggles', async () => {

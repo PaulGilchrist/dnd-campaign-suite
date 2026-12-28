@@ -31,12 +31,27 @@ function resolveUses(stored, maxUses) {
     return Number.isFinite(numeric) ? numeric : maxUses;
 }
 
+// Class A loud gate (gated #13 / charter no-fallback law — the
+// classRules2024 getter twin shape): the 2024 disk authors energy_die_num
+// on all 36 energy rows (integers 4-12), so a MAJOR-MATCHED energy row
+// without a valid energy_die_num is corruption, not a rule-derived 0. The
+// old `Number(...) || 0` folded an absent/corrupt face into a silent
+// fabricated max. Validate-first: one loud console.error + honest 0 — the
+// caller's maxUses<=0 guard and the no_psionic_energy refusal carry the
+// honest face with zero writes. An explicit authored 0 stays silent via
+// `== null` (only a corrupt absence/NaN fold goes loud).
 function energyMaxFromClassLevels(playerStats) {
     const cls = playerStats?.class || {};
     const row = (cls.class_levels || []).find(cl => cl.level === playerStats?.level);
     const majorName = cls.major?.name || cls.subclass?.name;
     if (!row?.energy || row.energy.required_major !== majorName) return 0;
-    return Number(row.energy.energy_die_num) || 0;
+    const authored = row.energy.energy_die_num;
+    const dieNum = Number(authored);
+    if (authored == null || !Number.isFinite(dieNum)) {
+        console.error('[guardedMindHandler] refusing to fabricate psionic energy max — the level-matching class_levels entry authors no valid energy_die_num (class:', cls.name, 'level:', playerStats?.level, 'raw:', authored, ')');
+        return 0;
+    }
+    return dieNum;
 }
 
 function resolveMaxUses(playerStats, usesKey) {

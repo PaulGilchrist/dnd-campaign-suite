@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * truePolymorph HEXAD lane #1983 — .apply. Subject: truePolymorphService.js.
  * Seam map: truePolymorphHandleModes.test.js header (#1980–#1986); handler-main
@@ -231,15 +231,13 @@ describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1
     expect(runTruePolymorphHandler).toHaveBeenCalledWith(sent2, playerStats, campaignName, 'map-1');
   });
 
-  it('DC precedence strict table: metaCtx.spellSaveDc > spellAbilities.saveDc > 8+(proficiency||2)', async () => {
+  it('DC precedence strict table: metaCtx.spellSaveDc > spellAbilities.saveDc — refuses a fabricated DC on a corrupt row (Class A, gated item 2)', async () => {
     runTruePolymorphHandler.mockResolvedValue({ type: 'popup', payload: {} });
 
     const cases = [
       { label: 'metaCtx wins over everything', metaCtx: { spellSaveDc: 16 }, stats: makePlayerStats(), want: 16 },
       { label: 'spellAbilities.saveDc is the middle tier', metaCtx: {}, stats: makePlayerStats(), want: 15 },
       { label: 'falsy metaCtx.spellSaveDc=0 falls through (|| chain)', metaCtx: { spellSaveDc: 0 }, stats: makePlayerStats(), want: 15 },
-      { label: 'proficiency fallback', metaCtx: {}, stats: makePlayerStats({ spellAbilities: null }), want: 12 },
-      { label: 'missing proficiency defaults to 2', metaCtx: {}, stats: makePlayerStats({ spellAbilities: null, proficiency: undefined }), want: 10 },
     ];
 
     for (const c of cases) {
@@ -248,6 +246,22 @@ describe('truePolymorphService.applyTruePolymorph — gate + payload builder (#1
       expect(sent.automation.saveDc, c.label).toBe(c.want);
     }
     expect(runTruePolymorphHandler).toHaveBeenCalledTimes(cases.length);
+
+    // Corrupt rows (no cached saveDc): the builder caches spellAbilities.saveDc
+    // for EVERY spellcaster — absence is corrupt-only. The retired
+    // `|| 8 + (proficiency || 2)` tail FABRICATED 12 (prof 4) / 10 (the `|| 2`
+    // floor) → loud refusal, ZERO dispatch.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(applyTruePolymorph(SPELL, {}, makePlayerStats({ spellAbilities: null }), campaignName, null))
+        .rejects.toThrow('spell save DC is required for true polymorph');
+      await expect(applyTruePolymorph(SPELL, {}, makePlayerStats({ spellAbilities: null, proficiency: undefined }), campaignName, null))
+        .rejects.toThrow('spell save DC is required for true polymorph');
+      expect(runTruePolymorphHandler).toHaveBeenCalledTimes(cases.length);
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it('slotLevel: metaCtx.slotLevel wins, then spell.level — refuses when neither carries one (Class A #1072)', async () => {
@@ -398,16 +412,14 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     expect(creature.currentHp).toBe(5);
   });
 
-  it.each([
-    { label: 'CON bonus 2 counts via name-based array lookup (prod array shape)', abilities: [{ name: 'Constitution', bonus: 2 }, { name: 'Strength', bonus: 0 }], dc: 14 },
-    { label: 'array abilities WITHOUT a Constitution entry fall back to +0 (getAbilityModifier ?? 0)', abilities: [{ name: 'Strength', bonus: 5 }], dc: 12 },
-  ])('concentration DC: 8 + proficiency(4) + CON modifier — $label', async ({ abilities, dc }) => {
-    // Pre-fix this lane silently dropped CON (object `.CON` access on the prod
-    // ARRAY → undefined → 0). Fixed to getAbilityModifier(abilities, 'CON'):
-    // array find by full name → bonus. Exact DC: 8 + 4 + 2 = 14 / 8 + 4 + 0 = 12.
-    await confirm({ playerStats: makePlayerStats({ abilities }) });
+  it('concentration DC = the cached spell-save DC verbatim (SP-103 canonical — the retired 8+PB+CON formula is struck, Class A gated item 2)', async () => {
+    // The builder caches spellAbilities.saveDc (15 here) — the concentration
+    // stamp rides it verbatim; the retired invented 8+PB+CON formula (14 = 8+4+2
+    // via the prod ARRAY abilities shape) is struck. The abilities array is
+    // irrelevant to the concentration face now (no CON math exists).
+    await confirm({ playerStats: makePlayerStats({ abilities: [{ name: 'Constitution', bonus: 2 }, { name: 'Strength', bonus: 0 }] }) });
 
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', dc);
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 15);
   });
 
   it('caster absent from combat: transform still applies, concentration silently skipped, cs persist + cache land by identity', async () => {

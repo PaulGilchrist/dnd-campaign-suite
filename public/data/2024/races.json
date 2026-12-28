@@ -207,6 +207,7 @@
                     "saveDc": "ability",
                     "saveAbility": "CON",
                     "shape": "variable",
+                    "range": "15_ft",
                     "dcSuccess": 0.5,
                     "hasOptions": true,
                     "optionDetails": {

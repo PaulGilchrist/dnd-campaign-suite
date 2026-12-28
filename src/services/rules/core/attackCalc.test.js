@@ -1,6 +1,6 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
-import { describe, it, expect } from 'vitest';
+// @maintained-by-ai 2026-12-27 23:02:08
+import { describe, it, expect, vi } from 'vitest';
 import {
   parseMagicItemName,
   findEquippedWeapons,
@@ -382,9 +382,13 @@ describe('attackCalc', () => {
         class: {
           name: 'Monk',
           fightingStyles: [],
-          class_levels: {
-            4: { class_specific: { martial_arts: { dice_count: 1, dice_value: 8 } } },
-          },
+          // Level-keyed row (#18 find-hardening, adjudication 2026-12-27 item 11):
+          // the resolver reads the class row BY LEVEL. The old fixture's object
+          // shape { 4: {...} } keyed the row at the [level-1] POSITION and is
+          // retired with the fix (no-legacy).
+          class_levels: [
+            { level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 8 } } },
+          ],
         },
       });
       const result = getAttacks(allEquipment, [], playerStats);
@@ -399,6 +403,82 @@ describe('attackCalc', () => {
       expect(result[1].type).toBe('Bonus Action');
     });
 
+    // #17/#18 family (adjudication 2026-12-27, short-list item 11 — index-read
+    // core-calc find-hardening): pushMartialArtsBenefits reads the class row BY
+    // LEVEL (the fleet .find idiom — the 2024 twin attackCalc2024.js:488), never
+    // by position. The pins falsify the old [level-1] index read: a sparse ladder
+    // MISSED the level-matching row (a healthy Monk's MA benefits were silently
+    // lost to the dice-gate refusal) and a shifted ladder silently swapped the
+    // WRONG level's die. An absent row routes into the fixpass#950/#953/#1006
+    // dice gate — the already-landed loud refusal (keep-with-evidence): loud
+    // console.error + zero fabricated MA rows, exactly ONE log.
+    describe('#18 find-hardening — the MA class row is read BY LEVEL, never by position', () => {
+      it('a sparse ladder swaps the level-matching MA die (the [level-1] index read missed it)', () => {
+        // lv5 Monk; the ladder skips lv4, so the lv5 row (d8) sits at INDEX 1.
+        // The old index read class_levels[4] found nothing — the dice gate
+        // refused a HEALTHY Monk (zero MA rows). find reads the lv5 row → d8.
+        const playerStats = makePlayerStats({
+          class: {
+            name: 'Monk',
+            fightingStyles: [],
+            class_levels: [
+              { level: 3, class_specific: { martial_arts: { dice_count: 1, dice_value: 6 } } },
+              { level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 8 } } },
+            ],
+          },
+        });
+        const result = getAttacks(allEquipment, [], playerStats);
+        const unarmed = result.filter(a => a.weaponType === 'unarmed');
+        expect(unarmed).toHaveLength(2); // Action + Bonus Action — the MA lane
+        expect(unarmed[0].damage).toBe('1d8+2'); // the lv5 row's d8 + DEX 2
+      });
+
+      it('a shifted ladder swaps the level-matching row, never the positional row', () => {
+        // lv5 Monk; the ladder skips lv4, so the lv5 row (d8) sits at INDEX 3
+        // and the lv6 row (d10) at INDEX 4. The old index read class_levels[4]
+        // silently swapped the lv6 row's d10; find reads lv5 → d8.
+        const playerStats = makePlayerStats({
+          class: {
+            name: 'Monk',
+            fightingStyles: [],
+            class_levels: [
+              { level: 1, class_specific: { martial_arts: { dice_count: 1, dice_value: 4 } } },
+              { level: 2, class_specific: { martial_arts: { dice_count: 1, dice_value: 4 } } },
+              { level: 3, class_specific: { martial_arts: { dice_count: 1, dice_value: 4 } } },
+              { level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 8 } } },
+              { level: 6, class_specific: { martial_arts: { dice_count: 1, dice_value: 10 } } },
+            ],
+          },
+        });
+        const result = getAttacks(allEquipment, [], playerStats);
+        const unarmed = result.filter(a => a.weaponType === 'unarmed');
+        expect(unarmed).toHaveLength(2);
+        expect(unarmed[0].damage).toBe('1d8+2'); // the lv5 row, not the lv6 positional trap (d10)
+      });
+
+      it('an absent class row refuses LOUD via the dice gate and fabricates no MA rows', () => {
+        // Corrupt/absent class level (no row at the character level): the
+        // already-landed dice-validation gate (fixpass#950/#953/#1006) is the
+        // honest refusal — loud console.error + ZERO MA rows (the #1243 idiom),
+        // exactly ONE log (the lane's count contract). The no-weapon host still
+        // gets the fallback STR unarmed lane (attacks.length === 0) — that row
+        // is the fallback's own, NOT a fabricated MA row.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const playerStats = makePlayerStats({
+          class: { name: 'Monk', fightingStyles: [], class_levels: [] },
+        });
+        const result = getAttacks(allEquipment, [], playerStats);
+        // Zero MA rows: no Bonus Action row (the MA lane pushes Action + Bonus
+        // Action; the fallback without TWF pushes Action only) and the surviving
+        // row is the STR fallback, not a DEX MA row.
+        expect(result.filter(a => a.type === 'Bonus Action')).toHaveLength(0);
+        expect(result.every(a => a.damageFormula.includes('Strength Bonus'))).toBe(true);
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('Martial Arts dice'))).toBe(true);
+        expect(errSpy).toHaveBeenCalledTimes(1); // exactly-once log contract
+        errSpy.mockRestore();
+      });
+    });
+
     // B2-5 MARTIAL ARTS gate CONSUMPTION — the substitution faces (DEX on a
     // non-finesse monk weapon with STR > DEX, finesse-keeps-its-choice,
     // non-Monk class, armor closure) are owned by
@@ -410,7 +490,11 @@ describe('attackCalc', () => {
       const monkClass = () => ({
         name: 'Monk',
         fightingStyles: [],
-        class_levels: { 4: { class_specific: { martial_arts: { dice_count: 1, dice_value: 6 } } } },
+        // Level-keyed row (#18 find-hardening — the object-shape positional
+        // fixture is retired with the fix, no-legacy).
+        class_levels: [
+          { level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 6 } } },
+        ],
       });
       const rowFor = (result, name) => result.find(a => a.name === name);
 
@@ -438,8 +522,8 @@ describe('attackCalc', () => {
         const club = rowFor(result, 'Club');
         const sickle = result.find(a => a.name === 'Sickle' && a.type === 'Bonus Action');
         // W-MONK #43 flip (was '1d4+2'): the gate-open MA die swap replaces
-        // the Club's own 1d4 with the fixture's MA die (monkClass
-        // class_levels[4] → 1d6) — the 2014 "roll a d4 in place of the
+        // the Club's own 1d4 with the fixture's MA die (monkClass's level-5
+        // row → 1d6) — the 2014 "roll a d4 in place of the
         // normal damage" mechanic now rides the 5e lane.
         expect(club.damage).toBe('1d6+2');
         expect(sickle).toBeDefined();

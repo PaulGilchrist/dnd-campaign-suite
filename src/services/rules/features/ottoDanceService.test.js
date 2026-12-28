@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * ottoDanceService — trigger-service lane for Otto's Irresistible Dance.
  *
@@ -153,14 +153,32 @@ describe('ottoDanceService — triggerOttoDance', () => {
         it.each([
             { label: 'metaCtx.spellSaveDc wins over spellAbilities', metaCtx: { spellSaveDc: 19 }, stats: fullStats, expected: 19 },
             { label: 'metaCtx.spellSaveDc 0 swallowed by ||, falls to spellAbilities', metaCtx: { spellSaveDc: 0 }, stats: fullStats, expected: 16 },
-            { label: 'no spellAbilities: 8 + proficiency', metaCtx: {}, stats: { name: 'Bard', proficiency: 5 }, expected: 13 },
-            { label: 'no spellAbilities, proficiency missing: 8 + 2 default', metaCtx: {}, stats: { name: 'Bard' }, expected: 10 },
         ])('saveDc $label -> $expected', async ({ metaCtx, stats, expected }) => {
             mockedExecuteHandler.mockResolvedValue(null);
 
             await call({ name: OTTO, level: 6 }, metaCtx, stats);
 
             expect(lastAction().automation.saveDc).toBe(expected);
+        });
+
+        // Class A (gated item 2 — spell-save-DC formula family): the retired
+        // `|| 8 + (proficiency || 2)` rung FABRICATED a DC on a corrupt row —
+        // the builder caches spellAbilities.saveDc for EVERY spellcaster, so
+        // absence (or a corrupt 0) is corrupt-only → loud refusal, ZERO dispatch.
+        it.each([
+            { label: 'corrupt row: no spellAbilities, proficiency 5 — the retired `8 + proficiency` rung fabricated 13', metaCtx: {}, stats: { name: 'Bard', proficiency: 5 } },
+            { label: 'corrupt row: no spellAbilities, proficiency missing — the retired `8 + 2` rung fabricated 10', metaCtx: {}, stats: { name: 'Bard' } },
+        ])('saveDc $label refuses a fabricated DC (Class A, gated item 2)', async ({ metaCtx, stats }) => {
+            mockedExecuteHandler.mockResolvedValue(null);
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await expect(call({ name: OTTO, level: 6 }, metaCtx, stats))
+                    .rejects.toThrow('spell save DC is required for irresistible dance');
+                expect(mockedExecuteHandler).not.toHaveBeenCalled();
+                expect(consoleSpy).toHaveBeenCalled();
+            } finally {
+                consoleSpy.mockRestore();
+            }
         });
 
         it.each([

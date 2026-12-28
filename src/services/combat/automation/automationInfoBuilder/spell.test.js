@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 22:24:51
 // ── spell.test.js — automationInfoBuilder spell slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of spellHandlers (spell.js):
 // spell-oriented feature automation rows (free-cast pools, war magic, patron /
@@ -416,7 +416,14 @@ describe('spellHandlers', () => {
         // Falsy evaluator results collapse to 1 via `|| 1` — declared uses:4
         // must NOT resurrect ('0' is pure arithmetic → numeric 0).
         expect(build('free_spell', { uses: 4, uses_expression: '0' }).usesMax).toBe(1)
-        expect(build('dragon_companion', { uses_expression: 'proficiency_bonus' }, { ...BASE_STATS, proficiency: 0 }).usesMax).toBe(1)
+        // No-fallback law (charter Class A — gated.md item 9 census,
+        // 2026-12-27): prof 0 is now a CORRUPT row (PB is derived from level,
+        // floor((level-1)/4)+2 — never 0/absent), so the engine refuses it
+        // LOUDLY and the 'proficiency_bonus' token survives VERBATIM. The
+        // handler's `|| 1` guards falsy only, so the truthy token string rides
+        // through (same class as the 'no_such_token' case below). The old pin
+        // (prof 0 → fabricated 0 → `|| 1` → 1) FLIPS — the fabrication is gone.
+        expect(build('dragon_companion', { uses_expression: 'proficiency_bonus' }, { ...BASE_STATS, proficiency: 0 }).usesMax).toBe('proficiency_bonus')
 
         // Truthy NON-numeric (unknown tokens pass through as a string, with a
         // console.warn from the evaluator) — `|| 1` guards falsy only.

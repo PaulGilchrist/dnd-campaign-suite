@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * Behavioral lane for holdMonsterHandler.handle (save execution / paralysis of
  * the Hold Monster + Hold Person twins). Sibling coverage, NOT duplicated here:
@@ -93,13 +93,16 @@ const orcName = 'Orc';
 
 // Mirrors production PlayerStats shape: abilities is an ARRAY of {name, bonus}
 // with FULL ability names (verified in public/campaigns/test-campaign/*.json and
-// abilityCalc.js output). The concentration DC lane reads it by name via
-// getAbilityModifier, so CON bonus 2 counts: 8 + proficiency(4) + 2 = 14.
+// abilityCalc.js output). The builder caches spellAbilities.saveDc for EVERY
+// spellcaster (book-true 8 + PB + spellcasting-ability mod) — the concentration
+// stamp rides that cached DC verbatim (SP-103 canonical; the retired invented
+// 8+PB+CON formula is struck — Class A, gated item 2).
 function makePlayerStats(overrides = {}) {
   return {
     name: casterName,
     level: 10,
     proficiency: 4,
+    spellAbilities: { saveDc: 15 },
     abilities: [{ name: 'Charisma', bonus: 3 }, { name: 'Constitution', bonus: 2 }],
     ...overrides,
   };
@@ -284,11 +287,13 @@ describe('holdMonsterHandler.handle', () => {
       );
     });
 
-    it('registers concentration on the caster with computed DC', async () => {
+    it('registers concentration on the caster with the cached spell-save DC (book-true, exact)', async () => {
       await handleFailedSave();
 
-      // 8 + proficiency(4) + CON bonus(2) via name-based array lookup
-      expect(addConcentration).toHaveBeenCalledWith(baseCombatContext, casterName, 'Hold Monster', 14);
+      // SP-103 canonical: the concentration DC IS the caster's spell-save DC —
+      // the cached builder value (15) rides verbatim; the retired invented
+      // 8+PB+CON formula (and its `|| 2` tail) are struck (Class A, gated item 2).
+      expect(addConcentration).toHaveBeenCalledWith(baseCombatContext, casterName, 'Hold Monster', 15);
     });
 
     it('records lastAttack stamp, failed target result, expiration and log entries', async () => {

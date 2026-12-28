@@ -82,7 +82,17 @@ export async function applyHolyAura(action, playerStats, campaignName, mapName, 
     const auto = action.automation || {};
     const casterName = playerStats.name;
     const appliedTargets = [];
-    const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + proficiency` rung FABRICATED a DC on a corrupt row (the builder
+    // caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only; the rung also dropped the spellcasting-ability modifier and
+    // fabricated NaN on a missing PB) — validate-first, loud refusal BEFORE the
+    // holyAuraSaveDc write (zero writes), never a fabricated DC.
+    const spellSaveDc = playerStats.spellAbilities?.saveDc;
+    if (!spellSaveDc) {
+        console.error('[holyAura] playerStats.spellAbilities.saveDc is missing — refusing to fabricate a DC (corrupt character row):', casterName);
+        throw new Error('spell save DC is required for holy aura');
+    }
 
     setRuntimeValue(casterName, 'holyAuraSaveDc', spellSaveDc, campaignName);
 

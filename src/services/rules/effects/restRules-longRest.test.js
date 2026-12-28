@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 23:02:11
 // LONG-REST BASE LANE: atomic batch reset (HP/slots/hit dice + the generic
 // null-everything batch over every registered LONG_REST_RESOURCES key — this file's
 // full-set proof subsumes all single-key echo lanes, #1301/#1306/#1311), exhaustion
@@ -9,7 +9,9 @@
 // branches are owned by restRules-longRest-special.test.js), campaign targetEffects
 // stateful survivors, Wild Shape cleanup, regenerateActive
 // clearing (cited owner: restRules-longRest-special.test.js:8-10), invisibility end,
-// and Celestial Resilience self/allies/error paths.
+// S316 Psychic Veil rest-end (REAL ender wiring — the longRest half of the
+// psychicVeilService.test.js:13-15 seam-caller claim), and Celestial Resilience
+// self/allies/error paths.
 // NOT re-run here (owned by gated special lanes): FT-035 Fey Magic latch bytes
 // (restRules-constants.ft035-fey-touched.test.js), CLA-308 _Shadow_Arts_ per-spell
 // (restRules-longRest.shadowArts.test.js), FT-068 quickRitual
@@ -18,7 +20,7 @@
 // (restRules-longRest.boonOfRecoveryFT015.test.js), CLA-388 _Wild_Companion_freeCast
 // (restRules-longRest.wildCompanion.test.js), campaign-row full-residue + chef log
 // lines + caster-block prune (restRules-longRest-special.test.js).
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { applyLongRest } from './restRules.js'
 import { getLongRestResources } from './restRules-constants.js'
 import { GATED_TRACKED_KEYS, HANDLER_OWNED_LATCH_KEYS } from '../trackedResources.js'
@@ -746,6 +748,87 @@ describe('applyLongRest', () => {
       expect(endGreaterInvisibility).toHaveBeenCalledWith('Test Hero', CAMPAIGN, 'target finished a rest')
       expect(setRuntimeValue).toHaveBeenCalledWith('campaign', '_activeInvisibility_Test Hero', null, CAMPAIGN)
       expect(setRuntimeValue).toHaveBeenCalledWith('campaign', '_activeGreaterInvisibility_Test Hero', null, CAMPAIGN)
+    })
+  })
+
+  // S316 Psychic Veil rest-end wiring (restRules-longRest.js:376) — the longRest
+  // half of the psychicVeilService.test.js:13-15 seam-caller claim (the
+  // shortRest half pins the ender MOCK's exact args at
+  // restRules-shortRest.test.js:260). MODEL SHAPE:
+  // attackRiderHandler.veil-wiring.test.js / savePath.psychic-veil.test.js —
+  // psychicVeilService is deliberately NOT mocked: the REAL ender runs against
+  // a store stub, so this lane proves the FULL end (exact strip census + honest
+  // end row + store landing), never a vacuous call count. The ender's own
+  // contract (inert face, change-gating, validate-first) lives in
+  // psychicVeilService.test.js; this lane pins the WIRING. The call site is
+  // UNCONDITIONAL (unlike the latch-gated invisibility legs above): the veil
+  // never arms the `_activeInvisibility_` spell latch, so the ender's own
+  // buff-row gate is the only gate — a miswire that gated this call behind an
+  // invisibility latch would silently break rest-end for veil-only holders
+  // (the no-latch fixture below is exactly that holder).
+  describe('Psychic Veil rest-end (real ender, unmocked)', () => {
+    const store = {}
+    const VEIL = { name: 'Psychic Veil', effect: 'invisible' }
+    const OTHER_BUFF = { name: 'Shield' }
+
+    // Stateful store: getRuntimeValue reads, setRuntimeValue writes, so the
+    // ender's strips land end-to-end.
+    function stubStore() {
+      vi.mocked(getRuntimeValue).mockImplementation((name, key) => store[`${name}.${key}`])
+      vi.mocked(setRuntimeValue).mockImplementation(async (name, key, value) => {
+        store[`${name}.${key}`] = value
+      })
+    }
+
+    afterEach(() => {
+      // vitest clearAllMocks RETAINS implementations — restore the inert writer
+      // and drain the store so the stub never leaks into sibling lanes.
+      vi.mocked(setRuntimeValue).mockImplementation(() => {})
+      for (const k of Object.keys(store)) delete store[k]
+    })
+
+    // Exact-args strip census: the full setRuntimeValue call list for the veil's
+    // strip keys on the holder — exact bytes, exactly once (the strongest form;
+    // a wrong holder/campaign/reason miswire fails here).
+    function callsFor(key) {
+      return vi.mocked(setRuntimeValue).mock.calls.filter(c => c[0] === 'Test Hero' && c[1] === key)
+    }
+
+    it('a veiled holder finishing a LONG REST has the veil FULLY ended: exact strips + honest end row carrying the rest reason + store landing', async () => {
+      stubStore()
+      // Veil-bearing holder with NO `_activeInvisibility_` latch — the veil is
+      // not the Invisibility spell; an unrelated buff + condition must survive.
+      store['Test Hero.activeBuffs'] = [VEIL, OTHER_BUFF]
+      store['Test Hero.activeConditions'] = ['invisible', 'poisoned']
+
+      await applyLongRest(makeStats(), CAMPAIGN)
+
+      // Buff strip: the veil row is gone, the unrelated buff survives.
+      expect(callsFor('activeBuffs')).toEqual([['Test Hero', 'activeBuffs', [OTHER_BUFF], CAMPAIGN]])
+      // Condition strip: invisible removed, the unrelated condition survives.
+      expect(callsFor('activeConditions')).toEqual([['Test Hero', 'activeConditions', ['poisoned'], CAMPAIGN]])
+      // The honest end row carries THIS seam's rest reason — the wiring-specific
+      // claim pinning the ender's third argument at restRules-longRest.js:376.
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'Test Hero',
+        abilityName: 'Psychic Veil',
+        description: 'Psychic Veil ends for Test Hero: target finished a rest.',
+      }))
+      // End-to-end: the strips LANDED in the store (the real ender's writes).
+      expect(store['Test Hero.activeBuffs']).toEqual([OTHER_BUFF])
+      expect(store['Test Hero.activeConditions']).toEqual(['poisoned'])
+    })
+
+    it('no veil row → the ender stays INERT: zero strip writes, zero end row (the call site itself fires unconditionally)', async () => {
+      stubStore()
+      store['Test Hero.activeBuffs'] = [OTHER_BUFF]
+
+      await applyLongRest(makeStats(), CAMPAIGN)
+
+      expect(callsFor('activeBuffs')).toHaveLength(0)
+      expect(callsFor('activeConditions')).toHaveLength(0)
+      expect(addEntry.mock.calls.filter(c => c[1]?.abilityName === 'Psychic Veil')).toHaveLength(0)
     })
   })
 

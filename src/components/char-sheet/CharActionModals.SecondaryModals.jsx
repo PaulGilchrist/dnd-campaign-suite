@@ -776,8 +776,21 @@ function SecondaryModals({
                     onConfirm={async (selected) => {
                         const tm = mergedModalState.telekineticMovementModal;
                         setModalState({ telekineticMovementModal: null });
-                        const targetName = selected[0]?.name || selected[0];
-                        if (!targetName) return;
+                        // Validate-first (no-fallback law, family #2's proven
+                        // shape): the target identity lane keys every runtime
+                        // write by targetName, and the selection lane's canonical
+                        // entry IS the name string — the old
+                        // `selected[0]?.name || selected[0]` fallback leaked a
+                        // nameless target's raw object as the target name (the
+                        // truthiness guard never caught it — objects are truthy).
+                        // A selection without a usable name is refused loudly;
+                        // the move never fires under a fabricated identity.
+                        const entry = selected[0];
+                        const targetName = typeof entry === 'string' && entry.trim() !== '' ? entry : null;
+                        if (targetName === null) {
+                            console.error('[CharActionModals] Telekinetic Movement refused — the selection carries no usable target name (the target identity lane requires a non-empty string name):', entry);
+                            return;
+                        }
                         const result = await applyTelekineticMovement(tm.action, tm.playerStats, tm.campaignName, targetName);
                         if (result?.type === 'popup') setPopupHtml(result.payload);
                     }}

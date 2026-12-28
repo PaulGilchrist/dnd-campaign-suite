@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-28 00:33:37
 // Press/write side of the Sanctuary lane. handle() is the automation/index.js
 // registry entry for type 'sanctuary' (targetEffects write + expiration anchor,
 // manifest-verified live 2026-10-08); endSanctuary() is the self-break removal,
@@ -92,14 +92,20 @@ describe('sanctuaryHandler.handle', () => {
         }], campaignName);
     });
 
-    it('falls back to 8 + proficiency when spellAbilities.saveDc is missing (with console.error)', async () => {
+    it('refuses the cast with a loud error popup and ZERO targetEffects writes when spellAbilities.saveDc is missing (Class A, gated item 2)', async () => {
         getRuntimeValue.mockReturnValue([]);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        await handle(makeAction({}, { targetName }), { name: casterName, proficiency: 3 }, campaignName, null);
+        const result = await handle(makeAction({}, { targetName }), { name: casterName, proficiency: 3 }, campaignName, null);
 
-        expect(effectWrite()[2][0].saveDc).toBe(11);
-        expect(errorSpy).toHaveBeenCalledTimes(1);
+        // The retired `|| 8 + (proficiency || 2)` default FABRICATED 8 + 3 = 11
+        // onto a corrupt row — the builder caches spellAbilities.saveDc for
+        // EVERY spellcaster, so absence is corrupt-only → loud refusal popup,
+        // ZERO targetEffects writes (no fabricated-DC stamp ever lands).
+        expect(errorSpy).toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('Cast refused');
     });
 
     it('replaces the caster\'s own row in place; pushes alongside other casters\' rows', async () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 22:27:15
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getSpellAbilities } from './spellCalc2024.js';
 import races from '../../../../public/data/2024/races.json';
@@ -207,7 +207,10 @@ describe('spellCalc2024-lineage', () => {
     expect(getRuntimeValue).not.toHaveBeenCalledWith('TestCharacter', '_fiendishLegacySelection', 'test-campaign');
 
     // No subrace: the sheet-chooser runtime selection resolves the legacy (CLA-118 shape).
-    const noSubrace = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: { name: 'Tiefling', subrace: null } });
+    // playerSummary carries the gated resolver's character channel (name + race +
+    // campaignName) — the production sheet shape (rulesFactory.js:64 reads
+    // playerSummary.name as the runtime character key).
+    const noSubrace = getSpellAbilities(spellsDb, wizardStats(5, automation), { name: 'TestCharacter', campaignName: 'test-campaign', race: { name: 'Tiefling', subrace: null } });
     expect(noSubrace.spells.map(s => s.name).sort()).toEqual([...expectedLadder(infernal, 5), 'Magic Missile'].sort());
     expect(getRuntimeValue).toHaveBeenCalledWith('TestCharacter', '_fiendishLegacySelection', 'test-campaign');
   });
@@ -268,6 +271,26 @@ describe('spellCalc2024-lineage', () => {
     expect(noLevel.spells.map(s => s.name).sort()).toEqual(['Druidcraft', 'Magic Missile']);
     expect(noLevel.spells_known).toBe(0);
     expect(errSpy.mock.calls.some(c => String(c[0]).includes('character level missing'))).toBe(true);
+  });
+
+  // Fiendish Legacy is TIEFLING-ONLY (2024 PHB): the fiendish_legacy feature
+  // resolves ONLY through the gated resolver. SYNTHETIC falsifier — a legacy-named
+  // subrace on a non-Tiefling carrying a fiendish_legacy entry is the exact shape
+  // the pre-unification inline lane resolved through its unscoped subrace fallback
+  // (book-deviant); the gate must refuse, silently, and never read the chooser key.
+  it('non-Tiefling gate: a fiendish_legacy entry on another race grants nothing', () => {
+    getRuntimeValue.mockImplementation((_name, key) => (key === '_fiendishLegacySelection' ? 'Infernal' : null));
+    const result = getSpellAbilities(
+      spellsDb,
+      wizardStats(5, lineageAutomation('Tiefling')),
+      { name: 'TestCharacter', campaignName: 'test-campaign', race: { name: 'Elf', subrace: { name: 'Infernal' } } }
+    );
+    // Only the wizard's own spell — no fiendish ladder, no legacy cantrip.
+    expect(result.spells.map(s => s.name)).toEqual(['Magic Missile']);
+    expect(result.cantrips_known).toBe(wizardClass.class_levels[4].spellcasting.cantrips_known);
+    // The gate precedes the runtime read: the chooser key is never consulted.
+    expect(getRuntimeValue).not.toHaveBeenCalledWith('TestCharacter', '_fiendishLegacySelection', 'test-campaign');
+    expect(errSpy).not.toHaveBeenCalled();
   });
 
   // ── S293: race-grant free-cast stamp + slotless-container exemption ───────

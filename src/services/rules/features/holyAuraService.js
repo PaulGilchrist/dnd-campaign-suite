@@ -16,7 +16,17 @@ function resolveHolyAuraDuration(spell) {
 }
 
 export async function triggerHolyAura(spell, metaCtx, playerStats, campaignName, mapName) {
-    const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
+    const spellSaveDc = playerStats.spellAbilities?.saveDc;
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + proficiency` rung FABRICATED a DC on a corrupt row (the builder
+    // caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only; the rung also dropped the spellcasting-ability modifier and
+    // fabricated NaN on a missing PB) — validate-first, loud refusal (the
+    // slot-guard idiom below), never a fabricated DC.
+    if (!spellSaveDc) {
+        console.error('[holyAuraService] triggerHolyAura: spell save DC is missing (spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error('spell save DC is required for holy aura');
+    }
     if (metaCtx?.slotLevel == null && spell.level == null) {
         console.error('[holyAuraService] triggerHolyAura: slot level is missing (metaCtx.slotLevel and spell.level)');
         throw new Error('slot level is required for holy aura');

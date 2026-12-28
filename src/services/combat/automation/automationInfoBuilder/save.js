@@ -26,7 +26,10 @@ function resolveCastingAction(auto, castingTime) {
 // info row shows nothing).
 function resolveAbilitySaveDc(auto, playerStats, abilityFallback) {
     if (auto.saveDc !== 'ability') return typeof auto.saveDc === 'number' ? auto.saveDc : auto.saveDc || null
-    return getSaveDc(playerStats, auto.saveAbility || abilityFallback, playerStats.proficiency || 0)
+    // Class A (gated item 2 / ledger #479): the `|| 0` tail is struck — PB rides
+    // RAW so getSaveDc is the ONE site that validates it (loud refusal on a
+    // corrupt/absent face, never a fabricated 0).
+    return getSaveDc(playerStats, auto.saveAbility || abilityFallback, playerStats.proficiency)
 }
 
 function resolveHealExpression(auto, playerStats) {

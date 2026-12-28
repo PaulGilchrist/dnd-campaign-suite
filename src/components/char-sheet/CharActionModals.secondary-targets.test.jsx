@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 22:54:13
 // Wiring lane for CharActionModals secondary-target modals: verifies that each
 // modalState key routes to the correct handler prop with the correct payload (and
 // correct skip behavior) when mounted deep through CharActionModals → SecondaryModals.
@@ -29,6 +29,7 @@ import { createBaseProps } from './CharActionModals.test-utils.jsx';
 // Hoisted vi.mock below replaces this module — the import yields the mock,
 // which is the assertion surface for the Bastion of Law apply construction.
 import { handleApply } from '../../services/automation/handlers/class-cleric-paladin/bastionOfLawHandler.js';
+import { applyTelekineticMovement } from '../../services/automation/handlers/class-sorcerer/telekineticMovementHandler.js';
 
 // ── Mocks ──
 // Minimal surface: the runtime store the mounted tree touches, the Bastion
@@ -148,6 +149,26 @@ vi.mock('./modals/shared/SleepShakeModal.jsx', () => ({
       </div>
     );
   },
+}));
+// CreatureSelectionModal stub — the assertion surface for the selection-modal
+// wiring (Telekinetic Movement's target-name lane below). The two confirm
+// buttons drive onConfirm with the lane's canonical entry shape (a name
+// string) and the corrupt face (a nameless target object).
+vi.mock('./modals/shared/CreatureSelectionModal.jsx', () => ({
+  default: function TestModal({ onConfirm }) {
+    return (
+      <div data-testid="creature-selection-modal">
+        <button data-testid="creature-confirm-named" onClick={() => onConfirm(['Hero A'])}>Confirm Named</button>
+        <button data-testid="creature-confirm-nameless" onClick={() => onConfirm([{ type: 'creature' }])}>Confirm Nameless</button>
+      </div>
+    );
+  },
+}));
+vi.mock('../../services/automation/handlers/class-sorcerer/telekineticMovementHandler.js', () => ({
+  // handle: services/automation/index.js links against it; applyTelekineticMovement:
+  // the export SecondaryModals' Telekinetic Movement onConfirm wires into.
+  handle: vi.fn().mockResolvedValue(undefined),
+  applyTelekineticMovement: vi.fn().mockResolvedValue(undefined),
 }));
 
 // ── Tests ──
@@ -437,5 +458,48 @@ describe('CharActionModals — Sleep shake door mount (Q5-C, 2026-11-29)', () =>
     fireEvent.click(screen.getByTestId('sleep-shake-close'));
     expect(setModalState).toHaveBeenCalledTimes(1);
     expect(setModalState).toHaveBeenCalledWith({ sleepShakeModal: null });
+  });
+});
+
+// Object-leak family (Class C family-extension — #2's proven shape): the
+// Telekinetic Movement target identity lane keys every runtime write by
+// targetName, and the selection lane's canonical entry IS the name string.
+// The old `selected[0]?.name || selected[0]` fallback leaked a nameless
+// target's raw object as the target name (the truthiness guard never caught
+// it — objects are truthy).
+describe('CharActionModals — Telekinetic Movement target-name wiring (object-leak family)', () => {
+  const telekineticModalState = {
+    telekineticMovementModal: {
+      action: {},
+      playerStats: { name: 'Test Character' },
+      campaignName: 'test-campaign',
+      creatureTargets: [{ name: 'Hero A' }],
+      rangeFt: 30,
+    },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('a named selection dispatches applyTelekineticMovement with the name string', async () => {
+    render(<CharActionModals {...createBaseProps()} modalState={telekineticModalState} />);
+
+    fireEvent.click(screen.getByTestId('creature-confirm-named'));
+    await waitFor(() => expect(applyTelekineticMovement)
+      .toHaveBeenCalledWith({}, { name: 'Test Character' }, 'test-campaign', 'Hero A'));
+  });
+
+  it('a selection without a usable name is loudly refused — the move never fires under a fabricated identity', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<CharActionModals {...createBaseProps()} modalState={telekineticModalState} />);
+
+    fireEvent.click(screen.getByTestId('creature-confirm-nameless'));
+    await waitFor(() => expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Telekinetic Movement refused'),
+      { type: 'creature' },
+    ));
+    expect(applyTelekineticMovement).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });

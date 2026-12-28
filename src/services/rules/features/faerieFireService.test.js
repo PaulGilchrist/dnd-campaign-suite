@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * faerieFireService lane — the ENVELOPE-COMPOSITION FORWARDER (triggerFaerieFire
  * in faerieFireService.js). Owns the entire body: the exact action envelope sent
@@ -103,11 +103,7 @@ describe('faerieFireService', () => {
     it.each([
         { ctx: { spellSaveDc: 18 }, stats: playerStats, expected: 18, note: 'metaCtx.spellSaveDc wins over 15' },
         { ctx: {}, stats: playerStats, expected: 15, note: 'falls back to spellAbilities.saveDc' },
-        { ctx: {}, stats: { name: 'Wizard', proficiency: 3 }, expected: 11, note: 'falls back to 8 + proficiency' },
-        { ctx: {}, stats: {}, expected: 10, note: 'missing proficiency coerces to 2 (8 + 2)' },
         { ctx: { spellSaveDc: 0 }, stats: playerStats, expected: 15, note: 'falsy 0 leaks: metaCtx tier skipped' },
-        { ctx: {}, stats: { spellAbilities: { saveDc: 0 }, proficiency: 3 }, expected: 11, note: 'falsy 0 leaks: stats tier skipped' },
-        { ctx: {}, stats: { proficiency: 0 }, expected: 10, note: 'proficiency 0 coerces to 2, same as missing' },
     ])('resolves saveDc — $note', async ({ ctx, stats, expected }) => {
         executeHandler.mockResolvedValue({ type: 'popup' });
 
@@ -115,6 +111,24 @@ describe('faerieFireService', () => {
 
         const calls = executeHandler.mock.calls;
         expect(calls[calls.length - 1][0].automation.saveDc).toBe(expected);
+    });
+
+    it.each([
+        { ctx: {}, stats: { name: 'Wizard', proficiency: 3 }, note: 'corrupt row: no cached saveDc, proficiency 3 — the retired `8 + proficiency` rung fabricated 11' },
+        { ctx: {}, stats: {}, note: 'corrupt row: empty stats — the retired `8 + 2` rung fabricated 10' },
+        { ctx: {}, stats: { spellAbilities: { saveDc: 0 }, proficiency: 3 }, note: 'corrupt row: cached saveDc 0 — the retired rung fabricated 11' },
+        { ctx: {}, stats: { proficiency: 0 }, note: 'corrupt row: proficiency 0 — the retired `|| 2` rung fabricated 10' },
+    ])('resolves saveDc — $note refuses a fabricated DC (Class A, gated item 2)', async ({ ctx, stats }) => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await expect(triggerFaerieFire(spell(), ctx, stats, campaignName, mapName))
+                .rejects.toThrow('spell save DC is required for faerie fire');
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     it.each([

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:34:11
 // Canonical lane for src/services/rules/trackedResources.js — the seed-registry
 // face of the resource system. Registry shape: key -> { current, max }, seeded
 // once per character load (App.jsx -> applyServerOverride ->
@@ -497,9 +497,22 @@ describe('computeTrackedResources', () => {
     const psi = (stats) => computeTrackedResources(stats).psionicEnergy;
     expect(psi(energyRow({ name: 'Psi Warrior' }, {}, { required_major: 'Psi Warrior', energy_die_num: 3 }))).toEqual({ current: 3, max: 3 });
     expect(psi(energyRow({}, { name: 'Psi Warrior' }, { required_major: 'Psi Warrior', energy_die_num: 2 }))).toEqual({ current: 2, max: 2 });
+    // Class A loud-gate flip (gated #13 / charter no-fallback law): the 2024
+    // disk authors energy_die_num on all 36 energy rows, so a MAJOR-MATCHED
+    // energy row WITHOUT it is corruption — the old `|| 0` folded it into a
+    // silent fabricated fold. The honest face is unchanged (0 -> no seed ->
+    // ABSENT), but the silence is removed: exactly one loud refusal. The
+    // rule-defined-absent faces (major mismatch, no energy block) and an
+    // explicit authored 0 (the `== null` gate boundary) all stay SILENT.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fabrications = () => errSpy.mock.calls.filter(c => String(c[0]).includes('refusing to fabricate'));
     expect(psi(energyRow({ name: 'Champion' }, {}, { required_major: 'Psi Warrior', energy_die_num: 3 }))).toBeUndefined();
     expect(psi(basePlayerStats({ class: psiClass({ name: 'Psi Warrior' }) }))).toBeUndefined();
+    expect(psi(energyRow({ name: 'Psi Warrior' }, {}, { required_major: 'Psi Warrior', energy_die_num: 0 }))).toBeUndefined();
+    expect(fabrications()).toHaveLength(0);
     expect(psi(energyRow({ name: 'Psi Warrior' }, {}, { required_major: 'Psi Warrior' }))).toBeUndefined();
+    expect(fabrications()).toHaveLength(1);
+    errSpy.mockRestore();
   });
 });
 

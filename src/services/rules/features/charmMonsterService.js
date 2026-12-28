@@ -73,7 +73,12 @@ async function resolveCharmMonsterTarget(playerStats, campaignName) {
 function resolveCharmMonsterSaveDc(metaCtx, playerStats) {
     if (metaCtx?.spellSaveDc) return metaCtx.spellSaveDc;
     if (playerStats.spellAbilities?.saveDc) return playerStats.spellAbilities.saveDc;
-    return 8 + (playerStats.proficiency || 2);
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` return FABRICATED a DC on a corrupt row (the
+    // builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only) — validate-first, loud refusal, never a fabricated DC.
+    console.error('[charmMonsterService] resolveCharmMonsterSaveDc: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+    throw new Error('spell save DC is required for charm monster');
 }
 
 // CLA-219: carry the Heightened Spell / Magical Ambush disadvantage transport

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 23:59:27
 // S247 FACE 2 (owner ruling 2026-12-23 — "all book written rules to be honestly
 // implemented and accurate to those rules"): the 5e Sleep HIT-POINT-POOL face
 // (resolveSleepHpPoolSpell + stageSleepHpPoolTarget). The 2014 PHB p.276 Sleep is
@@ -314,6 +314,7 @@ describe('sleepService.resolveSleepHpPoolSpell — 5e Sleep HP-pool face', () =>
             characters: [],
         });
 
+        expect(rollDice).toHaveBeenCalledWith(5, 8); // the pool IS rolled — nobody merely uncovered
         expect(teBucket()).toHaveLength(0);
         expect(result.payload.description).toContain('0 Unconscious');
     });

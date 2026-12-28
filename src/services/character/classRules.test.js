@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 22:10:13
 // Trim pass 2 (2026-12-25): folded the two 2024-field negatives into one test;
 // folded the Cleric L2 ||-coercion row, the Warlock L10 boundary and the
 // Paladin L4 threshold into their parameterized tables; folded the Monk
@@ -15,6 +15,13 @@
 // The CharClassFeatures.*.test.jsx UI tests mirror the getter SHAPES with
 // hand-built fixtures and never call the real service, so this file is the
 // only real coverage of every get*Features getter.
+// gated #15 (2026-12-27, 5e twin census): every silent ||/?? class_specific
+// tail in classRules.js is now a LOUD GATE — the 5e disk authors all of them
+// 20/20 (explicit authored 0s stay silent via == null, the #11 doctrine). The
+// || null no-feature coercions (destroy_undead_cr / aura_range) and the
+// runtime faces (?.bonus || 0, expertise || [], arcanums/pactBoon/invocations)
+// are KEEP-WITH-EVIDENCE — documented at each code site + pinned below; a
+// future no-fallback sweep must NOT convert them.
 //
 // Production liveness (verified 2026-12-13):
 //  - getClass            → rulesFactory.getPlayerStats (re-reads class after build)
@@ -126,9 +133,19 @@ describe('classRules (5e)', () => {
       expect(classRules.getDruidMaxWildShapeChallengeRating(major)).toBe(1); // disk L10 value, not formula's 3
     });
 
-    it('returns 0 when class or class_levels is missing', () => {
+    // gated #15 (5e twin census 2026-12-27) FLIPPED: the 5e disk authors
+    // wild_shape_max_cr on every Druid row (20/20 — explicit 0 at L1), so a
+    // missing row/face is CORRUPT: loud console.error + honest 0 (the #11
+    // continuation shape — the Moon override still fires). The explicit authored
+    // 0 (the disk's L1 face) stays SILENT via == null (pinned by the it.each
+    // table above) — a future no-fallback sweep must NOT convert it.
+    it('missing class_levels row is corrupt: loud console.error + honest 0 (authored 0 at L1 stays silent)', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       expect(classRules.getDruidMaxWildShapeChallengeRating({ class: { name: 'Druid' }, level: 3 })).toBe(0);
       expect(classRules.getDruidMaxWildShapeChallengeRating({})).toBe(0);
+      expect(errSpy).toHaveBeenCalledTimes(2);
+      expect(String(errSpy.mock.calls[0][0])).toContain('refusing to fabricate');
+      errSpy.mockRestore();
     });
   });
 
@@ -236,10 +253,18 @@ describe('classRules (5e)', () => {
       expect(classRules.getRogueSneakAttack(playerStats)).toEqual(expected);
     });
 
-    it('returns default {0,6} when class or sneak_attack data is missing', () => {
+    // gated #15 (5e twin census 2026-12-27) FLIPPED: the 5e disk authors
+    // sneak_attack on every Rogue row (20/20), so an absent face is CORRUPT:
+    // loud console.error + honest zero dice (the #1259 2024 twin shape) — the
+    // silent {0,6} default is gone.
+    it('missing class or sneak_attack is corrupt: loud console.error + honest {0,6}', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       expect(classRules.getRogueSneakAttack({ class: { name: 'Rogue', class_levels: [{ level: 5, class_specific: {} }] }, level: 5 }))
         .toEqual({ dice_count: 0, dice_value: 6 });
       expect(classRules.getRogueSneakAttack({})).toEqual({ dice_count: 0, dice_value: 6 });
+      expect(errSpy).toHaveBeenCalledTimes(2);
+      expect(String(errSpy.mock.calls[0][0])).toContain('refusing to fabricate sneak attack');
+      errSpy.mockRestore();
     });
   });
 
@@ -256,8 +281,20 @@ describe('classRules (5e)', () => {
       expect(classRules.getClericFeatures(playerStats)).toEqual(expected);
     });
 
-    it('returns defaults when class is missing', () => {
+    // gated #15 (5e twin census 2026-12-27) FLIPPED: both faces are authored
+    // 20/20 (explicit 0 at L1 / L1-4), so a missing row is CORRUPT: loud ×2 +
+    // honest defaults. The authored-0 → null ||-coercion on destroy_undead_cr
+    // STAYS (pinned by the L2 row above): it is the app's no-feature sentinel —
+    // CharClassFeatures.jsx:199 gates the row on !== null, so an authored 0
+    // must render as no-row, never "CR: 0". A future no-fallback sweep must
+    // NOT convert the coercion itself.
+    it('missing class is corrupt: loud ×2 + honest defaults (authored 0 → null coercion stays)', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       expect(classRules.getClericFeatures({})).toEqual({ maxChannelDivinity: 0, destroyUndeadCR: null });
+      expect(errSpy).toHaveBeenCalledTimes(2);
+      expect(String(errSpy.mock.calls[0][0])).toContain('Channel Divinity max');
+      expect(String(errSpy.mock.calls[1][0])).toContain('Destroy Undead CR');
+      errSpy.mockRestore();
     });
   });
 
@@ -286,8 +323,18 @@ describe('classRules (5e)', () => {
       expect(classRules.getPaladinFeatures(stats(6)).auraRange).toBe(10);
     });
 
-    it('returns defaults when class is missing', () => {
+    // gated #15 (5e twin census 2026-12-27) FLIPPED: both faces are authored
+    // 20/20 (explicit 0 at L1-2 / L1-5), so a missing row is CORRUPT: loud ×2 +
+    // honest defaults. The authored-0 → null ||-coercion on aura_range STAYS
+    // (pinned by the L4/L5 rows above): CharClassFeatures.jsx:618 gates the row
+    // on !== null — an authored 0 must render as no-row, never "Aura Range: 0".
+    it('missing class is corrupt: loud ×2 + honest defaults (authored 0 → null coercion stays)', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       expect(classRules.getPaladinFeatures({})).toEqual({ maxChannelDivinity: 0, auraRange: null, extraAttacks: 0 });
+      expect(errSpy).toHaveBeenCalledTimes(2);
+      expect(String(errSpy.mock.calls[0][0])).toContain('Channel Divinity max');
+      expect(String(errSpy.mock.calls[1][0])).toContain('aura range');
+      errSpy.mockRestore();
     });
   });
 
@@ -305,8 +352,17 @@ describe('classRules (5e)', () => {
       expect(result.creatingSpellSlotCosts).toEqual([2, 3, 5, 6, 7]);
     });
 
-    it('returns defaults when class is missing', () => {
+    // gated #15 (5e twin census 2026-12-27) FLIPPED: sorcery_points,
+    // metamagic_known and creating_spell_slots are all authored 20/20 (explicit
+    // 0 / [] at L1), so a missing row is CORRUPT: loud ×3 + honest defaults.
+    it('missing class is corrupt: loud ×3 + honest defaults', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       expect(classRules.getSorcererFeatures({})).toEqual({ maxSorceryPoints: 0, metamagicKnown: 0, maxInnateSorcery: 0, creatingSpellSlotCosts: [] });
+      expect(errSpy).toHaveBeenCalledTimes(3);
+      expect(String(errSpy.mock.calls[0][0])).toContain('sorcery_points');
+      expect(String(errSpy.mock.calls[1][0])).toContain('metamagic_known');
+      expect(String(errSpy.mock.calls[2][0])).toContain('creating_spell_slots');
+      errSpy.mockRestore();
     });
   });
 
@@ -341,7 +397,12 @@ describe('classRules (5e)', () => {
       expect(result.invocations).toEqual([{ name: 'Eldritch Sight' }]);
     });
 
-    it('returns defaults when class is missing', () => {
+    // gated #15 (5e twin census 2026-12-27) FLIPPED: invocations_known is
+    // authored 20/20 (explicit 0 at L1), so a missing row is CORRUPT: loud ×1 +
+    // honest defaults (hasArcanum is false for a missing level → the arcanum
+    // helper is not consulted; its faces are pinned corrupt below).
+    it('missing class is corrupt: loud ×1 + honest defaults', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       expect(classRules.getWarlockFeatures({})).toEqual({
         invocationsKnown: 0,
         hasArcanum: false,
@@ -350,6 +411,23 @@ describe('classRules (5e)', () => {
         pactBoon: null,
         invocations: [],
       });
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).toContain('invocations_known');
+      errSpy.mockRestore();
+    });
+
+    // gated #15 (5e twin census 2026-12-27): the mystic_arcanum faces are
+    // authored 20/20 (explicit 0 before the grant level), so a corrupt row logs
+    // PER FIELD — an L11 row with no arcanum/invocation fields logs 5×
+    // (invocations + 4 arcanums) and refuses all to zero.
+    it('corrupt L11 row (no invocations_known / mystic_arcanum faces): loud ×5 + honest zeros', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const result = classRules.getWarlockFeatures({ class: { name: 'Warlock', class_levels: [{ level: 11, class_specific: {} }] }, level: 11 });
+      expect(result.invocationsKnown).toBe(0);
+      expect(result.arcanumLevels).toEqual({ level6: 0, level7: 0, level8: 0, level9: 0 });
+      expect(errSpy).toHaveBeenCalledTimes(5);
+      expect(String(errSpy.mock.calls[1][0])).toContain('getWarlockArcanumLevels');
+      errSpy.mockRestore();
     });
   });
 
@@ -386,6 +464,26 @@ describe('classRules (5e)', () => {
       const result = classRules.getWizardFeatures(playerStats);
       expect(result.arcaneWard).toBe(true);
       expect(result.arcaneWardMax).toBe(8); // 2*4 + 0
+    });
+
+    // gated #15 (5e twin census 2026-12-27): arcane_recovery_levels is authored
+    // 20/20 (explicit 1 at L1 — same shape as the 2024 twin's #11 sweep), so a
+    // missing row is CORRUPT: loud ×1 + honest 0. The `?.bonus || 0` INT read
+    // STAYS silent (runtime character data — the fleet display-tolerance class;
+    // byte-identical read in arcaneWardHandler.js:286) — pinned by the
+    // "defaults INT to 0" test above; a future no-fallback sweep must NOT
+    // convert it in this lane.
+    it('missing class is corrupt: loud console.error + honest 0 arcaneRecoveryLevels', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(classRules.getWizardFeatures({})).toEqual({
+        arcaneRecoveryLevels: 0,
+        arcaneWard: false,
+        arcaneWardMax: 0,
+        showWizardFeatures: true,
+      });
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).toContain('arcane_recovery_levels');
+      errSpy.mockRestore();
     });
   });
 
@@ -431,8 +529,11 @@ describe('classRules (5e)', () => {
     // integer-and-positive contract also refuses FRACTIONAL faces (1.5 →
     // '1d1.5' junk vocabulary is dead; Number.isInteger subsumes isFinite).
     // The integer passthrough is pinned by the disk ladder table above
-    // (d4/d6/d8/d10 at real levels). The movement/focus `|| 0` faces stay
-    // (honest floors, not ruled — #935).
+    // (d4/d6/d8/d10 at real levels). gated #15 (5e twin census 2026-12-27):
+    // the movement/focus faces are NOW ruled — the 5e disk authors
+    // unarmored_movement and ki_points on every Monk row (20/20 — explicit 0 at
+    // L1), so each corrupt call logs 3× (die + movement + focus), parity with
+    // the 2024 twin's getMonkFeatures (3 sub-getter guards).
     it('validate-first refusal: absent row or absent/corrupt/fractional dice_value → null + loud console.error (the || 0 die default is DELETED)', () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       // no class_levels at all
@@ -457,7 +558,7 @@ describe('classRules (5e)', () => {
       expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 'abc' } } }] }, level: 5 }).martialArtsDie).toBeNull();
       // fractional die (fixpass#1006)
       expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 1.5 } } }] }, level: 5 }).martialArtsDie).toBeNull();
-      expect(errSpy).toHaveBeenCalledTimes(6);
+      expect(errSpy).toHaveBeenCalledTimes(18);
       expect(String(errSpy.mock.calls[0][0])).toContain('refusing to fabricate a Martial Arts die');
       errSpy.mockRestore();
     });
@@ -517,8 +618,37 @@ describe('classRules (5e)', () => {
       expect(classRules.getBardFeatures(at(bard.subclasses.find((s) => s.name === 'Lore'), 2)).subclassMagicalSecrets).toBe(0);
     });
 
-    it('returns defaults when class is missing', () => {
+    // gated #15 (5e twin census 2026-12-27) FLIPPED: bardic_inspiration_die,
+    // song_of_rest_die and magical_secrets_max_5 are all authored 20/20
+    // (explicit 0 at L1 for song/ms5), so a missing row is CORRUPT: loud ×3 +
+    // honest defaults. The `?? null` faces keep an authored 0 as 0 (the L1 pin
+    // above) and map true absence to the honest null.
+    it('missing class is corrupt: loud ×3 + honest defaults', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       expect(classRules.getBardFeatures({})).toEqual({ bardicDie: 0, songOfRestDie: null, magicalSecrets: null, subclassMagicalSecrets: 0 });
+      expect(errSpy).toHaveBeenCalledTimes(3);
+      expect(String(errSpy.mock.calls[0][0])).toContain('bardic_inspiration_die');
+      expect(String(errSpy.mock.calls[1][0])).toContain('song_of_rest_die');
+      expect(String(errSpy.mock.calls[2][0])).toContain('magical_secrets_max_5');
+      errSpy.mockRestore();
+    });
+
+    // gated #15 (5e twin census 2026-12-27): the Lore subclass rows author
+    // additional_magical_secrets_max_lvl on all 3 rows (explicit 0 at L3-5), so
+    // a Lore L3+ row without the face is CORRUPT: loud ×1 + honest 0 — the
+    // class-field guards stay silent because the Bard class row is intact here.
+    it('corrupt Lore subclass row (no additional_magical_secrets_max_lvl): loud ×1 + honest 0', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const playerStats = {
+        class: { name: 'Bard', subclass: { name: 'Lore', class_levels: [{ level: 3 }] }, class_levels: diskLevels('Bard') },
+        level: 3,
+      };
+      const result = classRules.getBardFeatures(playerStats);
+      expect(result.subclassMagicalSecrets).toBe(0);
+      expect(result.bardicDie).toBe(6); // disk L3 intact — class guards silent
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).toContain('additional_magical_secrets_max_lvl');
+      errSpy.mockRestore();
     });
   });
 });

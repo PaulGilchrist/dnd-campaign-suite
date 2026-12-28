@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * resilientSphereService — trigger-service lane for the Resilient Sphere spell.
  *
@@ -190,14 +190,32 @@ describe('resilientSphereService — triggerResilientSphere', () => {
         it.each([
             { label: 'metaCtx.spellSaveDc wins over spellAbilities', metaCtx: { spellSaveDc: 18 }, stats: fullStats, expected: 18 },
             { label: 'no metaCtx DC: falls to spellAbilities.saveDc', metaCtx: {}, stats: fullStats, expected: 15 },
-            { label: 'no spellAbilities: 8 + proficiency', metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 }, expected: 11 },
-            { label: 'proficiency missing: 8 + 2 default', metaCtx: {}, stats: { name: 'Wizard' }, expected: 10 },
         ])('saveDc $label -> $expected', async ({ metaCtx, stats, expected }) => {
             mockedExecuteHandler.mockResolvedValue(null);
 
             await call({ name: SHORT_NAME, level: 4 }, metaCtx, stats);
 
             expect(lastAction().automation.saveDc).toBe(expected);
+        });
+
+        // Class A (gated item 2 — spell-save-DC formula family): the retired
+        // `|| 8 + (proficiency || 2)` rung FABRICATED a DC on a corrupt row —
+        // the builder caches spellAbilities.saveDc for EVERY spellcaster, so
+        // absence (or a corrupt 0) is corrupt-only → loud refusal, ZERO dispatch.
+        it.each([
+            { label: 'corrupt row: no spellAbilities, proficiency 3 — the retired `8 + proficiency` rung fabricated 11', metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 } },
+            { label: 'corrupt row: proficiency missing — the retired `8 + 2` rung fabricated 10', metaCtx: {}, stats: { name: 'Wizard' } },
+        ])('saveDc $label refuses a fabricated DC (Class A, gated item 2)', async ({ metaCtx, stats }) => {
+            mockedExecuteHandler.mockResolvedValue(null);
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await expect(call({ name: SHORT_NAME, level: 4 }, metaCtx, stats))
+                    .rejects.toThrow('spell save DC is required for resilient sphere');
+                expect(mockedExecuteHandler).not.toHaveBeenCalled();
+                expect(consoleSpy).toHaveBeenCalled();
+            } finally {
+                consoleSpy.mockRestore();
+            }
         });
 
         it.each([

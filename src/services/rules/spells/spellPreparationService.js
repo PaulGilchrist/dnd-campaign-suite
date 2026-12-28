@@ -7,6 +7,7 @@ import { getClassFeatures } from '../../character/classFeatures.js';
 import { readSubraceSpellGrants } from '../../character/race-rules/subraceSpellGrants.js';
 import { addEntry } from '../../ui/logService.js';
 import { normalizeCastingTime } from '../../shared/castingTimeUtils.js';
+import { resolveFiendishLegacy } from '../../automation/handlers/class-other/fiendishLegacyHandler.js';
 
 const FREE_CAST_ENTRY_TYPES = ['free_spell', 'fey_reinforcements', 'misty_wanderer', 'dragon_companion'];
 
@@ -227,17 +228,19 @@ function perSpellFreeCastAvailable(passive, playerName, spellName, keyPrefix, ct
 const RACE_LINEAGE_FEATURE_TYPES = new Set(['elfish_lineage', 'gnomish_lineage', 'fiendish_legacy']);
 
 // Mirror of spellCalc2024.js resolveLineageName — the cast seam has no
-// playerSummary, and the persisted race shape is the same object: the Tiefling
-// subrace name IS the legacy option name (ruling 5.5(1)); the sheet-chooser
-// runtime selection refines it when no subrace is set. Every other lineage
-// resolves by exact subrace name.
-function resolveRaceLineageOptionName(playerStats, campaignName) {
-  const raceName = playerStats?.race?.name;
-  const subraceName = playerStats?.race?.subrace?.name;
-  if (raceName === 'Tiefling') {
-    return subraceName || getRuntimeValue(playerStats?.name, '_fiendishLegacySelection', campaignName) || null;
+// playerSummary, and the persisted race shape is the same object. Fiendish
+// Legacy is TIEFLING-ONLY (2024 PHB): the fiendish_legacy entry resolves ONLY
+// through the gated resolver (fiendishLegacyHandler.resolveFiendishLegacy — the
+// ONE gate + resolution channel: subrace authoritative per ruling 5.5(1), the
+// sheet-chooser runtime selection refines a subrace-less Tiefling per the
+// CLA-118/CLA-139 shape). A non-Tiefling resolves null there — Fiendish Legacy
+// never free-casts for another race, and the chooser key is never read for one.
+// Every other lineage resolves by exact subrace name.
+function resolveRaceLineageOptionName(entryType, playerStats, campaignName) {
+  if (entryType === 'fiendish_legacy') {
+    return resolveFiendishLegacy(playerStats, campaignName) || null;
   }
-  return subraceName || null;
+  return playerStats?.race?.subrace?.name || null;
 }
 
 // Validate a usage spec's shape (no-fallback law): uses = positive integer or
@@ -275,10 +278,10 @@ export function collectRaceGrantFreeCastSpecs(playerStats, campaignName) {
 // each `levelNSpell` with its `levelNSpellFreeCast` spec.
 function collectLineageFreeCastSpecs(playerStats, campaignName) {
   const specs = [];
-  const lineageName = resolveRaceLineageOptionName(playerStats, campaignName);
-  if (!lineageName) return specs;
   for (const entry of playerStats?.automation?.specialActions || []) {
     if (!RACE_LINEAGE_FEATURE_TYPES.has(entry.type)) continue;
+    const lineageName = resolveRaceLineageOptionName(entry.type, playerStats, campaignName);
+    if (!lineageName) continue;
     const option = (entry.options || []).find(o => o.name === lineageName);
     if (!option) continue;
     for (const [key, spellName] of Object.entries(option)) {

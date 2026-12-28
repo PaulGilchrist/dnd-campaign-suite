@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../automation/index.js', () => ({
@@ -179,15 +179,13 @@ describe('dominateBeastService.triggerDominateBeast', () => {
     expect(executeHandler.mock.calls[0][4]).toBe(roster);
   });
 
-  it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {
-    // DC tiers mutually distinguishable: 16 > 15 > 12 (8+prof 4) > 10 (prof default 2).
-    // Slot tiers: metaCtx 7 beats spell 4; spell.level carries the 4 canon —
-    // both-nullish refuses loudly (Class A B5-13, pinned below).
+  it('producer tier tables: saveDc and slot each resolve metaCtx > spell (book-true rungs)', async () => {
+    // DC tiers mutually distinguishable: 16 > 15. Slot tiers: metaCtx 7 beats
+    // spell 4; spell.level carries the 4 canon — both-nullish refuses loudly
+    // (Class A B5-13, pinned below).
     const rows = [
       { label: 'metaCtx wins', meta: { targetName: 'Wolf', spellSaveDc: 16, slotLevel: 7 }, spell: makeSpell(), stats: makePlayerStats(), dc: 16, slot: 7 },
       { label: 'spellAbilities.saveDc and spell.level', meta: { targetName: 'Wolf' }, spell: makeSpell({ level: 4 }), stats: makePlayerStats(), dc: 15, slot: 4 },
-      { label: 'derived 8+proficiency', meta: { targetName: 'Wolf' }, spell: { name: 'Dominate Beast', level: 4 }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 12, slot: 4 },
-      { label: 'proficiency default 2', meta: { targetName: 'Wolf' }, spell: { name: 'Dominate Beast', level: 4 }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 4 },
     ];
     for (const row of rows) {
       reseed();
@@ -206,6 +204,25 @@ describe('dominateBeastService.triggerDominateBeast', () => {
         // #1002: 5th arg = metaCtx?.characters — no roster on these rows → undefined.
         undefined,
       );
+    }
+  });
+
+  it('refuses a fabricated DC on a corrupt row — the retired `|| 8 + (proficiency || 2)` rung is struck (Class A, gated item 2)', async () => {
+    reseed();
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Wolf', type: 'npc', currentHp: 10, maxHp: 10 }] });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // The retired rungs FABRICATED 12 (8+prof 4) / 10 (the `|| 2` floor) on
+      // rows without a cached saveDc — the builder caches saveDc for EVERY
+      // spellcaster, so absence is corrupt-only → loud refusal, ZERO dispatch.
+      await expect(triggerDominateBeast({ name: 'Dominate Beast', level: 4 }, { targetName: 'Wolf' }, makePlayerStats({ spellAbilities: undefined }), campaignName, null))
+        .rejects.toThrow('spell save DC is required for dominate beast');
+      await expect(triggerDominateBeast({ name: 'Dominate Beast', level: 4 }, { targetName: 'Wolf' }, makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), campaignName, null))
+        .rejects.toThrow('spell save DC is required for dominate beast');
+      expect(executeHandler).not.toHaveBeenCalled();
+      expect(consoleSpy).toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
     }
   });
 

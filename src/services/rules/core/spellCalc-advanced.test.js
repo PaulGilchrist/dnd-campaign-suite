@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 22:55:11
 import { describe, it, expect, beforeEach } from 'vitest';
 import { getSpellAbilities } from './spellCalc.js';
 import { getStore, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -10,8 +10,10 @@ const ABILITIES = [
   { name: 'Charisma', bonus: 2 },
 ];
 
-// Full-caster scaffolding; class_levels[level-1] carries the spellcasting container
-// so resolveClassSpellcasting() finds it. Proficiency uses the standard table formula.
+// Full-caster scaffolding; the level-matching class_levels row carries the
+// spellcasting container so resolveClassSpellcasting() finds it (#18
+// find-hardening — the row is read BY LEVEL, adjudication 2026-12-27 item 11).
+// Proficiency uses the standard table formula.
 const makeCaster = (level, opts = {}) => ({
   level,
   name: 'TestWizard',
@@ -22,7 +24,8 @@ const makeCaster = (level, opts = {}) => ({
     spell_casting_ability: opts.castingAbility ?? 'Intelligence',
     major: opts.major ?? null,
     subclass: opts.subclass ?? null,
-    class_levels: Array.from({ length: level }, () => ({
+    class_levels: Array.from({ length: level }, (_, i) => ({
+      level: i + 1,
       spellcasting: opts.spellcasting ?? null,
     })),
   },

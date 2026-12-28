@@ -1,13 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 23:39:21
 // S247 FACE 2 (owner ruling 2026-12-23) — the SleepModal TWO-FACE wiring. The
 // hpPool payload flag (set by handleSleep's 5e no-dc branch) discriminates the
 // 5e HP-pool face from the 2024 save face. This lane owns the MOUNT/WIRING
-// contract ONLY: the 5e face renders the pool copy (no save, 5d8, ascending HP,
-// the book's wake enders) + OMITS the Heightened picker (5e Sleep has no save —
-// Heightened affects saves only) + its confirm routes to resolveSleepHpPoolSpell;
-// the 2024 save face is UNCHANGED (save copy + Heightened picker + triggerSleep) —
-// pinned here as regression protection for the branch addition. The pool
+// contract ONLY: the 5e face renders the pool copy (no save, 5d8, 20-foot
+// sphere, ascending HP, the book's wake enders) + OMITS the Heightened picker
+// (5e Sleep has no save — Heightened affects saves only) + its confirm routes
+// to resolveSleepHpPoolSpell with NO modal-level log row (the service's cast
+// row IS the confirm record); the 2024 save face is UNCHANGED (save copy +
+// Heightened picker + the 'Selecting' log row + triggerSleep) — pinned here as
+// regression protection for the branch addition. Both faces exclude the caster
+// from the picker targets, and skip closes without casting. The pool
 // RESOLUTION + staging are owned by sleepService.hpPool.test.js +
 // hpPoolResolution.test.js; the cast-lane reachability (handleSleep's 5e branch)
 // by earlyReturns-modal.test.js. The picker is mocked (the established
@@ -17,6 +20,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SleepModal from './SleepModal.jsx';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
 import { triggerSleep, resolveSleepHpPoolSpell } from '../../../../services/rules/features/sleepService.js';
+import { addEntry } from '../../../../services/ui/logService.js';
 
 vi.mock('./CreatureSelectionModal.jsx', () => ({
     default: vi.fn(() => <div data-testid="creature-picker" />),
@@ -28,7 +32,13 @@ vi.mock('../../../../services/rules/features/sleepService.js', () => ({
 }));
 
 vi.mock('../../../../services/encounters/combatData.js', () => ({
-    getCombatSummary: vi.fn(() => ({ creatures: [{ name: 'Goblin', type: 'npc', currentHp: 7, maxHp: 7 }] })),
+    // Include the caster so the exclusion filter is actually exercised.
+    getCombatSummary: vi.fn(() => ({
+        creatures: [
+            { name: 'Wizard', type: 'pc', currentHp: 9, maxHp: 9 },
+            { name: 'Goblin', type: 'npc', currentHp: 7, maxHp: 7 },
+        ],
+    })),
 }));
 
 vi.mock('../../../../services/ui/logService.js', () => ({
@@ -47,7 +57,7 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
         vi.clearAllMocks();
     });
 
-    it('hpPool face: renders the 5e HP-pool copy (no save, 5d8, ascending HP, the wake enders) + OMITS the Heightened picker + confirm routes to resolveSleepHpPoolSpell', async () => {
+    it('hpPool face: renders the 5e HP-pool copy (no save, 5d8, 20-foot sphere, ascending HP, the wake enders) + OMITS the Heightened picker + confirm routes to resolveSleepHpPoolSpell with NO modal-level log row', async () => {
         const onClose = vi.fn();
         const spell = { name: 'Sleep', level: 1 };
         render(
@@ -64,9 +74,14 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
 
         expect(screen.getByTestId('creature-picker')).toBeInTheDocument();
         const props = lastPickerProps();
-        // The 5e pool copy — NO save language; the 5d8 pool + ascending-HP order.
+        // The picker offers every creature EXCEPT the caster (the name filter
+        // drops the Wizard entry from the mocked combat summary).
+        expect(props.targets).toEqual([{ name: 'Goblin', type: 'npc', currentHp: 7, maxHp: 7 }]);
+        // The 5e pool copy — NO save language; the 5d8 pool + 20-foot sphere +
+        // ascending-HP order.
         expect(props.description).toContain('5d8');
         expect(props.description).toContain('no save');
+        expect(props.description).toContain('20 feet');
         expect(props.description).toContain('ascending order');
         expect(props.note).toContain('Unconscious');
         expect(props.note).toContain('shake or slap');
@@ -86,10 +101,13 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
             characters: [],
         });
         expect(triggerSleep).not.toHaveBeenCalled();
+        // NO modal-level log row — the pool face's cast row is written by the
+        // service itself; the save face's 'Selecting' row must NOT leak here.
+        expect(addEntry).not.toHaveBeenCalled();
         expect(onClose).toHaveBeenCalled();
     });
 
-    it('2024 save face (no hpPool): UNCHANGED — save copy + Heightened picker + confirm routes to triggerSleep (regression protection for the branch addition)', async () => {
+    it('2024 save face (no hpPool): UNCHANGED — save copy + Heightened picker + the Selecting log row + confirm routes to triggerSleep (regression protection for the branch addition)', async () => {
         const onClose = vi.fn();
         const spell = { name: 'Sleep', level: 1 };
         render(
@@ -106,6 +124,8 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
         );
 
         const props = lastPickerProps();
+        // The picker offers every creature EXCEPT the caster.
+        expect(props.targets).toEqual([{ name: 'Goblin', type: 'npc', currentHp: 7, maxHp: 7 }]);
         // The 2024 save copy.
         expect(props.description).toContain('saving throw');
         expect(props.description).toContain('DC 17');
@@ -113,10 +133,13 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
         expect(props.note).toContain('Incapacitated');
         // The Heightened picker is wired (the 2024 face has a save).
         expect(typeof props.setHeightenTarget).toBe('function');
-        // resolveSleepHpPoolSpell is NOT touched by the save face.
-        expect(props.onConfirm).toBeDefined();
 
+        // Confirm logs the 'Selecting' row, then routes to triggerSleep.
         await props.onConfirm(['Goblin']);
+        expect(addEntry).toHaveBeenCalledWith(
+            'test-campaign',
+            expect.objectContaining({ type: 'ability_use', characterName: 'Wizard', abilityName: 'Sleep' }),
+        );
         expect(triggerSleep).toHaveBeenCalledWith({
             spell,
             metaCtx: { spellSaveDc: 17, selectedTargets: ['Goblin'], heightenTarget: null },
@@ -126,6 +149,26 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
             characters: [],
         });
         expect(resolveSleepHpPoolSpell).not.toHaveBeenCalled();
+        expect(onClose).toHaveBeenCalled();
+    });
+
+    it('skip closes the modal without casting (no service fires on either face)', () => {
+        const onClose = vi.fn();
+        render(
+            <SleepModal
+                action={action}
+                spell={{ name: 'Sleep', level: 1 }}
+                playerStats={playerStats}
+                campaignName="test-campaign"
+                characters={[]}
+                onClose={onClose}
+            />,
+        );
+
+        lastPickerProps().onSkip();
+        expect(triggerSleep).not.toHaveBeenCalled();
+        expect(resolveSleepHpPoolSpell).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
         expect(onClose).toHaveBeenCalled();
     });
 });

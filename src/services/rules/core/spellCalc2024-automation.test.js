@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 23:02:08
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getSpellAbilities } from './spellCalc2024.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -279,6 +279,11 @@ describe('spellCalc2024-automation', () => {
     it('psionic_spells_list: grants only when the passive name matches a major feature', () => {
       const allSpells = [makeSpell('Mind Sliver', 0), makeSpell('Detect Thoughts', 1)];
       const stats = makePlayerStats({
+        // level-consistent with the ladder row (#18 find-hardening, adjudication
+        // 2026-12-27 item 11): the resolver reads the class row BY LEVEL — the
+        // old [level-1] index read hit this single lv3 row from a level-1 host
+        // only by position; the fixture now carries the matching level.
+        level: 3,
         class: {
           name: 'Sorcerer',
           class_levels: [{ level: 3, spellcasting: { cantrips_known: 4, spell_slots: { '1': 4, '2': 3 } } }],

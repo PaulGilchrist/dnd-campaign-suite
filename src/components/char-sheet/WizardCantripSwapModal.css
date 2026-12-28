@@ -1,0 +1,10 @@
+/* WizardCantripSwapModal — the replacement-cantrip picker grid. Component-scoped
+   (uniquely prefixed, no global bleed); sp-modal--wide owns the body scroll, so
+   the grid only wraps + centers the buttons. No !important, no inline styles. */
+.wizard-cantrip-swap-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 16px;
+}

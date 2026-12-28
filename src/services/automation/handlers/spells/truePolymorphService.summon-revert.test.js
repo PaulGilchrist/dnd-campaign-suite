@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 // truePolymorph HEXAD lane #1985 — .summon-revert (SIXTH lane). Subject: truePolymorphService.js.
 // Seam map: truePolymorphHandleModes.test.js header (#1980–#1986).
 //
@@ -147,6 +147,11 @@ function makePlayerStats(overrides = {}) {
     name: casterName,
     level: 10,
     proficiency: 4,
+    // Book-true fixture: the builder caches spellAbilities.saveDc for EVERY
+    // spellcaster — the concentration stamp rides that cached DC verbatim
+    // (SP-103 canonical; the retired invented 8+PB+CON formula is struck —
+    // Class A, gated item 2).
+    spellAbilities: { saveDc: 15 },
     abilities: [{ name: 'Constitution', baseScore: 14, bonus: 2 }],
     ...overrides,
   };
@@ -211,8 +216,9 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     expect(actions).toBe(wolfRow.actions); // byte passthrough, no reshaping
     expect(cs.creatures.filter(c => c.name === 'Wolf 1')).toHaveLength(1);
     // Summon-lane concentration WIRING (the DC math matrix itself is #1983-owned):
-    // 8 + proficiency(4) + CON bonus 2 = 14 via the prod ARRAY abilities shape.
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
+    // SP-103 canonical — the cached spell-save DC (15) rides verbatim; the
+    // retired invented 8+PB+CON formula (14) is struck (Class A, gated item 2).
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 15);
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'ability_use',
       characterName: casterName,

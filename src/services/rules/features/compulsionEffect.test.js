@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:57:46
 // compulsionEffect lane — the multi-target CONFIRM side of the Compulsion family:
 // gateCompulsion → pendingCompulsion → handleCompulsionConfirm → applyCompulsionEffect
 // (wiring into this export is pinned by confirm-payloads.test.js, which mocks it wholesale;
@@ -115,24 +115,47 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         expect(addExpiration).not.toHaveBeenCalled();
     });
 
-    // one case per DC branch: explicit saveDc, 8+proficiency fallback, default proficiency 2
-    it.each([
-        ['spellAbilities.saveDc wins over 8+proficiency', playerStats, 15],
-        ['8 + proficiency when spellAbilities is missing', { name: 'Wizard', proficiency: 3 }, 11],
-        ['default proficiency 2 on empty stats', {}, 10],
-    ])('derives DC $2: $1', async (_label, stats, expectedDc) => {
-        await applyCompulsionEffect(spell, stats, campaignName, ['Goblin']);
+    // The cached builder face is the ONLY DC the service reads (Class A — gated
+    // item 2, #2 formula family: the builder caches 8 + PB + spellcasting mod —
+    // the book formula — for EVERY spellcaster). The retired `|| 8 + (proficiency || 2)`
+    // fabrication tail is STRUCK: a corrupt row with no cached DC refuses loudly.
+    it('derives the DC from the cached builder face — spellAbilities.saveDc 15 verbatim', async () => {
+        await applyCompulsionEffect(spell, playerStats, campaignName, ['Goblin']);
 
         // exact envelope — no objectContaining slack on the WIS save-or-suck contract
         expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
             targetName: 'Goblin',
             saveType: 'WIS',
-            saveDc: expectedDc,
+            saveDc: 15,
             dcSuccess: 'none',
             advantage: false,
             disadvantage: false,
             condition: 'charmed',
         });
+    });
+
+    it.each([
+        ['proficiency but no cached DC', { name: 'Wizard', proficiency: 3 }],
+        ['empty stats', {}],
+    ])('refuses a fabricated DC on %s — loud console.error + throw BEFORE any write, zero collaborator touches (Class A, gated item 2)', async (_label, stats) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await expect(applyCompulsionEffect(spell, stats, campaignName, ['Goblin']))
+                .rejects.toThrow('spell save DC is required for compulsion');
+
+            expect(errSpy).toHaveBeenCalledWith(
+                '[compulsionService] defaultSpellSaveDc: spell save DC is missing (spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):',
+                stats.name
+            );
+            // throw-before-write: no prompt, no log row, no condition/expiration, no context read
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(addCondition).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(getCombatContext).not.toHaveBeenCalled();
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 
     // ── B2-4 charm-immunity-service-law (W12(a) precedent) ───────────────────

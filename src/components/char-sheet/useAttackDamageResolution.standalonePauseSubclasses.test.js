@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 22:24:51
 // B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
 // SYNTHESIS-family pause subclasses (divineFury / damageTypeChoice) are now
 // ROUTED by the standalone damage seam (resolveAttackDamageStandalone). Before
@@ -119,6 +119,7 @@ const CAMPAIGN = 'test-campaign';
 const playerStats = {
   name: 'Thorin',
   level: 5,
+  proficiency: 3, // honest producer PB (level 5 → floor(4/4)+2 = 3) — the eager level/PB gate (gated.md item 9) refuses a row without one, which would break these lanes' QUIET pins
   abilities: [
     { name: 'Strength', bonus: 3 },
     { name: 'Wisdom', bonus: 3 },

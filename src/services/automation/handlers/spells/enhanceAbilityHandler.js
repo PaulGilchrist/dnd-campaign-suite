@@ -86,10 +86,19 @@ export async function applyEnhanceAbility({ action, playerStats, campaignName, t
     // survives reload and concentration breaks are tracked.
     const combatSummary = getCombatSummary(campaignName);
     if (combatSummary?.creatures) {
-        const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
-        addConcentration(combatSummary, casterName, action.name, spellSaveDc, targetName);
-        storage.set('combatSummary', combatSummary, campaignName);
-        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration
+        // DC IS the caster's spell-save DC (the cached builder value — 8 + PB +
+        // spellcasting-ability mod), never the silent `|| 8 + proficiency` rung
+        // that drops the ability modifier (and fabricates NaN on a missing PB).
+        // Class A (gated item 2): loud refusal + skip the stamp on a corrupt row.
+        const spellSaveDc = playerStats.spellAbilities?.saveDc;
+        if (!spellSaveDc) {
+            console.error('[enhanceAbility] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+        } else {
+            addConcentration(combatSummary, casterName, action.name, spellSaveDc, targetName);
+            storage.set('combatSummary', combatSummary, campaignName);
+            window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        }
     } else {
         console.error('[enhanceAbility] No combat summary — concentration not registered for', casterName);
     }

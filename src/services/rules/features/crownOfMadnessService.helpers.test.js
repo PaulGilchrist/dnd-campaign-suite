@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerCrownOfMadness } from './crownOfMadnessService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -205,32 +205,53 @@ describe('crownOfMadnessService helper branches', () => {
     // resolveCrownSaveDc tiers. The spellAbilities.saveDc tier (no override → 15)
     // is pinned by the base lane envelope test; the "spellAbilities present but
     // without saveDc" shape rides the same optional-chaining miss as the missing
-    // shape below. Pinned here: the override tier and both 8 + proficiency tails.
-    it.each([
-        ['metaCtx.spellSaveDc overrides spellAbilities', { spellSaveDc: 18 }, baseStats, 18],
-        ['8 + proficiency when spellAbilities is missing', {}, { name: 'Wizard', proficiency: 3 }, 11],
-        ['8 + default proficiency 2 on minimal stats', {}, {}, 10],
-    ])('%s resolves to %i', async (_label, metaCtx, stats, expectedDc) => {
+    // shape below. Pinned here: the override tier (book-true) + the corrupt-row
+    // refusal (Class A, gated item 2 — the retired `|| 8 + (proficiency || 2)`
+    // tails FABRICATED 11/10 on rows without a cached saveDc).
+    it('metaCtx.spellSaveDc overrides spellAbilities (book-true tier)', async () => {
         executeHandler.mockResolvedValue({ type: 'popup' });
         getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
         getMonsterData.mockResolvedValue({ type: 'Humanoid' });
 
         await triggerCrownOfMadness(
             baseSpell,
-            { targetName: 'Goblin', ...metaCtx },
-            stats,
+            { targetName: 'Goblin', spellSaveDc: 18 },
+            baseStats,
             campaignName,
             mapName,
         );
 
         expect(executeHandler).toHaveBeenCalledWith(
             expect.objectContaining({
-                automation: expect.objectContaining({ saveDc: expectedDc }),
+                automation: expect.objectContaining({ saveDc: 18 }),
             }),
-            stats,
+            baseStats,
             campaignName,
             mapName,
         );
+    });
+
+    it.each([
+        ['corrupt row: spellAbilities missing, proficiency 3 — the retired `8 + proficiency` rung fabricated 11', { name: 'Wizard', proficiency: 3 }],
+        ['corrupt row: minimal stats — the retired `8 + 2` rung fabricated 10', {}],
+    ])('%s refuses a fabricated DC (Class A, gated item 2)', async (_label, stats) => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin' }] });
+        getMonsterData.mockResolvedValue({ type: 'Humanoid' });
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await expect(triggerCrownOfMadness(
+                baseSpell,
+                { targetName: 'Goblin' },
+                stats,
+                campaignName,
+                mapName,
+            )).rejects.toThrow('spell save DC is required for crown of madness');
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     // The spell.level fallback is pinned by the base lane envelope

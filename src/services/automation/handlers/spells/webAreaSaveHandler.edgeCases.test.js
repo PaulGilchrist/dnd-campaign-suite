@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 // ── webAreaSave QUINTET #1990 .edgeCases — handle() guards / odd shapes ──
 // 2026-12-25 IMPROVE-AND-TRIM pass: full sibling rescan (main/.errors/.zone/
 // .areaSave/.cast-immunity) — all 6 it-blocks (8 cases) still unique, none
@@ -232,22 +232,26 @@ describe('webAreaSaveHandler.handle - edge cases', () => {
   });
 
   it.each([
-    { label: 'spellAbilities missing', drop: ['spellAbilities'], expectedDc: 12 },
-    { label: 'spellAbilities and proficiency missing', drop: ['spellAbilities', 'proficiency'], expectedDc: 10 },
-  ])('fallback concentrationDc — $label → DC $expectedDc (areaSpellUtils.js:28)', async ({ drop, expectedDc }) => {
+    { label: 'spellAbilities missing', drop: ['spellAbilities'] },
+    { label: 'spellAbilities and proficiency missing', drop: ['spellAbilities', 'proficiency'] },
+  ])('refuses to stamp a fabricated concentrationDc when $label — loud, ZERO stamp (Class A, gated item 2; areaSpellUtils.js)', async ({ drop }) => {
     const summary = {};
     combatData.getCombatSummary.mockReturnValue(summary);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await runOneTarget(makeAction(), statsWithout(drop), { success: true, roll: 14, total: 14 });
+    try {
+      await runOneTarget(makeAction(), statsWithout(drop), { success: true, roll: 14, total: 14 });
 
-    expect(concentrationService.addConcentration).toHaveBeenCalledTimes(1);
-    expect(concentrationService.addConcentration).toHaveBeenCalledWith(
-      summary,
-      'TestCaster',
-      'Web',
-      expectedDc,
-    );
-    expect(storage.default.set).toHaveBeenCalledWith('combatSummary', summary, campaignName);
+      // The retired `|| 8 + (proficiency || 2)` tail FABRICATED DC 12/10 on a
+      // corrupt row — the builder caches spellAbilities.saveDc for EVERY
+      // spellcaster, so absence is corrupt-only → loud refusal, ZERO stamp,
+      // ZERO persist.
+      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+      expect(storage.default.set).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('defaults missing action.automation to {} before buildSaveDc (:247)', async () => {

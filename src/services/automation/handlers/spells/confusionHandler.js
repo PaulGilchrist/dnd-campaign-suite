@@ -126,12 +126,6 @@ async function applyConfusionFailure(campaignName, casterName, targetName, dc, s
     writeTargetEffectsBucket(effects, campaignName);
 }
 
-function resolveConfusionConcentrationDc(playerStats) {
-    const stored = playerStats.spellAbilities?.saveDc;
-    if (stored) return stored;
-    return 8 + (playerStats.proficiency || 2);
-}
-
 // fixpass#1260 (S225 staged plan batch 2 — the gated-lane CLA-312 face): the
 // PAID slot level derivation. action.spell carries the producer's upcastLevel
 // IFF the cast is an upcast (SpellDetailPopup :592/:602); the base cast IS at
@@ -169,9 +163,21 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
     // Register concentration for this spell
     const combatSummary = getCombatSummary(campaignName);
     if (combatSummary) {
-        addConcentration(combatSummary, casterName, 'Confusion', resolveConfusionConcentrationDc(playerStats));
-        storage.set('combatSummary', combatSummary, campaignName);
-        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration
+        // DC IS the caster's spell-save DC (the cached builder value — 8 + PB +
+        // spellcasting-ability mod), never the app-invented 8+PB formula that
+        // drops the spellcasting-ability modifier. Class A (gated item 2): the
+        // retired `|| 8 + (proficiency || 2)` tail (in the deleted
+        // resolveConfusionConcentrationDc) FABRICATED a DC on a corrupt row —
+        // loud refusal + skip the stamp.
+        const concentrationDc = playerStats.spellAbilities?.saveDc;
+        if (!concentrationDc) {
+            console.error('[confusion] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+        } else {
+            addConcentration(combatSummary, casterName, 'Confusion', concentrationDc);
+            storage.set('combatSummary', combatSummary, campaignName);
+            window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        }
     }
 
     storeSpellLastAttack(campaignName, {

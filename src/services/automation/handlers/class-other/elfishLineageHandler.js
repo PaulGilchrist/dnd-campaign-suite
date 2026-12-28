@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeObject, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import utils from '../../../ui/utils.js';
+import { loadSpellData } from '../../../ui/dataLoader.js';
 
 const LINEAGE_KEY = '_elfishLineageSelection';
 const LINEAGE_TYPE = 'elfish_lineage';
@@ -17,8 +18,9 @@ const LINEAGE_WIZARD_CANTRIP_KEY = '_elfishLineageWizardCantrip';
 // option's own field. The live runtime keys: the selection
 // (_elfishLineageSelection — resolveElfishLineage's fallback channel, the
 // speed-bonus + Darkvision lanes) and the High Elf wizard-cantrip swap seed
-// (_elfishLineageWizardCantrip — the dormant swap seam keeps its disk-sourced
-// seed; changeElfisLineageCantrip unchanged).
+// (_elfishLineageWizardCantrip — the WIRED swap seam: confirmElfisLineage seeds
+// it from disk, changeElfisLineageCantrip swaps it (validate-first),
+// getElfisLineageWizardCantrip reads it, and the trait row opens the picker).
 
 // CLA-118: race.subrace is the wizard-persisted authoritative channel; the
 // runtime _elfishLineageSelection keys go stale when the wizard edits the
@@ -65,10 +67,12 @@ function findLineageEntry(playerStats) {
 // ruling 5.5(1) makes the subrace name IS the lineage option name, so the stamp
 // needs no roster; the grant lanes validate the name against the disk options
 // at READ time (an unknown name matches no option → grants nothing, honestly).
-// The retired grant-key stamps (_elfishLineageAbility/Cantrip/Level3/Level5 and
-// the wizard-cantrip seed) died with the hand-copied roster — full-trace census:
-// zero production readers; the swap seam keeps its seed on the sheet-chooser
-// confirm lane (confirmElfisLineage, disk-sourced).
+// The retired grant-key stamps (_elfishLineageAbility/Cantrip/Level3/Level5)
+// died with the hand-copied roster — full-trace census: zero production readers.
+// The wizard-cantrip swap seed is the ONE exception and is LIVE (wired): the
+// swap seam keeps its seed on the sheet-chooser confirm lane (confirmElfisLineage,
+// disk-sourced) + the validated swap lane (changeElfisLineageCantrip), read by
+// getElfisLineageWizardCantrip.
 export function stampElfishLineageRuntime(characterName, subraceName, campaignName) {
     if (!subraceName || typeof subraceName !== 'string') {
         console.error('[elfishLineageHandler] cannot stamp runtime lineage — subrace name missing or not a string:', subraceName);
@@ -83,6 +87,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Check if lineage is already selected
     const storedLineage = getRuntimeValue(playerStats.name, LINEAGE_KEY, campaignName);
     if (storedLineage) {
+        // High Elf (wizardCantripSwap): the ongoing interaction with this trait
+        // IS the cantrip swap — open the picker instead of the info popup. The
+        // read leg resolves the swap slot (null for a non-swap lineage / corrupt
+        // face → the info popup below, honestly).
+        if (getElfisLineageWizardCantrip(playerStats, campaignName) !== null) {
+            return {
+                type: 'modal',
+                modalName: 'wizardCantripSwap',
+                payload: {
+                    action,
+                    playerStats,
+                    campaignName,
+                },
+            };
+        }
         // CLA-118: report the subrace-authoritative lineage, never a stale runtime value.
         const resolvedLineage = resolveElfishLineage(playerStats, campaignName);
         return {
@@ -164,7 +183,74 @@ export async function confirmElfisLineage(playerStats, chosenLineage, campaignNa
     };
 }
 
+// The eligible replacement list (2024 PHB High Elf: "a different cantrip from
+// the Wizard spell list") — the Wizard CANTRIPS on the player's ruleset spell
+// disk, through the cached dataLoader + the MagicInitiateModal class-list filter
+// pattern (level 0 + the class on the row). The loader is total (loud console.error
+// + [] on any failure), so an empty list is an honest absence (the picker shows
+// none; the write leg refuses) — never a fabricated menu.
+export async function getWizardCantripOptions(playerStats) {
+    const spells = await loadSpellData(playerStats);
+    return spells
+        .filter(s => (s.level === 0 || s.level === '0') && (s.classes || []).includes('Wizard'))
+        .map(s => s.name)
+        .sort();
+}
+
+// The READ leg of the swap seam: the cantrip the character currently knows in
+// the swappable slot. The seed (_elfishLineageWizardCantrip) is the REPLACEMENT
+// record; when unstamped the known cantrip is the disk baseline (option.cantrips
+// [0] — the book: "You know the prestidigitation cantrip"), so the slot resolves
+// seed-else-baseline. Null = no swap slot (no elfish lineage, an unmatched
+// lineage name, or a lineage without wizardCantripSwap) or a corrupt baseline
+// face — honest absence, never fabricated. Validate-at-READ (the
+// stampElfishLineageRuntime doctrine): the resolved lineage is matched against
+// the disk options here, so a stale or changed selection grants nothing.
+export function getElfisLineageWizardCantrip(playerStats, campaignName) {
+    const lineageName = resolveElfishLineage(playerStats, campaignName);
+    const entry = findLineageEntry(playerStats);
+    const option = entry?.options?.find(o => o?.name === lineageName);
+    if (!option || !option.wizardCantripSwap) return null;
+    const seed = getRuntimeValue(playerStats.name, LINEAGE_WIZARD_CANTRIP_KEY, campaignName);
+    if (typeof seed === 'string' && seed.trim()) return seed;
+    const cantrips = option.cantrips;
+    if (Array.isArray(cantrips) && typeof cantrips[0] === 'string' && cantrips[0].trim()) {
+        return cantrips[0];
+    }
+    console.error(`[elfishLineageHandler] wizard-cantrip slot for "${lineageName}" carries no usable baseline cantrips face:`, cantrips);
+    return null;
+}
+
 export async function changeElfisLineageCantrip(playerStats, newCantrip, campaignName) {
+    const refuse = (description) => ({
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: 'Elfish Lineage',
+            description,
+        },
+    });
+    // Validate-first (no-fallback law — the set point refuses LOUDLY with zero
+    // writes). The book: "replace that cantrip with a DIFFERENT cantrip from the
+    // Wizard spell list."
+    const current = getElfisLineageWizardCantrip(playerStats, campaignName);
+    if (current === null) {
+        console.error(`[elfishLineageHandler] cannot swap the wizard cantrip for ${playerStats?.name} — no wizard-cantrip swap slot (the resolved Elfish lineage carries no wizardCantripSwap option):`, newCantrip);
+        return refuse('Wizard cantrip swap unavailable for this lineage.');
+    }
+    if (typeof newCantrip !== 'string' || !newCantrip.trim()) {
+        console.error('[elfishLineageHandler] cannot swap the wizard cantrip — the replacement is missing or not a string:', newCantrip);
+        return refuse('No replacement cantrip chosen.');
+    }
+    const wizardCantrips = await getWizardCantripOptions(playerStats);
+    if (!wizardCantrips.includes(newCantrip)) {
+        console.error(`[elfishLineageHandler] cannot swap the wizard cantrip to "${newCantrip}" — not a cantrip on the Wizard spell list:`, wizardCantrips);
+        return refuse(`"${newCantrip}" is not a Wizard cantrip.`);
+    }
+    if (newCantrip === current) {
+        console.error(`[elfishLineageHandler] cannot swap the wizard cantrip to "${newCantrip}" — it is already the known cantrip (the book replaces it with a different cantrip).`);
+        return refuse(`You already know ${newCantrip}.`);
+    }
     await setRuntimeValue(playerStats.name, LINEAGE_WIZARD_CANTRIP_KEY, newCantrip, campaignName);
     return {
         type: 'popup',

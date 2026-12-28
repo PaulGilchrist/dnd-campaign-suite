@@ -255,7 +255,10 @@ const SUMMARY_BADGE_SPECS = [
         <CreatureBadge icon='fa-spinner' label={`${p.concentrationForBadges.spell} DC ${p.concentrationForBadges.dc}`} cls='effect-neutral' tooltip={`Concentration: ${p.concentrationForBadges.spell} (DC ${p.concentrationForBadges.dc} Constitution)`} />
     ) },
     { key: 'barkskin', render: (p) => p.barkskinActive && (
-        <CreatureBadge icon='fa-tree' label={`Barkskin (AC ${p.barkskinAcFloor})`} cls='effect-buff' tooltip={`Barkskin: AC can't be less than ${p.barkskinAcFloor}. ${p.barkskinBadgeCopy}`} />
+        // gated.md item 4: chip label mirrors the :99-101 floor family —
+        // "(AC 16)" beside a 19 total read as a contradiction; the spell's
+        // AC claim is a floor, so the chip names the floor.
+        <CreatureBadge icon='fa-tree' label={`Barkskin (floor ${p.barkskinAcFloor})`} cls='effect-buff' tooltip={`Barkskin: AC can't be less than ${p.barkskinAcFloor}. ${p.barkskinBadgeCopy}`} />
     ) },
     { key: 'huntersMark', render: (p) => p.huntersMarkOnCreature && p.markCreature && (
         <CreatureBadge icon='fa-crosshairs' label="Hunter's Mark" cls='effect-neutral' tooltip={`Marked by ${p.markCreature?.name}`} />

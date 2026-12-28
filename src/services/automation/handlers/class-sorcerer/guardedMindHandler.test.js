@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-27 21:34:11
 // Deterministic CLA-155 contract suite for guardedMindHandler (Fighter Psi Warrior lv10):
 // spend gate, condition-entry normalisation, merged-write, meta purge, logging.
 // All runtime reads route through mockRuntime (key-routed, read-order independent);
@@ -142,6 +142,62 @@ describe('guardedMindHandler (CLA-155)', () => {
                 automationType: 'guarded_mind_refused',
                 automationDetail: 'no_psionic_energy',
             }));
+        });
+
+        // Class A loud gate (gated #13 / charter no-fallback law — the
+        // classRules2024 getter twin shape): the disk census authors
+        // energy_die_num on all 36 energy rows, so a MAJOR-MATCHED energy
+        // row without a valid energy_die_num is corruption — the old
+        // `Number(...) || 0` folded it into a silent fabricated max. Loud
+        // refusal + honest 0: the no_psionic_energy refusal carries it with
+        // zero writes. An explicit authored 0 stays silent via `== null`.
+        const corruptEnergyStats = (energy) => makePlayerStats({
+            level: 18,
+            _trackedResources: { psionicEnergy: { max: 0 } },
+            class: {
+                name: 'Fighter',
+                subclass: { name: 'Psi Warrior' },
+                class_levels: [{ level: 18, energy: { required_major: 'Psi Warrior', ...energy } }],
+            },
+        });
+
+        it('refuses loudly with zero spend when the energy row authors no energy_die_num (Class A loud gate)', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockRuntime({ psionicEnergy: null, activeConditions: ['charmed'] });
+
+            const result = await handle(makeAction(), corruptEnergyStats({}), campaignName);
+
+            expect(result.payload.description).toContain('No Psionic Energy remaining');
+            expect(runtimeState.setRuntimeBatch).not.toHaveBeenCalled();
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(errSpy.mock.calls.filter(c => String(c[0]).includes('refusing to fabricate'))).toHaveLength(1);
+            errSpy.mockRestore();
+        });
+
+        it('refuses loudly with zero spend when energy_die_num is non-numeric (Class A loud gate)', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockRuntime({ psionicEnergy: null, activeConditions: ['charmed'] });
+
+            const result = await handle(makeAction(), corruptEnergyStats({ energy_die_num: 'd8' }), campaignName);
+
+            expect(result.payload.description).toContain('No Psionic Energy remaining');
+            expect(runtimeState.setRuntimeBatch).not.toHaveBeenCalled();
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(errSpy.mock.calls.filter(c => String(c[0]).includes('refusing to fabricate'))).toHaveLength(1);
+            errSpy.mockRestore();
+        });
+
+        it('stays silent at the == null gate for an explicit authored 0 energy_die_num (refusal still honest, zero writes)', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockRuntime({ psionicEnergy: null, activeConditions: ['charmed'] });
+
+            const result = await handle(makeAction(), corruptEnergyStats({ energy_die_num: 0 }), campaignName);
+
+            expect(result.payload.description).toContain('No Psionic Energy remaining');
+            expect(runtimeState.setRuntimeBatch).not.toHaveBeenCalled();
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(errSpy.mock.calls.filter(c => String(c[0]).includes('refusing to fabricate'))).toHaveLength(0);
+            errSpy.mockRestore();
         });
     });
 

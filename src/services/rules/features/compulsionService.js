@@ -29,7 +29,16 @@ import { isCharmedImmune } from './charmImmunity.js';
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 function defaultSpellSaveDc(playerStats) {
-    return playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row (the
+    // builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only) — validate-first, loud refusal, never a fabricated DC.
+    const spellSaveDc = playerStats.spellAbilities?.saveDc;
+    if (!spellSaveDc) {
+        console.error('[compulsionService] defaultSpellSaveDc: spell save DC is missing (spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error('spell save DC is required for compulsion');
+    }
+    return spellSaveDc;
 }
 
 // #34(ii) roster transport: `characters` (the App roster) is the trailing input

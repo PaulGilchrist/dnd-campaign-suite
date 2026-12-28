@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * confusion TRIO seam map — two modules, three lanes (full map header:
  * confusionHandler.saveResults.test.js #1889):
@@ -226,22 +226,27 @@ describe('confusionHandler.handle', () => {
       dispatchSpy.mockRestore();
     });
 
-    it('falls back to 8 + proficiency when spellAbilities.saveDc is missing', async () => {
+    it('refuses to stamp a fabricated concentration DC when spellAbilities.saveDc is missing — loud, ZERO stamp (Class A, gated item 2)', async () => {
       const ps = makePlayerStats({ spellAbilities: null });
       const action = makeAction();
       getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }]));
       buildSaveDc.mockReturnValue(13);
       createSaveListener.mockReturnValue(successSaveListener());
       getCombatSummary.mockReturnValue({ creatures: [{ name: casterName }] });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      await handle(action, ps, campaignName, null);
+      try {
+        await handle(action, ps, campaignName, null);
 
-      expect(addConcentration).toHaveBeenCalledWith(
-        expect.any(Object),
-        casterName,
-        'Confusion',
-        8 + 4, // 8 + proficiency
-      );
+        // The retired `|| 8 + (proficiency || 2)` tail (in the deleted
+        // resolveConfusionConcentrationDc) FABRICATED 8 + 4 = 12 on a row
+        // without a cached saveDc — the builder caches saveDc for EVERY
+        // spellcaster, so absence is corrupt-only → loud refusal, ZERO stamp.
+        expect(addConcentration).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
 
     it('skips concentration when combat summary is null', async () => {

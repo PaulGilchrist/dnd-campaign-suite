@@ -411,7 +411,26 @@ function resolveMonkFocusPoints(playerStats, campaignName) {
     const storedFP = getRuntimeValue(playerStats.name, 'focusPoints', campaignName);
     if (storedFP != null) return Number(storedFP);
     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-    const maxFP = classLevel?.focus_points || getClassFeatures(playerStats)?.maxFocusPoints || 0;
+    // fix gated#14 (2026-12-27 — Class C extension of the #11 proven shape,
+    // the classRules2024.getFocusPoints loud-gate twin): the direct
+    // `classLevel?.focus_points || ...` read SHADOWED the loud gate — `||`
+    // conflated an ABSENT face with an authored 0 (laundering the lv1 face
+    // into the next rung) and silently defaulted a corrupt/absent
+    // focus_points through the `|| 0` tail instead of refusing. Validate-first,
+    // #11 shape: `== null` → loud console.error + honest refusal (zero silent
+    // fabrication); an authored value — INCLUDING an explicit 0 (the disk's lv1
+    // face) — stays honored and silent. DATA-SCHEMA-AWARE (gated.md item 8
+    // law): the 2024 disk authors focus_points on EVERY Monk row (20/20 census
+    // — explicit 0 at lv1), so absence = corrupt → loud; the 5e disk authors
+    // ki_points instead (focus_points rule-true absent on every Monk row), so
+    // 5e absence stays silent and falls to the class-feature cap rung (the ki
+    // ladder) — the getClassFeatures rung still covers a row that exists but
+    // omits focus_points (the autoRerollHandler #1259 twin shape).
+    const authoredFP = classLevel?.focus_points;
+    if (authoredFP == null && playerStats.rules === '2024') {
+        console.error('[healingHandler] resolveMonkFocusPoints: refusing to fabricate — the level-matching class_levels entry authors no focus_points (character:', playerStats.name, 'class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredFP, ')');
+    }
+    const maxFP = authoredFP ?? getClassFeatures(playerStats)?.maxFocusPoints ?? 0;
     return playerStats._trackedResources?.focusPoints?.current ?? maxFP;
 }
 

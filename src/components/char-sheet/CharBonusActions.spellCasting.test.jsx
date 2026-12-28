@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26
+// @maintained-by-ai 2026-12-27 21:41:57
 // CharBonusActions host: pending-popup DISPLAY + routing contract.
 // When useSpellMetamagicFlow arms a pending state, this host must surface the
 // right popup/modal with the right display data (spell identity, sorcery
@@ -153,12 +153,14 @@ vi.mock('./modals/HexAbilityModal.jsx', () => ({
   default: vi.fn(() => <div data-testid="hex-ability-modal" />),
 }));
 
-// Echo modal mock: renders title + each mapped target as a pressable option
-// and a skip button so the host's target/skip routing is observable at the DOM.
+// Echo modal mock: renders title + description + each mapped target as a
+// pressable option and a skip button so the host's target/skip routing AND
+// the chooser copy (barkskinCastDescription) are observable at the DOM.
 vi.mock('./modals/shared/SecondaryTargetModal.jsx', () => ({
   default: vi.fn((props) => (
     <div data-testid="secondary-target-modal">
       {props.title}
+      <span data-testid="description">{props.description}</span>
       {(props.targets || []).map((t) => (
         <button key={t.name} data-testid={`target-${t.name}`} onClick={() => props.onTargetSelected(t.name)}>
           {t.name}
@@ -312,6 +314,25 @@ describe('CharBonusActions - pending popup display', () => {
     expect(handlers.handleBarkskinConfirm).toHaveBeenCalledTimes(1);
     expect(handlers.handleHealingWordConfirm).toHaveBeenCalledTimes(1);
     expect(handlers.handleSanctuaryConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  // Retired-claim guard (Class C family extension of the barkskin badge-copy
+  // floor wording — ledger #476 / gated.md item 5): CharBonusActions renders
+  // its OWN barkskin cast-confirm string (barkskinCastDescription,
+  // CharBonusActions.jsx:132), separate from the CharActionSpellPopups lane
+  // pinned in CharActionSpellPopups.secondaryTargets.test.jsx — a regression
+  // to the replace-era framing must fail a pin HERE, not only in the shared
+  // guard. Barkskin is a FLOOR (5e "the target's AC can't be less than 16");
+  // the "AC becomes/set to <floor>" replacement is book-false for a target
+  // already above the floor and must never return to this host's chooser copy.
+  it('the Barkskin chooser copy speaks the FLOOR — the replace-era AC-becomes claim stays out', () => {
+    mockFlow({ pendingBarkskin: { creatureTargets: ['BarkAlly'] } });
+    renderWithSpells([bonusSpell({ name: 'Shocking Grasp', level: 0, range: 'Touch' })]);
+
+    const description = screen.getByTestId('description').textContent;
+    expect(description).toContain("AC can't be less than 16");
+    expect(description).not.toContain('AC becomes');
+    expect(description).not.toContain('AC set to');
   });
 
   // One render, three rows: the Type column branch family (heal face →

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-28 00:44:27
 // Expression ENGINE bytes — token table, arithmetic, _min_ clamps, die-token
 // refusal contracts (no-fallback law), disk-row pins, and
 // reresolveAutomationUsesMax — are owned HERE. Sibling files mock or consume
@@ -27,6 +27,7 @@ import classes2024 from '../../../../public/data/2024/classes.json'
 
 function makePlayerStats(overrides = {}) {
   return {
+    name: 'TestCharacter',
     proficiency: 4,
     level: 5,
     abilities: [
@@ -58,10 +59,36 @@ function makePlayerStats(overrides = {}) {
 // ── resolveUses ──────────────────────────────────────────────────
 
 describe('resolveUses', () => {
-  it('passes numeric specs through and resolves proficiency_bonus (0 when missing)', () => {
+  it('passes numeric specs through and resolves proficiency_bonus from the authored PB', () => {
     expect(resolveUses(makePlayerStats(), 3)).toBe(3)
     expect(resolveUses(makePlayerStats(), 'proficiency_bonus')).toBe(4)
-    expect(resolveUses(makePlayerStats({ proficiency: undefined }), 'proficiency_bonus')).toBe(0)
+  })
+
+  // No-fallback law (charter Class A — gated.md item 9 census, 2026-12-27):
+  // the `proficiency || 0` branch and the `level || 1` tail are CORRUPT-
+  // absence carriers (every character authors a PB derived from its level;
+  // there is no rule-true absence) — the silent 0/1 fabrication is DELETED.
+  // A missing/corrupt face is a corrupt character row: loud console.error +
+  // honest null refusal, never a fabricated number. The pre-fix pins (missing
+  // PB → 0; falsy level → 1) FLIP.
+  it('refuses a missing/corrupt PB for proficiency_bonus — null + loud, never a fabricated 0', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(resolveUses(makePlayerStats({ proficiency: undefined }), 'proficiency_bonus')).toBeNull()
+      expect(errSpy).toHaveBeenCalledWith(
+        '[automationExpressions] playerStats.proficiency is missing or corrupt — refusing to fabricate a proficiency bonus (derived from level, +2..+6 — never 0 or absent):',
+        'TestCharacter',
+        undefined,
+      )
+      errSpy.mockClear()
+      expect(resolveUses(makePlayerStats({ proficiency: 0 }), 'proficiency_bonus')).toBeNull()
+      expect(resolveUses(makePlayerStats({ proficiency: -3 }), 'proficiency_bonus')).toBeNull()
+      expect(resolveUses(makePlayerStats({ proficiency: 2.5 }), 'proficiency_bonus')).toBeNull()
+      expect(resolveUses(makePlayerStats({ proficiency: 'abc' }), 'proficiency_bonus')).toBeNull()
+      expect(errSpy).toHaveBeenCalledTimes(4)
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 
   it('resolves "<class>_level" patterns: class-name match, fallback chain, unknown patterns', () => {
@@ -69,13 +96,49 @@ describe('resolveUses', () => {
     expect(resolveUses(makePlayerStats(), 'barbarian_level')).toBe(5)
     expect(resolveUses(makePlayerStats({ class: { name: 'Barbarian' } }), 'barbarian_level')).toBe(5)
     // Name mismatch → class.levels → player level → 0 when level is falsy.
+    // (The mismatch chain is NOT the item-9 face — its `|| 0` tail is the
+    // honest uses-floor, untouched by the census; only the `|| 1` TAIL below
+    // was converted.)
     expect(resolveUses(makePlayerStats({ class: { name: 'wizard', levels: 10 } }), 'barbarian_level')).toBe(10)
     expect(resolveUses(makePlayerStats({ class: { name: 'wizard' } }), 'barbarian_level')).toBe(5)
     expect(resolveUses(makePlayerStats({ class: undefined }), 'barbarian_level')).toBe(5)
     expect(resolveUses({ class: { name: 'wizard' }, level: 0 }, 'barbarian_level')).toBe(0)
-    // Unrecognized pattern → player level, 1 when level is falsy.
+    // Unrecognized pattern → player level (valid faces ride, silently).
     expect(resolveUses(makePlayerStats(), 'unknown_pattern')).toBe(5)
-    expect(resolveUses(makePlayerStats({ level: 0 }), 'unknown_pattern')).toBe(1)
+  })
+
+  it('refuses a missing/corrupt level for the unrecognized-pattern tail — null + loud, never a fabricated 1', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(resolveUses(makePlayerStats({ level: 0 }), 'unknown_pattern')).toBeNull()
+      expect(errSpy).toHaveBeenCalledWith(
+        '[automationExpressions] playerStats.level is missing or corrupt — refusing to fabricate a level (every character authors 1-20):',
+        'TestCharacter',
+        0,
+      )
+      errSpy.mockClear()
+      expect(resolveUses(makePlayerStats({ level: undefined }), 'unknown_pattern')).toBeNull()
+      expect(resolveUses(makePlayerStats({ level: -1 }), 'unknown_pattern')).toBeNull()
+      expect(resolveUses(makePlayerStats({ level: 'abc' }), 'unknown_pattern')).toBeNull()
+      expect(errSpy).toHaveBeenCalledTimes(3)
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  it('an explicit authored level/PB rides silently — no console noise on a healthy row', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(resolveUses(makePlayerStats({ level: 20, proficiency: 6 }), 'unknown_pattern')).toBe(20)
+      expect(resolveUses(makePlayerStats({ level: 20, proficiency: 6 }), 'proficiency_bonus')).toBe(6)
+      // Numeric-string faces ride too — finiteness, not typeof (the #1006
+      // no-over-refusal idiom).
+      expect(resolveUses(makePlayerStats({ level: '7', proficiency: '3' }), 'unknown_pattern')).toBe(7)
+      expect(resolveUses(makePlayerStats({ level: '7', proficiency: '3' }), 'proficiency_bonus')).toBe(3)
+      expect(errSpy).not.toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 })
 
@@ -127,14 +190,43 @@ describe('resolveScaling', () => {
 
 // ── getSaveDc ────────────────────────────────────────────────────
 
+// No-fallback law (charter Class A — gated.md item 2 / ledger #479, the
+// spell-save-DC formula family): the retired `(proficiency || 0)` tail
+// FABRICATED a DC-0-PB term onto a corrupt/absent proficiency. PB is a
+// corrupt-absence carrier (derived from level, +2..+6 — never 0, never
+// absent). Validate-first on the raw face — the ONE site that can see it —
+// loud console.error + honest null, never a fabricated number. The pre-fix
+// pins (omitted PB → 10; prof 0 → 8) FLIP. Full corrupt-face matrix + the
+// sibling regression net: automationExpressions.getSaveDc.test.js.
 describe('getSaveDc', () => {
-  it('computes 8 + ability modifier + proficiency, with 0-defaults for missing proficiency, unknown ability, or missing abilities', () => {
+  it('computes the exact book-true DC — 8 + proficiency bonus + ability modifier', () => {
     const stats = makePlayerStats()
-    expect(getSaveDc(stats, 'strength', 4)).toBe(16)
-    expect(getSaveDc(stats, 'charisma', 4)).toBe(11) // negative modifier
-    expect(getSaveDc(stats, 'dexterity')).toBe(10) // proficiency omitted → 0
-    expect(getSaveDc(stats, 'unknown', 4)).toBe(12) // unknown ability → modifier 0
-    expect(getSaveDc(makePlayerStats({ abilities: undefined }), 'strength', 0)).toBe(8)
+    expect(getSaveDc(stats, 'strength', 4)).toBe(16) // 8 + STR(+4) + PB 4
+    expect(getSaveDc(stats, 'charisma', 4)).toBe(11) // negative modifier rides: 8 + CHA(-1) + PB 4
+    expect(getSaveDc(stats, 'unknown', 4)).toBe(12) // unknown ability → modifier 0 (abilityLookup normalize miss)
+  })
+
+  it('refuses a missing/corrupt proficiency — loud + null, never a fabricated DC', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      // Omitted PB (the pre-fix `|| 0` fabrication face → a fabricated 10):
+      expect(getSaveDc(makePlayerStats(), 'dexterity')).toBeNull()
+      expect(errSpy).toHaveBeenCalledWith(
+        '[automationExpressions] getSaveDc: proficiency is missing or corrupt — refusing to fabricate a proficiency bonus (derived from level, +2..+6 — never 0 or absent):',
+        'TestCharacter',
+        undefined,
+      )
+      errSpy.mockClear()
+      // Prof 0 (corrupt — PB is +2..+6, never 0; the pre-fix fabricated 8):
+      expect(getSaveDc(makePlayerStats({ abilities: undefined }), 'strength', 0)).toBeNull()
+      expect(errSpy).toHaveBeenCalledWith(
+        '[automationExpressions] getSaveDc: proficiency is missing or corrupt — refusing to fabricate a proficiency bonus (derived from level, +2..+6 — never 0 or absent):',
+        'TestCharacter',
+        0,
+      )
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 })
 
@@ -246,6 +338,7 @@ describe('getPsionicEnergyDieSize', () => {
     const stats = {
       name: 'PsiHero',
       level: 14,
+      proficiency: 5, // honest producer PB (level 14 → floor(13/4)+2 = 5)
       class: { name: 'Rogue', class_levels: [{ level: 14, energy: { energy_die_type: 'd8' } }] },
       abilities: [{ name: 'Intelligence', bonus: 3 }],
     }
@@ -367,10 +460,29 @@ describe('resolveDiceExpression', () => {
     }
   })
 
-  it('resolves spell_slot_level from the slotLevel argument, defaulting to 1', () => {
-    const stats = makePlayerStats()
-    expect(resolveDiceExpression('spell_slot_level', stats)).toBe('1')
-    expect(resolveDiceExpression('spell_slot_level', stats, 3)).toBe('3')
+  // KEEP-WITH-EVIDENCE (gated.md item 9 census, 2026-12-27): the
+  // `slotLevel || 1` face STAYS — unlike the level/PB faces (corrupt-absence
+  // carriers, converted to loud gates), the slotLevel parameter's absence
+  // carrier is RULE-TRUE: a cantrip has NO slot level (book), so the
+  // parameter legitimately has no value in a cantrip/slot-less context, and
+  // the cast lane carries the cantrip face through the SEPARATE spell_level
+  // token (Q7 owner ruling 2026-12-19). Every disk author of spell_slot_level
+  // is a slot-ONLY context (Aid / Disciple of Life / Blessed Healer /
+  // Divine Smite / Arcane Ward — all "1st level or higher" or slot-consuming)
+  // where the caller supplies the slot; the default is inert for every
+  // rule-true absence on disk. A future no-fallback sweep MUST NOT convert
+  // this face — that would fabricate a loud refusal where the book is silent
+  // (the S207 discipline). The rule-true absence stays SILENT: no
+  // console.error on the defaulted face.
+  it('KEEP-WITH-EVIDENCE: spell_slot_level resolves from the slotLevel argument, defaulting to 1 SILENTLY (rule-true cantrip absence — not a convertible face)', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(resolveDiceExpression('spell_slot_level', makePlayerStats(), undefined)).toBe('1')
+      expect(resolveDiceExpression('spell_slot_level', makePlayerStats(), 3)).toBe('3')
+      expect(errSpy).not.toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 
   // Class A (#1044) + fixpass#1070 (owner ruling 2026-12-22 — DATA > CODE):
@@ -462,9 +574,77 @@ describe('resolveDiceExpression', () => {
     }
   })
 
-  it('clamps proficiency_bonus_d4 to a minimum of 1d4 when proficiency is 0 or negative', () => {
-    expect(resolveDiceExpression('proficiency_bonus_d4', makePlayerStats({ proficiency: 0 }), 1)).toBe('1d4')
-    expect(resolveDiceExpression('proficiency_bonus_d4', makePlayerStats({ proficiency: -1 }), 1)).toBe('1d4')
+  // No-fallback law (charter Class A — gated.md item 9 census, 2026-12-27):
+  // the old clamp pin (prof 0/-1 → '1d4') FLIPS — PB is a corrupt-absence
+  // carrier, so prof 0/-1 is a corrupt row: the pair is dropped, the token
+  // survives verbatim + loud console.error, never a fabricated '1d4' (the
+  // Math.max(1, null) face is guarded at the pair site).
+  it('refuses proficiency_bonus_d4 on a corrupt PB (0 / negative) — token verbatim + loud, never a fabricated 1d4', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(resolveDiceExpression('proficiency_bonus_d4', makePlayerStats({ proficiency: 0 }), 1)).toBe('proficiency_bonus_d4')
+      expect(resolveDiceExpression('proficiency_bonus_d4', makePlayerStats({ proficiency: -1 }), 1)).toBe('proficiency_bonus_d4')
+      expect(errSpy).toHaveBeenCalledTimes(2)
+      expect(String(errSpy.mock.calls[0][0])).toContain('playerStats.proficiency is missing or corrupt')
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  // No-fallback law (charter Class A — gated.md item 9 census, 2026-12-27):
+  // the `ps.level || 1` face is a CORRUPT-absence carrier (every character
+  // authors level 1-20 — there is no rule-true absence) — the fabricated
+  // level-1 default is DELETED. A missing/corrupt level refuses LOUDLY at the
+  // ONE site that sees the raw value: NO pair is emitted (the trailing
+  // no-pair filter), EVERY level token (the generic \blevel\b and all 14
+  // <class> level spellings) survives verbatim, and the consumer's loud
+  // refusal fires. An explicit authored level rides SILENTLY.
+  it.each([
+    ['a zero level', 0],
+    ['a missing level', undefined],
+    ['a null level', null],
+    ['a negative level', -1],
+    ['a fractional level', 1.5],
+    ['a non-numeric level', 'abc'],
+  ])('refuses %s — every level token survives verbatim + loud, never a fabricated 1', (_label, corruptLevel) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const stats = makePlayerStats({ level: corruptLevel })
+      expect(resolveDiceExpression('level', stats, 1)).toBe('level')
+      expect(resolveDiceExpression('monk level', stats, 1)).toBe('monk level')
+      expect(resolveDiceExpression('1d10 + DEX modifier + monk level', stats, 1)).toBe('1d10 + 2 + monk level')
+      expect(errSpy).toHaveBeenCalledWith(
+        '[automationExpressions] playerStats.level is missing or corrupt — refusing to fabricate a level (every character authors 1-20):',
+        'TestCharacter',
+        corruptLevel,
+      )
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  // The consumer end of the refusal: resolveNumericExpression's loud null
+  // (the zero-value path) — the fabricated level never rides into a roll.
+  it('resolveNumericExpression refuses LOUD (null) on a corrupt level token', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(resolveNumericExpression('level + 1', makePlayerStats({ level: 0 }))).toBeNull()
+      expect(errSpy).toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('an explicit authored level/PB rides silently — no console noise on a healthy row', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(resolveDiceExpression('level + proficiency_bonus', makePlayerStats(), 1)).toBe('5 + 4')
+      expect(errSpy).not.toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 
   // fixpass#385: sign-aware fold at the ONE fold site — a negative modifier
@@ -579,13 +759,31 @@ describe('resolveDiceExpression', () => {
   })
 
   // fixpass#431: was a loud-fail divergence pin (toThrow). The WHOLE null
-  // surface is now uniform — the psionic token resolves alongside its
-  // null-safe siblings (proficiency 0, superiority d8, ally d4), exact values.
-  it('resolves every token null-safe on null playerStats (psionic no longer the exception)', () => {
-    expect(resolveDiceExpression('psionic_energy_die', null, 1)).toBe('6')
-    expect(resolveDiceExpression('proficiency_bonus', null, 1)).toBe('0')
-    expect(resolveDiceExpression('superiority_die', null, 1)).toBe('8')
-    expect(resolveDiceExpression('ally_hit_die', null, 1)).toBe('4')
+  // surface is uniform — the psionic token resolves alongside its
+  // null-safe siblings, exact values. No-fallback law (charter Class A —
+  // gated.md item 9 census, 2026-12-27) SPLITS the surface honestly: the
+  // level/PB token faces are corrupt-absence carriers, so a null playerStats
+  // refuses them LOUDLY (token verbatim + console.error — the '0'/level-1
+  // fabrication is gone); the class-die tier faces (superiority d8 / ally d4
+  // / psionic d6) are the fixpass#431-owned tier defaults, untouched by the
+  // census.
+  it('null playerStats: the level/PB faces refuse loudly (verbatim tokens), the tier-die faces stay null-safe', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(resolveDiceExpression('proficiency_bonus', null, 1)).toBe('proficiency_bonus')
+      expect(resolveDiceExpression('level', null, 1)).toBe('level')
+      expect(resolveDiceExpression('monk level', null, 1)).toBe('monk level')
+      // The tier-die faces are fixpass#431-owned defaults — they still resolve
+      // to their tier values (untouched by the census). The eager level/PB
+      // gate logs on EVERY call for this corrupt row (the builder runs eagerly
+      // for every resolution — the loud face of a corrupt character row).
+      expect(resolveDiceExpression('psionic_energy_die', null, 1)).toBe('6')
+      expect(resolveDiceExpression('superiority_die', null, 1)).toBe('8')
+      expect(resolveDiceExpression('ally_hit_die', null, 1)).toBe('4')
+      expect(errSpy).toHaveBeenCalled()
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 })
 
@@ -727,7 +925,10 @@ describe('martial_arts_die token — 5e class_specific ladder (disk-verbatim)', 
   it.each([
     [1, '4'], [4, '4'], [5, '6'], [10, '6'], [11, '8'], [16, '8'], [17, '10'], [20, '10'],
   ])('resolves the 5e disk ladder at level %i → %s', (level, expected) => {
-    const stats = { level, class: { name: 'Monk', class_levels: monk5e.class_levels } }
+    // The honest producer mirror: the eager level/PB gate (gated.md item 9
+    // census) refuses a row without a PB — real playerStats always carry the
+    // book PB derived from their level (floor((level-1)/4)+2).
+    const stats = { level, proficiency: Math.floor((level - 1) / 4) + 2, class: { name: 'Monk', class_levels: monk5e.class_levels } }
     expect(resolveDiceExpression('martial_arts_die', stats, 1)).toBe(expected)
   })
 
@@ -744,6 +945,7 @@ describe('martial_arts_die token — 5e class_specific ladder (disk-verbatim)', 
     })
     const stats = {
       level: 5,
+      proficiency: 3, // honest producer PB (level 5 → floor(4/4)+2 = 3) — the eager gate refuses a row without one
       abilities: [{ name: 'Dexterity', bonus: 2 }],
       class: { name: 'Monk', class_levels: monk5e.class_levels },
     }
@@ -763,7 +965,7 @@ describe('martial_arts_die token — 2024 flat field non-regression (disk-verbat
   it.each([
     [1, '6'], [4, '6'], [5, '8'], [10, '8'], [11, '10'], [16, '10'], [17, '12'], [20, '12'],
   ])('resolves the 2024 disk ladder at level %i → %s', (level, expected) => {
-    const stats = { level, class: { name: 'Monk', class_levels: monk2024.class_levels } }
+    const stats = { level, proficiency: Math.floor((level - 1) / 4) + 2, class: { name: 'Monk', class_levels: monk2024.class_levels } }
     expect(resolveDiceExpression('martial_arts_die', stats, 1)).toBe(expected)
   })
 })
@@ -789,6 +991,7 @@ describe('martial_arts_die token — no-fallback refusal (A15)', () => {
     const stats = {
       name: 'BrokenMonk',
       level: 5,
+      proficiency: 3, // honest producer PB — the CORRUPT face under test is the die, not the row's PB
       abilities: [{ name: 'Dexterity', bonus: 2 }],
       class: { name: 'Monk', class_levels: [{ level: 5, martial_arts_die: corruptDie }] },
     }
@@ -812,6 +1015,7 @@ describe('martial_arts_die token — no-fallback refusal (A15)', () => {
     const stats = {
       name: 'BrokenMonk5e',
       level: 5,
+      proficiency: 3, // honest producer PB — the CORRUPT face under test is the die, not the row's PB
       abilities: [{ name: 'Dexterity', bonus: 2 }],
       class: { name: 'Monk', class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 'd8' } } }] },
     }
@@ -826,7 +1030,7 @@ describe('martial_arts_die token — no-fallback refusal (A15)', () => {
   })
 
   it('uses a numeric-string die as-is — finiteness, not typeof (no over-refusal)', () => {
-    const stats = { level: 5, class: { name: 'Monk', class_levels: [{ level: 5, martial_arts_die: '8' }] } }
+    const stats = { level: 5, proficiency: 3, class: { name: 'Monk', class_levels: [{ level: 5, martial_arts_die: '8' }] } }
     expect(resolveDiceExpression('martial_arts_die', stats, 1)).toBe('8')
   })
 

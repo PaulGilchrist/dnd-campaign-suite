@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 // animalFriendshipService lane — triggerAnimalFriendship is the cast seam invoked by
 // spellCastService execution/triggerSpells.js handleAnimalFriendship (metaCtx carries
 // targetNames + spellSaveDc + slotLevel). Lane ownership: the picker-side beast
@@ -153,11 +153,11 @@ describe('triggerAnimalFriendship', () => {
             slotLevel: 3,
         },
         {
-            label: 'fallbacks: saveDc = 8 + proficiency, slotLevel from the spell disk level',
+            label: 'card tier: saveDc = spellAbilities.saveDc, slotLevel from the spell disk level',
             spell: AF,
             metaCtx: { targetNames: ['Wolf'] },
-            s: { name: 'Druid', proficiency: 4 },
-            saveDc: 12,
+            s: stats,
+            saveDc: 15,
             slotLevel: AF.level,
         },
     ])('resolves saveDc/slotLevel priority — $label', async ({ spell, metaCtx, s, saveDc, slotLevel }) => {
@@ -174,6 +174,22 @@ describe('triggerAnimalFriendship', () => {
             campaignName,
             mapName,
         );
+    });
+
+    it('refuses a fabricated DC on a corrupt row — the retired `|| 8 + (proficiency || 2)` rung is struck (Class A, gated item 2)', async () => {
+        executeHandler.mockResolvedValue({ type: 'popup' });
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // The retired rung FABRICATED saveDc 12 (8 + proficiency 4) on a row
+            // without a cached saveDc — the builder caches saveDc for EVERY
+            // spellcaster, so absence is corrupt-only → loud refusal, ZERO dispatch.
+            await expect(call(AF, { targetNames: ['Wolf'] }, { name: 'Druid', proficiency: 4 }))
+                .rejects.toThrow('spell save DC is required for animal friendship');
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch

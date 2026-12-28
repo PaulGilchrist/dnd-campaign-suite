@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 // tashasHideousLaughterService lane — Enchantment MODAL-FRONT (Tasha's Hideous Laughter, disk level 1).
 // Single export: triggerTashasHideousLaughter(spell, metaCtx, playerStats, campaignName, _mapName) —
 // _mapName is inert (never read; the envelope carries no map key, pinned by the key-set array below).
@@ -104,18 +104,28 @@ describe('tashasHideousLaughterService', () => {
         });
     });
 
-    describe('saveDc || ladder (top tier is the live one; floors must not throw)', () => {
+    describe('saveDc ladder (the live tiers are book-true; a corrupt row refuses loudly — Class A, gated item 2)', () => {
         it.each([
             // [metaCtx, stats, expected, why]
             [{ spellSaveDc: 18 }, playerStats, 18, 'LIVE tier: caller-computed spellSaveDc beats the card DC'],
             [{}, playerStats, 15, 'defensive card tier: spellAbilities.saveDc'],
-            [{}, { name: 'Wizard', proficiency: 3 }, 11, 'no card DC: 8 + proficiency'],
-            [{}, { name: 'Wizard' }, 10, 'missing proficiency floors at 8 + 2 — no throw, no NaN'],
         ])('saveDc tier: metaCtx=%j stats=%j → %i (%s)', async (metaCtx, stats, expected) => {
             const result = await triggerTashasHideousLaughter(
                 { name: "Tasha's Hideous Laughter", level: 1 }, metaCtx, stats, campaignName, mapName,
             );
             expect(result.payload.saveDc).toBe(expected);
+        });
+
+        it.each([
+            // [metaCtx, stats, why] — the retired `|| 8 + (proficiency || 2)` rung
+            // FABRICATED a DC on a corrupt row; the builder caches saveDc for
+            // EVERY spellcaster, so absence (or a corrupt 0) is corrupt-only.
+            [{}, { name: 'Wizard', proficiency: 3 }, 'no card DC — the retired `8 + proficiency` rung fabricated 11'],
+            [{}, { name: 'Wizard' }, 'missing proficiency — the retired `8 + 2` rung fabricated 10'],
+        ])('saveDc corrupt row: metaCtx=%j stats=%j refuses a fabricated DC (%s)', async (metaCtx, stats) => {
+            await expect(triggerTashasHideousLaughter(
+                { name: "Tasha's Hideous Laughter", level: 1 }, metaCtx, stats, campaignName, mapName,
+            )).rejects.toThrow("spell save DC is required for Tasha's Hideous Laughter");
         });
     });
 

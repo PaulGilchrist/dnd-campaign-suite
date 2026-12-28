@@ -123,10 +123,19 @@ async function applyCrownCharm({ campaignName, casterName, action, playerStats, 
 
     const combatSummary = getCombatSummary(campaignName);
     if (combatSummary) {
-        const concentrationDc = playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-        addConcentration(combatSummary, casterName, 'Crown of Madness', concentrationDc);
-        storage.set('combatSummary', combatSummary, campaignName);
-        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration
+        // DC IS the caster's spell-save DC (the cached builder value), never an
+        // invented formula. Class A (gated item 2): the retired
+        // `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row —
+        // loud refusal + skip the stamp.
+        const concentrationDc = playerStats.spellAbilities?.saveDc;
+        if (!concentrationDc) {
+            console.error('[crownOfMadness] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+        } else {
+            addConcentration(combatSummary, casterName, 'Crown of Madness', concentrationDc);
+            storage.set('combatSummary', combatSummary, campaignName);
+            window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        }
     }
 
     addEntry(campaignName, {

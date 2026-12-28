@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 // deterministic: all dependencies mocked at module boundaries (bare vi.fn()
 // factories — default impls installed in beforeEach after resetAllMocks,
 // never factory-baked), full-shape result/log pins for this handler's own
@@ -204,7 +204,10 @@ function makeAction(overrides = {}) {
 }
 
 function makePlayerStats(overrides = {}) {
-    return { name: 'TestFighter', rules: '2024', ...overrides }
+    // Book-true fixture: the builder caches spellAbilities.saveDc for EVERY
+    // spellcaster — the save lane rides that cached DC verbatim (Class A,
+    // gated item 2: the retired `|| 8 + (proficiency || 0)` rung is struck).
+    return { name: 'TestFighter', rules: '2024', spellAbilities: { saveDc: 15 }, ...overrides }
 }
 
 const logEntries = () => addEntry.mock.calls.map(c => c[1])
@@ -715,13 +718,15 @@ describe('warMagicSpellHandler', () => {
             expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_2', 2, mockCampaignName]])
             // Self range parses to null — no feet passed to the range check.
             expect(isWithinRange).toHaveBeenCalledWith('TestFighter', 'Wight 1', null)
-            // saveDc falls back to 8 + proficiency (unset here → 8)
+            // saveDc rides the cached spell-save DC verbatim (SP-103 canonical;
+            // the retired `|| 8 + (proficiency || 0)` rung is struck — Class A,
+            // gated item 2).
             expect(createSaveListener).toHaveBeenCalledTimes(1)
             expect(createSaveListener).toHaveBeenCalledWith(mockCampaignName, {
                 targetName: 'Wight 1',
                 attackerName: 'TestFighter',
                 saveType: 'DEX',
-                saveDc: 8,
+                saveDc: 15,
                 sourceName: 'War Magic — Burning Hands',
             })
             // S319: the ACT of forcing the save ends the veil — the ender fires

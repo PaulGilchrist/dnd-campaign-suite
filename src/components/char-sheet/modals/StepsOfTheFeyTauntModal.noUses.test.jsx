@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-28 01:10:09
 // NoUses lane: exhausted-uses gating (newCount: 0, unlimited unset) for the
 // normal-mode chooser — the "No uses remaining" copy, four inert step options
 // (clicks never advance, nothing dispatches), and the free-cast Skip REFUSING
@@ -13,31 +13,15 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StepsOfTheFeyTauntModal from './StepsOfTheFeyTauntModal.jsx';
 
-// Honest savePrompt mock of the REAL contract (savePrompt.js:105-145):
-// createSaveListener(campaignName, config) => { promptId, promise } — and
-// NOTHING else. The real promptId is utils.guid() (name-agnostic, unique per
-// mint), never a prompt-<targetName> string (fix#1426/#1431 family). This
-// lane never dispatches saves (pinned below: createSaveListener not called),
-// so the promise routing exists only to honor the contract shape.
-const saveState = vi.hoisted(() => ({ n: 0 }));
-
+// This lane never dispatches saves (pinned in both tests below:
+// createSaveListener not called), so the stub only isolates the module
+// import. The honest contract shape (createSaveListener(campaignName,
+// config) => { promptId, promise } with per-mint promptId, savePrompt.js:
+// 105-145) is pinned in integration.test.jsx, not here.
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
-  // save-dismissed sweep (2026-11-05): components under test may now import the shared dismissal log helper.
-  logSaveDismissed: vi.fn(() => Promise.resolve()),
-  // Real signature is createSaveListener(campaignName, config); unused here
-  // because this lane never reaches the save-dispatch path.
-  createSaveListener: vi.fn(() => {
-    const promptId = `save-guid-${++saveState.n}`;
-    const promise = new Promise((resolve) => {
-      const handleSaveResult = (event) => {
-        if (event.detail.promptId !== promptId) return;
-        window.removeEventListener('save-result', handleSaveResult);
-        resolve(event.detail);
-      };
-      window.addEventListener('save-result', handleSaveResult);
-    });
-    return { promptId, promise };
-  }),
+    // save-dismissed sweep (2026-11-05): components under test may import the shared dismissal log helper.
+    logSaveDismissed: vi.fn(() => Promise.resolve()),
+    createSaveListener: vi.fn(() => ({ promptId: 'spurious', promise: Promise.resolve({}) })),
 }));
 
 vi.mock('../../../services/ui/logService.js', () => ({

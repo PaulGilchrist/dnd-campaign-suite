@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 22:24:51
 // SEARING VENGEANCE CONFIRM LANE (quad file 2/4). Canonical home of:
 // - confirm-path guards: selectedTargets guard table (undefined/empty array),
 //   no-combat-at-confirm popup (Handler.test.js covers the handle() twin only),
@@ -98,6 +98,7 @@ const campaignName = 'test-campaign';
 const DEFAULT_PLAYER_STATS = {
   name: 'TestWarlock',
   level: 14,
+  proficiency: 5, // honest producer PB (level 14 → floor(13/4)+2 = 5) — the eager level/PB gate (gated.md item 9) refuses a row without one
   hitPoints: { max: 70 },
   currentHitPoints: 50,
 };

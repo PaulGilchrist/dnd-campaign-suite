@@ -1,29 +1,32 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-28 01:12:10
 // S275 — the 2014 Archfey Fey Presence + Dark Delirium siblings (book-mandated
 // build, owner ruling 2026-12-23: "all book written rules to be honestly
 // implemented and accurate to those rules"). Both rows carried book rest
-// clauses but NO automation block; this file pins the built lane end to end:
+// clauses but NO automation block; this file pins the built lane end to end
+// with the fewest tests that carry the behavior:
 //   1. DISK rows — the classes.json automation blocks, field-for-field against
-//      the three-mirror book texts (sage5e/dnd5e.wikidot/tgla).
+//      the three-mirror book texts (sage5e/dnd5e.wikidot/tgla) — Data Authority.
 //   2. 2024 PRESERVATION — the 2024 Archfey Patron (majors) ships NO
-//      fey_presence / dark_delirium row: the census the no-B2-9-split claim
-//      rests on (a 2024 leg would be unreachable dead code, charter Class E).
-//   3. BUILDER faces — core-handlers fey_presence / dark_delirium pass EVERY
-//      face through VERBATIM (the S282 lesson: a `||`/`??` fallback here would
-//      fabricate a face the row never authored — charter Class A).
-//   4. REST membership — feyPresenceUses + darkDeliriumUses in BOTH
-//      SHORT_REST_RESOURCES and LONG_REST_RESOURCES (the CLA-130 law: a latch
-//      missing from the reset lists dies permanently).
-//   5. HANDLER faces (the S265 latch shape) — activation + handler-owned
-//      spend + the charmed/frightened choice + the finite expiry clocks
-//      (Fey Presence: 2 rounds sub-minute, NO marker; Dark Delirium: 10 rounds
-//      + 'combat' via clauseDurationClock) + the exhaustion refusal + the
-//      corrupt-store (FENCE W) refusal + the corrupt-row entry refusals + the
-//      zero-spend no-target refusals + the area geometry + the choice skip +
-//      the immunity suppression advisory.
+//      fey_presence / dark_delirium row (a 2024 leg would be unreachable dead
+//      code, charter Class E); pinned NON-VACUOUSLY (the major and its four
+//      2024 features must exist for the census to mean anything).
+//   3. LANE faces — the collector routes both rows into the actions bucket and
+//      the core-handlers builder passes EVERY face through VERBATIM (the S282
+//      lesson: a `||`/`??` fallback here would fabricate a face the row never
+//      authored — charter Class A; the handler entry validation is the defect
+//      gate).
+//   4. REST membership — both latch keys in BOTH reset lists (the CLA-130 law:
+//      a latch missing from a reset list dies permanently).
+//   5. HANDLER faces — the SHARED contracts (the S265 latch gate, entry
+//      validation, save-outcome legs, immunity suppression) run ONE
+//      parameterized pass over BOTH handler wirings (FP: the multi-target
+//      loop; DD: single-target early returns); the handler-DISTINCTIVE legs
+//      (FP area geometry + sequential multi-target prompting, DD duration
+//      normalization + immune-popup wiring) get per-handler tests.
 // Deterministic: handle() is pure over the mocked runtime-store / save-prompt /
-// combat-context / map-service / condition-service / duration-parser seams.
+// combat-context / map-service / condition-service / duration-parser seams; the
+// geometry + presence predicates run REAL.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handleFeyPresence, handleDarkDelirium } from './archfeyPresenceHandlers.js';
 import { coreHandlers } from '../../../combat/automation/automationInfoBuilder/core-handlers.js';
@@ -248,10 +251,15 @@ describe('S275 disk rows — classes.json 2014 Archfey', () => {
 // ── 2. 2024 preservation (the no-B2-9-split census) ────────────────────────
 
 describe('S275 2024 preservation', () => {
-    it('the 2024 Archfey Patron (majors) ships NO fey_presence / dark_delirium row — the 2014-only census', () => {
+    it('the 2024 Archfey Patron (majors) ships its four 2024 features and NO fey_presence / dark_delirium row — the 2014-only census', () => {
         const archfey2024 = classes2024
             .find(c => c.name === 'Warlock')
             .majors.find(s => s.name === 'Archfey Patron');
+        // Non-vacuity: the census rests on this major existing with its 2024
+        // feature set — an empty/renamed major would pass a bare not.toContain.
+        expect((archfey2024.features || []).map(f => f.name)).toEqual([
+            'Steps of the Fey', 'Misty Escape', 'Beguiling Defenses', 'Bewitching Magic',
+        ]);
         const types = (archfey2024.features || []).flatMap(f =>
             (Array.isArray(f.automation) ? f.automation : [f.automation]).map(a => a?.type));
         expect(types).not.toContain('fey_presence');
@@ -259,10 +267,10 @@ describe('S275 2024 preservation', () => {
     });
 });
 
-// ── 2b. The full collector lane on REAL disk bytes ─────────────────────────
+// ── 2b. The collector lane on REAL disk bytes ──────────────────────────────
 
-describe('S275 collector integration — the real disk rows through DISPATCH + ROUTES', () => {
-    it('both real 2014 rows collect into the actions bucket with uses/recharge/condition VERBATIM (the S282 lesson end-to-end)', () => {
+describe('S275 collector integration — the real disk rows route into ACTIONS', () => {
+    it('both real 2014 rows collect into the actions bucket with the handler-gate faces VERBATIM (the S282 lesson end-to-end)', () => {
         const archfey = classes5e
             .find(c => c.name === 'Warlock')
             .subclasses.find(s => s.name === 'The Archfey');
@@ -271,63 +279,48 @@ describe('S275 collector integration — the real disk rows through DISPATCH + R
 
         const result = collectAutomationFromFeatures([feyPresenceRow, darkDeliriumRow], makePlayerStats());
 
+        // Both book texts open "As an action" → the actions bucket
+        // (automationRouter pushTo('actions')); nothing leaks into the
+        // special/reaction/bonus buckets.
+        expect(result.specialActions).toEqual([]);
+        expect(result.reactions).toEqual([]);
+        expect(result.bonusActions).toEqual([]);
         const fpInfo = result.actions.find(a => a.type === 'fey_presence');
         const ddInfo = result.actions.find(a => a.type === 'dark_delirium');
         expect(fpInfo).toBeDefined();
         expect(ddInfo).toBeDefined();
-        // The production action lane hands the handler the RAW row, but the
-        // collector bucket must carry the same faces verbatim (S282: a dropped
-        // pair here refuses any lane that wraps the info row).
+        // The faces the handler GATES on (latch + choice) ride verbatim through
+        // the disk → collector → builder chain (a dropped pair here refuses any
+        // lane that wraps the info row — S282). The remaining faces are pinned
+        // field-for-field by the disk toEqual + the builder toEqual above/below.
         expect(fpInfo.uses).toBe(1);
         expect(fpInfo.recharge).toBe('short_or_long_rest');
         expect(fpInfo.condition).toBe('Charmed or Frightened');
-        expect(fpInfo.saveType).toBe('WIS');
-        expect(fpInfo.saveDc).toBe('ability');
-        expect(fpInfo.saveAbility).toBe('CHA');
         expect(ddInfo.uses).toBe(1);
         expect(ddInfo.recharge).toBe('short_or_long_rest');
         expect(ddInfo.condition).toBe('Charmed or Frightened');
-        // Nothing else collected (the rows carry no other automation faces).
-        expect(result.specialActions).toEqual([]);
-        expect(result.reactions).toEqual([]);
-        expect(result.bonusActions).toEqual([]);
     });
 });
 
 // ── 3. BUILDER faces (the S282 verbatim lesson) ────────────────────────────
 
 describe('S275 builder faces — core-handlers verbatim pass-through', () => {
-    it('fey_presence passes every authored face through VERBATIM (no fallback)', () => {
-        const feature = { name: 'Fey Presence', automation: makeFeyPresenceAction().automation };
-        expect(coreHandlers.fey_presence(feature, makePlayerStats())).toEqual({
-            type: 'fey_presence',
-            name: 'Fey Presence',
+    it.each([
+        { type: 'fey_presence', name: 'Fey Presence', makeAction: makeFeyPresenceAction, range: '10 ft', duration: 'until_end_of_next_turn' },
+        { type: 'dark_delirium', name: 'Dark Delirium', makeAction: makeDarkDeliriumAction, range: '60 ft', duration: '1_minute' },
+    ])('$type passes every authored face through VERBATIM (no fallback)', ({ type, name, makeAction, range, duration }) => {
+        const feature = { name, automation: makeAction().automation };
+        expect(coreHandlers[type](feature, makePlayerStats())).toEqual({
+            type,
+            name,
             uses: 1,
             recharge: 'short_or_long_rest',
             saveType: 'WIS',
             saveDc: 'ability',
             saveAbility: 'CHA',
             condition: 'Charmed or Frightened',
-            range: '10 ft',
-            duration: 'until_end_of_next_turn',
-            casting_time: '1 action',
-            hasAutomation: true,
-        });
-    });
-
-    it('dark_delirium passes every authored face through VERBATIM (no fallback)', () => {
-        const feature = { name: 'Dark Delirium', automation: makeDarkDeliriumAction().automation };
-        expect(coreHandlers.dark_delirium(feature, makePlayerStats())).toEqual({
-            type: 'dark_delirium',
-            name: 'Dark Delirium',
-            uses: 1,
-            recharge: 'short_or_long_rest',
-            saveType: 'WIS',
-            saveDc: 'ability',
-            saveAbility: 'CHA',
-            condition: 'Charmed or Frightened',
-            range: '60 ft',
-            duration: '1_minute',
+            range,
+            duration,
             casting_time: '1 action',
             hasAutomation: true,
         });
@@ -350,20 +343,153 @@ describe('S275 builder faces — core-handlers verbatim pass-through', () => {
 // ── 4. REST membership (the CLA-130 law) ───────────────────────────────────
 
 describe('S275 rest membership — both latch keys in both seams', () => {
-    it('SHORT_REST_RESOURCES carries feyPresenceUses + darkDeliriumUses (the short-rest half of the short-OR-long cadence)', () => {
+    it('feyPresenceUses + darkDeliriumUses ride BOTH the short-rest and the long-rest reset lists (the short-OR-long cadence)', () => {
         expect(SHORT_REST_RESOURCES).toContain('feyPresenceUses');
         expect(SHORT_REST_RESOURCES).toContain('darkDeliriumUses');
-    });
-
-    it('LONG_REST_RESOURCES carries feyPresenceUses + darkDeliriumUses (the long-rest half)', () => {
         expect(LONG_REST_RESOURCES).toContain('feyPresenceUses');
         expect(LONG_REST_RESOURCES).toContain('darkDeliriumUses');
     });
 });
 
-// ── 5a. Fey Presence handler face ──────────────────────────────────────────
+// ── 5. SHARED handler contracts — one parameterized pass over BOTH wirings ──
+//
+// The two handlers wire the SAME module-level seams (gateAndSpend /
+// validateRowFaces / applyChosenCondition / showConditionChoice) into different
+// branches — FP: the multi-target loop, DD: single-target early returns. One
+// parameterized pass pins BOTH wirings of each shared contract; the
+// handler-distinctive legs live in the per-handler describes below.
 
-describe('handleFeyPresence — the S265 latch shape + the fearHandler area face', () => {
+const SHARED_CONTRACT_CASES = [
+    {
+        feature: 'Fey Presence',
+        handler: handleFeyPresence,
+        makeAction: makeFeyPresenceAction,
+        usesKey: 'feyPresenceUses',
+        // The face read BEFORE the latch gate (FP: combat context; DD: target).
+        preread: getCombatContext,
+        corruptUses: { uses: undefined }, // the ABSENT face
+        savedText: '1 saved',
+        immuneChoice: 'charmed',
+        immunePopup: null, // FP's loop simply does not count a suppressed target
+    },
+    {
+        feature: 'Dark Delirium',
+        handler: handleDarkDelirium,
+        makeAction: makeDarkDeliriumAction,
+        usesKey: 'darkDeliriumUses',
+        preread: resolveTarget,
+        corruptUses: { uses: 0 }, // the NON-POSITIVE face
+        savedText: 'succeeded',
+        immuneChoice: 'frightened',
+        immunePopup: 'immune to frightened', // DD's distinct immune-popup branch
+    },
+];
+
+describe('S275 shared handler contracts — latch gate, entry validation, outcome legs', () => {
+    beforeEach(() => {
+        // FP reads the combat context; a SINGLE target keeps the summary counts
+        // unambiguous ('1 saved', one choice event). DD's resolveTarget
+        // baseline is already single-target.
+        getCombatContext.mockResolvedValue({ creatures: [goblin] });
+    });
+
+    it.each(SHARED_CONTRACT_CASES)('$feature: exhaustion refusal (stored 0) — the W13=G12c row + Short-or-Long popup, ZERO writes, no prompt', async ({ feature, handler, makeAction }) => {
+        getRuntimeValue.mockReturnValue(0);
+
+        const result = await handler(makeAction(), makePlayerStats(), campaignName, undefined, []);
+
+        expect(logFeatureRefusal).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            featureName: feature,
+            reason: 'no_uses_remaining',
+        }));
+        expect(result.payload.description).toBe(`${feature} has no uses remaining. Recharges on a Short or Long Rest.`);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it.each(SHARED_CONTRACT_CASES)('$feature: corrupt-store refusal (FENCE W) — a present non-finite latch refuses loudly, ZERO writes, NO refusal row (a corrupt store is NOT an exhaustion face)', async ({ handler, makeAction, usesKey }) => {
+        getRuntimeValue.mockReturnValue('abc');
+
+        const result = await handler(makeAction(), makePlayerStats(), campaignName, undefined, []);
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining(usesKey), expect.anything(), expect.anything());
+        expect(result.payload.description).toContain(`stored ${usesKey} counter is invalid`);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(logFeatureRefusal).not.toHaveBeenCalled();
+        expect(createSaveListener).not.toHaveBeenCalled();
+    });
+
+    it.each(SHARED_CONTRACT_CASES)('$feature: a corrupt uses face refuses at ENTRY (before any combat/target read) with the uses_invalid row, ZERO writes', async ({ feature, handler, makeAction, corruptUses, preread }) => {
+        const result = await handler(makeAction(corruptUses), makePlayerStats(), campaignName, undefined, []);
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('no usable uses count'), expect.anything());
+        expect(logFeatureRefusal).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            featureName: feature,
+            reason: 'uses_invalid',
+        }));
+        expect(result.payload.description).toContain('use count could not be resolved');
+        expect(preread).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it.each(SHARED_CONTRACT_CASES)('$feature: a successful save applies nothing (no choice, no condition, no clock) and the use still stamps', async ({ handler, makeAction, usesKey, savedText }) => {
+        queueSaveResults([{ success: true, roll: 18, total: 18 }]);
+        const choiceShowSpy = vi.fn();
+        window.addEventListener('condition-choice-show', choiceShowSpy);
+
+        const result = await handler(makeAction(), makePlayerStats(), campaignName, undefined, []);
+
+        expect(choiceShowSpy).not.toHaveBeenCalled();
+        expect(addCondition).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(setRuntimeValue).toHaveBeenCalledWith(playerName, usesKey, 0, campaignName);
+        expect(result.payload.description).toContain(savedText);
+        window.removeEventListener('condition-choice-show', choiceShowSpy);
+    });
+
+    it.each(SHARED_CONTRACT_CASES)('$feature: a skipped choice applies nothing (no condition, no clock) — the book has no skip, the modal escape hatch is honest absence, and the spend never refunds', async ({ handler, makeAction, usesKey }) => {
+        queueSaveResults([{ success: false, roll: 4, total: 4 }]);
+
+        const resultPromise = handler(makeAction(), makePlayerStats(), campaignName, undefined, []);
+        const choiceEvent = await nextChoiceShow();
+        window.dispatchEvent(new CustomEvent('condition-choice-skipped', {
+            detail: { promptId: choiceEvent.detail.promptId },
+        }));
+        const result = await resultPromise;
+
+        expect(addCondition).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(result.payload.description).toContain('no condition chosen');
+        // The activation IS the use — a skip never refunds (the §9 pay-early family).
+        expect(setRuntimeValue).toHaveBeenCalledWith(playerName, usesKey, 0, campaignName);
+    });
+
+    it.each(SHARED_CONTRACT_CASES)('$feature: immunity suppression — the honest advisory row, NO clock, NO condition write', async ({ handler, makeAction, immuneChoice, immunePopup }) => {
+        addCondition.mockReturnValueOnce({ suppressed: true });
+        queueSaveResults([{ success: false, roll: 4, total: 4 }]);
+
+        const resultPromise = handler(makeAction(), makePlayerStats(), campaignName, undefined, []);
+        const choiceEvent = await nextChoiceShow();
+        answerChoice(choiceEvent, immuneChoice);
+        const result = await resultPromise;
+
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'condition_immune_advisory',
+            characterName: 'Goblin 1',
+            description: expect.stringContaining('immune to'),
+        }));
+        // DD's wiring returns a distinct immune popup; FP's loop simply does
+        // not count the suppressed target.
+        if (immunePopup) expect(result.payload.description).toContain(immunePopup);
+    });
+});
+
+// ── 6. Fey Presence — the distinctive faces (fearHandler multi-target area) ──
+
+describe('handleFeyPresence — distinctive faces', () => {
     it('activates: spends the latch at activation, logs ability_use, prompts the save, applies the chosen condition with the 2-round sub-minute clock', async () => {
         getCombatContext.mockResolvedValue({ creatures: [goblin] });
         queueSaveResults([{ success: false, roll: 4, total: 4 }]);
@@ -424,74 +550,6 @@ describe('handleFeyPresence — the S265 latch shape + the fearHandler area face
         expect(result.payload.description).toContain('1 creature(s) affected');
     });
 
-    it('a successful save applies nothing (no choice, no condition, no clock) and the use still stamps', async () => {
-        getCombatContext.mockResolvedValue({ creatures: [goblin] });
-        queueSaveResults([{ success: true, roll: 18, total: 18 }]);
-        const choiceShowSpy = vi.fn();
-        window.addEventListener('condition-choice-show', choiceShowSpy);
-
-        const result = await handleFeyPresence(makeFeyPresenceAction(), makePlayerStats(), campaignName, undefined, []);
-
-        expect(choiceShowSpy).not.toHaveBeenCalled();
-        expect(addCondition).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'feyPresenceUses', 0, campaignName);
-        expect(result.payload.description).toContain('1 saved');
-        window.removeEventListener('condition-choice-show', choiceShowSpy);
-    });
-
-    it('a skipped choice applies nothing (no condition, no clock) — the book has no skip, the modal escape hatch is honest absence', async () => {
-        getCombatContext.mockResolvedValue({ creatures: [goblin] });
-        queueSaveResults([{ success: false, roll: 4, total: 4 }]);
-        const resultPromise = handleFeyPresence(makeFeyPresenceAction(), makePlayerStats(), campaignName, undefined, []);
-        const choiceEvent = await nextChoiceShow();
-        window.dispatchEvent(new CustomEvent('condition-choice-skipped', {
-            detail: { promptId: choiceEvent.detail.promptId },
-        }));
-        const result = await resultPromise;
-
-        expect(addCondition).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(result.payload.description).toContain('no condition chosen');
-    });
-
-    it('exhaustion refusal: a stored 0 refuses with the W13=G12c row + the Short-or-Long popup, ZERO writes, no prompt', async () => {
-        getRuntimeValue.mockReturnValue(0);
-
-        const result = await handleFeyPresence(makeFeyPresenceAction(), makePlayerStats(), campaignName, undefined, []);
-
-        expect(logFeatureRefusal).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            featureName: 'Fey Presence',
-            reason: 'no_uses_remaining',
-        }));
-        expect(result.payload.description).toBe('Fey Presence has no uses remaining. Recharges on a Short or Long Rest.');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(createSaveListener).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('corrupt-store refusal (FENCE W): a present non-finite latch refuses loudly, ZERO writes, NO refusal row (a corrupt store is NOT an exhaustion face)', async () => {
-        getRuntimeValue.mockReturnValue('abc');
-
-        const result = await handleFeyPresence(makeFeyPresenceAction(), makePlayerStats(), campaignName, undefined, []);
-
-        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('feyPresenceUses'), expect.anything(), expect.anything());
-        expect(result.payload.description).toContain('stored feyPresenceUses counter is invalid');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(logFeatureRefusal).not.toHaveBeenCalled();
-        expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('corrupt uses face: an absent uses count refuses at ENTRY (before the combat read) with the uses_invalid row, ZERO writes', async () => {
-        const result = await handleFeyPresence(makeFeyPresenceAction({ uses: undefined }), makePlayerStats(), campaignName, undefined, []);
-
-        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('no usable uses count'), expect.anything());
-        expect(logFeatureRefusal).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'uses_invalid' }));
-        expect(result.payload.description).toContain('use count could not be resolved');
-        expect(getCombatContext).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
     it('corrupt condition face: a non-Charmed-or-Frightened token refuses at ENTRY (never fabricate a single-condition grant)', async () => {
         const result = await handleFeyPresence(makeFeyPresenceAction({ condition: 'Sleep' }), makePlayerStats(), campaignName, undefined, []);
 
@@ -501,7 +559,7 @@ describe('handleFeyPresence — the S265 latch shape + the fearHandler area face
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('corrupt duration face: an unparseable duration refuses (console-only data-hole guard — never a table refusal row), ZERO writes', async () => {
+    it('corrupt duration face: a token outside the "until_end_of_next_turn" whitelist refuses (console-only data-hole guard — never a table refusal row), ZERO writes', async () => {
         const result = await handleFeyPresence(makeFeyPresenceAction({ duration: 'whenever' }), makePlayerStats(), campaignName, undefined, []);
 
         expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('no parseable duration'), expect.anything());
@@ -573,26 +631,7 @@ describe('handleFeyPresence — the S265 latch shape + the fearHandler area face
         expect(prompted).toEqual(['Goblin 1', 'Orc 1']); // away player excluded, self excluded
     });
 
-    it('immunity suppression: addCondition suppressed → the honest advisory row, NO clock, NO condition write', async () => {
-        getCombatContext.mockResolvedValue({ creatures: [goblin] });
-        addCondition.mockReturnValueOnce({ suppressed: true });
-        queueSaveResults([{ success: false, roll: 4, total: 4 }]);
-
-        const resultPromise = handleFeyPresence(makeFeyPresenceAction(), makePlayerStats(), campaignName, undefined, []);
-        const choiceEvent = await nextChoiceShow();
-        answerChoice(choiceEvent, 'charmed');
-        await resultPromise;
-
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'automation',
-            automationType: 'condition_immune_advisory',
-            characterName: 'Goblin 1',
-            description: expect.stringContaining('immune to Charmed — condition not applied'),
-        }));
-    });
-
-    it('multi-target: every eligible creature is prompted sequentially (one at a time — the fearHandler shape)', async () => {
+    it('multi-target: every eligible creature is prompted SEQUENTIALLY (one at a time — the fearHandler shape) and the counts aggregate', async () => {
         queueSaveResults([
             { success: false, roll: 4, total: 4 },
             { success: true, roll: 18, total: 18 },
@@ -600,6 +639,8 @@ describe('handleFeyPresence — the S265 latch shape + the fearHandler area face
 
         const resultPromise = handleFeyPresence(makeFeyPresenceAction(), makePlayerStats(), campaignName, undefined, []);
         const choiceEvent = await nextChoiceShow();
+        // The second prompt is NOT pre-fired while the first save/choice is open.
+        expect(createSaveListener).toHaveBeenCalledTimes(1);
         answerChoice(choiceEvent, 'frightened');
         const result = await resultPromise;
 
@@ -609,9 +650,9 @@ describe('handleFeyPresence — the S265 latch shape + the fearHandler area face
     });
 });
 
-// ── 5b. Dark Delirium handler face ─────────────────────────────────────────
+// ── 7. Dark Delirium — the distinctive faces (postCastRider single-target) ──
 
-describe('handleDarkDelirium — the S265 latch shape + the postCastRider single-target face', () => {
+describe('handleDarkDelirium — distinctive faces', () => {
     it('activates: spends the latch, logs the book-true activation line, applies the chosen condition with the 10-round combat clock', async () => {
         queueSaveResults([{ success: false, roll: 4, total: 4 }]);
         const action = makeDarkDeliriumAction();
@@ -654,21 +695,6 @@ describe('handleDarkDelirium — the S265 latch shape + the postCastRider single
         expect(result.payload.description).toContain('charmed');
     });
 
-    it('a successful save applies nothing and the use still stamps', async () => {
-        queueSaveResults([{ success: true, roll: 18, total: 18 }]);
-        const choiceShowSpy = vi.fn();
-        window.addEventListener('condition-choice-show', choiceShowSpy);
-
-        const result = await handleDarkDelirium(makeDarkDeliriumAction(), makePlayerStats(), campaignName, undefined, []);
-
-        expect(choiceShowSpy).not.toHaveBeenCalled();
-        expect(addCondition).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'darkDeliriumUses', 0, campaignName);
-        expect(result.payload.description).toContain('succeeded');
-        window.removeEventListener('condition-choice-show', choiceShowSpy);
-    });
-
     it('no-target refusal: an unselected target refuses with the no_target row, ZERO writes, no prompt (the saveOnlyHandler face — no "Unknown" fallback)', async () => {
         resolveTarget.mockResolvedValue(null);
 
@@ -684,39 +710,7 @@ describe('handleDarkDelirium — the S265 latch shape + the postCastRider single
         expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('exhaustion refusal: a stored 0 refuses with the W13=G12c row + the Short-or-Long popup, ZERO writes', async () => {
-        getRuntimeValue.mockReturnValue(0);
-
-        const result = await handleDarkDelirium(makeDarkDeliriumAction(), makePlayerStats(), campaignName, undefined, []);
-
-        expect(logFeatureRefusal).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'no_uses_remaining' }));
-        expect(result.payload.description).toBe('Dark Delirium has no uses remaining. Recharges on a Short or Long Rest.');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('corrupt-store refusal (FENCE W): a present non-finite latch refuses loudly, ZERO writes, NO refusal row', async () => {
-        getRuntimeValue.mockReturnValue('NaN-ish');
-
-        const result = await handleDarkDelirium(makeDarkDeliriumAction(), makePlayerStats(), campaignName, undefined, []);
-
-        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('darkDeliriumUses'), expect.anything(), expect.anything());
-        expect(result.payload.description).toContain('stored darkDeliriumUses counter is invalid');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(logFeatureRefusal).not.toHaveBeenCalled();
-    });
-
-    it('corrupt uses face: refuses at ENTRY (before the target read), ZERO writes', async () => {
-        const result = await handleDarkDelirium(makeDarkDeliriumAction({ uses: 0 }), makePlayerStats(), campaignName, undefined, []);
-
-        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('no usable uses count'), expect.anything());
-        expect(logFeatureRefusal).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'uses_invalid' }));
-        expect(result.payload.description).toContain('use count could not be resolved');
-        expect(resolveTarget).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('corrupt duration face: a parser-null duration refuses (console-only), ZERO writes, before any spend', async () => {
+    it('corrupt duration face: a parser-null clock refuses (console-only), ZERO writes, before any spend', async () => {
         clauseDurationClock.mockReturnValue(undefined);
 
         const result = await handleDarkDelirium(makeDarkDeliriumAction(), makePlayerStats(), campaignName, undefined, []);
@@ -725,38 +719,6 @@ describe('handleDarkDelirium — the S265 latch shape + the postCastRider single
         expect(result.payload.description).toContain('duration could not be resolved');
         expect(resolveTarget).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('immunity suppression: addCondition suppressed → the advisory row + the honest popup, NO clock', async () => {
-        addCondition.mockReturnValueOnce({ suppressed: true });
-        queueSaveResults([{ success: false, roll: 4, total: 4 }]);
-
-        const resultPromise = handleDarkDelirium(makeDarkDeliriumAction(), makePlayerStats(), campaignName, undefined, []);
-        const choiceEvent = await nextChoiceShow();
-        answerChoice(choiceEvent, 'frightened');
-        const result = await resultPromise;
-
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            type: 'automation',
-            automationType: 'condition_immune_advisory',
-        }));
-        expect(result.payload.description).toContain('immune to frightened');
-    });
-
-    it('a skipped choice applies nothing (honest absence)', async () => {
-        queueSaveResults([{ success: false, roll: 4, total: 4 }]);
-
-        const resultPromise = handleDarkDelirium(makeDarkDeliriumAction(), makePlayerStats(), campaignName, undefined, []);
-        const choiceEvent = await nextChoiceShow();
-        window.dispatchEvent(new CustomEvent('condition-choice-skipped', {
-            detail: { promptId: choiceEvent.detail.promptId },
-        }));
-        const result = await resultPromise;
-
-        expect(addCondition).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(result.payload.description).toContain('no condition chosen');
     });
 
     it('the target stats ride the immunity face (SetConditionModal.applyConditionToCreature shape)', async () => {

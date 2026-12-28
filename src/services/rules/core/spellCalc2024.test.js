@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 23:02:08
 // spellCalc2024 BASE lane: getSpellAbilities dispatch orchestration + the container/
 // slot-math faces siblings cite. PRESERVED-CITED faces (verbatim names): null-chain +
 // required_major gate, header/first-table math, major-spellcasting fallback (disk
@@ -66,10 +66,61 @@ describe('spellCalc2024', () => {
   // ── Null-container chain (resolveCharacterSpellcasting → null) ──
 
   it('returns null when neither the class level nor the resolved major has a spellcasting table', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Row PRESENT at the character level, no table, no major: rule-true
+    // fall-through — silent null (the keep-with-evidence face; the disk does not
+    // author a table on every row, so absence here is never loud).
     const noTableAtLevel = makePlayerStats({ class: { class_levels: [{ level: 1 }] } });
     expect(getSpellAbilities([], noTableAtLevel)).toBeNull();
-    // empty ladder: same null face via the missing class_levels index
+    expect(errSpy.mock.calls.some(c => String(c[0]).includes('the level-matching class_levels row is absent'))).toBe(false);
+    // #18 find-hardening (adjudication 2026-12-27 item 11): an ABSENT row at the
+    // character level (empty ladder — corrupt/absent class level) is a LOUD
+    // refusal + honest null. The old index read defaulted this face silently.
     expect(getSpellAbilities([], makePlayerStats({ class: { class_levels: [] } }))).toBeNull();
+    expect(errSpy.mock.calls.some(c => String(c[0]).includes('the level-matching class_levels row is absent'))).toBe(true);
+    errSpy.mockRestore();
+  });
+
+  // #17/#18 family (adjudication 2026-12-27, short-list item 11 — index-read
+  // core-calc find-hardening): resolveCharacterSpellcasting reads the class row BY
+  // LEVEL (the fleet .find idiom), never by position — the twin of the 5e pin set
+  // in spellCalc.test.js. Both pins falsify the old [level-1] index read.
+  it('#18 find-hardening: a sparse ladder resolves the level-matching row (the [level-1] index read missed it)', () => {
+    // lv5 Wizard whose ladder carries ONLY the lv1 and lv5 rows: the old index
+    // read class_levels[4] found nothing — the healthy table silently fell
+    // through to null. find reads the lv5 row by level.
+    const stats = makePlayerStats({
+      level: 5,
+      class: {
+        class_levels: [
+          { level: 1 },
+          { level: 5, spellcasting: { cantrips_known: 3, spell_type: 'prepared', spell_slots_level_1: 2 } },
+        ],
+      },
+    });
+    const result = getSpellAbilities([], stats);
+    expect(result).not.toBeNull();
+    expect(result.cantrips_known).toBe(3);
+  });
+
+  it('#18 find-hardening: a shifted ladder reads the level-matching row, never the positional row', () => {
+    // lv5 character; the ladder skips lv4, so the lv5 row sits at INDEX 3 and
+    // the lv6 row at INDEX 4. The old index read class_levels[4] silently
+    // resolved the lv6 row (a DIFFERENT level's table); find reads lv5.
+    const stats = makePlayerStats({
+      level: 5,
+      class: {
+        class_levels: [
+          { level: 1 },
+          { level: 2 },
+          { level: 3 },
+          { level: 5, spellcasting: { cantrips_known: 5, spell_type: 'prepared', spell_slots_level_1: 2 } },
+          { level: 6, spellcasting: { cantrips_known: 99, spell_type: 'prepared', spell_slots_level_1: 2 } },
+        ],
+      },
+    });
+    const result = getSpellAbilities([], stats);
+    expect(result.cantrips_known).toBe(5); // the lv5 row, not the lv6 positional trap
   });
 
   // required_major gate on the disk Fighter table: a non-EK major (by major OR subclass
@@ -119,6 +170,7 @@ describe('spellCalc2024', () => {
   // `?.spellcasting` read dead). Real disk shape: Monk L1-2 rows carry no spellcasting
   // and Warrior of Mercy is the only 2024 major with a spellcasting table.
   it('supplies the major spellcasting table when class_levels lack spellcasting (disk Warrior of Mercy)', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const monk = diskClass('Monk');
     const warriorOfMercy = monk.majors.find(m => m.name === 'Warrior of Mercy');
     const stats = makePlayerStats({
@@ -127,6 +179,13 @@ describe('spellCalc2024', () => {
     });
 
     const result = getSpellAbilities([], stats);
+
+    // keep-with-evidence: the row IS present at the character level (disk lv2,
+    // rule-true table-less — Fighter/Monk author rows 1-2 without one), so the
+    // major-table fall-through is a rule-derived ladder face: SILENT, never the
+    // #18 absent-row refusal (#18 find-hardening gates only an ABSENT row).
+    expect(errSpy.mock.calls.some(c => String(c[0]).includes('the level-matching class_levels row is absent'))).toBe(false);
+    errSpy.mockRestore();
 
     expect(result).not.toBeNull();
     expect(result.cantrips_known).toBe(warriorOfMercy.spellcasting.cantrips_known);

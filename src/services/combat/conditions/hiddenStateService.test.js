@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 23:47:18
 /* ------------------------------------------------------------------ */
 /*  S287 — hiddenStateService: the per-observer hidden tracking that   */
 /*  the 2014 Magical Ambush resolver keys on (owner ruling 2026-12-23,  */
@@ -22,7 +22,8 @@
 /*  door arms fail; K2 union leg dropped -> multi-row arm fails;        */
 /*  K3 corrupt-bucket guard made silent -> throw arm fails; K4 area-fold */
 /*  mode branch inverted -> 2024/2014 arms fail; K5 loud refusals       */
-/*  deleted -> console.error arms fail.                                */
+/*  deleted -> console.error arms fail; K6 store lane drifted to        */
+/*  another bucket/key -> the GM-convention arm's call-arg pin fails.   */
 /*                                                                     */
 /*  Campaign lockdown: test-campaign.                                   */
 /* ------------------------------------------------------------------ */
@@ -58,8 +59,6 @@ describe('getHiddenState — the per-observer store', () => {
       { target: ROGUE, effect: 'disadvantage_on_next_save' },
     ]);
     expect(getHiddenState(ROGUE, CAMPAIGN)).toBeNull();
-    // The read is the campaign bucket with the 3-arg resolver idiom.
-    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
   });
 
   it('GM EffectAdder convention: observers ABSENT or EMPTY = hidden from ALL observers', () => {
@@ -70,6 +69,10 @@ describe('getHiddenState — the per-observer store', () => {
     // A non-array observers field is the same honest "no list" shape.
     seedTargetEffects([{ target: ROGUE, effect: 'hidden', observers: 'Goblin' }]);
     expect(getHiddenState(ROGUE, CAMPAIGN)).toEqual({ hiddenFromAll: true, hiddenFrom: [] });
+    // The store-lane pin (the seed mock is argument-blind, so a drifted key
+    // would still pass every fold above): the read must target the campaign
+    // targetEffects bucket with the 3-arg resolver idiom.
+    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
   });
 
   it('non-empty observers list = hidden from exactly the listed observers', () => {
@@ -118,10 +121,9 @@ describe('isHiddenFromState — the pure per-observer predicate', () => {
 });
 
 describe('ambushDisadvantagesCreature — the area-lane signal fold (Decision 1ii)', () => {
-  it('null signal never disadvantages; zero store reads on any arm (pure on the signal)', () => {
+  it('null/undefined signal (passive absent) never disadvantages', () => {
     expect(ambushDisadvantagesCreature(null, 'Goblin')).toBe(false);
     expect(ambushDisadvantagesCreature(undefined, 'Goblin')).toBe(false);
-    expect(getRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('2024 invisible mode: armed disadvantages EVERY creature; not-armed none', () => {
@@ -154,7 +156,8 @@ describe('ambushDisadvantagesCreature — the area-lane signal fold (Decision 1i
         '[hiddenState] magicalAmbush hidden-mode signal without a hiddenFrom array — ambush disadvantage refused:',
         { mode: 'hidden', hiddenFromAll: true }
       );
-      // The fold is PURE on the signal — it never reads the store either.
+      // The fold is PURE on the signal: even a refusal must not fall through
+      // to a store read — zero store reads on any arm.
       expect(getRuntimeValue).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();

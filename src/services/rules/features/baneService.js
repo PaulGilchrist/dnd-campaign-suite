@@ -109,7 +109,16 @@ export async function applyBaneEffect(spell, playerStats, campaignName, mapName,
     // canonical caster spell-save-DC token (Hold Person / Banishment lane shape)
     // when the automation carries no explicit numeric saveDc.
     const auto = { saveDc: 'spell_save_dc', ...(spell.automation || {}) };
-    const saveDc = buildSaveDc(auto, playerStats) || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row (the
+    // builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only) — validate-first, loud refusal before any save-listener
+    // write, never a fabricated DC.
+    const saveDc = buildSaveDc(auto, playerStats) || playerStats.spellAbilities?.saveDc;
+    if (!saveDc) {
+        console.error('[baneService] applyBaneEffect: spell save DC is missing (buildSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error('spell save DC is required for bane');
+    }
     const casterName = playerStats.name;
 
     const logTargets = [];

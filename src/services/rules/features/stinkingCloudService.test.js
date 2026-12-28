@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerStinkingCloud } from './stinkingCloudService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -93,9 +93,7 @@ describe('stinkingCloudService', () => {
     it.each([
         { label: 'falls back to playerStats.spellAbilities.saveDc', metaCtx: {}, stats: playerStats, expected: 15 },
         { label: 'null metaCtx falls back to playerStats (?. guard)', metaCtx: null, stats: playerStats, expected: 15 },
-        { label: 'computes 8 + proficiency when spellAbilities missing', metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 }, expected: 11 },
-        { label: 'defaults to 8 + 2 on empty stats', metaCtx: {}, stats: {}, expected: 10 },
-    ])('saveDc fallback ladder: $label', async ({ metaCtx, stats, expected }) => {
+    ])('saveDc book-true ladder: $label', async ({ metaCtx, stats, expected }) => {
         await triggerStinkingCloud({ name: 'Stinking Cloud', level: 3 }, metaCtx, stats, campaignName, mapName);
 
         expect(executeHandler).toHaveBeenCalledTimes(1);
@@ -104,6 +102,21 @@ describe('stinkingCloudService', () => {
         // lane. (The metaCtx.spellSaveDc preference leg is pinned by the
         // envelope test above.)
         expect(action.automation).toEqual({ type: 'stinking_cloud', saveDc: expected, saveType: 'CON' });
+    });
+
+    it.each([
+        { label: 'corrupt row: no cached saveDc, proficiency 3 — the retired `8 + proficiency` rung fabricated 11', metaCtx: {}, stats: { name: 'Wizard', proficiency: 3 } },
+        { label: 'corrupt row: empty stats — the retired `8 + 2` rung fabricated 10', metaCtx: {}, stats: {} },
+    ])('saveDc corrupt row: refuses a fabricated DC — $label (Class A, gated item 2)', async ({ metaCtx, stats }) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await expect(triggerStinkingCloud({ name: 'Stinking Cloud', level: 3 }, metaCtx, stats, campaignName, mapName))
+                .rejects.toThrow('spell save DC is required for stinking cloud');
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     it('prefers metaCtx.slotLevel over spell.level', async () => {

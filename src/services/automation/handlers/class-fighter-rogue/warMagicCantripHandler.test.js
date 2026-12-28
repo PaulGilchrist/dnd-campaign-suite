@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-28 00:44:27
 // factories — default impls installed in beforeEach, never factory-baked),
 // full-shape result/log pins for this handler's own composition, exact-string
 // popup pins, no timers/DOM; no churn required when the app changes.
@@ -644,7 +644,11 @@ describe('warMagicCantripHandler', () => {
             const m = await mods()
             m.createSaveListener.mockReturnValue({ promptId: 'p', promise: promise() })
 
-            const result = await confirmWarMagicCantrip(makeAction(), makePlayerStats({ spells: ['Sacred Flame'] }), mockCampaignName, 'Sacred Flame')
+            // The caster carries the builder-cached book spell save DC
+            // (spellAbilities.saveDc = 8 + PB + spellcasting-ability
+            // modifier — e.g. 15 here): the handler rides it through
+            // EXACTLY, never recomputes and never fabricates.
+            const result = await confirmWarMagicCantrip(makeAction(), makePlayerStats({ spells: ['Sacred Flame'], spellAbilities: { toHit: 10, saveDc: 15 } }), mockCampaignName, 'Sacred Flame')
 
             expect(result.payload.description).toBe(description)
             expect(m.rollExpression.mock.calls).toEqual(expectedRolls)
@@ -656,17 +660,52 @@ describe('warMagicCantripHandler', () => {
             expect(m.endPsychicVeil).toHaveBeenCalledWith('TestFighter', mockCampaignName, 'target forced a creature to make a saving throw')
             // Save-prompt wiring (consolidated from the former standalone
             // DC-context test): exactly one prompt, full DC context — saveDc
-            // falls back to 8 + proficiency (unset here → 8) — and the
-            // save-gating proof that a save cantrip NEVER rolls an attack.
+            // is the caster's STORED book spell save DC riding through
+            // EXACTLY (the retired `|| 8 + (proficiency || 0)` fabrication
+            // tail is struck — no fallback rung, corrupt DC refuses loudly,
+            // pinned below) — and the save-gating proof that a save cantrip
+            // NEVER rolls an attack.
             expect(m.createSaveListener).toHaveBeenCalledTimes(1)
             expect(m.createSaveListener).toHaveBeenCalledWith(mockCampaignName, {
                 targetName: 'Wight 1',
                 attackerName: 'TestFighter',
                 saveType: 'DEX',
-                saveDc: 8,
+                saveDc: 15,
                 sourceName: 'War Magic — Sacred Flame',
             })
             expect(logEntries(m.addEntry).some(e => e.rollType === 'attack')).toBe(false)
+        })
+
+        // No-fallback law (charter Class A — gated.md item 2 / ledger #479,
+        // the spell-save-DC formula family): the retired `|| 8 +
+        // (proficiency || 0)` tail FABRICATED this lane's save DC on a
+        // corrupt row (the builder caches spellAbilities.saveDc for EVERY
+        // spellcaster — absence is corrupt-only). The guard sits BEFORE the
+        // endPsychicVeil write: loud refusal + throw, ZERO save-seam writes
+        // — never a fabricated `saveDc: 8`. (The once-per-turn latch is
+        // committed upstream at the trigger per CLA-371 — untouched by the
+        // guard, pinned by the latch-ordering test above.)
+        it('refuses the save on a missing spell save DC — loud + throw, zero save-seam writes', async () => {
+            await setupConfirmMocks({ spells: [sacredFlame] })
+            const m = await mods()
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+            // The fixture carries NO spellAbilities.saveDc — the corrupt face.
+            await expect(
+                confirmWarMagicCantrip(makeAction(), makePlayerStats({ spells: ['Sacred Flame'] }), mockCampaignName, 'Sacred Flame'),
+            ).rejects.toThrow('spell save DC is required for war magic cantrip saves')
+
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[warMagicCantrip] playerStats.spellAbilities.saveDc is missing — refusing the save with zero writes (corrupt character row):',
+                'TestFighter',
+            )
+            // Zero writes on the save seam — the guard fires before the ender:
+            // no veil end, no save prompt, no damage apply.
+            expect(m.endPsychicVeil.mock.calls).toEqual([])
+            expect(m.createSaveListener.mock.calls).toEqual([])
+            expect(m.applyDamageToTarget.mock.calls).toEqual([])
+
+            consoleSpy.mockRestore()
         })
 
         it('does not throw when addEntry rejects', async () => {

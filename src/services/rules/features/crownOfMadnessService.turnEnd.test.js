@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 23:59:30
 // S247 FACE 3 (owner ruling 2026-12-23 — "all book written rules to be honestly
 // implemented and accurate to those rules"): the Crown of Madness turn-END
 // repeat-WIS-save consumer (applyCrownOfMadnessTurnEnd — the #756 B/D template;
@@ -176,13 +176,16 @@ describe('crownOfMadnessService.applyCrownOfMadnessTurnEnd — CoM turn-END repe
         expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('returns handled:false for an unseeded target — the navigationHandlers seam runs harmlessly (null store reads)', async () => {
-        const result = await applyCrownOfMadnessTurnEnd(campaignName, T1);
+    it('guard rails: falsy campaign/target AND the unseeded store all return handled:false with zero side effects — the navigationHandlers seam runs harmlessly wherever it fires (no summary lookup, no writes, no prompts)', async () => {
+        expect(await applyCrownOfMadnessTurnEnd(null, T1)).toEqual({ handled: false });
+        expect(await applyCrownOfMadnessTurnEnd(campaignName, null)).toEqual({ handled: false });
+        // unseeded store — null bucket reads default to empty conditions/meta
+        expect(await applyCrownOfMadnessTurnEnd(campaignName, T1)).toEqual({ handled: false });
 
-        expect(result).toEqual({ handled: false });
         expect(writes).toHaveLength(0);
         expect(logs).toHaveLength(0);
         expect(getCombatSummary).not.toHaveBeenCalled();
+        expect(createSaveListener).not.toHaveBeenCalled();
     });
 
     it('returns handled:false when the marker exists but charmed is not in the bucket (wholesale-removal lanes stay clean)', async () => {
@@ -193,12 +196,6 @@ describe('crownOfMadnessService.applyCrownOfMadnessTurnEnd — CoM turn-END repe
         expect(result).toEqual({ handled: false });
         expect(writes).toHaveLength(0);
         expect(logs).toHaveLength(0);
-    });
-
-    it('returns handled:false for a missing campaign/target name (guard rails)', async () => {
-        expect(await applyCrownOfMadnessTurnEnd(null, T1)).toEqual({ handled: false });
-        expect(await applyCrownOfMadnessTurnEnd(campaignName, null)).toEqual({ handled: false });
-        expect(writes).toHaveLength(0);
     });
 
     // ── NPC auto-roll inline ──
@@ -271,6 +268,7 @@ describe('crownOfMadnessService.applyCrownOfMadnessTurnEnd — CoM turn-END repe
         const result = await applyCrownOfMadnessTurnEnd(campaignName, PC);
 
         expect(result).toEqual({ handled: true, results: [{ condition: 'charmed', source: CASTER, success: true, roll: 18, total: 19 }] });
+        expect(createSaveListener).toHaveBeenCalledTimes(1);
         expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
             targetName: PC,
             saveType: 'WIS',
@@ -287,6 +285,21 @@ describe('crownOfMadnessService.applyCrownOfMadnessTurnEnd — CoM turn-END repe
             abilityName: 'Crown of Madness',
             description: 'Elf Mage repeats its Wisdom save (DC 15) at the end of its turn.',
             promptId: 'pc-repeat-prompt',
+        });
+        // the lane stamps its OWN attributed save_result row (the listener's
+        // generic outcome row is suppressed — one roll, one row).
+        expect(logs.find(l => l.type === 'save_result')).toMatchObject({
+            type: 'save_result',
+            characterName: CASTER,
+            rollType: 'save-crown-of-madness-repeat',
+            targetName: PC,
+            saveDc: 15,
+            saveType: 'wis',
+            success: true,
+            roll: 18,
+            total: 19,
+            saveBonus: 1,
+            description: 'Elf Mage succeeded on its repeat Wisdom save (DC 15, rolled 18 + 1 = 19) — Crown of Madness ends.',
         });
         expect(store[PC].activeConditions).toEqual([]);
         expect(store[PC].activeConditionMeta).toEqual({});

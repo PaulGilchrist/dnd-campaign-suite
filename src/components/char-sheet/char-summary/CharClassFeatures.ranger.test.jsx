@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-27 22:37:05
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -169,6 +169,59 @@ describe('RangerFeatures', () => {
       renderRanger(stats);
       expect(screen.getByTestId('tracked-resource-favoredEnemyUses'))
         .toHaveTextContent('Favored Enemy: 1/1');
+    });
+  });
+
+  // Schema-aware Favored Enemy max (gated.md item 8, 2026-12-27): the 2024
+  // disk authors favored_enemy on EVERY Ranger row, so an absent face is a
+  // CORRUPT row (loud refusal + honest floor — the display twin of
+  // classRules2024.getFavoredEnemy); the 5e disk authors zero rows (the 2014
+  // feature grants no use-count) — a rule-true absence rides the honest floor
+  // SILENTLY. Both faces pinned: the 5e keep-with-evidence face must NOT be
+  // converted loud by a future no-fallback sweep.
+  describe('schema-aware Favored Enemy max', () => {
+    it('2024 Ranger with a corrupt level entry → loud refusal + honest floor 1/1', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const stats = rangerStats(2, {});
+        stats.rules = '2024';
+        renderRanger(stats);
+        expect(errSpy).toHaveBeenCalledWith(
+          '[CharClassFeatures] Ranger favored_enemy is missing — refusing to fabricate (the 2024 disk authors it on every Ranger row):',
+          'Test Ranger',
+          2,
+        );
+        expect(screen.getByTestId('tracked-resource-favoredEnemyUses'))
+          .toHaveTextContent('Favored Enemy: 1/1');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    it('2024 Ranger with an authored count → verbatim, silent', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const stats = rangerStats(2, { favored_enemy: 4 });
+        stats.rules = '2024';
+        renderRanger(stats);
+        expect(errSpy).not.toHaveBeenCalled();
+        expect(screen.getByTestId('tracked-resource-favoredEnemyUses'))
+          .toHaveTextContent('Favored Enemy: 4/4');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    it('5e Ranger absent favored_enemy → silent floor (KEEP-WITH-EVIDENCE — do not convert loud)', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        renderRanger(rangerStats(2, {}));
+        expect(errSpy).not.toHaveBeenCalled();
+        expect(screen.getByTestId('tracked-resource-favoredEnemyUses'))
+          .toHaveTextContent('Favored Enemy: 1/1');
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 // truePolymorph lane #1986 — .transforms (FINAL lane, closes the family).
 // 2026-12-25 pass: trimmed a trivially-true loadMonsters assertion (summon
 // branch unreachable when mode is absent — noise, not behavior), consolidated
@@ -324,9 +324,10 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     );
     expect(callsFor('activeConditions')).toHaveLength(1);
 
-    // Concentration delegation: exact DC 14 on prod array abilities (math
-    // canonical in #1983; this pins the object lane's wiring + spell.name).
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
+    // Concentration delegation: exact DC 15 — the cached spell-save DC rides
+    // verbatim (SP-103 canonical; the retired 8+PB+CON formula is struck —
+    // Class A, gated item 2; this pins the object lane's wiring + spell.name).
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 15);
 
     // cs persist by identity + cache; te bucket written via setRuntimeValue
     // (never the drain-to-evict DELETE lane — the pushed row keeps it ≥1).

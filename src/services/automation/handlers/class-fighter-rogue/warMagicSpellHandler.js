@@ -326,6 +326,17 @@ async function rollWeaponAttack(action, weaponStats, campaignName, targetName, t
 }
 
 async function resolveSpellSaveDamage({ action, spell, selectedSpellName, playerName, playerStats, campaignName, targetName }) {
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 0)` tail FABRICATED the War Magic spell's save
+    // DC on a corrupt row (the builder caches spellAbilities.saveDc for EVERY
+    // spellcaster — absence is corrupt-only; the tail dropped the
+    // spellcasting-ability modifier). Validate-first — BEFORE the
+    // endPsychicVeil write below — loud refusal, never a fabricated DC.
+    const saveDc = playerStats.spellAbilities?.saveDc;
+    if (!saveDc) {
+        console.error('[warMagicSpell] playerStats.spellAbilities.saveDc is missing — refusing the save with zero writes (corrupt character row):', playerName);
+        throw new Error('spell save DC is required for war magic spell saves');
+    }
     // S319 — Psychic Veil's forced-save ender (2024 PHB Soulknife 13): "This
     // invisibility ends early immediately after you deal damage to a creature or
     // you force a creature to make a saving throw." resolveSpellSaveDamage IS
@@ -347,7 +358,7 @@ async function resolveSpellSaveDamage({ action, spell, selectedSpellName, player
         targetName,
         attackerName: playerName,
         saveType: spell.dc.dc_type,
-        saveDc: playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 0),
+        saveDc,
         sourceName: `${action.name} — ${selectedSpellName}`,
     });
     let spellRolls = [];

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 // suggestionService lane — lv2 Enchantment mind-affecting forwarder (single-target Suggestion).
 // triggerSuggestion is the cast seam invoked LIVE by triggerSpells.js handleSuggestion, which
 // spreads { ...metaCtx, spellSaveDc } — so the metaCtx.spellSaveDc tier is the LIVE path and the
@@ -150,20 +150,18 @@ describe('triggerSuggestion', () => {
 
     // T3 DC chain — '||'-COERCION form (discriminated from the twin's == null-THROW form,
     // massSuggestionService.js which honors 0 and passes NaN). Mutually-distinguishable
-    // tiers: metaCtx(18) > card(15) > 8+prof(12) > coerced-prof(10). 0 and NaN are coerced
-    // DOWN at every tier; missing/nullish proficiency SILENTLY floors at 8+2=10 with NO throw
-    // and NO log (this copy has no guard — honest zero-guard pin). The metaCtx tier is the LIVE
-    // path (caller passes a resolved number, see header); the lower tiers are defensive-only.
-    it('coerces saveDc through ||-tiers: 0/NaN drop down, missing proficiency silently floors at 10', async () => {
+    // tiers: metaCtx(18) > card(15) — the retired `|| 8 + (proficiency || 2)`
+    // rung is STRUCK (Class A, gated item 2): the builder caches saveDc for
+    // EVERY spellcaster, so a row without one is corrupt-only → loud refusal,
+    // never a fabricated DC. 0 and NaN are coerced DOWN at the live rungs; the
+    // metaCtx tier is the LIVE path (caller passes a resolved number, see
+    // header); the card tier is defensive-only.
+    it('coerces saveDc through the book-true ||-tiers: 0/NaN drop down, absent drops to the card tier', async () => {
         const tiers = [
             [{ spellSaveDc: 18 }, card, 18], // LIVE tier (triggerSpells spreads the resolved number)
             [{ spellSaveDc: 0 }, card, 15], // 0 COERCED (twin HONORS 0 — this is the discriminator)
             [{ spellSaveDc: NaN }, card, 15], // NaN coerced (twin passes NaN through)
             [{}, card, 15], // spellSaveDc absent drops a tier
-            [{}, { spellAbilities: { saveDc: 0 }, proficiency: 4 }, 12], // card 0 coerced to floor
-            [{}, { proficiency: 4 }, 12], // absent spellAbilities (?. never throws) + real prof floors at 12
-            [{}, { proficiency: 0 }, 10], // prof||2 → 8+2 (twin floors prof 0 at 8)
-            [{}, {}, 10], // missing proficiency: silent default, NO throw, NO log
         ];
         for (const [metaCtx, stats, expectedDc] of tiers) {
             executeHandler.mockClear();
@@ -171,7 +169,23 @@ describe('triggerSuggestion', () => {
             expect(executeHandler).toHaveBeenCalledTimes(1);
             expect(executeHandler.mock.calls[0][0].automation).toEqual({ type: 'suggestion', saveDc: expectedDc, saveType: 'WIS' });
         }
-        expect(consoleSpy).toHaveBeenCalledTimes(0); // zero-guard copy: no tier fires a log
+        expect(consoleSpy).toHaveBeenCalledTimes(0); // book-true tiers fire no log
+    });
+
+    it('refuses a fabricated DC on a corrupt row — the retired `|| 8 + (proficiency || 2)` rung is struck (Class A, gated item 2)', async () => {
+        const tiers = [
+            [{}, { spellAbilities: { saveDc: 0 }, proficiency: 4 }], // card 0 — the retired rung fabricated 12
+            [{}, { proficiency: 4 }], // absent spellAbilities — the retired rung fabricated 12
+            [{}, { proficiency: 0 }], // prof||2 — the retired rung fabricated 10
+            [{}, {}], // missing proficiency — the retired rung fabricated 10
+        ];
+        for (const [metaCtx, stats] of tiers) {
+            executeHandler.mockClear();
+            await expect(triggerSuggestion(SPELL, metaCtx, stats, campaignName, mapName))
+                .rejects.toThrow('spell save DC is required for suggestion');
+            expect(executeHandler).not.toHaveBeenCalled();
+        }
+        expect(consoleSpy).toHaveBeenCalled();
     });
 
     // T4 slot level: metaCtx slotLevel 0 is swallowed into a REAL spell.level (`||`

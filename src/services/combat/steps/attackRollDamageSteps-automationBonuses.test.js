@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 23:16:55
 // attackRollDamageSteps-automationBonuses lane: CANON for attackRollBonuses.js
 // steps[10] automationBonuses + steps[11] weaponHitBonuses generic guards (no other
 // file in the repo touches melee_weapon_hit, melee_heavy_weapon_hit, or
@@ -143,7 +143,9 @@ function frenzyCtx(overrides = {}) {
     isMeleeOrUnarmed: true,
     hit: true,
     attack: { abilityName: 'Strength' },
-    playerStats: { name: 'TestChar', level: 5, class: { class_levels: [{ rage_damage: 2 }] }, automation: { actions: [{ type: 'damage_bonus', trigger: 'reckless_attack_hit_while_raging', damageExpression: '2', damageType: '' }] } },
+    // Honest producer level/PB (level 5 → floor(4/4)+2 = 3) — the eager
+    // level/PB gate (gated.md item 9) refuses a row without one.
+    playerStats: { name: 'TestChar', level: 5, proficiency: 3, class: { class_levels: [{ rage_damage: 2 }] }, automation: { actions: [{ type: 'damage_bonus', trigger: 'reckless_attack_hit_while_raging', damageExpression: '2', damageType: '' }] } },
     formula: '1d8+3', total: 11, rolls: [8, 3],
     ...overrides,
   });
@@ -739,7 +741,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
       buffsMock([{ name: 'Heavenly Wings' }]);
       const r = await steps[13].handler(makeCtx({
         targetName: 'Goblin',
-        playerStats: { name: 'TestChar', automation: { actions: [], passives: [{ type: 'attack_rider', name: 'Heavenly Wings', damageExpression: '0', trigger: 'hit' }] } },
+        playerStats: { name: 'TestChar', level: 5, proficiency: 3, automation: { actions: [], passives: [{ type: 'attack_rider', name: 'Heavenly Wings', damageExpression: '0', trigger: 'hit' }] } },
         formula: '1d8+3', total: 11, rolls: [8, 3],
       }));
       expect(r.data).toEqual({});

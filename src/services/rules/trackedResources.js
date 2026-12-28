@@ -326,10 +326,24 @@ function resolveRageMax(playerStats, classLevel, is2024) {
     : (classLevel?.class_specific?.rage_count || 0)
 }
 
+// Class A loud gate (gated #13 / charter no-fallback law — the
+// classRules2024 getter twin shape): the 2024 disk authors energy_die_num
+// on all 36 energy rows (integers 4-12), so a MAJOR-MATCHED energy row
+// without a valid energy_die_num is corruption, not a rule-derived 0. The
+// old `|| 0` folded it silently. Validate-first: one loud console.error +
+// honest 0 — the caller's maxPE > 0 seed gate carries the honest face (no
+// seed, no ghost key; absence = unowned). An explicit authored 0 stays
+// silent via `== null` (only a corrupt absence/NaN fold goes loud).
 function resolvePsionicEnergyMax(classLevel, playerStats) {
   const majorName = playerStats.class.major?.name || playerStats.class.subclass?.name
-  const hasEnergy = classLevel?.energy && classLevel.energy.required_major === majorName
-  return hasEnergy ? (classLevel?.energy?.energy_die_num || 0) : 0
+  if (!classLevel?.energy || classLevel.energy.required_major !== majorName) return 0
+  const authored = classLevel.energy.energy_die_num
+  const dieNum = Number(authored)
+  if (authored == null || !Number.isFinite(dieNum)) {
+    console.error('[trackedResources] resolvePsionicEnergyMax: refusing to fabricate psionic energy max — the level-matching class_levels entry authors no valid energy_die_num (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authored, ')')
+    return 0
+  }
+  return dieNum
 }
 
 // CLA-355: Telekinetic Adept (Psi Warrior lv7) Telekinetic Thrust — once per

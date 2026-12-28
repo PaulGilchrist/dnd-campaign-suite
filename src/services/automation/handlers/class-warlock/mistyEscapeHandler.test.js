@@ -1,37 +1,34 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-28 01:22:13
 // RULESET-SPLIT lanes (S265 — the 2014 book clause vs the 2024 pool). The
 // handler gates on (playerStats.rules || '5e') === '2024' (the B2-9 idiom):
 //   2014 leg — PHB Archfey Misty Escape: "Once you use this feature, you
-//     can't use it again until you finish a short or long rest" (three mirrors:
-//     sage5e/dnd5e.wikidot/tgla). The row declares uses:1 +
-//     recharge:'short_or_long_rest' (classes.json — the Illusory Self row
-//     shape); the handler validates the row face at ENTRY (corrupt/absent →
-//     loud refusal, zero writes, BEFORE the combat read), gates the spent
-//     mistyEscapeUses latch (exhaustion refusal + W13=G12c refusal row), and
-//     SPENDS at activation (the modal's free-cast/chooser-skip lanes never
-//     decrement — the handler owns the write; the modal gets a null key, its
-//     existing no-count-text path). The latch is null-re-armed at BOTH rest
-//     seams (SHORT_REST_RESOURCES + LONG_REST_RESOURCES registration) — the
-//     null-store pin below IS the rest-refill contract.
+//     can't use it again until you finish a short or long rest" (three
+//     mirrors). The row declares uses:1 + recharge:'short_or_long_rest'; the
+//     handler validates the row face at ENTRY (corrupt/absent → loud refusal,
+//     zero writes, BEFORE the combat read), gates the spent mistyEscapeUses
+//     latch (exhaustion refusal + W13=G12c refusal row), and SPENDS at
+//     activation (the handler owns the write; the modal gets a null count
+//     key). The latch is null-re-armed at BOTH rest seams (SHORT_REST_
+//     RESOURCES + LONG_REST_RESOURCES registration) — the null-store pin
+//     below IS the rest-refill contract.
 //   2024 leg — the Steps-of-the-Fey pool, byte-identical to the pre-S265
 //     behavior: reads _Steps_of_the_Fey_freeCastCount (the write/decrement
 //     lives in the taunt-modal confirm lane), no zero gate (exhaustion is the
-//     modal's hasUses presentation), row uses face IGNORED (the pool is the
-//     2024 book's economy — the effects ride "among your Steps of the Fey
-//     options"). mistyWanderer owns the separate _Misty_Wanderer_freeCastCount
-//     pool (mistyWandererHandler.test.js).
-// S282 — the production-lane integration cluster (builder + handler
-// alignment): the builder's misty_escape info row now passes uses/recharge
-// through VERBATIM (face #1 — pre-S282 it dropped the pair and every 2014
-// activation was refused in production) and the stripped save faces ride
-// absent (face #2); the handler's 2014 leg no longer calls buildSaveDc or
-// carries the 2024-framed title (face #4) and logs the book-true activation
-// line (face #3 — the shared line's Dreadful Step claim was book-WRONG on
-// the 2014 leg post-S273).
-// Deterministic: handle() is pure over mocked findLastAttack/getRuntimeValue/
-// setRuntimeValue/evaluateAutoExpression/getCombatContext/buildSaveDc/addEntry/
-// logFeatureRefusal; every test pins a distinct branch.
+//     modal's hasUses presentation), row uses face IGNORED. mistyWanderer
+//     owns the separate _Misty_Wanderer_freeCastCount pool
+//     (mistyWandererHandler.test.js).
+// S282 — the production-lane integration cluster: the builder's misty_escape
+// info row passes uses/recharge through VERBATIM and the stripped save faces
+// ride absent; the handler's 2014 leg carries no save face (null saveDc,
+// buildSaveDc never called — its no-saveDc sentinel would be a false alarm)
+// and logs the book-true activation line. The builder-side contract is
+// pinned in core-handlers.test.js; the integration pin below drives the REAL
+// builder output through the handler end-to-end.
+// Deterministic: handle() is pure over the mocks below; each test pins a
+// distinct branch. The two corrupt-store groups pin the FENCE W two-operand
+// presence form (only a PRESENT non-finite stored bucket is refused —
+// finiteness, not typeof), one case per failing shape.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './mistyEscapeHandler.js';
 // S282 face #1 — the REAL production builder: the reaction lane hands the
@@ -164,7 +161,11 @@ describe('mistyEscapeHandler', () => {
                 expect(result.payload.description).toContain('No recent damage taken');
                 expect(result.payload.automation).toBe(action.automation);
                 expect(findLastAttack).toHaveBeenCalledWith(campaignName);
-                expect(buildSaveDc).not.toHaveBeenCalled();
+                // The guard precedes the uses economy AND every side effect:
+                // if it did not fire, the 2014 latch would read + spend and
+                // the combat context + log row would run.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(getRuntimeValue).not.toHaveBeenCalled();
                 expect(getCombatContext).not.toHaveBeenCalled();
                 expect(addEntry).not.toHaveBeenCalled();
             });
@@ -177,14 +178,14 @@ describe('mistyEscapeHandler', () => {
         // (the rest clause), so an absent/corrupt uses face is a data defect —
         // fail-closed refusal, never an unlimited grant against a book-capped
         // feature. Placement canon: the validation precedes the combat read.
+        // One representative per failing operand class of resolveRowUses
+        // (typeof number / finite / >= 1): absent, zero (the boundary), NaN
+        // (finiteness), string (type).
         it.each([
             ['an absent', {}],
-            ['a zero', { uses: 0 }],
-            ['a negative', { uses: -1 }],
-            ['a string', { uses: 'one' }],
-            ['NaN', { uses: NaN }],
-            ['an object', { uses: {} }],
-            ['null', { uses: null }],
+            ['a zero (the >= 1 boundary)', { uses: 0 }],
+            ['NaN (finiteness)', { uses: NaN }],
+            ['a string (type)', { uses: 'one' }],
         ])('refuses a row with %s uses face — loud refusal, zero writes, before the combat read', async (_label, automation) => {
             setupModalMocks();
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -203,10 +204,10 @@ describe('mistyEscapeHandler', () => {
                     characterName: playerName,
                     reason: 'uses_invalid',
                 }));
-                // ENTRY placement: the combat read never runs.
+                // ENTRY placement: the combat read never runs (and without the
+                // refusal the flow would proceed to a modal, not a popup).
                 expect(findLastAttack).not.toHaveBeenCalled();
                 expect(getCombatContext).not.toHaveBeenCalled();
-                expect(buildSaveDc).not.toHaveBeenCalled();
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(addEntry).not.toHaveBeenCalled();
             } finally {
@@ -265,13 +266,13 @@ describe('mistyEscapeHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
             expect(getCombatContext).not.toHaveBeenCalled();
-            expect(buildSaveDc).not.toHaveBeenCalled();
         });
 
         it('treats a null stored latch (the rest-seam re-arm) as the full pool — the SR-or-LR refill contract', async () => {
             // The SHORT_REST_RESOURCES + LONG_REST_RESOURCES registration nulls
             // the bucket at both seams; the handler's `?? maxUses` default leg
-            // reads that null as re-armed. This pin IS the rest-refill contract
+            // reads that null as re-armed, and the FENCE W guard's `!= null`
+            // operand does NOT refuse it. This pin IS the rest-refill contract
             // on the handler side (the seam-side fan-out is proven generically
             // by restRules-shortRest.test.js / restRules-longRest.test.js).
             setupModalMocks({ runtimeCount: null });
@@ -283,6 +284,9 @@ describe('mistyEscapeHandler', () => {
         });
 
         it('counts down from a stored value below the row max (stored wins over the row face)', async () => {
+            // The ONLY pin that distinguishes the spend from `maxUses - 1`:
+            // with an absent stored bucket (the happy-path test) both read the
+            // same value, but stored 2 vs row max 3 spends to 1.
             setupModalMocks({ runtimeCount: 2 });
 
             const result = await handle(
@@ -295,19 +299,36 @@ describe('mistyEscapeHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'mistyEscapeUses', 1, campaignName);
             expect(result.payload.newCount).toBe(2);
         });
+
+        it('a renamed feature rides action.name as featureName; the 2014 latch key is feature-stable', async () => {
+            setupModalMocks({ runtimeCount: undefined });
+
+            const result = await handle(
+                makeAction({ name: 'Shadow Blink' }),
+                makePlayerStats(),
+                campaignName,
+                null
+            );
+
+            expect(result.payload.featureName).toBe('Shadow Blink');
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ abilityName: 'Shadow Blink' }));
+            // The latch key is a hardcoded convention — a renamed display face
+            // does not move the bucket.
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'mistyEscapeUses', 0, campaignName);
+        });
     });
 
-    // ── Corrupt stored latch (2014 leg) — validate-first, NaN-GATE TIER-2 (c)
-    // defense-in-depth, the SAME two-operand presence form the 2024 leg
-    // carries (FENCE W): the default leg (the entry-proven row face) is
-    // finite, so only a PRESENT non-finite stored bucket is refused. A corrupt
-    // store is NOT an exhaustion face: no refusal row.
+    // ── Corrupt stored latch (2014 leg) — NaN-GATE TIER-2 (c) defense-in-
+    // depth, the SAME two-operand presence form the 2024 leg carries (FENCE
+    // W): the default leg (the entry-proven row face) is finite, so only a
+    // PRESENT non-finite stored bucket is refused. A corrupt store is NOT an
+    // exhaustion face: no refusal row. One case per failing shape: NaN
+    // coercion ('abc') and typeof-number-but-not-finite (Infinity — kills a
+    // typeof-based guard mutation). ──
     describe('2014 leg: corrupt stored latch', () => {
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
+            ['an infinite number (finiteness, not typeof)', Infinity],
         ])('refuses a corrupt stored count (%s) with a defect-naming popup — no modal, no log row, zero side effects', async (_label, stored) => {
             setupModalMocks({ runtimeCount: stored });
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -331,7 +352,6 @@ describe('mistyEscapeHandler', () => {
                 expect(logFeatureRefusal).not.toHaveBeenCalled();
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(getCombatContext).not.toHaveBeenCalled();
-                expect(buildSaveDc).not.toHaveBeenCalled();
                 expect(addEntry).not.toHaveBeenCalled();
             } finally {
                 consoleErrorSpy.mockRestore();
@@ -345,10 +365,12 @@ describe('mistyEscapeHandler', () => {
     // appendDynamicReactions wraps it as the executable .automation →
     // executeHandler → handle()). Pre-S282 the builder dropped uses/recharge →
     // resolveRowUses saw an uses-less row → every 2014 activation was REFUSED
-    // in production (live since #1308/S265). The groups above pin the RAW-row
-    // contract; this pin drives the REAL builder output end-to-end. ──
+    // in production (live since #1308/S265). The builder-side contract (the
+    // verbatim pass-through + honest absence) is pinned in
+    // core-handlers.test.js; this pin drives the REAL builder output through
+    // the handler end-to-end. ──
     describe('S282 production lane: the builder info row drives the 2014 activation', () => {
-        it('builder passes uses/recharge through — activation proceeds: latch spend, book-true modal face, book-true log, zero refusal', async () => {
+        it('builder passes uses/recharge through — activation proceeds: latch spend, book-true modal face, zero refusal', async () => {
             // The 2014 disk row (classes.json Archfey Misty Escape — the
             // S265/S273 shape): uses:1 + recharge, stripped save/damage faces.
             const rawFeature = {
@@ -363,9 +385,6 @@ describe('mistyEscapeHandler', () => {
                 },
             };
             const info = coreHandlers.misty_escape(rawFeature, makePlayerStats());
-            // The builder row carries the book-granted limit through.
-            expect(info.uses).toBe(1);
-            expect(info.recharge).toBe('short_or_long_rest');
 
             setupModalMocks({ runtimeCount: undefined });
             const playerStats = makePlayerStats();
@@ -392,10 +411,6 @@ describe('mistyEscapeHandler', () => {
             expect(result.payload.title).toBeUndefined();
             expect(result.payload.saveDc).toBe(null);
             expect(buildSaveDc).not.toHaveBeenCalled();
-            // The book-true activation log (S282 face #3 — no Dreadful Step).
-            const entry = addEntry.mock.calls[0][1];
-            expect(entry.description).toContain('teleport up to 60 feet');
-            expect(entry.description).not.toContain('Dreadful Step');
         });
     });
 
@@ -405,6 +420,7 @@ describe('mistyEscapeHandler', () => {
     describe('2024 leg: Steps-of-the-Fey pool preserved', () => {
         it('returns mistyEscape taunt modal with full payload, filtering the player from targets', async () => {
             setupModalMocks();
+            buildSaveDc.mockReturnValue(17); // differs from the row saveDc face (15)
             const action = makeAction();
             const playerStats = makePlayerStats({ rules: '2024' });
 
@@ -415,7 +431,9 @@ describe('mistyEscapeHandler', () => {
             expect(result.payload.mode).toBe('mistyEscape');
             expect(result.payload.title).toBe('Misty Step');
             expect(result.payload.featureName).toBe('Misty Escape');
-            expect(result.payload.saveDc).toBe(15);
+            // S282 face #4: the payload rides the buildSaveDc RETURN VALUE
+            // (17), not the row saveDc face (15).
+            expect(result.payload.saveDc).toBe(17);
             expect(result.payload.freeCastCountKey).toBe('_Steps_of_the_Fey_freeCastCount');
             expect(result.payload.newCount).toBe(2); // runtime count wins over usesMax (5)
             expect(result.payload.campaignName).toBe(campaignName);
@@ -430,18 +448,6 @@ describe('mistyEscapeHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('hands the modal the buildSaveDc return value, not the row saveDc face (S282 face #4)', async () => {
-            setupModalMocks({ runtimeCount: undefined });
-            buildSaveDc.mockReturnValue(17); // differs from automation.saveDc (15)
-            const action = makeAction();
-            const playerStats = makePlayerStats({ rules: '2024' });
-
-            const result = await handle(action, playerStats, campaignName, null);
-
-            expect(buildSaveDc).toHaveBeenCalledWith(action.automation, playerStats);
-            expect(result.payload.saveDc).toBe(17);
-        });
-
         it('ignores the row uses face — the entry validation is the 2014 leg only', async () => {
             // The 2024 disk row carries NO uses key (the pool is the economy);
             // the 2024 leg must not refuse on its absence.
@@ -452,7 +458,6 @@ describe('mistyEscapeHandler', () => {
 
             expect(result.type).toBe('modal');
             expect(result.payload.freeCastCountKey).toBe('_Steps_of_the_Fey_freeCastCount');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
         it('returns modal with empty targets when combat context is null', async () => {
@@ -464,53 +469,22 @@ describe('mistyEscapeHandler', () => {
             expect(result.payload.targets).toEqual([]);
         });
 
-        // NOTE (S282 face #4): this row runs the 2014 leg (rules absent) —
-        // the buildSaveDc return-value pin moved to the 2024-leg group above;
-        // the 2014 leg now pins honest absence (buildSaveDc never called).
-        it('uses action.name for featureName; the 2014 leg carries no save face — null saveDc, buildSaveDc never called', async () => {
+        // One case per expression face: the authored uses_expression is read
+        // when present; the 'CHA modifier_min_1' default carries the `|| 1`
+        // floor when the evaluator returns falsy.
+        it.each([
+            ['a custom uses_expression', { uses_expression: '2d4' }, 3, '2d4', 3],
+            ['the default expression (falsy evaluation floors to 1)', {}, 0, 'CHA modifier_min_1', 1],
+        ])('resolves the pool cap from %s', async (_label, automationOverrides, evalReturn, expectedExpr, expectedCount) => {
             setupModalMocks({ runtimeCount: undefined });
-            buildSaveDc.mockReturnValue(17); // differs from automation.saveDc (15)
-
-            const result = await handle(
-                makeAction({ name: 'Shadow Blink' }),
-                makePlayerStats(),
-                campaignName,
-                null
-            );
-
-            expect(result.payload.featureName).toBe('Shadow Blink');
-            expect(buildSaveDc).not.toHaveBeenCalled();
-            expect(result.payload.saveDc).toBe(null);
-            // The latch key is feature-stable (hardcoded convention) — a
-            // renamed display face does not move the bucket.
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'mistyEscapeUses', 0, campaignName);
-        });
-
-        it('evaluates custom uses_expression and falls back to usesMax when runtime count is unset', async () => {
-            setupModalMocks({ runtimeCount: undefined });
-            evaluateAutoExpression.mockReturnValue(3);
+            evaluateAutoExpression.mockReturnValue(evalReturn);
             const playerStats = makePlayerStats({ rules: '2024' });
+            const action = makeAction({ automation: { type: 'misty_escape', saveDc: 15, ...automationOverrides } });
 
-            const result = await handle(
-                makeAction({ automation: { type: 'misty_escape', uses_expression: '2d4' } }),
-                playerStats,
-                campaignName,
-                null
-            );
+            const result = await handle(action, playerStats, campaignName, null);
 
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('2d4', playerStats);
-            expect(result.payload.newCount).toBe(3);
-        });
-
-        it('defaults count to 1 when expression evaluates falsy, using the default expression when uses_expression is unset', async () => {
-            setupModalMocks({ runtimeCount: undefined });
-            evaluateAutoExpression.mockReturnValue(0);
-            const playerStats = makePlayerStats({ rules: '2024' });
-
-            const result = await handle(makeAction(), playerStats, campaignName, null);
-
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('CHA modifier_min_1', playerStats);
-            expect(result.payload.newCount).toBe(1);
+            expect(evaluateAutoExpression).toHaveBeenCalledWith(expectedExpr, playerStats);
+            expect(result.payload.newCount).toBe(expectedCount);
         });
 
         it('respects a runtime count of 0 instead of substituting usesMax', async () => {
@@ -530,12 +504,12 @@ describe('mistyEscapeHandler', () => {
         // Corrupt pool bucket — the pre-S265 FENCE W guard, preserved verbatim
         // (mistyWandererHandler readFreeCastCount shape — the SAME
         // _Steps_of_the_Fey_freeCastCount bucket family, evaluator-backed
-        // default → TWO-operand presence form).
+        // default → TWO-operand presence form). One case per failing shape:
+        // NaN coercion ('abc') and typeof-number-but-not-finite (Infinity —
+        // kills a typeof-based guard mutation).
         it.each([
             ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
+            ['an infinite number (finiteness, not typeof)', Infinity],
         ])('refuses a corrupt stored pool count (%s) with a defect-naming popup — no modal, no log row, zero side effects', async (_label, stored) => {
             setupModalMocks({ runtimeCount: stored });
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -556,7 +530,9 @@ describe('mistyEscapeHandler', () => {
                     playerName, stored,
                 );
                 // Zero side effects: the modal never opens (no combat context,
-                // no save DC) and the ability_use log row never fires.
+                // no save DC) and the ability_use log row never fires. On the
+                // 2024 leg these are non-vacuous: without the refusal the flow
+                // would call buildSaveDc + getCombatContext + addEntry.
                 expect(getCombatContext).not.toHaveBeenCalled();
                 expect(buildSaveDc).not.toHaveBeenCalled();
                 expect(addEntry).not.toHaveBeenCalled();

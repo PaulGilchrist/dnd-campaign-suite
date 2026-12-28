@@ -33,6 +33,34 @@ export function setSavePromptBucket(campaignName, key, nextValue) {
     setRuntimeValue('campaign', key, nextValue, campaignName);
 }
 
+// No-fallback law (charter Class A — gated.md item 2 / ledger #479, the
+// spell-save-DC formula family): PB is a corrupt-absence carrier (derived from
+// level, +2..+6 — never 0, never absent). Validate the raw face at the ONE
+// site that can see it; a corrupt/missing face is refused LOUDLY (this
+// module's error-sentinel idiom) — never fabricated. Returns the validated
+// PB, or null when the caller must emit the sentinel.
+function validatedProficiency(playerStats, label) {
+    const prof = Number(playerStats.proficiency);
+    if (Number.isInteger(prof) && prof > 0) return prof;
+    console.error(`[buildSaveDc] ${label} has a missing or corrupt proficiency — refusing to fabricate a proficiency bonus (derived from level, +2..+6):`, playerStats.name, playerStats.proficiency);
+    return null;
+}
+
+// The canonical 'spell_save_dc' face: the cached builder DC wins; else recompute
+// 8 + spellcasting-mod + validated PB. The `?? CHA` ability face is the pinned
+// contract (savePrompt.test.js:152-162 — "uses CHA ability modifier with
+// proficiency"); the PB face is Class A-validated (ledger #479) — the retired
+// `|| 0` tail is struck, loud sentinel refusal on a corrupt face.
+function resolveSpellSaveDcFace(playerStats, autoType) {
+    if (playerStats.spellAbilities?.saveDc != null) {
+        return playerStats.spellAbilities.saveDc;
+    }
+    const prof = validatedProficiency(playerStats, `Spell "${autoType || 'unknown'}"`);
+    if (prof == null) return 10;
+    const spellMod = playerStats.spellAbilities?.modifier ?? getAbilityModifier(playerStats.abilities, 'CHA');
+    return 8 + spellMod + prof;
+}
+
 export function buildSaveDc(auto, playerStats) {
     if (!playerStats) {
         console.error('[buildSaveDc] playerStats is null/undefined');
@@ -53,16 +81,16 @@ export function buildSaveDc(auto, playerStats) {
         let ability = auto.saveAbility;
         if (Array.isArray(ability)) ability = ability[0];
         const abilityBonus = getAbilityModifier(playerStats.abilities, ability);
-        const prof = playerStats.proficiency || 0;
+        // No-fallback law (charter Class A — gated item 2 / ledger #479): the
+        // retired `|| 0` tail FABRICATED a DC-0-PB term onto a corrupt/absent
+        // proficiency — validate-first, loud refusal via this module's
+        // error-sentinel idiom, never a fabricated number.
+        const prof = validatedProficiency(playerStats, `automation "${auto.type || 'unknown'}"`);
+        if (prof == null) return 10;
         return 8 + abilityBonus + prof;
      }
     if (auto.saveDc === 'spell_save_dc') {
-        if (playerStats.spellAbilities?.saveDc != null) {
-            return playerStats.spellAbilities.saveDc;
-        }
-        const prof = playerStats.proficiency || 0;
-        const spellMod = playerStats.spellAbilities?.modifier ?? getAbilityModifier(playerStats.abilities, 'CHA');
-        return 8 + spellMod + prof;
+        return resolveSpellSaveDcFace(playerStats, auto.type);
     }
     if (typeof auto.saveDc === 'number') return auto.saveDc;
     console.error(`[buildSaveDc] Spell "${auto.type || 'unknown'}" has no saveDc defined. Expected 'spell_save_dc', 'ability', or a number.`);

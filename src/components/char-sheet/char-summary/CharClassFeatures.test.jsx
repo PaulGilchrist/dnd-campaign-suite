@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-27 21:57:10
 /**
  * CORE LANE — CharClassFeatures entry point.
  * Owns: registry dispatch (class name → region, case-sensitive), unknown-class
@@ -99,7 +99,7 @@ function statsFor(className, overrides = {}) {
         level: i + 1,
         extra_attacks: 1,
         second_wind: 1,
-        weapon_mastery: 'Guard',
+        weapon_mastery: 3,
       })),
       fightingStyles: [],
     },

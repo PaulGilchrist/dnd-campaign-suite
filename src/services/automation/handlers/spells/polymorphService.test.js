@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * polymorphService.test.js — SECOND of the polymorph PAIR (sibling
  * polymorphHandler.test.js closes first: pure gating + payload building with
@@ -185,20 +185,25 @@ describe('polymorphService.applyPolymorph', () => {
     expect(result).toBe(popup);
   });
 
-  it('honors metaCtx DC/slot overrides and falls back to 8+prof', async () => {
+  it('honors the metaCtx DC rung and refuses a fabricated DC on a corrupt row (Class A, gated item 2)', async () => {
     runPolymorphHandler.mockResolvedValue(null);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await applyPolymorph({ name: 'Polymorph', level: 7 }, { spellSaveDc: 18, slotLevel: 7 }, makePlayerStats(), campaignName, null);
-    // Thin stats: no spellAbilities, no proficiency → 8 + (proficiency || 2);
-    // honest disk-true level 4 (Class A #1072 — the fixture no longer leans on
-    // the retired `|| 4` tail) → slot 4 via spell.level.
-    await applyPolymorph({ name: 'Polymorph', level: 4 }, {}, { name: casterName }, campaignName, null);
+    // Corrupt row: no metaCtx.spellSaveDc, no spellAbilities.saveDc — the
+    // builder caches saveDc for EVERY spellcaster, so absence is corrupt-only.
+    // The retired `|| 8 + (proficiency || 2)` tail FABRICATED DC 10 onto it →
+    // loud refusal, ZERO dispatch. (honest disk-true level 4 — Class A #1072 —
+    // never reached: the DC guard fires first.)
+    await expect(applyPolymorph({ name: 'Polymorph', level: 4 }, {}, { name: casterName }, campaignName, null))
+      .rejects.toThrow('spell save DC is required for polymorph');
 
-    const [first, second] = runPolymorphHandler.mock.calls.map(c => c[0]);
+    expect(runPolymorphHandler).toHaveBeenCalledTimes(1);
+    const [first] = runPolymorphHandler.mock.calls.map(c => c[0]);
     expect(first.automation).toEqual({ type: 'polymorph', saveDc: 18, saveType: 'WIS' });
     expect(first.spellSlotLevel).toBe(7);
-    expect(second.automation).toEqual({ type: 'polymorph', saveDc: 10, saveType: 'WIS' });
-    expect(second.spellSlotLevel).toBe(4);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 
   it('refuses when neither metaCtx.slotLevel nor spell.level carries a slot (Class A #1072 — the retired `|| 4` tail)', async () => {
@@ -346,17 +351,27 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(effectsCall[4]).toBe(true);
   });
 
-  it('computes the concentration DC as 8 + proficiency + CON modifier from the abilities array; thin stats fall back', async () => {
-    // FIXED prod-bug-class pin (polymorphService.js:63): CON must resolve via
-    // name-based getAbilityModifier on the ABILITIES ARRAY (was an object
-    // property access on the array — holdMonster #1924 class — silently
-    // contributing 0). Full stats: 8 + proficiency(4) + CON bonus(2) = 14.
+  it('stamps the cached spell-save DC verbatim; refuses a fabricated DC on thin stats (Class A, gated item 2 — SP-103 canonical)', async () => {
+    // SP-103 canonical (shapechangeService twin): the concentration DC IS the
+    // caster's spell-save DC — the cached builder value (15) rides verbatim;
+    // the retired invented 8+PB+CON formula (14 = 8+4+2 via the prod ARRAY
+    // abilities shape) is struck. The abilities array is irrelevant to the
+    // concentration face now (no CON math exists).
     await confirmPolymorphTransform(baseTransform);
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Polymorph', 14);
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Polymorph', 15);
 
-    // Thin stats: no proficiency, no abilities → 8 + (proficiency || 2) + CON 0 = 10.
-    await confirmPolymorphTransform({ ...baseTransform, playerStats: { name: casterName } });
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Polymorph', 10);
+    // Thin stats: no spellAbilities.saveDc — the builder caches saveDc for
+    // EVERY spellcaster, so absence is corrupt-only → loud refusal, ZERO stamp
+    // (the retired `|| 2` + CON-0 tail fabricated 10).
+    addConcentration.mockClear();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await confirmPolymorphTransform({ ...baseTransform, playerStats: { name: casterName } });
+      expect(addConcentration).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('skips concentration registration when the caster is absent from combat', async () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerBanishment } from './banishmentService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -77,22 +77,6 @@ describe('triggerBanishment', () => {
                 slotLevel: 6,
             },
             {
-                label: 'derives 8 + proficiency when spellAbilities is missing',
-                spell: { name: 'Banishment', level: 4 },
-                metaCtx: {},
-                stats: { name: 'Wizard', proficiency: 3 },
-                saveDc: 11,
-                slotLevel: 4,
-            },
-            {
-                label: 'minimal stats default to DC 10 (spell carries its disk level 4)',
-                spell: { name: 'Banishment', level: 4 },
-                metaCtx: {},
-                stats: {},
-                saveDc: 10,
-                slotLevel: 4,
-            },
-            {
                 label: 'undefined metaCtx is guarded and forwards',
                 spell: { name: 'banishment', level: 7 },
                 metaCtx: undefined,
@@ -110,11 +94,32 @@ describe('triggerBanishment', () => {
             expect(result).toEqual({ type: 'popup' });
         });
 
+        // Class A (gated item 2 — spell-save-DC formula family): the retired
+        // `|| 8 + (proficiency || 2)` rung FABRICATED a DC on a corrupt row —
+        // the builder caches spellAbilities.saveDc for EVERY spellcaster, so
+        // absence (or a corrupt 0) is corrupt-only → loud refusal, ZERO dispatch.
+        it.each([
+            { label: 'corrupt row: no cached saveDc, proficiency 3 — the retired rung fabricated 11', stats: { name: 'Wizard', proficiency: 3 } },
+            { label: 'corrupt row: empty stats — the retired `8 + 2` rung fabricated 10', stats: {} },
+        ])('saveDc $label (Class A, gated item 2)', async ({ stats }) => {
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await expect(triggerBanishment({ name: 'Banishment', level: 4 }, {}, stats, 'TestCampaign', 'testMap'))
+                    .rejects.toThrow('spell save DC is required for banishment');
+                expect(executeHandler).not.toHaveBeenCalled();
+                expect(consoleSpy).toHaveBeenCalled();
+            } finally {
+                consoleSpy.mockRestore();
+            }
+        });
+
         // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero dispatch
         // (the retired `|| 4` tail fabricated the disk canon for a level-less row).
         it('throws (and logs exact prefix) when slot level is absent everywhere', async () => {
             const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            await expect(triggerBanishment({ name: 'Banishment' }, {}, {}, 'TestCampaign', 'testMap'))
+            // A cached saveDc lets the DC guard pass so the SLOT guard is the
+            // one that fires (the DC refusal is pinned above).
+            await expect(triggerBanishment({ name: 'Banishment' }, {}, { spellAbilities: { saveDc: 15 } }, 'TestCampaign', 'testMap'))
                 .rejects.toThrow('slot level is required for banishment');
             expect(consoleSpy).toHaveBeenCalledWith('[banishmentService] triggerBanishment: slot level is missing (metaCtx.slotLevel and spell.level)');
             expect(executeHandler).not.toHaveBeenCalled();

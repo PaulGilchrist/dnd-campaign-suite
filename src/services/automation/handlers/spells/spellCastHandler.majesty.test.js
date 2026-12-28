@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-28 01:02:58
 // spellCastHandler .majesty lane (#1967) — owns the Mantle of Majesty seam of
 // spellCastHandler.js: isMantleOfMajestyCast (L382-384) + handleMantleOfMajesty
 // (L86-130). SEPTET SEAM MAP lives in spellCastHandler.damage.test.js header
@@ -298,22 +298,28 @@ describe('spellCastHandler.majesty - Mantle of Majesty activation (isMantleOfMaj
     expect(dispatchCount).toBe(0);
   });
 
-  it('concentration DC falls back to 8 + proficiency, then to 8 + 2 default, when spellAbilities.saveDc is absent', async () => {
+  it('refuses to stamp a fabricated concentration DC when spellAbilities.saveDc is absent — loud, ZERO stamp (Class A, gated item 2)', async () => {
     const summary = { creatures: [] };
     combatData.getCombatSummary.mockReturnValue(summary);
 
     const dcCases = [
-      { label: 'proficiency fallback', name: 'BardProf', ps: makePlayerStats({ name: 'BardProf', proficiency: 3 }), dc: 11 },
-      { label: 'no proficiency defaults 2', name: 'BareBard', ps: makePlayerStats({ name: 'BareBard' }), dc: 10 },
+      { label: 'proficiency 3 (the tail fabricated 11)', name: 'BardProf', ps: makePlayerStats({ name: 'BardProf', proficiency: 3 }) },
+      { label: 'no proficiency (the `|| 2` tail fabricated 10)', name: 'BareBard', ps: makePlayerStats({ name: 'BareBard' }) },
     ];
 
-    for (const c of dcCases) {
-      const result = await handle(makeAction(), c.ps, campaignName, null);
-      expect(result.type, c.label).toBe('popup');
+    // The builder caches spellAbilities.saveDc for EVERY spellcaster — absence
+    // is corrupt-only → loud refusal, ZERO stamp, ZERO persist.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const c of dcCases) {
+        const result = await handle(makeAction(), c.ps, campaignName, null);
+        expect(result.type, c.label).toBe('popup');
+      }
+      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
     }
-
-    expect(concentrationService.addConcentration).toHaveBeenNthCalledWith(1, summary, 'BardProf', BUFF_NAME, 11);
-    expect(concentrationService.addConcentration).toHaveBeenNthCalledWith(2, summary, 'BareBard', BUFF_NAME, 10);
   });
 
   it('null combatSummary: activation completes (buff, expiry, log) but concentration, storage, and dispatch are skipped', async () => {

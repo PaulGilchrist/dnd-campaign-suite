@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 20:21:00
+// @maintained-by-ai 2026-12-27 22:34:29
 // Race-grant spell free-cast usage limits — the cast-lane seam (S293 + S313).
 //
 // The book-true laws pinned here:
@@ -324,6 +324,22 @@ describe('S293 collectRaceGrantFreeCastSpecs — the resolver', () => {
       expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('malformed level3SpellFreeCast'), expect.anything());
     }
     errSpy.mockRestore();
+  });
+
+  // Fiendish Legacy is TIEFLING-ONLY (2024 PHB): the fiendish_legacy entry
+  // resolves ONLY through the gated resolver. SYNTHETIC falsifier — a legacy-named
+  // subrace on a non-Tiefling carrying a fiendish_legacy entry is the exact shape
+  // the pre-unification inline lane resolved through its unscoped subrace fallback
+  // (book-deviant); the gate must refuse.
+  it('non-Tiefling gate: a fiendish_legacy entry on another race yields no free-cast spec', () => {
+    const stats = make2024Stats({
+      raceName: 'Elf',
+      subraceName: 'Infernal',
+      trait: tieflingTrait2024,
+      rows: [{ ...diskSpell2024('Hellish Rebuke'), prepared: 'Always', _raceFreeCastGrant: true }],
+    });
+    expect(collectRaceGrantFreeCastSpecs(stats, CAMPAIGN)).toEqual([]);
+    expect(isFreeCastAuthorized(CASTER, 'Hellish Rebuke', 1, stats, CAMPAIGN)).toBe(false);
   });
 });
 

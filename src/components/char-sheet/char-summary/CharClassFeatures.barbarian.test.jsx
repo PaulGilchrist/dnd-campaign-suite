@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-27 21:57:10
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -125,7 +125,7 @@ describe('BarbarianFeatures', () => {
     });
 
     it('forces Weapon Mastery to N/A even when class_level data provides one', () => {
-      const section = renderBarbarian(barbarianStats(5, { weapon_mastery: 'Slashing' }));
+      const section = renderBarbarian(barbarianStats(5, { weapon_mastery: 3 }));
       expect(section.textContent).toContain('Weapon Mastery: N/A');
     });
   });
@@ -136,12 +136,14 @@ describe('BarbarianFeatures', () => {
         extra_attacks: 2,
         rages: 3,
         rage_damage: 4,
-        weapon_mastery: 'Greatweapon Mastery',
+        weapon_mastery: 2,
       }, { rules: '2024' }));
       expect(section.textContent).toContain('Extra Attacks: 2');
       expect(screen.getByTestId('tracked-resource-ragePoints')).toHaveTextContent('Rage Points: 3/3');
       expect(section.textContent).toContain('Rage Damage Bonus: 4');
-      expect(section.textContent).toContain('Weapon Mastery: Greatweapon Mastery');
+      // weapon_mastery is a NUMBER on disk (2024 classes.json — Barbarian L3
+      // authors 2); the display renders the authored count, never a string.
+      expect(section.textContent).toContain('Weapon Mastery: 2');
     });
 
     it('refuses loudly and shows 0 / N/A when the 2024 level row authors no scaling fields (corrupt row, not a grant)', () => {
@@ -168,7 +170,7 @@ describe('BarbarianFeatures', () => {
           fightingStyles: [],
           class_levels: [
             { level: 2 },
-            { level: 5, extra_attacks: 1, rages: 4, rage_damage: 3, weapon_mastery: 'Greatweapon Mastery' },
+            { level: 5, extra_attacks: 1, rages: 4, rage_damage: 3, weapon_mastery: 3 },
           ],
         },
       });

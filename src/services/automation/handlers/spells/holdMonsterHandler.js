@@ -6,7 +6,6 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
-import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
@@ -84,9 +83,19 @@ async function applyParalyzedOnFail({ campaignName, auto, playerStats, action, c
         { type: 'condition', condition: 'paralyzed' },
     ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
-    const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
+    // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration DC
+    // IS the caster's spell-save DC (the cached builder value — 8 + PB +
+    // spellcasting-ability mod), never the app-invented 8+PB+CON formula that
+    // drops the spellcasting-ability modifier. Class A (gated item 2): the
+    // retired `|| 2` proficiency tail FABRICATED a DC on a corrupt row — loud
+    // refusal + skip the stamp.
+    const concentrationDc = playerStats.spellAbilities?.saveDc;
     if (casterCreature) {
-        addConcentration(cs, casterName, action.name, concentrationDc);
+        if (!concentrationDc) {
+            console.error('[holdMonster] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+        } else {
+            addConcentration(cs, casterName, action.name, concentrationDc);
+        }
     }
 
     addEntry(campaignName, {

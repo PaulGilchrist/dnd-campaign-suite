@@ -320,7 +320,24 @@ export async function confirmPrimalCompanionSummon(action, playerStats, campaign
     const rangerLevel = playerStats.level || 3;
     const wisModifier = getWisdomModifier(playerStats);
     const spellAttackMod = getSpellAttackModifier(playerStats);
-    const proficiencyBonus = playerStats.proficiency || 2;
+    // Class A (gated item 2 — DC-formula family): the retired `|| 2` tail
+    // FABRICATED a proficiency bonus on a corrupt row (PB is derived from
+    // level, +2..+6 — never a fabricated 2). The companion's escape DC
+    // (8 + PB + WIS) and save bonus ride the validated face; corrupt → loud
+    // refusal popup, ZERO creature writes.
+    const proficiencyBonus = Number(playerStats.proficiency);
+    if (!Number.isInteger(proficiencyBonus) || proficiencyBonus <= 0) {
+        console.error('[primalCompanion] playerStats.proficiency is missing or corrupt — refusing to summon with a fabricated proficiency bonus (derived from level, +2..+6):', playerStats.name, playerStats.proficiency);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} requires a valid proficiency bonus — the character row is corrupt. Summon refused.`,
+                automation: auto,
+            },
+        };
+    }
 
     const casterCreature = combatSummary.creatures.find(c => c.name === casterName);
     const initiativeValue = resolveCompanionInitiative(casterCreature);

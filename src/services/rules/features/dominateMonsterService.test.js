@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../automation/index.js', () => ({
@@ -169,8 +169,8 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
     expect(executeHandler.mock.calls[0][4]).toBe(roster);
   });
 
-  it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {
-    // DC tiers mutually distinguishable: 18 > 17 (spellAbilities) > 14 (8+prof 6) > 10 (prof default 2).
+  it('producer tier tables: saveDc and slot each resolve metaCtx > spell (book-true rungs)', async () => {
+    // DC tiers mutually distinguishable: 18 > 17 (spellAbilities).
     // Slot tiers: metaCtx 9 beats spell.level 8 (disk canon) — both-nullish refuses loudly
     // (Class A B5-13, pinned below); spell.level carries the 8 canon on every row.
     // Row 1's slot 9 is the reached "At Higher Levels" disk tier (9th slot -> 8 hours); the
@@ -178,8 +178,6 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
     const rows = [
       { label: 'metaCtx wins (9th-slot higher-level tier)', meta: { targetName: 'Goblin', spellSaveDc: 18, slotLevel: 9 }, spell: makeSpell(), stats: makePlayerStats(), dc: 18, slot: 9 },
       { label: 'spellAbilities.saveDc and spell.level 8 canon', meta: { targetName: 'Goblin' }, spell: makeSpell(), stats: makePlayerStats(), dc: 17, slot: 8 },
-      { label: 'derived 8+proficiency', meta: { targetName: 'Goblin' }, spell: { name: 'Dominate Monster', level: 8 }, stats: makePlayerStats({ spellAbilities: undefined }), dc: 14, slot: 8 },
-      { label: 'proficiency default 2', meta: { targetName: 'Goblin' }, spell: { name: 'Dominate Monster', level: 8 }, stats: makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), dc: 10, slot: 8 },
     ];
     for (const row of rows) {
       reseed();
@@ -198,6 +196,25 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
         // #1002: 5th arg = metaCtx?.characters — no roster on these rows → undefined.
         undefined,
       );
+    }
+  });
+
+  it('refuses a fabricated DC on a corrupt row — the retired `|| 8 + (proficiency || 2)` rung is struck (Class A, gated item 2)', async () => {
+    reseed();
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 10 }] });
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // The retired rungs FABRICATED 14 (8+prof 6) / 10 (the `|| 2` floor) on
+      // rows without a cached saveDc — the builder caches saveDc for EVERY
+      // spellcaster, so absence is corrupt-only → loud refusal, ZERO dispatch.
+      await expect(triggerDominateMonster({ name: 'Dominate Monster', level: 8 }, { targetName: 'Goblin' }, makePlayerStats({ spellAbilities: undefined }), campaignName, null))
+        .rejects.toThrow('spell save DC is required for dominate monster');
+      await expect(triggerDominateMonster({ name: 'Dominate Monster', level: 8 }, { targetName: 'Goblin' }, makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), campaignName, null))
+        .rejects.toThrow('spell save DC is required for dominate monster');
+      expect(executeHandler).not.toHaveBeenCalled();
+      expect(consoleSpy).toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
     }
   });
 

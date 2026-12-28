@@ -152,9 +152,18 @@ export async function applyStoneSkin(action, playerStats, campaignName, targetNa
         { type: 'remove_active_buff', buffName: action.name }
     ], campaignName, ...clauseDurationClock(duration) });
 
-    const spellSaveDc = playerStats.spellAbilities?.saveDc || 8 + playerStats.proficiency;
+    // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration DC
+    // IS the caster's spell-save DC (the cached builder value — 8 + PB +
+    // spellcasting-ability mod), never the silent `|| 8 + proficiency` rung
+    // that drops the ability modifier (and fabricates NaN on a missing PB).
+    // Class A (gated item 2): loud refusal + skip the stamp on a corrupt row.
+    const spellSaveDc = playerStats.spellAbilities?.saveDc;
     const combatSummary = getCombatSummary(campaignName);
-    addConcentration(combatSummary, playerStats.name, 'Stone Skin', spellSaveDc, targetName);
+    if (!spellSaveDc) {
+        console.error('[stoneSkin] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', playerStats.name);
+    } else {
+        addConcentration(combatSummary, playerStats.name, 'Stone Skin', spellSaveDc, targetName);
+    }
 
     await addEntry(campaignName, {
         type: 'ability_use',

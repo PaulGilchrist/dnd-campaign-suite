@@ -3,7 +3,6 @@ import { addConcentration } from '../../combat/concentration/concentrationServic
 import storage from '../../ui/storage.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { getAbilityModifier } from '../../shared/abilityLookup.js';
 
 // SP-128 grant-state keys: the persisted expeditiousRetreatActive flag is
 // the single source of truth gating BOTH the sheet Bonus Actions row
@@ -29,10 +28,20 @@ export async function triggerExpeditiousRetreat(spell, metaCtx, playerStats, cam
     // Add concentration on the caster so the badge shows in the initiative tracker
     const csForConc = getCombatSummary(campaignName);
     if (csForConc) {
-        const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
-        addConcentration(csForConc, playerStats.name, 'Expeditious Retreat', concentrationDc);
-        storage.set('combatSummary', csForConc, campaignName);
-        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        // SP-103 canonical (shapechangeService.js:15-16 twin): the concentration DC
+        // IS the caster's spell-save DC (the cached builder value — 8 + PB +
+        // spellcasting-ability mod), never the app-invented 8+PB+CON formula that
+        // drops the spellcasting-ability modifier. Class A (gated item 2): the
+        // retired `|| 2` proficiency tail FABRICATED a DC on a corrupt row — loud
+        // refusal + skip the stamp.
+        const concentrationDc = playerStats.spellAbilities?.saveDc;
+        if (!concentrationDc) {
+            console.error('[expeditiousRetreat] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', playerStats.name);
+        } else {
+            addConcentration(csForConc, playerStats.name, 'Expeditious Retreat', concentrationDc);
+            storage.set('combatSummary', csForConc, campaignName);
+            window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        }
     }
 
     // SP-128: grant stamp — persisted flag (row + handler gate) + turn-start

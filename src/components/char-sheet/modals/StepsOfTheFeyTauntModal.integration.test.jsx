@@ -1,19 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-28 00:06:06
 // Integration lane: genuine cross-step seams only — overlay-click close behavior
 // spanning choice→result (non-interactive copy hosts are asserted, never clicked —
 // pass #261 rec), the null freeCastCountKey guard on the decrement lane (text renders
-// no count when no write lands — pass #258), and the taunting chooser→skip→result
-// flow (skip bytes + the exact CLA-037 log row; the dreadful twin lives in
-// dreadfulStep.test.jsx).
-// S274: the pool-DECREMENT faces of both skip lanes are owned here too —
-// handleFreeCastSkip (chooser Skip) and handleSkip (picker Skip) were the
-// never-decrementing gap; each pins the exact pool write + the post-spend
-// '(N remaining)' copy (the #258 text-vs-write honesty contract). The
-// zero-uses free-cast refusal is owned by noUses.test.jsx; mode→label
-// rendering by render.test.jsx.
-// Copy is owned by render.test.jsx; exact step payloads by refreshingStep,
-// disappearingStep (#256), dreadfulStep (#257), and bewitching (#254).
+// no count when no write lands — pass #258), the taunting chooser→skip→result flow
+// (skip bytes + the exact CLA-037 log row; the dreadful twin lives in
+// dreadfulStep.test.jsx), the pool-DECREMENT faces of both skip lanes (chooser
+// Skip = handleFreeCastSkip and picker Skip = handleSkip — exact pool write +
+// post-spend '(N remaining)' copy, #258 text-vs-write honesty; the zero-uses
+// refusal is owned by noUses.test.jsx), and the 2014 Misty Escape Vanish commit
+// + same-tick latch (the shared 7-face latch fleet lives in dispatchLatch.test
+// but does NOT include the Vanish face). Copy is owned by render.test.jsx;
+// exact step payloads by refreshingStep, disappearingStep (#256), dreadfulStep
+// (#257), and bewitching (#254).
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StepsOfTheFeyTauntModal from './StepsOfTheFeyTauntModal.jsx';
@@ -26,15 +25,11 @@ import { createSaveListener } from '../../../services/automation/common/saveProm
 const promptState = vi.hoisted(() => ({ n: 0 }));
 
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
-  // save-dismissed sweep (2026-11-05): components under test may now import the shared dismissal log helper.
-  logSaveDismissed: vi.fn(() => Promise.resolve()),
     // Real contract (savePrompt.js:105-145): (campaignName, config) =>
-    // { promptId, promise }. Deterministic name-agnostic unique-per-mint ids
-    // (mirrors utils.guid() minting; the old Math.random suffix was
-    // non-deterministic, and prompt-<targetName> ids latent-collide across
-    // listeners sharing a prompt name — fix#1426/#1431 family). The promise
-    // routes event.detail BY its own promptId on a one-shot 'save-result'
-    // listener (savePrompt.js:121-131).
+    // { promptId, promise }. Deterministic name-agnostic unique-per-mint ids;
+    // the promise routes event.detail BY its own promptId on a one-shot
+    // 'save-result' listener (savePrompt.js:121-131).
+    logSaveDismissed: vi.fn(() => Promise.resolve()),
     createSaveListener: vi.fn((_campaignName, _config) => {
         const promptId = `save-guid-${++promptState.n}`;
         const promise = new Promise((resolve) => {
@@ -94,6 +89,14 @@ function makeProps(overrides) {
     return { ...baseProps, ...(overrides || {}) };
 }
 
+// Reach the result view and return its sp-body element.
+async function waitForResultBody() {
+    await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    });
+    return screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
+}
+
 describe('StepsOfTheFeyTauntModal - Integration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -114,9 +117,7 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         // Resolve the refreshing lane to reach the result view.
         fireEvent.click(screen.getByText('Refreshing Step'));
         fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        });
+        const body = await waitForResultBody();
 
         // Result view: same click-through behavior — only Done closes. The bold
         // 'Refreshing Step:' label lives in the non-interactive sp-body — asserted,
@@ -124,7 +125,7 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         fireEvent.click(container.firstChild);
         expect(onClose).not.toHaveBeenCalled();
         expect(screen.getByText('Refreshing Step:')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+        expect(body).toBeInTheDocument();
     });
 
     it('completes the refreshing lane without any runtime write when freeCastCountKey is null', async () => {
@@ -132,9 +133,7 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         fireEvent.click(screen.getByText('Refreshing Step'));
         fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
 
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        });
+        const body = await waitForResultBody();
 
         // Lane ran to completion — the temp-HP benefit landed...
         expect(setTempHp).toHaveBeenCalledWith('FeyTrickster', expect.any(Number), 'test-campaign');
@@ -143,7 +142,6 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         // ...and the result copy renders NO remaining-count (pass #258: the
         // '(N remaining)' suffix is returned by decrementCount only when a
         // write lands; this branch previously claimed '(2 remaining)' unwritten).
-        const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
         expect(body.textContent).not.toContain('remaining');
     });
 
@@ -155,22 +153,15 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         expect(screen.getByText('Taunting Step: Select creatures to taunt.')).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        });
+        const body = await waitForResultBody();
 
-        const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
         // Exact bytes: skipped choice is 'taunting', so the bold label must
         // be Taunting Step regardless of modal mode (derivation source: choice).
-        // S274 + #258 honesty: baseProps carries NO freeCastCountKey (the
-        // 2014 mistyEscape-leg shape — the handler owns that spend, #1308),
-        // so decrementCount lands no write and the result renders NO count
-        // text (pre-S274 this lane hardcoded the pre-spend "(5 remaining)"
-        // claim over a zero write).
-        // Wave B (#11, injection-wave-triage §3): the sp-body sink is now
-        // sanitizeHtml-wrapped; <br>/<b> are allowlisted (sanitize.js:19), so
-        // this innerHTML toBe pin SURVIVES byte-identically (comment-only
-        // migration — the assertion shape is unchanged).
+        // baseProps carries NO freeCastCountKey (the 2014 mistyEscape-leg shape —
+        // the handler owns that spend, #1308), so decrementCount lands no write
+        // and the result renders NO count text. Wave B (#11): the sp-body sink is
+        // sanitizeHtml-wrapped; <br>/<b> are allowlisted, so this innerHTML pin
+        // survives byte-identically.
         expect(body.textContent).toBe(
             'Steps of the Fey: Cast Misty Step without expending a spell slot.Taunting Step: No targets selected.'
         );
@@ -190,55 +181,44 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         }));
         expect(createSaveListener).not.toHaveBeenCalled();
         // Null-key canon: the lane writes NOTHING to the runtime store and
-        // claims no count (mirrors the refreshing null-key pin above and the
-        // handleFreeCastSkip keyless face — the 2014 leg's handler owns the
-        // spend, so the modal must not fabricate a pool write or a count).
+        // claims no count — the handler owns the spend, so the modal must not
+        // fabricate a pool write or a count.
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('the free-cast Skip decrements the pool it is handed — exact write 3 → 2 and "(2 remaining)" copy (S274: the lane is the pool spend face)', async () => {
-        render(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 3, freeCastCountKey: 'stepsRemaining' })} />);
+    // S274 + #258 honesty: the free-cast Skip is the pool spend face on BOTH
+    // entry points — the chooser's own Skip (handleFreeCastSkip) and the
+    // taunting picker's Skip (handleSkip). Each face pins the exact pool write
+    // AND the post-spend '(N remaining)' copy over it (pre-S274 one lane cast
+    // with no write: unlimited; pre-#258 a lane claimed a count over a zero
+    // write).
+    it.each([
+        { face: 'chooser Skip', fromPicker: false, newCount: 3, remaining: 2 },
+        { face: 'picker Skip', fromPicker: true, newCount: 5, remaining: 4 },
+    ])('the free-cast $face decrements the pool — exact write $newCount → $remaining and "(N remaining)" copy', async ({ fromPicker, newCount, remaining }) => {
+        render(<StepsOfTheFeyTauntModal {...makeProps({ newCount, freeCastCountKey: 'stepsRemaining' })} />);
 
+        if (fromPicker) {
+            // Cross-step seam: choice → taunting target chooser → picker Skip.
+            fireEvent.click(screen.getByText('Taunting Step'));
+        }
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        });
+        const body = await waitForResultBody();
 
         // Exact pool write — the write-side half of the 2024 book cap (Steps of
         // the Fey: "a number of times equal to your Charisma modifier (minimum
-        // of once)"). Pre-S274 this lane cast with no write: unlimited.
+        // of once)").
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 2, 'test-campaign');
-        const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
+        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', remaining, 'test-campaign');
         expect(body.textContent).toBe(
-            'Steps of the Fey: Cast Misty Step without expending a spell slot (2 remaining).'
-        );
+            `Steps of the Fey: Cast Misty Step without expending a spell slot (${remaining} remaining).`
+            + (fromPicker ? 'Taunting Step: No targets selected.' : ''));
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             type: 'ability_use',
             characterName: 'FeyTrickster',
             abilityName: 'Steps of the Fey',
         }));
-    });
-
-    it('the chooser-skip decrements the pool too — exact write 5 → 4 and "(4 remaining)" copy (S274)', async () => {
-        render(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 5, freeCastCountKey: 'stepsRemaining' })} />);
-
-        // Cross-step seam: choice → taunting target chooser → Skip.
-        fireEvent.click(screen.getByText('Taunting Step'));
-        fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        });
-
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 4, 'test-campaign');
-        const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
-        expect(body.textContent).toBe(
-            'Steps of the Fey: Cast Misty Step without expending a spell slot (4 remaining).Taunting Step: No targets selected.'
-        );
     });
 });
 
@@ -263,10 +243,7 @@ describe('StepsOfTheFeyTauntModal - 2014 Misty Escape face commit (S273)', () =>
         render(<StepsOfTheFeyTauntModal {...makeProps(mistyEscape5eProps)} />);
 
         fireEvent.click(screen.getByTestId('misty-escape-5e-btn'));
-
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        });
+        const body = await waitForResultBody();
 
         // The invisibility grant — the condition write + the exact expiration
         // payload (the shared until-start-of-next-turn seam).
@@ -294,7 +271,6 @@ describe('StepsOfTheFeyTauntModal - 2014 Misty Escape face commit (S273)', () =>
         // Writes land before the log row (the family order).
         expect(setRuntimeValue.mock.invocationCallOrder.at(-1)).toBeLessThan(addEntry.mock.invocationCallOrder.at(-1));
         // Null-key canon (S265): no pool write, NO count text in the result.
-        const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
         expect(body.textContent).not.toContain('remaining');
         expect(body.textContent).toContain('You remain invisible until the start of your next turn or until you attack or cast a spell.');
     });

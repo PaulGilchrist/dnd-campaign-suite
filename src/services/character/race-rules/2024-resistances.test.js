@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 22:27:15
 /**
  * Lane: getResistances (2024.js) per FAMILY SEAM MAP in 2024-immunities.test.js.
  *
@@ -187,5 +187,20 @@ describe('raceRules 2024 - getResistances', () => {
       campaignName: 'test-campaign',
       race: { name: 'Tiefling', subrace: { name: 'Abyssal', damage_resistance: 'Poison' }, traits: [FIENDISH_LEGACIES_TABLE] }
     })).toEqual(['Poison']);
+  });
+
+  // Fiendish Legacy is TIEFLING-ONLY (2024 PHB): the gated resolver is the ONE
+  // gate — a non-Tiefling resolves null BEFORE the chooser key is read. The
+  // legacy-named subrace is the synthetic falsifier shape (no disk race pairs a
+  // non-Tiefling with a legacy name): the fiendish map must never resolve it.
+  it('non-Tiefling gate: a legacy-named subrace on another race grants no Fiendish resistance', () => {
+    getRuntimeValue.mockReturnValueOnce('Infernal');
+    expect(raceRules.getResistances({
+      name: 'Zara',
+      campaignName: 'test-campaign',
+      race: { name: 'Elf', subrace: { name: 'Infernal' }, traits: [FIENDISH_LEGACIES_TABLE] }
+    })).toEqual([]);
+    // The gate precedes the runtime read: the chooser key is never consulted.
+    expect(getRuntimeValue).not.toHaveBeenCalledWith('Zara', '_fiendishLegacySelection', 'test-campaign');
   });
 });

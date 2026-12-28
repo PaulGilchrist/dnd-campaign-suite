@@ -22,7 +22,7 @@ import { addEntry } from '../../services/ui/logService.js';
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 import { confirmBolsteringPerformance } from '../../services/automation/handlers/buffs/tempHpBuffHandler.js';
 import { confirmEncouragingSong, skipEncouragingSong } from '../../services/automation/handlers/buffs/encouragingSongHandler.js';
-import { confirmElfisLineage } from '../../services/automation/handlers/class-other/elfishLineageHandler.js';
+import { confirmElfisLineage, changeElfisLineageCantrip } from '../../services/automation/handlers/class-other/elfishLineageHandler.js';
 import { confirmGnomishLineage } from '../../services/automation/handlers/class-other/gnomishLineageHandler.js';
 import CharSpecialActionsModals from './CharSpecialActionsModals.jsx';
 // #38 (owner-ordered W-BUILDS resume-wiring): the tacticalMaster RESUME pause host
@@ -79,6 +79,7 @@ const MODAL_DISPATCH = {
     encouragingSongTarget: (payload, d) => d.setEncouragingSongModal(payload),
     elfishLineage: (payload, d) => d.setElfisLineageModal(payload),
     gnomishLineage: (payload, d) => d.setGnomishLineageModal(payload),
+    wizardCantripSwap: (payload, d) => d.setWizardCantripSwapModal(payload),
     feyReinforcements: (payload, d) => d.setFeyReinforcementsModal(payload),
     fiendishLegacy: (payload, d) => d.setFiendishLegacyModal(payload),
 };
@@ -438,7 +439,7 @@ function usePerformanceSongHandlers({ bolsteringPerformanceModal, setBolsteringP
     return { handleBolsteringPerformanceConfirm, handleEncouragingSongConfirm, handleEncouragingSongSkip };
 }
 
-function useLineageConfirms({ elfishLineageModal, setElfisLineageModal, gnomishLineageModal, setGnomishLineageModal, setPopupHtml }) {
+function useLineageConfirms({ elfishLineageModal, setElfisLineageModal, gnomishLineageModal, setGnomishLineageModal, wizardCantripSwapModal, setWizardCantripSwapModal, setPopupHtml }) {
     const handleElfisLineageConfirm = useCallback(async (chosenLineage, playerStats, campaignName) => {
         if (!elfishLineageModal) return;
         const result = await confirmElfisLineage(playerStats, chosenLineage, campaignName);
@@ -451,7 +452,13 @@ function useLineageConfirms({ elfishLineageModal, setElfisLineageModal, gnomishL
         showPayloadPopup(result, setPopupHtml);
         setGnomishLineageModal(null);
     }, [gnomishLineageModal, setPopupHtml, setGnomishLineageModal]);
-    return { handleElfisLineageConfirm, handleGnomishLineageConfirm };
+    const handleWizardCantripSwapConfirm = useCallback(async (newCantrip, playerStats, campaignName) => {
+        if (!wizardCantripSwapModal) return;
+        const result = await changeElfisLineageCantrip(playerStats, newCantrip, campaignName);
+        showPayloadPopup(result, setPopupHtml);
+        setWizardCantripSwapModal(null);
+    }, [wizardCantripSwapModal, setPopupHtml, setWizardCantripSwapModal]);
+    return { handleElfisLineageConfirm, handleGnomishLineageConfirm, handleWizardCantripSwapConfirm };
 }
 
 function useFeatureChoiceHandlers({ featureChoiceModal, setFeatureChoiceModal, playerStats, campaignName, setPopupHtml }) {
@@ -792,6 +799,7 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
     const [encouragingSongModal, setEncouragingSongModal] = useState(null);
     const [elfishLineageModal, setElfisLineageModal] = useState(null);
     const [gnomishLineageModal, setGnomishLineageModal] = useState(null);
+    const [wizardCantripSwapModal, setWizardCantripSwapModal] = useState(null);
     const [feyReinforcementsModal, setFeyReinforcementsModal] = useState(null);
     const [fightingStylesMap, setFightingStylesMap] = useState(null);
     const { setPopupHtml } = useDiceRollPopup();
@@ -833,7 +841,8 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
     const {
         handleElfisLineageConfirm,
         handleGnomishLineageConfirm,
-    } = useLineageConfirms({ elfishLineageModal, setElfisLineageModal, gnomishLineageModal, setGnomishLineageModal, setPopupHtml });
+        handleWizardCantripSwapConfirm,
+    } = useLineageConfirms({ elfishLineageModal, setElfisLineageModal, gnomishLineageModal, setGnomishLineageModal, wizardCantripSwapModal, setWizardCantripSwapModal, setPopupHtml });
     useEffect(() => {
         let cancelled = false;
         loadFightingStyles().then(styles => {
@@ -902,6 +911,7 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                 setPortentModal, setCelestialResilienceModal, setFiendishResilienceModal,
                 setMultiResistanceModal, setBolsteringPerformanceModal, setEncouragingSongModal,
                 setElfisLineageModal, setGnomishLineageModal, setFeyReinforcementsModal, setFiendishLegacyModal,
+                setWizardCantripSwapModal,
             });
         } else if (result.type === 'popup') {
             setPopupHtml(buildAutomationPopupHtml(result.payload, action));
@@ -965,6 +975,7 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                 encouragingSongModal={encouragingSongModal} setEncouragingSongModal={setEncouragingSongModal}
                 elfishLineageModal={elfishLineageModal} setElfisLineageModal={setElfisLineageModal}
                 gnomishLineageModal={gnomishLineageModal} setGnomishLineageModal={setGnomishLineageModal}
+                wizardCantripSwapModal={wizardCantripSwapModal} setWizardCantripSwapModal={setWizardCantripSwapModal}
                 feyReinforcementsModal={feyReinforcementsModal} setFeyReinforcementsModal={setFeyReinforcementsModal}
                 fiendishLegacyModal={fiendishLegacyModal} setFiendishLegacyModal={setFiendishLegacyModal}
                 featureChoiceModal={featureChoiceModal} setFeatureChoiceModal={setFeatureChoiceModal}
@@ -994,6 +1005,7 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                 handleElfisLineageConfirm={handleElfisLineageConfirm}
                 setElfisLineageModal={setElfisLineageModal}
                 handleGnomishLineageConfirm={handleGnomishLineageConfirm}
+                handleWizardCantripSwapConfirm={handleWizardCantripSwapConfirm}
                 setGnomishLineageModal={setGnomishLineageModal}
                 setPopupHtml={setPopupHtml}
                 />

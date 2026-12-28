@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 // ── slowService lane map (subject: slowService.js — spellCast producer lane) ──
 // Lane (this): triggerSlow() ONLY — case-insensitive exact-name gate, save-DC
 //   resolution chain, slot-level chain, exact action envelope, delegation to
@@ -138,18 +138,33 @@ describe('slowService.triggerSlow', () => {
         expect(sent[3]).toBe(mapName);
     });
 
-    it('resolves saveDc through the exact priority chain (:0-swallow census)', async () => {
+    it('resolves saveDc through the book-true priority chain (:0-swallow census)', async () => {
         const rows = [
             { label: 'metaCtx.spellSaveDc live tier wins', metaCtx: { spellSaveDc: 18 }, stats: { name: 'W', spellAbilities: { saveDc: 15 }, proficiency: 2 }, dc: 18 },
             { label: 'spellSaveDc:0 swallowed to spellAbilities.saveDc', metaCtx: { spellSaveDc: 0 }, stats: { name: 'W', spellAbilities: { saveDc: 15 }, proficiency: 2 }, dc: 15 },
             { label: 'undefined metaCtx falls to spellAbilities.saveDc', metaCtx: undefined, stats: { name: 'W', spellAbilities: { saveDc: 15 }, proficiency: 2 }, dc: 15 },
-            { label: 'missing spellAbilities falls to 8 + proficiency', metaCtx: {}, stats: { name: 'W', proficiency: 5 }, dc: 13 },
-            { label: 'proficiency:0 swallowed to default 2 (quirk: DC 10 not 8)', metaCtx: {}, stats: { name: 'W', proficiency: 0 }, dc: 10 },
-            { label: 'missing proficiency defaults to 2', metaCtx: {}, stats: { name: 'W' }, dc: 10 },
         ];
         for (const { label, metaCtx, stats, dc } of rows) {
             const { action } = await castAndCapture({ name: 'Slow', level: 3 }, metaCtx, stats);
             expect(action.automation, label).toEqual({ type: 'slow', saveDc: dc, saveType: 'WIS' });
+        }
+    });
+
+    it('refuses a fabricated DC on a corrupt row — the retired `|| 8 + (proficiency || 2)` rung is struck (Class A, gated item 2)', async () => {
+        const rows = [
+            { label: 'missing spellAbilities — the retired rung fabricated 13 (8 + proficiency)', metaCtx: {}, stats: { name: 'W', proficiency: 5 } },
+            { label: 'proficiency:0 swallowed — the retired rung fabricated 10 (the `|| 2` quirk)', metaCtx: {}, stats: { name: 'W', proficiency: 0 } },
+            { label: 'missing proficiency — the retired rung fabricated 10', metaCtx: {}, stats: { name: 'W' } },
+        ];
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            for (const { metaCtx, stats } of rows) {
+                await expect(castAndCapture({ name: 'Slow', level: 3 }, metaCtx, stats))
+                    .rejects.toThrow('spell save DC is required for slow');
+            }
+            expect(errorSpy).toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
         }
     });
 

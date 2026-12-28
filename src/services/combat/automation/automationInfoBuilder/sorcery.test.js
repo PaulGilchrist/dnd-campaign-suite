@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 // ── sorcery.test.js — automationInfoBuilder sorcery slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of sorceryHandlers (sorcery.js):
 // sorcerer sorcery-point / metamagic-adjacent feature automation rows →
@@ -238,8 +238,17 @@ describe('sorceryHandlers', () => {
         expect(dc({ saveDc: 'ability', saveAbility: 'Wisdom' })).toBe(16)
         // '' collapses to CHA at the || site …
         expect(dc({ saveDc: 'ability', saveAbility: '' })).toBe(13)
-        // … proficiency-0 stats ride the ||0 leg (8+5+0).
-        expect(dc({ saveDc: 'ability', saveAbility: 'WIS' }, { ...BASE_STATS, proficiency: 0 })).toBe(13)
+        // … proficiency-0 stats are CORRUPT (PB is derived from level, +2..+6 —
+        // never 0): Class A (gated item 2 / ledger #479) — the retired `|| 0`
+        // leg is STRUCK; getSaveDc refuses LOUDLY (null — the cluster's honest
+        // absence), never the fabricated 8+5+0.
+        const profErrSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            expect(dc({ saveDc: 'ability', saveAbility: 'WIS' }, { ...BASE_STATS, proficiency: 0 })).toBeNull()
+            expect(profErrSpy).toHaveBeenCalled()
+        } finally {
+            profErrSpy.mockRestore()
+        }
         // Non-'ability' branch (fixpass#629 cluster contract): numeric
         // passthrough INCLUDING 0 (the #495 buildSaveDc contract — the old
         // `|| 10` collapsed it); '' + absent render null — honest absence,

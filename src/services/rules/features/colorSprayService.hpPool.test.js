@@ -1,30 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
-// S291 (owner ruling 2026-12-23 — "all book written rules to be honestly
-// implemented and accurate to those rules"; Class C family-extension of S247's
-// #1337 HP-pool wiring): the 5e Color Spray HIT-POINT-POOL face
-// (resolveColorSprayHpPoolSpell + stageColorSprayHpPoolTarget). The 2014 PHB
-// p.222 Color Spray is a NO-SAVE HP-pool spell (#1264 stripped the 5e row's
-// fabricated save block markers-only, leaving the book-true model
-// GM-adjudicated; this face implements it). The pure ascending-order/subtract
-// resolution lives in hpPoolResolution.js (own test — reused AS-IS, never
-// forked); THIS file owns the Color-Spray-specific lane: the 6d10 pool roll
-// (+2d10 per slot above 1st), the book's OWN gates (ignoring unconscious
-// creatures AND creatures that can't see — the landed in-app oracle for
-// can't-see is the target's Blinded condition; NO immunity oracle — the book
-// names none for this spell, contrast 5e Sleep's undead/charm gate), the
+// @maintained-by-ai 2026-12-27 23:54:38
+// S291 — the 5e Color Spray HP-pool face (mirror of sleepService.hpPool.test.js,
+// which owns the Sleep face; the pure ascending/subtract core is owned by
+// hpPoolResolution.test.js; the 2024 save face by saveOnlyHandler.test.js).
+// THIS file owns the Color-Spray-specific lane: the 6d10 pool roll (+2d10 per
+// slot above 1st), the book's OWN gates (ignoring unconscious creatures AND
+// creatures that can't see — the landed in-app oracle for can't-see is the
+// target's Blinded condition; NO immunity oracle, the book names none), the
 // caster exclusion, the DIRECT-Blinded staging (bare activeConditions + the
-// finite owner-law clock — disk duration "1 round" ⇒ rounds: 1, until DERIVED
-// via sweepClassForRounds ⇒ class 1 sub-minute ⇒ NO marker: round-seam
-// maturity only; contrast Sleep's 10-round combat clock + sleep_staged te),
-// and the re-cast condition dedup. Stateful store fake (the S247 Sleep-face
-// method): reads return structural clones, writes land in the store (reads-
-// after-writes are honest). The 2024 save face (saveOnlyHandler lane) is owned
-// by saveOnlyHandler.test.js — not re-grown here.
+// finite owner-law clock — duration "1 round" ⇒ rounds: 1, until DERIVED via
+// sweepClassForRounds ⇒ class 1 sub-minute ⇒ NO marker: round-seam maturity
+// only), and the re-cast condition dedup. Only the DICE are faked (controlled
+// pool — the resolution is the real pure core); the store fake is stateful
+// (reads return clones, writes land — reads-after-writes are honest).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
@@ -50,7 +41,7 @@ vi.mock('../../dice/diceRoller.js', () => ({
 import {
     resolveColorSprayHpPoolSpell,
 } from './colorSprayService.js';
-import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import { addExpiration } from '../effects/expirationQueue.js';
@@ -84,9 +75,6 @@ describe('colorSprayService.resolveColorSprayHpPoolSpell — 5e Color Spray HP-p
             if (!store[owner]) store[owner] = {};
             store[owner][key] = jclone(value);
             return Promise.resolve();
-        });
-        deleteRuntimeKey.mockImplementation((owner, key) => {
-            if (store[owner]) delete store[owner][key];
         });
         addEntry.mockImplementation((campaign, entry) => {
             if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on addEntry`);
@@ -193,28 +181,43 @@ describe('colorSprayService.resolveColorSprayHpPoolSpell — 5e Color Spray HP-p
 
         // The Sleeper was already unconscious — it is NOT blinded (the pool is
         // NOT spent on it) and it rides the ignored note.
-        expect(conditionsOf('Sleeper') || []).not.toContain('blinded');
+        expect(conditionsOf('Sleeper')).not.toContain('blinded');
         expect(conditionsOf('Goblin')).toContain('blinded');
+        expect(addExpiration).toHaveBeenCalledTimes(1); // only the Goblin's clock armed
         expect(result.payload.description).toContain('1 ignored (unconscious / can\'t see)');
         expect(castRow().description).toContain('1 ignored');
     });
 
-    it('creatures that can\'t see are IGNORED (the book: "and creatures that can\'t see" — the landed in-app oracle is the target\'s Blinded condition) — not re-blinded, named in the ignored note', async () => {
+    it('creatures that can\'t see are IGNORED (the book: "and creatures that can\'t see" — the landed in-app oracle is the target\'s Blinded condition) — in a selection AND across a re-cast: not re-blinded, no second clock', async () => {
         store['BlindedGoblin'] = { activeConditions: ['blinded'] };
         seedCreature('BlindedGoblin', { name: 'BlindedGoblin', type: 'npc', currentHp: 5 });
         seedCreature('Orc', { name: 'Orc', type: 'npc', currentHp: 5 });
 
-        await resolveColorSprayHpPoolSpell({
+        // First cast: the already-blinded creature can't see — it is NOT a
+        // candidate (the pool is NOT spent on it, no clock armed for it); the
+        // seeing creature is blinded.
+        const first = await resolveColorSprayHpPoolSpell({
             spell: { name: 'Color Spray', level: 1 },
             metaCtx: { selectedTargets: ['BlindedGoblin', 'Orc'] },
             playerStats: { name: CASTER },
             campaignName,
         });
-
-        // The already-blinded creature can't see — it is NOT a candidate (the
-        // pool is NOT spent on it); the seeing creature is.
-        expect(conditionsOf('BlindedGoblin')).toEqual(['blinded']); // unchanged — not re-applied
         expect(conditionsOf('Orc')).toContain('blinded');
+        expect(conditionsOf('BlindedGoblin')).toEqual(['blinded']); // unchanged — not re-applied
+        expect(addExpiration).toHaveBeenCalledTimes(1); // only Orc's clock armed
+        expect(first.payload.description).toContain('1 ignored (unconscious / can\'t see)');
+        expect(castRow().description).toContain('1 ignored');
+
+        // Re-cast naming the now-blinded Goblin: the gate ignores it — one
+        // condition row, one clock, no duplicate writes.
+        await resolveColorSprayHpPoolSpell({
+            spell: { name: 'Color Spray', level: 1 },
+            metaCtx: { selectedTargets: ['BlindedGoblin'] },
+            playerStats: { name: CASTER },
+            campaignName,
+        });
+        expect(conditionsOf('BlindedGoblin').filter(c => c === 'blinded')).toHaveLength(1);
+        expect(addExpiration).toHaveBeenCalledTimes(1);
     });
 
     it('the caster is never a candidate (self-exclusion)', async () => {
@@ -247,8 +250,6 @@ describe('colorSprayService.resolveColorSprayHpPoolSpell — 5e Color Spray HP-p
     });
 
     it('no creatures in combat → the no-effect popup, the pool is never rolled', async () => {
-        csRef.creatures = [];
-
         const result = await resolveColorSprayHpPoolSpell({
             spell: { name: 'Color Spray', level: 1 },
             metaCtx: { selectedTargets: ['Goblin'] },
@@ -270,26 +271,8 @@ describe('colorSprayService.resolveColorSprayHpPoolSpell — 5e Color Spray HP-p
             campaignName,
         });
 
+        expect(rollDice).toHaveBeenCalledWith(6, 10); // the pool IS rolled
         expect(conditionsOf('Goblin')).not.toContain('blinded');
         expect(result.payload.description).toContain('0 Blinded');
-    });
-
-    it('a re-cast on the same creature: the already-blinded target is IGNORED by the gate (the book: "creatures that can\'t see") — the pool is NOT spent on it and no second expiration is armed', async () => {
-        seedCreature('Goblin', { name: 'Goblin', type: 'npc', currentHp: 5 });
-
-        const cast = () => resolveColorSprayHpPoolSpell({
-            spell: { name: 'Color Spray', level: 1 },
-            metaCtx: { selectedTargets: ['Goblin'] },
-            playerStats: { name: CASTER },
-            campaignName,
-        });
-        await cast();
-        expect(addExpiration).toHaveBeenCalledTimes(1);
-        await cast();
-
-        // The Goblin is now blinded (can't see) — the second cast ignores it:
-        // one condition row, one clock, no duplicate writes.
-        expect(conditionsOf('Goblin').filter(c => c === 'blinded')).toHaveLength(1);
-        expect(addExpiration).toHaveBeenCalledTimes(1);
     });
 });

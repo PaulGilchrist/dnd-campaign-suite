@@ -27,10 +27,16 @@ async function collectFearTargets(cs, casterName, primaryTargetName, primaryTarg
 // the retired `option.range || '10_ft'` tail silently fabricated the 10-ft
 // radius onto the fear-target collection. The ROW is the sole author (#1092
 // S16 lineage — a book-true default is still a fabrication; the corrupt-only
-// face refuses).
+// face refuses). Gated item 16 (2026-12-27) closes the latent NaN gap one
+// step further: a fully non-numeric range string ('abc') is a valid string
+// that parseInt'd to a NaN radius — the silent "No targets" fabrication.
+// The guard returns the PARSED numeric radius (the builder consumes it
+// directly), so a range that cannot parse refuses here with null instead.
 function resolveMassFearRange(option) {
     const range = option?.range;
-    return typeof range === 'string' && range.trim() !== '' ? range : null;
+    if (typeof range !== 'string' || range.trim() === '') return null;
+    const feet = parseInt(range.replace(/_ft$/, ''), 10);
+    return Number.isNaN(feet) ? null : feet;
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
@@ -38,7 +44,7 @@ function resolveMassFearRange(option) {
 // refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
 function refuseMissingMassFearRange(option, playerStats, campaignName) {
     const abilityName = option?.name || 'Mass Fear';
-    console.error('[massFearHandler] Option carries no range — refusing with zero writes (never fabricate):', option);
+    console.error('[massFearHandler] Option range missing or non-numeric — refusing with zero writes (never fabricate):', option);
     logFeatureRefusal(campaignName, {
         featureName: abilityName,
         characterName: playerStats?.name,
@@ -55,20 +61,21 @@ function refuseMissingMassFearRange(option, playerStats, campaignName) {
     };
 }
 
-function buildMassFearConfig(option, playerStats, rangeText) {
+function buildMassFearConfig(option, playerStats, rangeFeet) {
     // ?? not ||: an authored numeric saveDc: 0 must ride through to the
     // buildSaveDc below as 0 (savePrompt.js contract — #495 idiom).
     const auto = { ...option, saveDc: option.saveDc ?? 'ability', saveAbility: option.saveAbility || 'WIS' };
     const saveType = option.saveType || 'WIS';
     const dc = buildSaveDc(auto, playerStats);
-    // Class A #1115 (S43): rangeText is the validate-firsted row range — the
-    // caller (resolveMassFear) refuses a corrupt/missing option.range BEFORE
-    // this builder runs, so the retired `|| '10_ft'` fabrication tail is gone.
-    const range = parseInt(rangeText.replace(/_ft$/, ''), 10);
+    // Class A #1115 (S43) + gated item 16: rangeFeet is the validate-firsted
+    // parsed radius — the caller (resolveMassFear) refuses a
+    // corrupt/missing/non-numeric option.range BEFORE this builder runs, so
+    // the retired `|| '10_ft'` fabrication tail AND the NaN radius are both
+    // gone (no second parse can resurrect a corrupt range).
     const condition = option.condition || 'frightened';
     const conditionLabel = condition.charAt(0).toUpperCase() + condition.slice(1);
     const abilityName = option.name || 'Mass Fear';
-    return { saveType, dc, range, condition, conditionLabel, abilityName };
+    return { saveType, dc, range: rangeFeet, condition, conditionLabel, abilityName };
 }
 
 function applyFearCondition(campaignName, casterName, targetName, condition) {
@@ -93,13 +100,15 @@ function applyFearCondition(campaignName, casterName, targetName, condition) {
 }
 
 export async function resolveMassFear({ campaignName, casterName, primaryTargetName, option, playerStats, characters }) {
-    // Class A #1115 (S43): validate-first — a corrupt/missing option range
-    // refuses here (loud + refusal row + popup, zero writes), never laundered
-    // into the fear-target collection as a fabricated '10_ft' radius.
-    const rangeText = resolveMassFearRange(option);
-    if (!rangeText) return refuseMissingMassFearRange(option, playerStats, campaignName);
+    // Class A #1115 (S43) + gated item 16: validate-first — a
+    // corrupt/missing/non-numeric option range refuses here (loud + refusal
+    // row + popup, zero writes), never laundered into the fear-target
+    // collection as a fabricated '10_ft' radius or a NaN radius that would
+    // silently answer "No targets in range".
+    const rangeFeet = resolveMassFearRange(option);
+    if (rangeFeet === null) return refuseMissingMassFearRange(option, playerStats, campaignName);
 
-    const { saveType, dc, range, condition, conditionLabel, abilityName } = buildMassFearConfig(option, playerStats, rangeText);
+    const { saveType, dc, range, condition, conditionLabel, abilityName } = buildMassFearConfig(option, playerStats, rangeFeet);
 
     const cs = await getCombatContext(campaignName);
     if (!cs?.creatures || cs.creatures.length === 0) {

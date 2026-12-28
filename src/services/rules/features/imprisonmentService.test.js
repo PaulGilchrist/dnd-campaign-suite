@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * imprisonmentService lane — ENVELOPE-BUILDING FORWARDER + NUMERIC-DC PRODUCER.
  * Sole export triggerImprisonment; sole production caller spellCastService/
@@ -108,8 +108,6 @@ describe('imprisonmentService', () => {
         it.each([
             { desc: 'metaCtx.spellSaveDc 20 beats stats 17; disk-case name passthrough', spell: { name: 'Imprisonment', level: 9 }, metaCtx: { spellSaveDc: 20, slotLevel: 8 }, stats: playerStats, dc: 20, slot: 8 },
             { desc: 'lowercase gate fold, name byte stays lowercase; stats tier 17; spell.level fallback slot', spell: { name: 'imprisonment', level: 9 }, metaCtx: {}, stats: playerStats, dc: 17, slot: 9 },
-            { desc: 'proficiency formula tier 8+5=13 when no spellAbilities', spell: { name: 'Imprisonment', level: 9 }, metaCtx: {}, stats: { name: 'Wizard', proficiency: 5 }, dc: 13, slot: 9 },
-            { desc: 'missing proficiency defaults 8+2=10; spell.level carries the disk 9', spell: { name: 'Imprisonment', level: 9 }, metaCtx: {}, stats: { name: 'Wizard' }, dc: 10, slot: 9 },
             { desc: ':0-chain: spellSaveDc 0 swallowed to stats tier 17; slotLevel 0 AND spell.level 0 are both real zeros — slot 0 flows (no fabricated default)', spell: { name: 'Imprisonment', level: 0 }, metaCtx: { spellSaveDc: 0, slotLevel: 0 }, stats: playerStats, dc: 17, slot: 0 },
             { desc: 'null metaCtx via optional chain, metaCtx byte stays null', spell: { name: 'Imprisonment', level: 9 }, metaCtx: null, stats: playerStats, dc: 17, slot: 9 },
             { desc: 'null playerStats rescued by truthy spellSaveDc short-circuit (chain never dereferences it)', spell: { name: 'Imprisonment', level: 9 }, metaCtx: { spellSaveDc: 20 }, stats: null, dc: 20, slot: 9 },
@@ -129,6 +127,26 @@ describe('imprisonmentService', () => {
             expect(argCampaign).toBe(campaignName);
             expect(argMap).toBe(mapName);
             expect(result).toBe(sentinel);
+        });
+
+        // Class A (gated item 2 — spell-save-DC formula family): the retired
+        // `|| 8 + (proficiency || 2)` rung FABRICATED a DC on a corrupt row —
+        // the builder caches spellAbilities.saveDc for EVERY spellcaster, so
+        // absence (or a corrupt 0) is corrupt-only → loud refusal, ZERO dispatch.
+        it.each([
+            { desc: 'corrupt row: no cached saveDc, proficiency 5 — the retired `8 + proficiency` rung fabricated 13', stats: { name: 'Wizard', proficiency: 5 } },
+            { desc: 'corrupt row: missing proficiency — the retired `8 + 2` rung fabricated 10', stats: { name: 'Wizard' } },
+        ])('envelope chain: $desc refuses a fabricated DC (Class A, gated item 2)', async ({ stats }) => {
+            executeHandler.mockResolvedValue({ type: 'popup', payload: { type: 'automation_info' } });
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await expect(triggerImprisonment({ name: 'Imprisonment', level: 9 }, {}, stats, campaignName, mapName))
+                    .rejects.toThrow('spell save DC is required for imprisonment');
+                expect(executeHandler).not.toHaveBeenCalled();
+                expect(errorSpy).toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
 
         it('executeHandler resolving null passes through null without logging', async () => {

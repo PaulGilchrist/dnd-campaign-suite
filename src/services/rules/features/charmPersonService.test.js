@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:33:37
 // CLA-219 + producer lane (Charm-Person twin of charmMonsterService.test.js #1343): this is the
 // ONLY lane exercising the REAL charmPersonService — every hook consumer
 // (useSpellMetamagicFlow.* — 13 lanes, all verified vi.mock'ing the service) and the downstream
@@ -133,19 +133,27 @@ describe('charmPersonService.triggerCharmPerson (producer lane)', () => {
         expect(executeHandler.mock.calls[1][0].spellSlotLevel).toBe(1);
     });
 
-    it('DC chain is produced here: metaCtx.spellSaveDc beats card saveDc beats 8+proficiency beats 8+2; no-flag metaCtx coerces metamagicHeighten false', async () => {
+    it('DC chain is produced here: metaCtx.spellSaveDc beats card saveDc — corrupt rows refuse loudly (Class A, gated item 2); no-flag metaCtx coerces metamagicHeighten false', async () => {
         const profOnlyCaster = { name: 'Rook', proficiency: 3 };
         const bareCaster = { name: 'Rook' };
 
         await triggerCharmPerson(spell, { targetName: 'Goblin', spellSaveDc: 20 }, caster, CAMPAIGN, null);
         await triggerCharmPerson(spell, { targetName: 'Goblin' }, caster, CAMPAIGN, null);
-        await triggerCharmPerson(spell, { targetName: 'Goblin' }, profOnlyCaster, CAMPAIGN, null);
-        await triggerCharmPerson(spell, { targetName: 'Goblin' }, bareCaster, CAMPAIGN, null);
+        // 20 (metaCtx beats card 15), 15 (card) — the book-true rungs.
+        expect(executeHandler.mock.calls.map(([a]) => a.automation.saveDc)).toEqual([20, 15]);
 
-        // 20 (metaCtx beats card 15), 15 (card), 11 (8+prof 3), 10 (8+default prof 2) — distinguishable by design
-        expect(executeHandler.mock.calls.map(([a]) => a.automation.saveDc)).toEqual([20, 15, 11, 10]);
-        // CLA-219 control: absent flag arrives at the handler as explicit false, once per rebuild
-        expect(executeHandler.mock.calls[3][0].metaCtx).toEqual({ characters: [], metamagicHeighten: false });
+        // The retired `|| 8 + (proficiency || 2)` rungs FABRICATED 11 (8+prof 3)
+        // / 10 (the `|| 2` floor) on rows without a cached saveDc — the builder
+        // caches saveDc for EVERY spellcaster, so absence is corrupt-only →
+        // loud refusal, ZERO dispatch.
+        await expect(triggerCharmPerson(spell, { targetName: 'Goblin' }, profOnlyCaster, CAMPAIGN, null))
+            .rejects.toThrow('spell save DC is required for charm person');
+        await expect(triggerCharmPerson(spell, { targetName: 'Goblin' }, bareCaster, CAMPAIGN, null))
+            .rejects.toThrow('spell save DC is required for charm person');
+        expect(executeHandler).toHaveBeenCalledTimes(2);
+
+        // CLA-219 control: absent flag arrives at the handler as explicit false, on the card rung's rebuild
+        expect(executeHandler.mock.calls[1][0].metaCtx).toEqual({ characters: [], metamagicHeighten: false });
     });
 
     it('advantage truth table (produced here): hurt NPC true, full-health NPC false, downed-0 NPC false; player lane reads runtime store, not initiative row, and skips getMonsterData', async () => {

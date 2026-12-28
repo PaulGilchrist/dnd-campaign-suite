@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 23:47:47
 // S293 / SP-005 family completion — the DIRECT (non-chooser) cast lane's
 // unpaid-refusal gate. The census's decisive finding: a spent race-grant
 // free-cast latch falls the cast through to slot payment, and a slotless host
@@ -7,8 +7,14 @@
 // unlimited-free-cast hole. The shared SP-005 gate (resolveUnpaidConfirmRefusal,
 // the confirm-seam sibling) now refuses the unpaid leveled cast HERE: no cast
 // row, no material consumption, no onExecute, zero slot bytes (consumeBaseSlot's
-// false branch spends nothing). The PAID face stays byte-identical (no
-// narrowing — a host with a slot pays and commits exactly as before).
+// false branch spends nothing — the real zero-write producer is pinned at the
+// hub). The PAID face stays byte-identical (no narrowing — a host with a slot
+// pays and commits exactly as before, material leg included). The payment
+// tests arm the consumed-material leg so the refusal-before-consumption
+// ordering has teeth, and the exemption matrix pins ALL THREE SP-005 stamps
+// (freeCastUsed / quickRitualUsed / _psionicUsed) at this call site — the
+// family's only pin of the latter two (the chooser/immediate twins pin
+// freeCastUsed on their own lanes; the hub leaves pin the refusal/paid faces).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/rules/spells/materialComponents.js', () => ({
@@ -65,7 +71,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 import { gateMetamagic } from './useSpellMetamagicGates.js';
 import { prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
-import { consumeMaterial } from '../../services/rules/spells/materialComponents.js';
+import { getConsumedMaterial, consumeMaterial } from '../../services/rules/spells/materialComponents.js';
 import { addEntry } from '../../services/ui/logService.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -124,6 +130,10 @@ describe('S293 / SP-005 — direct-lane unpaid leveled cast refuses (the slotles
       metaCtx: { ...passedCtx, slotConsumed: false },
       slotConsumed: false,
     }));
+    // Arm the material leg (hasMaterial:true passes the material gate) so the
+    // zero-consumption assertion below has teeth — the refusal must land
+    // BEFORE any material write.
+    getConsumedMaterial.mockReturnValue({ itemName: 'diamond dust' });
 
     const { onExecute, setPopupHtml } = await gate(makeLeveledSpell());
 
@@ -146,7 +156,7 @@ describe('S293 / SP-005 — direct-lane unpaid leveled cast refuses (the slotles
       name: 'Faerie Fire',
     });
     expect(rows[0].description).toContain('No spell slot available at level 1');
-    // Zero payment writes: consumeBaseSlot's false branch spent nothing.
+    // The refusal precedes material consumption — the armed leg stays untouched.
     expect(consumeMaterial).not.toHaveBeenCalled();
   });
 
@@ -156,6 +166,7 @@ describe('S293 / SP-005 — direct-lane unpaid leveled cast refuses (the slotles
       metaCtx: { ...passedCtx, slotConsumed: true },
       slotConsumed: true,
     }));
+    getConsumedMaterial.mockReturnValue({ itemName: 'diamond dust' });
 
     const { onExecute, setPopupHtml } = await gate(makeLeveledSpell());
 
@@ -165,20 +176,33 @@ describe('S293 / SP-005 — direct-lane unpaid leveled cast refuses (the slotles
     expect(committedMetaCtx.slotConsumed).toBe(true);
     expect(setPopupHtml).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
+    // The paid face consumes the armed material exactly once — no narrowing on
+    // the material leg either.
+    expect(consumeMaterial).toHaveBeenCalledWith(
+      expect.objectContaining({ name: CASTER }), 'diamond dust', CAMPAIGN,
+    );
   });
 
-  it('free/psionic/quick-ritual stamps stay exempt (the shared SP-005 contract)', async () => {
+  it.each([
+    ['freeCastUsed', { freeCastUsed: true }],
+    ['quickRitualUsed', { quickRitualUsed: true }],
+    ['_psionicUsed', { _psionicUsed: true }],
+  ])('a %s-stamped cast stays exempt — commits despite the slotless face (the shared SP-005 contract)', async (_label, stamp) => {
+    // The exemption face runs material-free — nothing to consume, nothing refused.
+    getConsumedMaterial.mockReturnValue(null);
     prepareSpellCast.mockImplementation(async (spell, passedCtx) => ({
       modifiedSpell: { ...spell },
-      metaCtx: { ...passedCtx, slotConsumed: false, freeCastUsed: true },
+      metaCtx: { ...passedCtx, slotConsumed: false, ...stamp },
       slotConsumed: false,
     }));
 
-    const { onExecute } = await gate(makeLeveledSpell());
+    const { onExecute, setPopupHtml } = await gate(makeLeveledSpell());
 
-    // A free-cast cast (freeCastUsed) with an unstamped slot face commits — the
-    // race-grant free cast itself is never refused by this gate.
+    // An exempt cast is never refused by this gate: full commit, ZERO refusal
+    // faces — the race-grant / quick-ritual / psionic casts themselves are not
+    // the unpaid-leveled-cast hole this gate closes.
     expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(setPopupHtml).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });
 });

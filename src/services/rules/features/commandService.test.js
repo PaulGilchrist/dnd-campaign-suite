@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 06:47:51
+// @maintained-by-ai 2026-12-28 00:33:37
 // commandService lane — the CONFIRM-side forwarder of the Command modal lane.
 // Created by #1002 (Class C transport wiring): the service leg of the command
 // dispatch had NO test file before; the roster-transport face remains the
@@ -103,16 +103,12 @@ describe('commandService', () => {
         expect(executeHandler.mock.calls[0][0].metaCtx.characters).toBe(roster);
     });
 
-    it.each([
-        { label: 'falls back to playerStats.spellAbilities.saveDc', stats: playerStats, expected: 15 },
-        { label: 'computes 8 + proficiency when spellAbilities missing', stats: { name: 'Wizard', proficiency: 3 }, expected: 11 },
-        { label: 'defaults to 8 + 2 on empty stats', stats: {}, expected: 10 },
-    ])('saveDc fallback ladder: $label', async ({ stats, expected }) => {
+    it('saveDc ladder: falls back to playerStats.spellAbilities.saveDc (book-true tier)', async () => {
         await triggerCommand({
             spell: SPELL,
             commandChoice: 'Approach',
             metaCtx: {},
-            playerStats: stats,
+            playerStats,
             campaignName,
             mapName,
         });
@@ -122,7 +118,28 @@ describe('commandService', () => {
         // Full-set automation object: type and saveType are constants of this
         // lane. (The metaCtx.spellSaveDc preference leg is pinned by the
         // envelope test above.)
-        expect(action.automation).toEqual({ type: 'command', commandChoice: 'Approach', saveDc: expected, saveType: 'WIS' });
+        expect(action.automation).toEqual({ type: 'command', commandChoice: 'Approach', saveDc: 15, saveType: 'WIS' });
+    });
+
+    it.each([
+        { label: 'corrupt row: no cached saveDc, proficiency 3 — the retired `8 + proficiency` rung fabricated 11', stats: { name: 'Wizard', proficiency: 3 } },
+        { label: 'corrupt row: empty stats — the retired `8 + 2` rung fabricated 10', stats: {} },
+    ])('saveDc corrupt row: refuses a fabricated DC — $label (Class A, gated item 2)', async ({ stats }) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await expect(triggerCommand({
+                spell: SPELL,
+                commandChoice: 'Approach',
+                metaCtx: {},
+                playerStats: stats,
+                campaignName,
+                mapName,
+            })).rejects.toThrow('spell save DC is required for command');
+            expect(executeHandler).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     // Class A B5-13 slot guard: both sources nullish -> LOUD refusal, zero

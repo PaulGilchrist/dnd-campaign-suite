@@ -276,7 +276,19 @@ export async function applyHeroism(heroismAction, playerStats, campaignName, _ma
     if (tempHpAmount == null) return refuseMissingHeroismTempHpExpression(heroismAction);
 
     const combatSummary = getCombatSummary(campaignName);
-    const dc = playerStats.spellAbilities?.saveDc || (8 + (playerStats.proficiency || 0));
+    // Class A (gated item 2 — spell/concentration DC formula family): the
+    // retired `|| (8 + (proficiency || 0))` tail FABRICATED Heroism's
+    // concentration DC on a corrupt row (the builder caches
+    // spellAbilities.saveDc for EVERY spellcaster — absence is corrupt-only;
+    // the book defines the concentration DC as the spell's save DC = 8 + PB +
+    // spellcasting-ability mod — the tail dropped the ability modifier AND
+    // fabricated the PB). Validate-first: loud refusal with ZERO writes (the
+    // #1131 idiom above) — never a fabricated DC.
+    const dc = playerStats.spellAbilities?.saveDc;
+    if (!dc) {
+        console.error('[heroismService] playerStats.spellAbilities.saveDc is missing — refusing the cast with zero writes (never fabricate a concentration DC, corrupt character row):', casterName);
+        return null;
+    }
 
     for (const targetName of targetNames) {
         await applyHeroismToTarget({ targetName, campaignName, casterName, duration, tempHpAmount, combatSummary, dc });

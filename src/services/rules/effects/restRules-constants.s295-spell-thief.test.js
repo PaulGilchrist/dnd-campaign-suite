@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-27 23:53:50
 // S295 (shared-key rest-re-arm integrity census): the 2024 Rogue > Arcane
 // Trickster lv17 'Spell Thief' row is a LONG-REST-ONLY face — disk authors
 // automation.oncePerLongRest:true + "Once per Long Rest" (2024 PHB
@@ -12,7 +12,13 @@
 // array). Edition-EXCLUSIVE key (2024-only — no 5e 'Spell Thief' row, no 5e
 // lane writes it), so plain removal — not a ruleset gate (the S294 shape) —
 // is the fix. These pins prove both directions: the spent use SURVIVES a
-// Short Rest with ZERO writes; the Long Rest batch re-arms it.
+// Short Rest with ZERO writes; the Long Rest batch re-arms it (null -> the
+// handler's default-1 gate: `storedUses != null ? Number(storedUses) : 1`).
+// Sibling ownership (do NOT re-pin here): the =1 dedicated-reset override for
+// reaction-holders is restRules-longRest.test.js ('Spell Thief'); the
+// cross-store caster-block prune is restRules-longRest-special.test.js; the
+// handler's spend/refusal gates are spellThiefHandler.test.js. The canon row
+// pin below is the ONLY disk pin of the 2024 classes.json Spell Thief row.
 // Mock surface mirrors the cla048/cla096/cla099/cla130/cla140 constants-lane pattern.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import classes2024 from '../../../../public/data/2024/classes.json' with { type: 'json' };
@@ -136,7 +142,11 @@ describe('S295 Spell Thief rest-latch behavior', () => {
 
     const updates = batchFor(CHARACTER);
     expect(updates, `${LATCH} must not re-arm on a Short Rest`).not.toHaveProperty(LATCH);
-    expect(setRuntimeValue).not.toHaveBeenCalledWith(CHARACTER, LATCH, expect.anything(), CAMPAIGN);
+    // Value-agnostic direct-write guard: a dedicated-helper regression would
+    // write the re-arm value (null), which expect.anything() would miss.
+    const directWrites = vi.mocked(setRuntimeValue).mock.calls
+      .filter(c => c[0] === CHARACTER && c[1] === LATCH);
+    expect(directWrites, 'no direct setRuntimeValue write may touch the latch at a Short Rest').toHaveLength(0);
   });
 
   it('applyLongRest re-arms the spent latch in the atomic batch (null = re-armed for the handler default-1 gate)', async () => {

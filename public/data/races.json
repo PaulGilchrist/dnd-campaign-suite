@@ -43,6 +43,7 @@
                     "saveDc": "ability",
                     "saveAbility": "CON",
                     "shape": "variable",
+                    "range": "15_ft",
                     "scaling": [
                         {
                             "level": 6,

@@ -81,9 +81,29 @@ function bumpCounterIfTracked(spellAbilities, key, count, lineageName) {
 // Resolve class-level spellcasting, falling back to the highest subclass level, and
 // apply the required_major/subclass gate. Returns spellcasting or null.
 function resolveClassSpellcasting(playerStats) {
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
+    // #17/#18 family (adjudication 2026-12-27, short-list item 11 — index-read
+    // core-calc find-hardening): the index read class_levels[level-1] MISSED the
+    // level-matching row on sparse/shifted ladders (the #18 fleet defect — the
+    // CharClassFeatures.getClassLevel / charSummaryCalc.js twins), silently
+    // defaulting a corrupt/absent class level to the subclass ladder or null.
+    // The fleet .find idiom reads the row BY LEVEL. The disk authors a dense
+    // 20-row ladder for EVERY class (getClass merges it from disk; the only
+    // empty-ladder producer is the unknown-class fallback), so an absent row at
+    // the character level is a CORRUPT/ABSENT class level: loud console.error +
+    // honest fall-through (the #11 continuation-twin shape) — the rule-derived
+    // subclass ladder below still fires for a corrupt class row.
+    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+    if (!classLevel) {
+        console.error('[spellCalc] resolveClassSpellcasting: refusing to fabricate — the level-matching class_levels row is absent (corrupt/absent class ladder); falling through to the subclass ladder (class:', playerStats.class?.name, 'level:', playerStats.level, ')');
+    }
     let spellcasting = classLevel?.spellcasting;
     if (!spellcasting) {
+        // Rule-derived ladder (keep-with-evidence, disk census 2026-12-27): the
+        // 5e disk authors class-row spellcasting on the 8 caster classes (20/20)
+        // and on NONE of the 4 martial classes (0/20) — subclass casters (Eldritch
+        // Knight / Arcane Trickster) carry their table on the SUBCLASS rows, so an
+        // absent class-row face is rule-true for martial hosts: silent
+        // fall-through, never loud.
         spellcasting = classRules.getHighestSubclassLevel(playerStats)?.spellcasting;
     }
     // Check if spellcasting requires a specific major/subclass

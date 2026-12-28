@@ -1,5 +1,13 @@
 export async function triggerTashasHideousLaughter(spell, metaCtx, playerStats, campaignName, _mapName) {
-    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
+    const spellSaveDc = metaCtx?.spellSaveDc || playerStats.spellAbilities?.saveDc;
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `|| 8 + (proficiency || 2)` tail FABRICATED a DC on a corrupt row (the
+    // builder caches spellAbilities.saveDc for EVERY spellcaster — absence is
+    // corrupt-only) — validate-first, loud refusal, never a fabricated DC.
+    if (!spellSaveDc) {
+        console.error('[tashasHideousLaughterService] triggerTashasHideousLaughter: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error("spell save DC is required for Tasha's Hideous Laughter");
+    }
     if (metaCtx?.slotLevel == null && spell.level == null) {
         console.error('[tashasHideousLaughterService] triggerTashasHideousLaughter: slot level is missing (metaCtx.slotLevel and spell.level)');
         throw new Error("slot level is required for Tasha's Hideous Laughter");

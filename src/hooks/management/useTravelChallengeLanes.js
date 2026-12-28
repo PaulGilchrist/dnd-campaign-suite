@@ -72,6 +72,21 @@ function journeySlotInstance({ travelRoute, nextHex, fireTerrain, challengeRows,
   });
 }
 
+// Challenge-lane roster-name seam (module helper — validate-first, the
+// no-fallback law, family #2's proven shape): the attempt gate AND both
+// outcome lanes key every identity/read/write by char.name, so an entry
+// without a usable non-empty string name is refused loudly and skipped — the
+// old `char.name || char` / `(c?.name || c)` fallbacks leaked the raw object
+// as a store key or matched it BY REFERENCE. One corrupt entry never bricks
+// the lane: the seam skips it and the named entries proceed.
+function usableRosterName(char, lane) {
+  if (!char || typeof char.name !== 'string' || char.name.trim() === '') {
+    console.error(`[useTravelChallengeLanes] ${lane} skipping a roster entry without a usable name — the challenge lane keys every identity and runtime read/write by a non-empty char.name:`, char);
+    return null;
+  }
+  return char.name;
+}
+
 // The attempt gate (module): the once-per-character-per-challenge law + the
 // roster/stats/roll-shape checks — { refused: reason } on any violation (the
 // refusal carries the VISIBLE reason the verification matrix demands), else
@@ -83,7 +98,15 @@ function gateAttempt(instance, approachIndex, roll, roster, characterName) {
   const approach = Array.isArray(instance.approaches) ? instance.approaches[approachIndex] : null;
   if (!approach) return { refused: 'Unknown approach.' };
   if (!Number.isInteger(roll) || roll < 1 || roll > 20) return { refused: 'Malformed roll.' };
-  const character = roster.find((c) => (c?.name || c) === characterName);
+  // Validate-first (no-fallback law): the attempt identity lane matches by a
+  // usable non-empty string name — a corrupt characterName is refused here,
+  // and a roster entry without a usable name can never match (the old
+  // `(c?.name || c)` fallback compared the raw object, which could match a
+  // leaked object identity BY REFERENCE).
+  if (typeof characterName !== 'string' || characterName.trim() === '') {
+    return { refused: 'No usable character name for this attempt.' };
+  }
+  const character = roster.find((c) => usableRosterName(c, 'gateAttempt') === characterName);
   if (!character) return { refused: `${characterName} is not in the party.` };
   if ((instance.attempts || []).some((a) => a.character === characterName && a.approachIndex === approachIndex)) {
     return { refused: `${characterName} has already tried this approach.` };
@@ -269,7 +292,10 @@ export default function useTravelChallengeLanes({
   // the floor is 0. Writes only on a real change.
   const applyExhaustionDelta = useCallback((delta) => {
     characters.forEach((char) => {
-      const name = char.name || char;
+      // Validate-first (no-fallback law): a nameless entry has no store key to
+      // read — it is loudly skipped, never keyed by its raw object.
+      const name = usableRosterName(char, 'applyExhaustionDelta');
+      if (name === null) return;
       const hasSR = hasSelfRestoration(char.computedStats || char);
       if (hasSR) return;
       const current = getRuntimeValue(name, 'exhaustionLevel');
@@ -292,7 +318,10 @@ export default function useTravelChallengeLanes({
   const applyChallengeHp = useCallback((effect) => {
     if (effect.amount <= 0) return;
     characters.forEach((char) => {
-      const name = char.name || char;
+      // Validate-first (no-fallback law): a nameless entry has no store key to
+      // read — it is loudly skipped, never keyed by its raw object.
+      const name = usableRosterName(char, 'applyChallengeHp');
+      if (name === null) return;
       const currentRaw = getRuntimeValue(name, 'currentHitPoints');
       const maxRaw = getRuntimeValue(name, 'hitPoints');
       const current = Number(currentRaw);

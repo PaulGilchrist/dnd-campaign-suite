@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 18:41:45
+// @maintained-by-ai 2026-12-27 23:09:06
 // elfishLineageHandler — unit seam map.
 //
 // S305 FACE 3 (Class C unification): the handler carries NO hand-copied lineage
@@ -9,20 +9,30 @@
 // spellCalc2024-lineage.test.js, which reads races.json directly. The retired
 // runtime keys (_elfishLineageAbility/Cantrip/Level3/Level5) and their getters
 // are GONE (full-trace census: zero production readers — grants read the disk
-// option via spellCalc2024). The wizard-cantrip swap seam keeps its disk-sourced
-// seed on the confirm lane (High Elf: cantrips[0]).
+// option via spellCalc2024). The wizard-cantrip swap seam is WIRED (owner ruling
+// 2026-12-27, PARITY): confirmElfisLineage seeds it from disk (High Elf:
+// cantrips[0]), changeElfisLineageCantrip swaps it (validate-first), and
+// getElfisLineageWizardCantrip reads the currently-known cantrip.
 //
 // This file OWNS:
-// - handle() router: modal when unselected; popup with the subrace-authoritative
-//   lineage when already selected (CLA-118: never a stale runtime value) and the
-//   full popup payload contract.
+// - handle() router: modal when unselected; the wizard-cantrip swap modal when
+//   an already-selected lineage carries wizardCantripSwap (the trait row IS the
+//   swap entry); otherwise the popup with the subrace-authoritative lineage
+//   (CLA-118: never a stale runtime value) and the full popup payload contract.
 // - confirmElfisLineage(): disk-resolve of the chosen name against the
 //   character's automation row; the selection write + the High Elf wizard-
 //   cantrip seed (disk-sourced); LOUD zero-write refusal for names absent from
 //   disk (no-fallback law).
-// - changeElfisLineageCantrip(): the swap seam's write leg (dormant seam —
-//   zero production callers repo-wide, dead-export report filed with the
-//   orchestrator; pinned here while the export exists).
+// - getWizardCantripOptions(): the eligible replacement list — the disk Wizard
+//   CANTRIPS (level 0 + Wizard on the row) via the cached dataLoader; honest []
+//   on an empty disk face (never a fabricated menu).
+// - getElfisLineageWizardCantrip() (read leg): the cantrip currently known in
+//   the swap slot — seed-else-disk-baseline, null for a non-swap lineage /
+//   corrupt face (validate-at-read against the disk options).
+// - changeElfisLineageCantrip() (write leg — validate-first, no-fallback law):
+//   refuses LOUDLY with zero writes unless the resolved lineage carries a swap
+//   slot, the replacement is a non-empty string, it is a Wizard cantrip on disk,
+//   and it differs from the known cantrip (book: "a different cantrip").
 // - resolveElfishLineage() CLA-118 precedence: race.lineage > race.subrace.name
 //   > legacy _elfishLineageSelection runtime key > null.
 // - elfishLineageSpeedBonus() guards: trait gating (specialActions AND
@@ -34,11 +44,11 @@
 //   an unmatched name grants nothing, honestly); missing/non-string subrace
 //   refuses LOUDLY with zero writes.
 //
-// RETIRED PINS (2026-12-27 test-maintain): the getter→key delegation tests
-// (getElfisLineageSelection / getElfisLineageWizardCantrip) were removed — both
-// exports have ZERO production readers repo-wide (dead-export report filed with
-// the orchestrator, class E). The runtime KEY strings stay pinned by the write
-// lanes (stamp/confirm/change assertions above).
+// RETIRED PINS (2026-12-27 test-maintain): getElfisLineageSelection stayed
+// retired (ZERO production readers repo-wide — dead export, class E).
+// getElfisLineageWizardCantrip was RE-ADDED as the swap seam's read leg (owner
+// ruling 2026-12-27, PARITY — the dormant seam was completed, not left dead) and
+// is pinned above. The runtime KEY strings stay pinned by the write/read lanes.
 //
 // Owned ELSEWHERE (do not re-pin here):
 // - charSummaryCalc.cla118-lineage-speed.test.js — sheet SPEED LINE arithmetic.
@@ -54,6 +64,8 @@ import {
     handle,
     confirmElfisLineage,
     changeElfisLineageCantrip,
+    getElfisLineageWizardCantrip,
+    getWizardCantripOptions,
     resolveElfishLineage,
     elfishLineageSpeedBonus,
     stampElfishLineageRuntime,
@@ -65,9 +77,14 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(async () => {}),
 }));
 
+vi.mock('../../../ui/dataLoader.js', () => ({
+    loadSpellData: vi.fn(),
+}));
+
 const { getRuntimeValue, setRuntimeObject, setRuntimeValue } = await import(
     '../../../../hooks/runtime/useRuntimeState.js'
 );
+const { loadSpellData } = await import('../../../ui/dataLoader.js');
 
 function makePlayerStats(overrides = {}) {
     return {
@@ -121,9 +138,21 @@ function makeElfStats(overrides = {}) {
     });
 }
 
+// Mirrors the 2024 Wizard-cantrip disk face the swap validates against: level 0
+// + "Wizard" on the row. Fireball (level 3) and Druidcraft (non-Wizard) pin the
+// two filter guards; the sort pins the display order.
+const WIZARD_SPELLS = [
+    { name: 'Druidcraft', level: 0, classes: ['Druid'] },
+    { name: 'Fire Bolt', level: 0, classes: ['Wizard'] },
+    { name: 'Minor Illusion', level: 0, classes: ['Bard', 'Sorcerer', 'Warlock', 'Wizard'] },
+    { name: 'Prestidigitation', level: 0, classes: ['Wizard'] },
+    { name: 'Fireball', level: 3, classes: ['Wizard'] },
+];
+
 describe('elfishLineageHandler', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        loadSpellData.mockResolvedValue(WIZARD_SPELLS);
     });
 
     describe('handle', () => {
@@ -162,6 +191,46 @@ describe('elfishLineageHandler', () => {
             expect(result.payload.name).toBe('Elfish Lineage');
             expect(result.payload.description).toBe('Elfish Lineage: Drow (already selected).');
             expect(result.payload.automation.type).toBe('elfish_lineage');
+        });
+
+        // High Elf (wizardCantripSwap): an already-selected swap lineage opens
+        // the picker instead of the info popup — the trait row IS the swap entry.
+        it('routes an already-selected High Elf to the wizard-cantrip swap modal', async () => {
+            getRuntimeValue.mockImplementation((name, key) =>
+                key === '_elfishLineageSelection' ? 'High Elf' : null
+            );
+            const stats = makeElfStats({ race: { name: 'Elf', subrace: { name: 'High Elf' } } });
+
+            const result = await handle(
+                { name: 'Elfish Lineage', automation: { type: 'elfish_lineage', options: ELF_OPTIONS } },
+                stats,
+                'test-campaign',
+                null
+            );
+
+            expect(result.type).toBe('modal');
+            expect(result.modalName).toBe('wizardCantripSwap');
+            expect(result.payload.playerStats).toBe(stats);
+            expect(result.payload.campaignName).toBe('test-campaign');
+        });
+
+        // A non-swap lineage (Drow) keeps the info popup even when selected —
+        // the swap face is reserved for wizardCantripSwap lineages only.
+        it('keeps the info popup for an already-selected non-swap lineage', async () => {
+            getRuntimeValue.mockImplementation((name, key) =>
+                key === '_elfishLineageSelection' ? 'Drow' : null
+            );
+            const stats = makeElfStats({ race: { name: 'Elf', subrace: { name: 'Drow' } } });
+
+            const result = await handle(
+                { name: 'Elfish Lineage', automation: { type: 'elfish_lineage', options: ELF_OPTIONS } },
+                stats,
+                'test-campaign',
+                null
+            );
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Elfish Lineage: Drow (already selected).');
         });
     });
 
@@ -233,9 +302,68 @@ describe('elfishLineageHandler', () => {
         });
     });
 
-    describe('changeElfisLineageCantrip', () => {
-        it('stores the new wizard cantrip and returns confirmation', async () => {
-            const result = await changeElfisLineageCantrip(makePlayerStats(), 'Fire Bolt', 'test-campaign');
+    describe('getWizardCantripOptions', () => {
+        it('returns the sorted Wizard cantrips only (level 0 + Wizard on the row)', async () => {
+            const names = await getWizardCantripOptions(makeElfStats());
+            // Druidcraft (non-Wizard) and Fireball (level 3) are filtered out.
+            expect(names).toEqual(['Fire Bolt', 'Minor Illusion', 'Prestidigitation']);
+        });
+
+        it('returns an honest empty list when the spell disk yields nothing', async () => {
+            loadSpellData.mockResolvedValue([]);
+            expect(await getWizardCantripOptions(makeElfStats())).toEqual([]);
+        });
+    });
+
+    describe('getElfisLineageWizardCantrip (read leg)', () => {
+        it('returns the stamped seed when one is recorded', () => {
+            getRuntimeValue.mockReturnValue('Fire Bolt');
+            const stats = makeElfStats({ race: { name: 'Elf', subrace: { name: 'High Elf' } } });
+            expect(getElfisLineageWizardCantrip(stats, 'test-campaign')).toBe('Fire Bolt');
+        });
+
+        it('falls back to the disk baseline cantrip when the seed is unstamped', () => {
+            getRuntimeValue.mockReturnValue(null);
+            const stats = makeElfStats({ race: { name: 'Elf', subrace: { name: 'High Elf' } } });
+            expect(getElfisLineageWizardCantrip(stats, 'test-campaign')).toBe('Prestidigitation');
+        });
+
+        it('returns null for a non-swap lineage (Drow carries no wizardCantripSwap)', () => {
+            getRuntimeValue.mockReturnValue(null);
+            const stats = makeElfStats({ race: { name: 'Elf', subrace: { name: 'Drow' } } });
+            expect(getElfisLineageWizardCantrip(stats, 'test-campaign')).toBeNull();
+        });
+
+        it('returns null when the character carries no Elfish Lineage entry', () => {
+            getRuntimeValue.mockReturnValue(null);
+            expect(getElfisLineageWizardCantrip(makePlayerStats(), 'test-campaign')).toBeNull();
+        });
+
+        it('logs LOUDLY and returns null when the swap option has no usable baseline cantrips face', () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockReturnValue(null);
+            const stats = makeElfStats({
+                race: { name: 'Elf', subrace: { name: 'High Elf' } },
+                automation: {
+                    specialActions: [{
+                        type: 'elfish_lineage', name: 'Elfish Lineage',
+                        options: [{ name: 'High Elf', spellcastingAbility: 'INT', wizardCantripSwap: true, cantrips: 'Prestidigitation' }],
+                    }],
+                },
+            });
+            expect(getElfisLineageWizardCantrip(stats, 'test-campaign')).toBeNull();
+            expect(errorSpy).toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+    });
+
+    describe('changeElfisLineageCantrip (write leg — validate-first)', () => {
+        const highElf = () => makeElfStats({ race: { name: 'Elf', subrace: { name: 'High Elf' } } });
+
+        it('stores the new wizard cantrip and returns confirmation (baseline → Fire Bolt)', async () => {
+            getRuntimeValue.mockReturnValue(null); // unstamped seed → baseline Prestidigitation
+
+            const result = await changeElfisLineageCantrip(highElf(), 'Fire Bolt', 'test-campaign');
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -243,6 +371,60 @@ describe('elfishLineageHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestHero', '_elfishLineageWizardCantrip', 'Fire Bolt', 'test-campaign'
             );
+        });
+
+        it('refuses LOUDLY with zero writes for a character with no swap slot', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockReturnValue(null);
+            const drow = makeElfStats({ race: { name: 'Elf', subrace: { name: 'Drow' } } });
+
+            const result = await changeElfisLineageCantrip(drow, 'Fire Bolt', 'test-campaign');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Wizard cantrip swap unavailable for this lineage.');
+            expect(errorSpy).toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it.each([
+            ['an empty string', ''],
+            ['a non-string', 42],
+        ])('refuses LOUDLY with zero writes for %s', async (_label, cantrip) => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockReturnValue(null);
+
+            const result = await changeElfisLineageCantrip(highElf(), cantrip, 'test-campaign');
+
+            expect(result.payload.description).toBe('No replacement cantrip chosen.');
+            expect(errorSpy).toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('refuses LOUDLY with zero writes for a spell that is not a Wizard cantrip', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockReturnValue(null);
+
+            // Druidcraft is on the disk face but is a Druid cantrip, not Wizard.
+            const result = await changeElfisLineageCantrip(highElf(), 'Druidcraft', 'test-campaign');
+
+            expect(result.payload.description).toBe('"Druidcraft" is not a Wizard cantrip.');
+            expect(errorSpy).toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('refuses LOUDLY with zero writes when the replacement equals the known cantrip', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockReturnValue('Fire Bolt'); // already known Fire Bolt
+
+            const result = await changeElfisLineageCantrip(highElf(), 'Fire Bolt', 'test-campaign');
+
+            expect(result.payload.description).toBe('You already know Fire Bolt.');
+            expect(errorSpy).toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
         });
     });
 

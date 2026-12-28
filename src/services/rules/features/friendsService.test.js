@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * friendsService lane — the PRE-CAST GATE + TRIGGER-STAMP OWNER (friendsService.js)
  * and the early-end READER of the Friends latch (endFriendsOnHostileAction L199-221).
@@ -380,11 +380,12 @@ describe('friendsService', () => {
             expect(executeHandler).toHaveBeenCalledWith(action, casterStats, campaignName, mapName, undefined);
             // cooldown store APPENDS (24h label — cleared by rest lanes, no clock here)
             spellSaved(CASTER, ['Shopkeeper'], 'Goblin');
-            // concentration stamp: caster-scoped, DC = 8 + (proficiency || 2) +
-            // getAbilityModifier(abilities, 'CON') — array-form CON counts
+            // concentration stamp: caster-scoped — SP-103 canonical: the cached
+            // spell-save DC (15) rides verbatim (the retired invented 8+PB+CON
+            // formula is struck — Class A, gated item 2).
             const cs = getCombatSummary.mock.results[0].value;
             expect(addConcentration).toHaveBeenCalledTimes(1);
-            expect(addConcentration).toHaveBeenCalledWith(cs, CASTER, 'Friends', 14);
+            expect(addConcentration).toHaveBeenCalledWith(cs, CASTER, 'Friends', 15);
             expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
             expect(dispatchSpy).toHaveBeenCalledTimes(1);
             const evt = dispatchSpy.mock.calls[0][0];
@@ -409,15 +410,9 @@ describe('friendsService', () => {
     describe('triggerFriends — save DC / slot level / concentration DC composition', () => {
         it.each([
             ['metaCtx spellSaveDc+slotLevel win over stats and spell.level',
-                { spellSaveDc: 18, slotLevel: 2 }, { level: 0 }, casterStats, 18, 2, 14],
-            ['no spellAbilities → 8 + proficiency; array-form CON bonus counts by name',
-                {}, { level: 0 }, { name: CASTER, proficiency: 3, abilities: [{ name: 'Constitution', totalScore: 14, bonus: 2 }] }, 11, 0, 13],
-            ['prof 0 AND no abilities → ||2 / accessor ??0 (saveDc 10, concDc 10)',
-                {}, { level: 0 }, { name: CASTER }, 10, 0, 10],
-            ['array WITHOUT a Constitution entry → name lookup misses → accessor ??0 (concDc 10)',
-                {}, { level: 0 }, { name: CASTER, abilities: [{ name: 'Strength', totalScore: 16, bonus: 3 }] }, 10, 0, 10],
+                { spellSaveDc: 18, slotLevel: 2 }, { level: 0 }, casterStats, 18, 2, 15],
             ['slotLevel falsy :0-chain leaks to spell.level 3',
-                { slotLevel: 0 }, { level: 3 }, casterStats, 15, 3, 14],
+                { slotLevel: 0 }, { level: 3 }, casterStats, 15, 3, 15],
         ])('%s', async (_label, metaCtx, spellLevel, stats, saveDc, slotLevel, concDc) => {
             seedCast();
 
@@ -432,7 +427,35 @@ describe('friendsService', () => {
                 // #1002: 5th arg = metaCtx?.characters — no roster on these rows → undefined.
                 undefined,
             );
+            // SP-103 canonical: the concentration stamp rides the cached
+            // spell-save DC verbatim (the retired invented 8+PB+CON formula is
+            // struck — Class A, gated item 2).
             expect(addConcentration).toHaveBeenCalledWith(getCombatSummary.mock.results[0].value, CASTER, 'Friends', concDc);
+        });
+
+        // Class A (gated item 2 — spell/concentration DC formula family): the
+        // retired `|| 8 + (proficiency || 2)` + CON-formula rungs FABRICATED DCs
+        // on corrupt rows — the builder caches spellAbilities.saveDc for EVERY
+        // spellcaster, so absence is corrupt-only → loud refusal, ZERO writes.
+        it.each([
+            ['no spellAbilities → the retired saveDc rung fabricated 11 + the CON badge fabricated 13',
+                { name: CASTER, proficiency: 3, abilities: [{ name: 'Constitution', totalScore: 14, bonus: 2 }] }],
+            ['prof 0 AND no abilities → the retired rungs fabricated saveDc 10 / concDc 10',
+                { name: CASTER }],
+            ['array WITHOUT a Constitution entry → the retired rungs fabricated saveDc 10 / concDc 10',
+                { name: CASTER, abilities: [{ name: 'Strength', totalScore: 16, bonus: 3 }] }],
+        ])('%s refuses with zero writes (Class A, gated item 2)', async (_label, stats) => {
+            seedCast();
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await expect(triggerFriends({ name: 'Friends', level: 0 }, { targetName: 'Goblin' }, stats, campaignName, mapName))
+                    .rejects.toThrow('spell save DC is required for friends');
+                expect(executeHandler).not.toHaveBeenCalled();
+                expect(addConcentration).not.toHaveBeenCalled();
+                expect(errorSpy).toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
 
         it('slot level missing from BOTH sources → loud refusal (no ||0 fallback), handler never runs', async () => {

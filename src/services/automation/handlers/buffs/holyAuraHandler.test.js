@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 00:37:08
 // public contract (handle popup, applyHolyAura writes/registrations, targets store,
 // isHolyAuraActive). registerTargetEffect update/append semantics are covered directly
 // in targetEffectDefinitions.test.js — here we only pin the handler's call shape.
@@ -343,13 +343,24 @@ describe('holyAuraHandler.applyHolyAura', () => {
     }
   });
 
-  it('computes save DC from spellAbilities.saveDc, falling back to 8 + proficiency', async () => {
+  it('computes save DC from spellAbilities.saveDc; refuses a fabricated DC on a corrupt row (Class A, gated item 2)', async () => {
     await applyHolyAura(makeAction(), makePlayerStats({ name: 'Cleric', spellAbilities: { saveDc: 16 } }), campaignName, null, ['Ally1']);
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Cleric', 'holyAuraSaveDc', 16, campaignName);
 
+    // Corrupt row: no cached saveDc — the builder caches saveDc for EVERY
+    // spellcaster, so absence is corrupt-only → loud refusal BEFORE the
+    // holyAuraSaveDc write (zero writes), never the fabricated 8+proficiency
+    // (13) the retired rung baked (Class A, gated item 2).
     runtimeState.setRuntimeValue.mockClear();
-    await applyHolyAura(makeAction(), makePlayerStats({ name: 'Cleric', spellAbilities: {}, proficiency: 5 }), campaignName, null, ['Ally1']);
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Cleric', 'holyAuraSaveDc', 13, campaignName);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(applyHolyAura(makeAction(), makePlayerStats({ name: 'Cleric', spellAbilities: {}, proficiency: 5 }), campaignName, null, ['Ally1']))
+        .rejects.toThrow('spell save DC is required for holy aura');
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 22:24:51
 // Damage lane of useModalHandlers (lane split #357): divine fury / generic / modifier /
 // elemental-strikes / enhanced-unarmed choice-skip handlers + the no-pending gate table.
 // Registry contract and handleMasteryClose live in useModalHandlers.test.js; consumers'
@@ -89,7 +89,10 @@ import { applyElementalStrikesSave } from '../../services/automation/handlers/co
 function createDeps(overrides = {}) {
     const modalState = {};
     return {
-        playerStats: { name: 'TestFighter', ...overrides.playerStats },
+        // Honest producer mirror: a real playerStats always carries level + PB
+        // (the eager level/PB gate — gated.md item 9 census — refuses a row
+        // without them, which would break these lanes' QUIET-resolution pins).
+        playerStats: { name: 'TestFighter', level: 5, proficiency: 3, ...overrides.playerStats },
         campaignName: 'test-campaign',
         pendingDamage: null,
         proceedWithDamage: vi.fn(),

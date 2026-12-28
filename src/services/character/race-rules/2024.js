@@ -7,6 +7,7 @@ import { deduplicateAndSort } from '../../shared/deduplicateAndSort.js';
 import { normalizeDamageResistanceTypes } from './damageResistanceTypes.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { resolveElfishLineage } from '../../automation/handlers/class-other/elfishLineageHandler.js';
+import { resolveFiendishLegacy } from '../../automation/handlers/class-other/fiendishLegacyHandler.js';
 
 const featureCategories = getCategories('2024');
 
@@ -16,19 +17,6 @@ const FIENDISH_LEGACY_RESISTANCE_MAP = {
     'Chthonic': 'Necrotic',
     'Infernal': 'Fire',
 };
-
-// Ruling 5.5(1): subrace is the authoritative Fiendish-Legacy channel — the subrace
-// name IS the legacy option name verbatim ("legacy" is the 2024 rules name for the
-// Tiefling subspecies, not a compat lane); exact match only, no suffix stripping.
-// The sheet-chooser runtime _fiendishLegacySelection refines when no subrace is set,
-// so the modal choice actually drives the resistance (CLA-118 resolve shape).
-function resolveFiendishLegacyName(playerSummary) {
-    const raceName = playerSummary.race?.name;
-    if (raceName !== 'Tiefling') return null;
-    const subraceName = playerSummary.race?.subrace?.name;
-    if (subraceName) return subraceName;
-    return getRuntimeValue(playerSummary.name, '_fiendishLegacySelection', playerSummary.campaignName);
-}
 
 function pushFiendishLegacyResistance(resistances, legacyName) {
     const legResist = legacyName ? FIENDISH_LEGACY_RESISTANCE_MAP[legacyName] : null;
@@ -139,10 +127,14 @@ const raceRules = {
                 `${playerSummary.race.subrace.name || playerSummary.race.name} subrace`));
         }
 
-        // Fiendish Legacy map: the one non-structured carrier — the sheet chooser's
-        // runtime refinement covers a Tiefling with no subrace set (CLA-139); the
-        // resolved case is carried by the subrace row's structured field.
-        const fiendishLegacyName = resolveFiendishLegacyName(playerSummary);
+        // Fiendish Legacy map: the one non-structured carrier. Fiendish Legacy is
+        // TIEFLING-ONLY (2024 PHB) — resolution goes through the ONE gated resolver
+        // (fiendishLegacyHandler.resolveFiendishLegacy: subrace authoritative per
+        // ruling 5.5(1); the sheet chooser's runtime refinement covers a Tiefling
+        // with no subrace set — CLA-139; a non-Tiefling resolves null and the
+        // chooser key is never read for one). The resolved case is carried by the
+        // subrace row's structured field.
+        const fiendishLegacyName = resolveFiendishLegacy(playerSummary, playerSummary.campaignName);
         pushFiendishLegacyResistance(resistances, fiendishLegacyName);
 
         if(playerSummary.resistances) {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-28 00:33:37
 /**
  * calmEmotions TRIO lane #1881 — handle() (trio seam map lives in the header of
  * calmEmotionsHandler-effects.test.js). Owns handle L273-387 and, via the handle route,
@@ -232,19 +232,25 @@ describe('calmEmotionsHandler - handle (L273-387)', () => {
     });
 
     it.each([
-      ['uses 8 + proficiency when spellAbilities.saveDc is missing', { spellAbilities: { modifier: 3 }, proficiency: 4 }, 12],
-      ['falls back to proficiency 2 when both are missing', { spellAbilities: {}, proficiency: undefined }, 10],
-    ])('computes the concentration DC: %s', async (_label, statsOverride, expectedDc) => {
+      ['no saveDc, proficiency 4 (the tail fabricated 12)', { spellAbilities: { modifier: 3 }, proficiency: 4 }],
+      ['no saveDc, no proficiency (the `|| 2` tail fabricated 10)', { spellAbilities: {}, proficiency: undefined }],
+    ])('refuses to stamp a fabricated concentration DC — %s (Class A, gated item 2)', async (_label, statsOverride) => {
       getCombatContext.mockResolvedValue(singleTargetCombat);
       createSaveListener.mockReturnValue(resolvedListener(true));
       const mockCombatSummary = { creatures: [{ name: CASTER }] };
       getCombatSummary.mockReturnValue(mockCombatSummary);
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      // The save-prompt DC (buildSaveDc, mocked 13) and the concentration DC are
-      // independent derivations — only the concentration one is asserted here.
-      await handle(makeAction(), makePlayerStats(statsOverride), campaignName, null);
+      try {
+        // The builder caches spellAbilities.saveDc for EVERY spellcaster —
+        // absence is corrupt-only → loud refusal, ZERO stamp (SP-103 canonical).
+        await handle(makeAction(), makePlayerStats(statsOverride), campaignName, null);
 
-      expect(addConcentration).toHaveBeenCalledWith(mockCombatSummary, CASTER, SPELL, expectedDc);
+        expect(addConcentration).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
 
     it('skips concentration and storage entirely when the combat summary is null, but still prompts', async () => {

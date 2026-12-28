@@ -1,11 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:38:58
 // shieldBash step lane map (owner cites):
 //  - THIS file owns src/services/combat/steps/features/shieldBash.js:
 //    condition gate (FT-103), handler gate table, save-DC resolution
 //    (data-driven saveDcExpression + authors-nothing fallback, ruling 13b),
 //    STR save prompt + exact modal build,
-//    Push/Prone/skip effects, oncePerTurn latch stamp (FT-074),
+//    Push/Prone/skip effects, oncePerTurn latch stamp via the canonical
+//    markOncePerTurn writer (FT-074, #478 latch family),
 //    restoreBaseAttackAfterBash (FT-082).
 //  - Rider dispatch → attackRiderHandler*.test.js · Modal UI →
 //    modals/ShieldBashChoiceModal.test.jsx · Resume lane →
@@ -28,7 +29,11 @@
 // the redundant happy-path fallback row (the malformed-expression test pins
 // the same fallback computation with real values), and folded the
 // oracle-consult pins (undefined-roster degrade + not-consulted Push/skip
-// legs) into their owning tests.
+// legs) into their owning tests. 2026-12-27 pass (#478 latch family): the
+// divergent direct setRuntimeValue latch in applyShieldBashEffect converted
+// to the fleet-standard markOncePerTurn writer — mock moved to the family
+// passthrough-spy idiom, fleet call pins added on both burn faces, end-to-end
+// store-write pins kept (re-arm lifecycle verified identical).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -56,9 +61,18 @@ vi.mock('../../../automation/common/savePrompt.js', () => ({
   logSaveDismissed: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../../../automation/common/oncePerTurn.js', () => ({
-  checkOncePerTurnWithSkip: vi.fn(),
-}));
+// Family-doctrine latch pins (Class C #478 shape): spy markOncePerTurn so the
+// commit face can pin call args + burn count WITHOUT replacing the real latch —
+// the passthrough keeps the end-to-end store-write pins intact (the real writer
+// runs against the mocked useRuntimeState/damageUtils).
+vi.mock('../../../automation/common/oncePerTurn.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    checkOncePerTurnWithSkip: vi.fn(),
+    markOncePerTurn: vi.fn(actual.markOncePerTurn),
+  };
+});
 
 vi.mock('../../../../services/combat/conditions/conditionSaveService.js', () => ({
   addCondition: vi.fn(),
@@ -88,7 +102,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { parseMagicItemName } from '../../../rules/core/attackCalc.js';
 import { addEntry } from '../../../ui/logService.js';
 import { createSaveListener, logSaveDismissed } from '../../../automation/common/savePrompt.js';
-import { checkOncePerTurnWithSkip } from '../../../automation/common/oncePerTurn.js';
+import { checkOncePerTurnWithSkip, markOncePerTurn } from '../../../automation/common/oncePerTurn.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
@@ -502,6 +516,8 @@ describe('applyShieldBashEffect', () => {
     ]);
     expect(getCombatContext).not.toHaveBeenCalled();
     expect(addCondition).not.toHaveBeenCalled();
+    // skip = "use not consumed" — the canonical latch writer never burns.
+    expect(markOncePerTurn).not.toHaveBeenCalled();
     // skip imposes no condition — the Prone-immunity oracle is not consulted
     expect(isConditionImmune2024).not.toHaveBeenCalled();
     expect(addEntry).toHaveBeenCalledTimes(1);
@@ -526,6 +542,10 @@ describe('applyShieldBashEffect', () => {
     expect(isConditionImmune2024).not.toHaveBeenCalled();
     // FT-074: latch owner is the holder, not the stale cs mirror
     expect(setRuntimeValue).toHaveBeenCalledWith('Fighter1', '_Shield_Bash_usedRound', { round: 7, activeCreature: 'Fighter1' }, CAMPAIGN);
+    // Fleet-standard writer pin (#478): the canonical markOncePerTurn burn with
+    // feature name + key + holder stats — exactly once.
+    expect(markOncePerTurn).toHaveBeenCalledWith('Shield Bash', '_Shield_Bash_usedRound', basePlayerStats, CAMPAIGN);
+    expect(markOncePerTurn).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'ability_use', characterName: 'Fighter1', abilityName: 'Shield Bash',
       description: 'Shield Bash used against Goblin1: pushed 5 ft.',
@@ -563,6 +583,10 @@ describe('applyShieldBashEffect', () => {
       dc: 16, ability: 'STR', getRuntimeValue, setRuntimeValue, campaignName: CAMPAIGN, playerStats: basePlayerStats,
     });
     expect(setRuntimeValue).toHaveBeenCalledWith('Fighter1', '_Shield_Bash_usedRound', { round: 7, activeCreature: 'Fighter1' }, CAMPAIGN);
+    // Fleet-standard writer pin (#478): the canonical markOncePerTurn burn —
+    // exactly once on the Prone commit face too.
+    expect(markOncePerTurn).toHaveBeenCalledWith('Shield Bash', '_Shield_Bash_usedRound', basePlayerStats, CAMPAIGN);
+    expect(markOncePerTurn).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'ability_use', characterName: 'Fighter1', abilityName: 'Shield Bash',
       description: 'Shield Bash used against Orc1: target has Prone condition.',
@@ -609,6 +633,8 @@ describe('applyShieldBashEffect', () => {
     ]);
     // The immune face returns before the combat-context read (skip face's law).
     expect(getCombatContext).not.toHaveBeenCalled();
+    // All-or-nothing per #34(iv): nothing applied ⇒ the latch never burns.
+    expect(markOncePerTurn).not.toHaveBeenCalled();
   });
 
   it('missing combat context → latch falls back to round 1, still stamped to holder', async () => {

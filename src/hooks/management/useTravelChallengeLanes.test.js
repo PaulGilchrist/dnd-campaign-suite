@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 00:27:44
+// @maintained-by-ai 2026-12-27 22:54:13
 // useTravelChallengeLanes — the travel-events-expansion state machine. The
 // fire lane (journey slot + wander roll + challenge expansion), the roll lane
 // (once-per-character gate, tally, outcome determination), the resolve lane
@@ -641,5 +641,59 @@ describe('useTravelChallengeLanes — the dedupe ledger', () => {
     act(() => { result.current.fireTravelInterrupt({ terrain: 'plains' }); });
     expect(result.current.eventsUsed).toContain('plains-hazard-sinkhole');
     expect(new Set(result.current.eventsUsed).size).toBe(result.current.eventsUsed.length);
+  });
+});
+
+// Object-leak family (Class C family-extension — #2's proven shape): the
+// attempt gate AND both outcome lanes key every identity/read/write by
+// char.name. A roster entry without a usable non-empty string name is
+// loudly skipped and can never match an attempt — the old `char.name || char`
+// / `(c?.name || c)` fallbacks leaked the raw object as a store key or
+// matched it BY REFERENCE.
+describe('useTravelChallengeLanes — the object-leak family (#2 proven shape)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    _stores.clear();
+    _listeners.clear();
+    getRuntimeValue.mockReturnValue(null);
+    shouldTriggerEvent.mockReturnValue(true);
+    randomSpy = vi.spyOn(Math, 'random');
+    randomSpy.mockReturnValue(0.9); // the challenge row's weight band
+  });
+  afterEach(() => randomSpy.mockRestore());
+
+  it('a nameless roster entry is loudly skipped in the outcome lanes with ZERO object-keyed writes — the named entries proceed', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    getRuntimeValue.mockImplementation((_name, prop) => (prop === 'currentHitPoints' ? 4 : prop === 'hitPoints' ? 20 : null));
+    const nameless = { computedStats: HERO.computedStats }; // corrupt roster entry — no name
+    const route = { id: 'w', name: 'X', archetype: null, danger: 4, knowledge: [], journeyChallenge: { hex: { col: 5, row: 5 } } };
+    const { result } = await mountLanes({ travelRoute: route, characters: [HERO, nameless] });
+    act(() => { result.current.fireTravelInterrupt({ terrain: 'plains', nextHex: { col: 5, row: 5 } }); });
+    // Fail the set-piece: 2 failures (failuresAllowed 2) → hp damage 6 + exhaustion +1.
+    act(() => { result.current.rollChallengeApproach(0, 'Hero', 1); });
+    act(() => { result.current.rollChallengeApproach(1, 'Hero', 1); });
+    act(() => { result.current.resolveChallenge('fail'); });
+    // The named entry proceeds through BOTH lanes.
+    expect(setRuntimeValue).toHaveBeenCalledWith('Hero', 'exhaustionLevel', 1, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('Hero', 'currentHitPoints', 0, 'test-campaign');
+    // The nameless entry: zero writes under ANY key — its raw object is never
+    // a store key (the old fallback keyed every read/write by it).
+    for (const call of setRuntimeValue.mock.calls) expect(typeof call[0]).toBe('string');
+    expect(errorSpy.mock.calls.some(c => String(c[0]).includes('without a usable name'))).toBe(true);
+    errorSpy.mockRestore();
+  });
+
+  it('the gate refuses a corrupt (non-string) characterName and a nameless roster entry can never match an attempt', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = await mountLanes({ characters: [HERO, { computedStats: HERO.computedStats }] });
+    act(() => { result.current.fireTravelInterrupt({ terrain: 'plains' }); });
+    // A non-string characterName is refused visibly at the gate — the old
+    // `(c?.name || c)` predicate could match a leaked object BY REFERENCE.
+    expect(result.current.rollChallengeApproach(0, null, 10).refused).toBe('No usable character name for this attempt.');
+    expect(result.current.rollChallengeApproach(0, { name: 'Hero' }, 10).refused).toBe('No usable character name for this attempt.');
+    // The named entry still rolls through a roster that carries a nameless entry.
+    act(() => { result.current.rollChallengeApproach(0, 'Hero', 12); });
+    expect(result.current.activeChallenge.attempts[0].character).toBe('Hero');
+    errorSpy.mockRestore();
   });
 });

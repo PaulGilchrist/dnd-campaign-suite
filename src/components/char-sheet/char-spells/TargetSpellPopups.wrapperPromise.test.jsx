@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:41:57
 // fixpass#550 follow-on (HOST-LANE OBSERVATIONS batch, Observation 1) —
 // SP-005-sublane REGRESSION GUARD for the HYBRID spell lane. Every
 // `onTargetSelected` wrapper in TargetSpellPopups.jsx is an EXPRESSION-BODY
@@ -73,5 +73,37 @@ describe('TargetSpellPopups — thin-closure promise propagation (fixpass#550 fo
         // Released latch: the next press is a fresh dispatch (never wedged).
         fireEvent.click(confirm);
         expect(handleHealingWordConfirm).toHaveBeenCalledTimes(2);
+    });
+});
+
+// Retired-claim guard (Class C family extension of the barkskin badge-copy
+// floor wording — ledger #476 / gated.md item 5): TargetSpellPopups renders
+// its OWN barkskin cast-confirm string (TargetSpellPopups.jsx:298), separate
+// from the CharActionSpellPopups lane pinned in
+// CharActionSpellPopups.secondaryTargets.test.jsx — a regression to the
+// replace-era framing must fail a pin HERE, not only in the shared guard.
+// Barkskin is a FLOOR (5e "the target's AC can't be less than 16"); the
+// "AC becomes/set to <floor>" replacement is book-false for a target already
+// above the floor and must never return to this lane's popup copy.
+describe('TargetSpellPopups — barkskin cast-confirm copy (retired-claim guard)', () => {
+    it('the copy speaks the FLOOR — the replace-era AC-becomes/set-to claim stays out', () => {
+        render(
+            <TargetSpellPopups
+                campaignName="test-campaign"
+                playerStats={{ name: 'TestCaster', rules: '5e' }}
+                pendingBarkskin={{ creatureTargets: ['Ally2'] }}
+                handleBarkskinSkip={vi.fn()}
+                handleBarkskinConfirm={vi.fn()}
+            />
+        );
+
+        // The real SecondaryTargetModal renders the description through
+        // sanitizeHtml into a <p> — this pins the copy that actually reaches
+        // the picker, positively (the floor claim) and negatively (the
+        // retired replacement claims); an empty or replaced string fails.
+        const description = screen.getByText(/AC can't be less than 16/);
+        expect(description.textContent).toContain("AC can't be less than 16");
+        expect(description.textContent).not.toContain('AC becomes');
+        expect(description.textContent).not.toContain('AC set to');
     });
 });

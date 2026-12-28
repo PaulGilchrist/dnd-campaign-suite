@@ -14,7 +14,13 @@ async function stampShapechangeConcentration({ cs, casterName, spell, playerStat
     if (!casterCreature) return;
     // SP-103: stamp the caster's spell-save DC (WIS for druids), the app-wide
     // canonical pattern (polymorph/truePolymorph/antimagicField twins) — not 8+prof+CON.
-    const concentrationDc = playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
+    // Class A (gated item 2): the retired `|| 8 + (proficiency || 2)` tail FABRICATED
+    // a DC on a corrupt row — loud refusal + skip the stamp, never a fabricated DC.
+    const concentrationDc = playerStats.spellAbilities?.saveDc;
+    if (!concentrationDc) {
+        console.error('[shapechange] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+        return;
+    }
     addConcentration(cs, casterName, spell?.name || 'Shapechange', concentrationDc);
     await storage.set('combatSummary', cs, campaignName);
     setCombatSummaryCache(cs, campaignName);

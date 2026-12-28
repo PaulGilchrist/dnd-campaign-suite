@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 00:33:37
 //
 // LANE: animalShapesService.js mutation lane (#1860 — second of animalShapes trio,
 // handler lane closed, spellData closes next). This lane owns the service's storage
@@ -621,14 +621,24 @@ describe('animalShapesService', () => {
       ...overrides,
     });
 
-    it('DC idiom fallbacks: 8 + proficiency when the caster has no saveDc, default-proficiency floor 8 + 2 (saveDc-first is pinned in the full-write-contract test above; SP-103 shapechange twin)', async () => {
+    it('refuses to stamp a fabricated concentration DC when the caster has no saveDc — loud, ZERO stamp (Class A, gated item 2; SP-103 shapechange twin)', async () => {
+      // The retired `|| 8 + (proficiency || 2)` tail FABRICATED 12 (prof 4) /
+      // 10 (the `|| 2` floor) on rows without a cached saveDc. The builder
+      // caches spellAbilities.saveDc for EVERY spellcaster — absence is
+      // corrupt-only → loud refusal, ZERO stamp.
       mockState({ creatures: [caster(), makeCreature()] });
-      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e', proficiency: 4 }, campaignName });
-      expect(addConcentration).toHaveBeenLastCalledWith(expect.anything(), casterName, 'Animal Shapes', 12);
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e', proficiency: 4 }, campaignName });
+        expect(addConcentration).not.toHaveBeenCalled();
 
-      mockState({ creatures: [caster(), makeCreature()] });
-      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e' }, campaignName });
-      expect(addConcentration).toHaveBeenLastCalledWith(expect.anything(), casterName, 'Animal Shapes', 10);
+        mockState({ creatures: [caster(), makeCreature()] });
+        await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e' }, campaignName });
+        expect(addConcentration).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
 
     it('never clobbers a held concentration — replace (break + purge) is the prepareSpellCast seam; a foreign stamp stays reference-identical', async () => {
