@@ -19,7 +19,7 @@
 // cheapest adjacent step to that cost.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import useTravelManagement, { countRationsForCharacter } from './useTravelManagement.js';
+import useTravelManagement, { countRationsForCharacter, countRationsInPartyItems } from './useTravelManagement.js';
 import { offsetNeighbors } from '../../services/maps/hexMapUtils.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
@@ -196,7 +196,15 @@ describe('useTravelManagement', () => {
     _listeners.clear();
     // The trip-exit key removals DELETE through fetch; the mock keeps the
     // suite offline (the disk-face CENSUS itself is quiet-cancel's lane).
-    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+    // The inventory URL answers a clean empty ledger so the rations stash
+    // lane (owner report 2026-12-28) loads without service-level noise —
+    // ration-bearing stash fixtures override this per test.
+    global.fetch = vi.fn(async (url) => ({
+      ok: true,
+      json: async () => (String(url).includes('/inventory')
+        ? { inventory: { currency: {}, items: [] } }
+        : {}),
+    }));
     getDailyHexBudget.mockReturnValue(6);
     getHexMoveCost.mockReturnValue(1);
     applyExhaustionSpeedPenaltyToBudget.mockImplementation((b, stacks) => (
@@ -753,19 +761,30 @@ describe('useTravelManagement', () => {
   // step result + consumes its one-shot + resets the climb; camp consumes the
   // rations pool per PC and an emptied pool enforces the forage challenge.
   describe('rations + placed fire (R7/R8)', () => {
-    // The count unit (owner ruling, revised 2026-12-27): the CARRIED lists
-    // (inventory.equipped + inventory.backpack — the sheet's own lanes),
-    // counting the ×N inventory quantity where the sheet stacks it.
-    it('counts what each player carries, from the carried lists + quantity meta', () => {
+    // The count unit (owner ruling revised 2026-12-27 + owner report
+    // 2026-12-28): the CARRIED lists (inventory.equipped + inventory.backpack
+    // — the sheet's own lanes), counting the ×N quantity the sheet stacks in
+    // inventory.itemMeta — the app's canonical quantity lane (the pre-fix
+    // read of inventory[name] never matched a real char file, so every stack
+    // counted as 1).
+    it('counts what each player carries, from the carried lists + itemMeta quantity', () => {
       expect(countRationsForCharacter({
         name: 'A', computedStats: { inventory: { equipped: ['Ration', 'Ration'], backpack: [] } },
       })).toBe(2);
       expect(countRationsForCharacter({
-        name: 'B', computedStats: { inventory: { equipped: ['Shortsword'], backpack: ['Ration'], Ration: { quantity: 3 } } },
+        name: 'B', computedStats: { inventory: { equipped: ['Shortsword'], backpack: ['Ration'], itemMeta: { Ration: { quantity: 3 } } } },
       })).toBe(3);
       expect(countRationsForCharacter({
-        name: 'C', computedStats: { inventory: { backpack: ['Ration (5)'], Ration: { quantity: 5 } } },
+        name: 'C', computedStats: { inventory: { backpack: ['Ration (5)'], itemMeta: { Ration: { quantity: 5 } } } },
       })).toBe(5);
+      // The itemMeta key matches case-insensitively (the PartyInventory idiom).
+      expect(countRationsForCharacter({
+        name: 'C2', computedStats: { inventory: { backpack: ['Ration'], itemMeta: { ration: { quantity: 4 } } } },
+      })).toBe(4);
+      // A ×1 stack (or no itemMeta entry) counts the single carried row.
+      expect(countRationsForCharacter({
+        name: 'C3', computedStats: { inventory: { backpack: ['Ration'], itemMeta: { Ration: { quantity: 1 } } } },
+      })).toBe(1);
       expect(countRationsForCharacter({
         name: 'D', computedStats: { inventory: { equipped: ['Longsword'], backpack: ['Rope'] } },
       })).toBe(0);
@@ -779,28 +798,56 @@ describe('useTravelManagement', () => {
       expect(countRationsForCharacter(null)).toBe(0);
     });
 
-    it('the FIRST arm consolidates the players\' bags into the pool (GM never sets it)', () => {
+    // The stash unit (owner report 2026-12-28): the shared party ledger's
+    // ration rows contribute their row quantity alongside the carried bags.
+    it('counts the party stash\'s ration rows (countRationsInPartyItems)', () => {
+      expect(countRationsInPartyItems([
+        { name: 'Rations', quantity: 100 },
+        { name: 'Torch', quantity: 10 },
+        { name: 'ration, smoked', quantity: 3 },
+      ])).toBe(103);
+      expect(countRationsInPartyItems([])).toBe(0);
+      // A row without a usable quantity is skipped LOUDLY, never guessed.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(countRationsInPartyItems([{ name: 'Rations' }])).toBe(0);
+      expect(errSpy).toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+
+    it('EVERY arm re-consolidates the bags + the party stash into the pool (GM never sets it)', async () => {
+      // The ration-bearing stash fixture: 100 rations in the shared ledger.
+      global.fetch = vi.fn(async (url) => ({
+        ok: true,
+        json: async () => (String(url).includes('/inventory')
+          ? { inventory: { currency: {}, items: [{ name: 'Rations', quantity: 100 }] } }
+          : {}),
+      }));
       const args = {
         ...baseArgs,
         characters: [
           { name: 'A', computedStats: { inventory: { equipped: ['Ration', 'Ration'], backpack: [] } } },
-          { name: 'B', computedStats: { inventory: { equipped: [], backpack: ['Ration'], Ration: { quantity: 3 } } } },
+          { name: 'B', computedStats: { inventory: { equipped: [], backpack: ['Ration'], itemMeta: { Ration: { quantity: 3 } } } } },
           { name: 'C', computedStats: { inventory: { equipped: ['Longsword'], backpack: [] } } },
         ],
       };
       const { result, rerender } = renderHook(() => useTravelManagement(args));
+      // The mount fetch lands the stash count a microtask after render —
+      // flush it so the arm consolidates the FULL holdings (the established
+      // warm-up idiom).
+      await act(async () => { await Promise.resolve(); });
       act(() => { result.current.startPlanning(); });
-      expect(result.current.partyRations).toBe(5);
+      // 2 + 3 carried + 100 stash = 105.
+      expect(result.current.partyRations).toBe(105);
 
-      // The probe is value-aware: a pool that already exists is NEVER re-seeded
-      // — a changed bag list after the consolidation does not rewrite supply.
+      // Owner report 2026-12-28: the seed-once probe is DEAD — a LATER arm
+      // re-consolidates CURRENT holdings. The changed bag list below (9
+      // carried, 0 stash-side change) re-seeds to 109; the pool is a count
+      // of the party's supply, never a sticky first-arm snapshot.
       act(() => { result.current.forceCamp(); });
-      const afterCamp = result.current.partyRations;
       args.characters = [{ name: 'A', computedStats: { inventory: { backpack: new Array(9).fill('Ration') } } }];
       rerender(() => useTravelManagement(args));
       act(() => { result.current.startPlanning(); });
-      expect(result.current.partyRations).toBe(afterCamp);
-      expect(afterCamp).toBe(5); // empty marching order consumes nothing
+      expect(result.current.partyRations).toBe(109); // 9 carried + 100 stash
     });
 
     it('camp consumes 1 ration per PC (marching-order count)', () => {

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isEqual } from 'lodash';
 import { useSyncedState } from '../runtime/useSyncedState.js';
+import { loadInventory, normalizeInventory } from '../../services/campaign/inventoryService.js';
+import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import {
   getDailyHexBudget,
   getHexMoveCost,
@@ -387,13 +389,17 @@ function removeCompletedTripKeys(campaignName, presentOnly) {
   });
 }
 
-// R8 (owner ruling 2026-12-27, revised same day): party rations are
-// CONSOLIDATED, never GM-set. The party pool seeds ONCE (first arm, value-
-// aware probe — a pool that already exists is never re-seeded) by counting
-// what each player actually carries: equipment rows named "Ration" (case-
-// insensitive), counting the ×N inventory quantity where the sheet stacks it.
-// Player bags stay player-owned — the app never mutates inventory (R8's
-// lane-crossing law); the consolidation is a count, not a transfer.
+// R8 (owner ruling 2026-12-27, revised same day) + owner report 2026-12-28:
+// party rations are CONSOLIDATED, never GM-set. EVERY arm re-consolidates the
+// pool from the party's CURRENT holdings — the players' carried bags (rows
+// named "Ration", case-insensitive, counting the ×N itemMeta quantity where
+// the sheet stacks it) PLUS the shared party-inventory stash
+// (countRationsInPartyItems). The 2026-12-28 report killed the old seed-once
+// probe: a pool that never re-counted read rations bought or given after the
+// first arm as absent ("gave a player 10 rations → travel mode still said
+// 4"), and the stash was never a source at all. The consolidation is a COUNT,
+// never a transfer — player bags and the stash stay player/GM-owned, the app
+// never mutates either (R8's lane-crossing law stands).
 export function countRationsForCharacter(char) {
   const stats = char && (char.computedStats || char);
   const inventory = (stats && stats.inventory) || {};
@@ -408,22 +414,61 @@ export function countRationsForCharacter(char) {
   }, 0);
 }
 
-// One equipment row's ration count: the ×N inventory quantity where the sheet
-// stacks it (the paren-stripped lookup covers quantity-suffixed stored names
-// like "Ration (5)"), else a single carried row.
+// One equipment row's ration count: the ×N quantity the sheet stacks in
+// inventory.itemMeta — the app's ONE canonical quantity lane (CharInventory
+// renders the ×N suffix from it; quick-build, the party-inventory transfer
+// lane and materialComponents all write it). The pre-2026-12-28 read of
+// inventory[name] never matched a real char file, so every stack counted as
+// 1. Key lookup: exact → case-insensitive → paren-stripped (covers
+// quantity-suffixed stored names like "Ration (5)").
 function rationRowsFor(name, inventory) {
-  const meta = inventory[name] || inventory[name.replace(/\s*\(\d+\)\s*$/, '')];
-  const qty = meta && Number(meta.quantity);
+  const meta = (inventory && inventory.itemMeta) || {};
+  const stripped = name.replace(/\s*\(\d+\)\s*$/, '');
+  let entry;
+  for (const candidate of [name, stripped]) {
+    entry = meta[candidate]
+      || Object.entries(meta).find(([k]) => k.toLowerCase() === candidate.toLowerCase())?.[1];
+    if (entry) break;
+  }
+  const qty = entry && Number(entry.quantity);
   return Number.isFinite(qty) && qty > 1 ? Math.floor(qty) : 1;
 }
 
-// The party pool's seed byte (module helper — the arm's value-aware probe):
-// {} when the pool already exists (a mid-campaign or post-exit pool is the
-// party's supply — never re-seeded), else the consolidated bag count.
-function rationsSeedByte(characters) {
-  if (getStore('campaign').get('travel-partyRations') != null) return {};
+// The party STASH's ration count (owner report 2026-12-28): the shared
+// inventory ledger's rows named "Ration" (case-insensitive) contribute their
+// row quantity alongside the carried bags. Rows arrive normalized (the server
+// floors quantity at ≥1); a row without a usable quantity is skipped LOUDLY,
+// never guessed.
+export function countRationsInPartyItems(items) {
+  if (!Array.isArray(items)) {
+    console.error('[useTravelManagement] party inventory items missing — stash rations counted as zero:', items);
+    return 0;
+  }
+  return items.reduce((total, item) => {
+    const name = item && typeof item.name === 'string' ? item.name : '';
+    if (!/ration/i.test(name)) return total;
+    const qty = item ? Number(item.quantity) : NaN;
+    if (!Number.isFinite(qty) || qty < 1) {
+      console.error('[useTravelManagement] party inventory ration row without a usable quantity — skipped:', item);
+      return total;
+    }
+    return total + Math.floor(qty);
+  }, 0);
+}
+
+// The party pool's arm byte (module helper — owner report 2026-12-28): the
+// consolidated holdings (bags + stash) on EVERY arm — the pool is re-counted
+// at each travel entry, never seeded once. A null stash count means the party
+// inventory never loaded: the seed then degrades to the bags with a LOUD
+// error (the pool under-reports the stash, it never fabricates one) — the
+// next arm after the inventory loads consolidates the full holdings.
+function rationsSeedByte(characters, stashRationCount) {
+  if (stashRationCount == null) {
+    console.error('[useTravelManagement] party inventory not loaded — the rations pool is seeded from the carried bags ONLY (the stash is NOT counted). Re-arm once the party inventory loads to consolidate the full holdings.');
+  }
+  const bagCount = characters.reduce((sum, c) => sum + countRationsForCharacter(c), 0);
   return {
-    'travel-partyRations': characters.reduce((sum, c) => sum + countRationsForCharacter(c), 0),
+    'travel-partyRations': bagCount + (stashRationCount == null ? 0 : stashRationCount),
   };
 }
 
@@ -629,11 +674,37 @@ export default function useTravelManagement({
   // fire lane) or camp. The Events row's base leg and the roll read the SAME
   // breakdown, so display and roll never diverge.
   const [pressureCounter, setPressureCounter] = useSyncedState('campaign', 'travel-pressureCounter', 0, campaignName);
-  // R8 party rations pool (hex-crawl-travel-rework Phase 4): the campaign-level
-  // counter camp consumes (1 per PC) and the forage challenge refills. GM-
-  // settable from the panel row; every origin READS it (the warning banners are
-  // consequences, not controls — R13's law).
+  // R8 party rations pool (hex-crawl-travel-rework Phase 4 + owner report
+  // 2026-12-28): the campaign-level counter camp consumes (1 per PC) and the
+  // forage challenge refills. The panel row is READ-ONLY for every origin —
+  // the pool CONSOLIDATES the carried bags + the party-inventory stash on
+  // every arm (rationsSeedByte's law block); the warning banners are
+  // consequences, not controls (R13's law).
   const [partyRations, setPartyRations] = useSyncedState('campaign', 'travel-partyRations', 0, campaignName);
+  // The stash side of the consolidation (owner report 2026-12-28): the party
+  // inventory's ration count — READ-ONLY hook state (the hook never writes
+  // the stash; R8's lane-crossing law). Loaded at mount and kept fresh off
+  // the inventory-<campaign> SSE lane, read by the arm's seed byte. null =
+  // never loaded (an honest unknown — the seed degrades to the bags with a
+  // loud error rather than pretending the stash was counted).
+  const [stashRationCount, setStashRationCount] = useState(null);
+  useEffect(() => {
+    if (!campaignName) return undefined;
+    let cancelled = false;
+    loadInventory(campaignName)
+      .then((inv) => { if (!cancelled) setStashRationCount(countRationsInPartyItems(inv.items)); })
+      .catch((e) => {
+        if (!cancelled) {
+          console.error('[useTravelManagement] party inventory load failed — the travel rations will not see the stash until it loads:', e);
+          setStashRationCount(null);
+        }
+      });
+    const unsubscribe = subscribeToSSE(campaignName, (event) => {
+      if (event?.key !== `inventory-${campaignName}`) return;
+      setStashRationCount(countRationsInPartyItems(normalizeInventory(event.data).items));
+    });
+    return () => { cancelled = true; unsubscribe(); };
+  }, [campaignName]);
   // R7 consumed one-shot placement ids (the change-data consume lane — see the
   // key registration note): the live marks over the map document's GM-authored
   // placements. A fired placement's id lands here; the guards/rolls read the
@@ -965,17 +1036,18 @@ export default function useTravelManagement({
       // R5 (Phase 2): the arm stamps the BELIEVED position — a new march starts
       // oriented (see believedArmByte's law block above).
       ...believedArmByte(partyPosition),
-      // R8 (owner ruling, revised): the party rations pool CONSOLIDATES the
-      // players' bags on the FIRST arm of the campaign (value-aware probe —
-      // rationsSeedByte's law block); the GM never sets the pool.
-      ...rationsSeedByte(characters),
+      // R8 (owner ruling, revised) + owner report 2026-12-28: the party
+      // rations pool CONSOLIDATES the players' bags AND the party-inventory
+      // stash on EVERY arm (rationsSeedByte's law block); the GM never sets
+      // the pool.
+      ...rationsSeedByte(characters, stashRationCount),
       // R6 day-pool fold: a fresh budget ONLY when the store carries none.
       ...armBudgetByte(
         hasRuntimeValue('campaign', 'travel-dailyBudget'),
         travelPace, weather, rolledWeather, effectiveBudgetForPace),
     };
     setRuntimeObject('campaign', arm, campaignName);
-  }, [campaignName, travelPace, weather, partyPosition, characters]);
+  }, [campaignName, travelPace, weather, partyPosition, characters, stashRationCount]);
 
   // Quiet exit (improve 2026-12-05 run-AZ backlog): Cancel used to fire the
   // six-POST storm the arming press had just retired — one wildcard POST

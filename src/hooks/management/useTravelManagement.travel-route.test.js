@@ -76,6 +76,15 @@ vi.mock('../../services/ui/dataLoader.js', async (importOriginal) => {
   };
 });
 
+// Rations stash lane (owner report 2026-12-28): the travel hook's mount
+// party-inventory read is neutralized EXACTLY like the lanes hook's pool
+// warm-up above — the commitRoute census asserts a fetch-free commit, and
+// the stash's value law is owned by useTravelManagement.test.js.
+vi.mock('../../services/campaign/inventoryService.js', () => ({
+  loadInventory: vi.fn(() => Promise.resolve({ currency: { pp: 0, gp: 0, sp: 0, cp: 0 }, items: [] })),
+  normalizeInventory: vi.fn((raw) => raw),
+}));
+
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
   generateEncounterSuggestions: vi.fn(() => []),
 }));

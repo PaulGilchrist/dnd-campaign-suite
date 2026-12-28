@@ -73,6 +73,15 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
   hasSelfRestoration: vi.fn(() => false),
 }));
 
+// Rations stash lane (owner report 2026-12-28): the travel hook's mount
+// party-inventory read resolves to a clean empty ledger (the dataLoader-mock
+// idiom from the travel-route sibling) — the stash's value law is owned by
+// useTravelManagement.test.js; this file owns the budget cycle only.
+vi.mock('../../services/campaign/inventoryService.js', () => ({
+  loadInventory: vi.fn(() => Promise.resolve({ currency: { pp: 0, gp: 0, sp: 0, cp: 0 }, items: [] })),
+  normalizeInventory: vi.fn((raw) => raw),
+}));
+
 var _stores;
 var _listeners;
 
@@ -148,8 +157,12 @@ describe('useTravelManagement — day-pool guard cycle across the arm/cancel sea
     delete global.fetch;
   });
 
-  it('same-day re-press after cancel: the arm batch\'s own budget stamp survives the exit and the guard skips re-deriving it', () => {
+  it('same-day re-press after cancel: the arm batch\'s own budget stamp survives the exit and the guard skips re-deriving it', async () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    // The rations stash read lands a microtask after mount — flush it so
+    // BOTH presses consolidate from the loaded (empty) stash (the warm-up
+    // idiom; the seed's value law lives in useTravelManagement.test.js).
+    await act(async () => { await Promise.resolve(); });
 
     // --- press #1 on a fresh store: the fold rides the arm batch, so the
     // store mirror (the guard's read source) holds the day's pool — base 4,
@@ -179,8 +192,14 @@ describe('useTravelManagement — day-pool guard cycle across the arm/cancel sea
     act(() => { result.current.startPlanning(); });
     expect(armWrites()).toHaveLength(1);
     const [, pressTwo] = armWrites()[0];
-    expect(Object.keys(pressTwo).sort()).toEqual(['travel-believedPosition', 'travel-mode', TRIP_OWNER_KEY].sort());
+    // Owner report 2026-12-28: EVERY arm re-consolidates the rations pool
+    // (bags + stash) — the re-press batch carries the pool byte alongside the
+    // mode/owner/believed bytes (the seed-once probe is dead).
+    expect(Object.keys(pressTwo).sort()).toEqual(
+      ['travel-believedPosition', 'travel-mode', 'travel-partyRations', TRIP_OWNER_KEY].sort(),
+    );
     expect(pressTwo['travel-believedPosition']).toEqual({ col: 0, row: 0 });
+    expect(pressTwo['travel-partyRations']).toBe(0); // Hero carries none; the stash is empty
     expect(budgetWrites()).toEqual([]);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
     expect(result.current.dailyBudget).toBe(4);

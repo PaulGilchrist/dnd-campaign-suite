@@ -144,15 +144,26 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     vi.clearAllMocks();
     _stores.clear();
     _listeners.clear();
-    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+    global.fetch = vi.fn(async (url) => ({
+      ok: true,
+      // A clean empty ledger for the rations stash lane (owner report
+      // 2026-12-28) — the arm census below runs the loaded-stash path.
+      json: async () => (String(url).includes('/inventory')
+        ? { inventory: { currency: {}, items: [] } }
+        : {}),
+    }));
   });
 
   afterEach(() => {
     delete global.fetch;
   });
 
-  it('arming issues exactly ONE batched campaign write of real state only', () => {
+  it('arming issues exactly ONE batched campaign write of real state only', async () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    // The mount inventory fetch lands a microtask after render — flush it so
+    // the arm consolidates from the LOADED stash (the established warm-up
+    // idiom; the seed's value law lives in useTravelManagement.test.js).
+    await act(async () => { await Promise.resolve(); });
     act(() => { result.current.startPlanning(); });
 
     // One bucket write…
@@ -163,9 +174,10 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     // …carrying ONLY the mode + the proposer identity + the day-pool budget
     // fold (improve 2026-12-05 run-BA: budget key absent ⇒ it rides the arm
     // batch; useTravelManagement.arm-budget.test.js owns the value law) + the
-    // believed-position stamp (R5) + the rations consolidation seed (R8 — the
-    // pool is absent in a fresh store, so the first arm seeds it from the
-    // players' carried bags; the value law lives in useTravelManagement.test.js).
+    // believed-position stamp (R5) + the rations consolidation seed (R8 +
+    // owner report 2026-12-28 — EVERY arm re-consolidates the pool from the
+    // carried bags + the party stash; the value law lives in
+    // useTravelManagement.test.js).
     expect(Object.keys(properties).sort()).toEqual(
       ['travel-believedPosition', 'travel-dailyBudget', 'travel-mode', 'travel-partyRations', TRIP_OWNER_KEY].sort(),
     );
@@ -173,7 +185,7 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(properties[TRIP_OWNER_KEY]).toEqual(tripOwnerStamp());
     expect(properties[TRIP_OWNER_KEY].label).toBe('GM'); // jsdom = localhost origin
     expect(properties['travel-dailyBudget']).toBe(6); // mocked base budget
-    expect(properties['travel-partyRations']).toBe(0); // no carried rations in the fixture
+    expect(properties['travel-partyRations']).toBe(0); // no carried rations, empty stash
     // …and ZERO per-key setRuntimeValue writes (no claim/reset storm).
     expect(setRuntimeValue).not.toHaveBeenCalled();
     // The deferred reset keys are NEVER TOUCHED — not even parked on null:
@@ -187,7 +199,7 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(result.current.destination).toBeNull();
   });
 
-  it('arming leaves a surviving lastMessage prose untouched — it rides until the plan commit retires it', () => {
+  it('arming leaves a surviving lastMessage prose untouched — it rides until the plan commit retires it', async () => {
     // A surviving lastMessage prose rides the store (e.g. persisted from a
     // prior trip's header the exit did not retire). Arming must leave it
     // UNTOUCHED — the null reset is DEFERRED to the plan commit (the source
@@ -202,6 +214,7 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     store.set('travel-lastMessage', SURVIVING_MESSAGE);
 
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    await act(async () => { await Promise.resolve(); });
     act(() => { result.current.startPlanning(); });
 
     // Exactly one write, no null reset of travel-lastMessage anywhere, and
@@ -214,8 +227,9 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(result.current.lastMessage).toBe(SURVIVING_MESSAGE);
   });
 
-  it('the plan commit lands the deferred resets in ONE batched write with real values', () => {
+  it('the plan commit lands the deferred resets in ONE batched write with real values', async () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    await act(async () => { await Promise.resolve(); });
     act(() => { result.current.startPlanning(); });
     setRuntimeObject.mockClear();
 
@@ -238,8 +252,9 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('cancel retires the armed+planned trip on the hook face too', () => {
+  it('cancel retires the armed+planned trip on the hook face too', async () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    await act(async () => { await Promise.resolve(); });
     act(() => { result.current.startPlanning(); });
     act(() => { result.current.setDestination({ col: 1, row: 0 }); });
 
