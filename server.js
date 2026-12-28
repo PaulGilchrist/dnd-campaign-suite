@@ -38,6 +38,7 @@ import { noStoreCampaignGets } from './server/utils/noStoreApi.js';
 import { createMissingCampaignFolderGuard } from './server/utils/campaignReadGuard.js';
 import { createJsonParseErrorHandler } from './server/utils/jsonParseErrorHandler.js';
 import { describeListenError } from './server/utils/listenError.js';
+import { startKokoroEngine } from './server/utils/kokoroEngine.js';
 
 const PORT = process.env.PORT || 80;
 
@@ -213,6 +214,12 @@ server.once('listening', () => {
 
     // Start keep-alive health check
     keepAlive();
+
+    // Optional Kokoro TTS engine (docs/ai-tts-setup.md, owner 2026-12-28):
+    // start it at boot when installed; when not installed, log the missing
+    // install and continue — the engine is optional and narration falls back
+    // to the OS voice either way. Never fails the app over it.
+    startKokoroEngine();
 
     // Short keep-alive timeout so browsers (Safari in particular) don't hold
     // stale idle connections and silently fail POST/DELETE fetches on them

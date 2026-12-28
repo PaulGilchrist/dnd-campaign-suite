@@ -144,6 +144,23 @@ speaks through the engine when it's up and falls back to the OS voice per line w
 it's down. See `.opencode/plans/combat-narration-phase2-kokoro-voice.md` for the
 implementation plan (that file IS disposable; this guide is not).
 
+### Auto-start from the app (optional — owner decision 2026-12-28)
+
+The engine is OPTIONAL and the app never fails over it. `npm start`, `npm run dev`,
+and `npm run api` auto-start it at boot when it is installed: the Express server
+spawns `uv run --no-sync uvicorn api.src.main:app --host 127.0.0.1 --port 8880`
+(the Run-section environment above) and forwards the engine's output straight into
+the app console.
+
+- **Location:** `~/Source/Kokoro-FastAPI` by default; set `KOKORO_DIR=/path/to/Kokoro-FastAPI`
+  for any other layout.
+- **"Installed"** means the checkout directory AND the model-weights file
+  (`api/src/models/v1_0/kokoro-v1_0.pth`) exist. Otherwise the server logs one plain-English
+  line saying the engine is not installed (pointing at this guide) and continues.
+- An engine already listening on :8880 is **reused**, never double-started.
+- A failed spawn (missing `uv`, broken venv) is logged honestly to the console; narration
+  falls back to the per-line OS voice in every failure mode — the fallback IS the product.
+
 ## Updating
 
 ```bash
