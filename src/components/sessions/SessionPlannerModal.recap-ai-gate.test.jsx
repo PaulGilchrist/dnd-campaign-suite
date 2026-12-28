@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:32:45
 /* Backlog 2026-11-21 FFF (write-recap-disabled-when-ai-off): with AI off the
  * server 403s POST /ai/recap, so an enabled button burned a click before the
  * honest banner. The planner modal now probes GET /ai/status on mount (the
@@ -80,15 +80,13 @@ describe('SessionPlannerModal Write recap AI gate', () => {
     expect(onWriteRecap).not.toHaveBeenCalled();
   });
 
-  it('on face: configured:true keeps the button enabled and posts via the handler', async () => {
+  it('on face: configured:true keeps the button enabled with the session-named title', async () => {
     getAiStatus.mockResolvedValue({ configured: true, mode: 'suggest' });
-    const { onWriteRecap } = renderModal();
-    await waitFor(() => expect(getAiStatus).toHaveBeenCalled());
-    const btn = recapBtn();
-    expect(btn).not.toBeDisabled();
-    expect(btn.getAttribute('title')).toContain("Session 7's story");
-    fireEvent.click(btn);
-    expect(onWriteRecap).toHaveBeenCalledTimes(1);
+    renderModal();
+    await waitFor(() => expect(recapBtn()).not.toBeDisabled());
+    // The click-posts-through-onWriteRecap behavior lives in
+    // SessionPlannerModal.test.jsx — unique here is the enabled + titled face.
+    expect(recapBtn().getAttribute('title')).toContain("Session 7's story");
   });
 
   it('in-flight face: a pending probe renders the neutral enabled face (no wrong-state flash)', () => {
@@ -110,24 +108,20 @@ describe('SessionPlannerModal Write recap AI gate', () => {
     errSpy.mockRestore();
   });
 
-  it('unsaved-new modal: no button AND no status probe', () => {
+  it.each([
+    ['unsaved-new modal (no saved session)', { editingSession: null, formData: { ...baseFormData, name: '' } }],
+    ['visitor face (no GM handler)', { onWriteRecap: undefined }],
+  ])('invisible face: %s — no button AND no status probe', (_label, overrides) => {
     getAiStatus.mockResolvedValue({ configured: true });
-    renderModal({ editingSession: null, formData: { ...baseFormData, name: '' } });
+    renderModal(overrides);
     expect(screen.queryByRole('button', { name: /write recap/i })).not.toBeInTheDocument();
     expect(getAiStatus).not.toHaveBeenCalled();
   });
 
-  it('visitor face (no GM handler): no button and no status probe', () => {
-    getAiStatus.mockResolvedValue({ configured: true });
-    renderModal({ onWriteRecap: undefined });
-    expect(screen.queryByRole('button', { name: /write recap/i })).not.toBeInTheDocument();
-    expect(getAiStatus).not.toHaveBeenCalled();
-  });
-
-  it('busy state wins its own title and spinner while AI is on', async () => {
+  it('busy state wins its own title and disabled face', () => {
     getAiStatus.mockResolvedValue({ configured: true });
     renderModal({ recapBusy: true });
-    await waitFor(() => expect(getAiStatus).toHaveBeenCalled());
+    // Busy renders its face synchronously — it does not wait on the probe.
     const btn = screen.getByRole('button', { name: /writing recap/i });
     expect(btn).toBeDisabled();
     expect(btn).toHaveAttribute('title', "The AI is writing this session's story…");

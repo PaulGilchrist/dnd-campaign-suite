@@ -1,17 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:32:29
 /**
  * Rejected-load notice wiring (backlog map-fresh-fallback-silent, hex view):
  * HexMap hands the loader a 4th-argument callback that rides the existing
- * display-only .travel-toast slot (arrival + POI-enter refusal + rejected-load
- * share one lane). Loader REJECT-vs-CREATE lane selection itself is owned by
- * hooks/useMapLoader.rejected-load.test.js — this file pins only the seam:
- * the callback and the resolved notice name (manager row's display name wins,
- * the document's own display name is the POI-entered fallback) are passed,
- * invoking the callback renders the notice VERBATIM in the shared slot on the
- * longer 4s read window, and the auto-hide timer is display-only (zero log
- * writes). The .travel-toast role=status contract belongs to TravelToast and
- * is pinned in HexMap.arrival-toast.test.jsx on this same slot.
+ * display-only .travel-toast slot (POI-enter refusal + rejected-load share
+ * the lane). Loader REJECT-vs-CREATE lane selection is owned by
+ * hooks/useMapLoader.rejected-load.test.js and the notice copy bytes by
+ * services/maps/mapLoadNotice.test.js — this file pins ONLY the HexMap seam:
+ * the callback and the resolved notice name (manager row's display name
+ * wins; the document's own display name is the POI-entered fallback) are
+ * passed, invoking the callback renders the notice in the shared slot on the
+ * longer 4s read window, the auto-hide is display-only (zero log writes),
+ * and the rendered slot carries TravelToast's role=status contract — the
+ * real TravelToast renders here (unmocked), so the attribute is pinned on
+ * the live node (the former arrival-toast sibling that shared this pin was
+ * retired with the arrival seam). The toast lane surviving the 3D stage
+ * swap is pinned in HexMap.view3d.test.jsx on the same capture pattern.
  */
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -40,7 +44,6 @@ vi.mock('./RiverLayer.jsx', () => ({ default: () => <g data-testid="river-layer"
 vi.mock('./RoadLayer.jsx', () => ({ default: () => <g data-testid="road-layer" /> }));
 vi.mock('./WeatherOverlay.jsx', () => ({ default: () => <div data-testid="weather-overlay" /> }));
 vi.mock('./EventDialog.jsx', () => ({ default: () => null }));
-vi.mock('./TravelPathLayer.jsx', () => ({ default: () => <g data-testid="travel-path-layer" /> }));
 vi.mock('./svg/CampSVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('./svg/CitySVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('./svg/DungeonSVG.jsx', () => ({ default: () => <g /> }));
@@ -139,6 +142,8 @@ function makeTravelMgmt() {
 const toastNode = () => document.querySelector('.travel-toast');
 
 describe('HexMap rejected-load notice wiring', () => {
+    let addEntry;
+
     beforeEach(() => {
         vi.clearAllMocks();
         vi.useFakeTimers();
@@ -151,51 +156,56 @@ describe('HexMap rejected-load notice wiring', () => {
         useHexMapSSESync.mockReturnValue({ handleSSEEvent: vi.fn() });
         useTravelManagement.mockReturnValue(makeTravelMgmt());
         useMonstersData.mockReturnValue({ monsters: [], loading: false, error: null });
-        useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry: vi.fn() });
+        addEntry = vi.fn();
+        useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
     });
 
     afterEach(() => {
         vi.useRealTimers();
     });
 
-    it('hands the loader the notice callback and the resolved display name; the rejection rides the shared toast slot verbatim on a 4s window with zero log writes', () => {
-        const addEntry = vi.fn();
-        useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
+    it('passes the loader the resolved notice name — the manager row display name wins; the document display name is the POI-entered fallback', () => {
         const { rerender } = render(<HexMap campaignName="test-campaign" mapName="qa-hex-dead" mapDisplayName="QA Hex Live" parentDisplayName="QA Hex Doc" />);
 
-        // Seam: the hex loader receives the notice callback as its 4th arg,
-        // and the display name for the notice as its 5th (backlog
-        // map-load-notice-slug-naming) — the manager row's display name wins.
-        const loaderCall = vi.mocked(useMapLoader).mock.calls.at(-1);
-        expect(typeof loaderCall[3]).toBe('function');
-        expect(loaderCall[4]).toBe('QA Hex Live');
-
-        // Invoke THIS render's callback: the rejection rides the shared
-        // .travel-toast slot VERBATIM — no truncation or rewrite by HexMap
-        // (the copy itself is pinned loader-side + mapLoadNotice.test.js).
-        expect(toastNode()).toBeNull(); // nothing before the rejection lands
-        const notice = buildMapLoadRejectedNotice('qa-hex-dead');
-        act(() => { loaderCall[3](notice); });
-        const toast = toastNode();
-        expect(toast).toBeTruthy();
-        expect(toast).toHaveTextContent(notice);
-
-        // 4s read window (longer than the retired arrival lane's — still up at
-        // 2.6s where that lane's default is already gone; THIS file owns the
-        // shared auto-hide timer pin end-to-end since the chrome-toast sibling
-        // was deleted with the awaiting-destination lane), then a
-        // display-only auto-hide that logs NOTHING — the contrast with the
-        // stale-link refusal lane, which does log an audit row.
-        act(() => { vi.advanceTimersByTime(2600); });
-        expect(toastNode()).toBeTruthy();
-        act(() => { vi.advanceTimersByTime(1500); });
-        expect(toastNode()).toBeNull();
-        expect(addEntry).not.toHaveBeenCalled();
+        // The notice's name rides useMapLoader's 5th arg (backlog
+        // map-load-notice-slug-naming): the manager row's display name wins.
+        expect(vi.mocked(useMapLoader).mock.calls.at(-1)[4]).toBe('QA Hex Live');
 
         // Fallback: a POI-entered hex carries no manager row, so the
         // document's own display name is the notice's name (the slug
         // fallback lives in the loader — pinned in useMapLoader.rejected-load.test.js).
         rerender(<HexMap campaignName="test-campaign" mapName="qa-hex-dead" parentDisplayName="QA Hex Doc" />);
         expect(vi.mocked(useMapLoader).mock.calls.at(-1)[4]).toBe('QA Hex Doc');
+    });
+
+    it('invoking the notice callback renders the rejection in the shared toast slot on a 4s display-only window with zero log writes', () => {
+        render(<HexMap campaignName="test-campaign" mapName="qa-hex-dead" mapDisplayName="QA Hex Live" parentDisplayName="QA Hex Doc" />);
+
+        // Seam: the hex loader receives the notice callback as its 4th arg
+        // (the capture pattern HexMap.view3d.test.jsx reuses for its 3D swap pin).
+        const loaderCall = vi.mocked(useMapLoader).mock.calls.at(-1);
+        expect(typeof loaderCall[3]).toBe('function');
+
+        // Nothing shows before a rejection lands; then the notice rides the
+        // shared .travel-toast slot with its copy unmodified by HexMap (the
+        // bytes themselves are pinned loader-side + mapLoadNotice.test.js),
+        // and the slot keeps TravelToast's role=status contract.
+        expect(toastNode()).toBeNull();
+        const notice = buildMapLoadRejectedNotice('qa-hex-dead');
+        act(() => { loaderCall[3](notice); });
+        const toast = toastNode();
+        expect(toast).toBeTruthy();
+        expect(toast).toHaveAttribute('role', 'status');
+        expect(toast).toHaveTextContent(notice);
+
+        // 4s read window (still up at 2.6s), then a display-only auto-hide
+        // that logs NOTHING across the whole lane — the contrast with the
+        // stale-link refusal lane (HexMap.poi-enter-stale-link.test.jsx),
+        // which logs an audit row.
+        act(() => { vi.advanceTimersByTime(2600); });
+        expect(toastNode()).toBeTruthy();
+        act(() => { vi.advanceTimersByTime(1500); });
+        expect(toastNode()).toBeNull();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 });

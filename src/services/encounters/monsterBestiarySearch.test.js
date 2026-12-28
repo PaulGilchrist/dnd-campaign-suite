@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:32:36
 // Shared bestiary search/filter/cap helpers (moved verbatim out of
 // EncounterBuilder.jsx by the quick-monster-spawn feature). These are the ONE
 // narrowing lane both the Encounter Builder table and the tracker's
@@ -31,9 +31,15 @@ describe('filterMonsters', () => {
     expect(filterMonsters(MONSTERS, { searchQuery: 'TRIB' }).map(m => m.index)).toEqual(['goblin']);
   });
 
-  it('filters environment, type and size independently', () => {
+  it('filters environment and type case-insensitively; size excludes mismatches but never un-sized rows', () => {
     expect(filterMonsters(MONSTERS, { environmentFilter: 'underdark' }).map(m => m.index)).toEqual(['kobold']);
     expect(filterMonsters(MONSTERS, { typeFilter: 'Humanoid' }).map(m => m.index)).toEqual(['goblin', 'kobold', 'orc']);
+    // Real data authors capitalized sizes ('Medium'); matching folds case.
+    const sized = [
+      { index: 'sprite', name: 'Sprite', size: 'Small' },
+      { index: 'ogre', name: 'Ogre', size: 'Large' },
+    ];
+    expect(filterMonsters(sized, { sizeFilter: 'small' }).map(m => m.index)).toEqual(['sprite']);
     // Rows without an authored `size` are never excluded by the size filter
     // (data-side guard mirrored from the EB original).
     expect(filterMonsters(MONSTERS, { sizeFilter: 'small' }).map(m => m.index)).toEqual(MONSTERS.map(m => m.index));
@@ -56,15 +62,13 @@ describe('filterMonsters', () => {
 });
 
 describe('isBestiaryNarrowed', () => {
-  it('whitespace-only search does not count as narrowed', () => {
+  it('only a non-blank control value narrows — empty/whitespace do not, numeric-zero CR bounds do', () => {
+    expect(isBestiaryNarrowed()).toBe(false);
     expect(isBestiaryNarrowed({ searchQuery: '   ' })).toBe(false);
+    expect(isBestiaryNarrowed({ crMin: '', crMax: '' })).toBe(false);
     expect(isBestiaryNarrowed({ searchQuery: 'goblin' })).toBe(true);
-  });
-
-  it('any active filter narrows, including numeric-zero CR bounds', () => {
     expect(isBestiaryNarrowed({ type: 'beast' })).toBe(true);
     expect(isBestiaryNarrowed({ crMin: 0 })).toBe(true);
-    expect(isBestiaryNarrowed({ crMin: '', crMax: '' })).toBe(false);
   });
 });
 
@@ -73,13 +77,11 @@ describe('capBestiaryRows', () => {
     index: `m${i}`, name: `Monster ${i}`,
   }));
 
-  it('un-narrowed oversized sets keep exactly the cap in sort order', () => {
-    const kept = capBestiaryRows(many, [], false);
-    expect(kept).toHaveLength(BESTIARY_RENDER_CAP);
-    expect(kept.map(m => m.index)).toEqual(many.slice(0, BESTIARY_RENDER_CAP).map(m => m.index));
-  });
+  it('un-narrowed oversized sets keep the first cap rows in sort order, and a selected row beyond the cap is never hidden', () => {
+    const plain = capBestiaryRows(many, [], false);
+    expect(plain).toHaveLength(BESTIARY_RENDER_CAP);
+    expect(plain.map(m => m.index)).toEqual(many.slice(0, BESTIARY_RENDER_CAP).map(m => m.index));
 
-  it('keeps every selected row visible beyond the cap (selection is never hidden)', () => {
     const tail = many[BESTIARY_RENDER_CAP + 5];
     const kept = capBestiaryRows(many, [tail], false);
     expect(kept).toHaveLength(BESTIARY_RENDER_CAP + 1);
@@ -106,21 +108,18 @@ describe('compareMonsters', () => {
     expect(sorted[0].index).toBe('rat');
   });
 
-  describe('the "atk" field (attacks-per-turn column)', () => {
-    const ATK_MONSTERS = [
+  it('sorts by the derived attacks-per-turn count, direction honored, unknown rows FIRST (never a hidden fabricated 0)', () => {
+    const atkMonsters = [
       { index: 'single', name: 'Single', actions: [{ name: 'Scimitar', description: 'Melee Weapon Attack: +4 to hit.', attack_bonus: 4 }] },
       { index: 'double', name: 'Double', actions: [{ name: 'Multiattack', description: 'It makes two Rend attacks.' }] },
       { index: 'triple', name: 'Triple', actions: [{ name: 'Multiattack', description: 'It makes three Rend attacks.' }] },
       { index: 'zero', name: 'Zero', actions: [] },
       { index: 'stub', name: 'Stub' }, // no actions array — unknown
     ];
-
-    it('sorts by the derived attack count, direction honored', () => {
-      const asc = [...ATK_MONSTERS].sort((a, b) => compareMonsters(a, b, 'atk', 'asc', []));
-      // Unknown (stub) sorts FIRST — anomaly rows stay visible, never a hidden 0.
-      expect(asc.map(m => m.index)).toEqual(['stub', 'zero', 'single', 'double', 'triple']);
-      const desc = [...ATK_MONSTERS].sort((a, b) => compareMonsters(a, b, 'atk', 'desc', []));
-      expect(desc.map(m => m.index)).toEqual(['triple', 'double', 'single', 'zero', 'stub']);
-    });
+    const asc = [...atkMonsters].sort((a, b) => compareMonsters(a, b, 'atk', 'asc', []));
+    // Unknown (stub) sorts FIRST — anomaly rows stay visible, never a hidden 0.
+    expect(asc.map(m => m.index)).toEqual(['stub', 'zero', 'single', 'double', 'triple']);
+    const desc = [...atkMonsters].sort((a, b) => compareMonsters(a, b, 'atk', 'desc', []));
+    expect(desc.map(m => m.index)).toEqual(['triple', 'double', 'single', 'zero', 'stub']);
   });
 });

@@ -1,11 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:54:42
 /*
  * useTravelManagement — map-file write-back publisher (improve 2026-10-26-D,
  * trimmed 2026-12-12, re-maintained 2026-12-25: 6 → 5 tests — the standalone
  * byte-identical-churn test consolidated into the mutation-discipline test;
  * the final isEqual guard stays independently pinned by
  * quiet-adopt-reconcile.test.js's quiet-resume settle lane).
+ * Re-maintained 2026-12-28: 5 → 4 tests — the standalone quiet-idle-mount
+ * test consolidated into the mutation-discipline test (its execution path is
+ * a strict prefix; the zero-publish assertion now opens that test, and the
+ * raw-seed silence claim is pinned explicitly).
  *
  * HEX-CRAWL REWORK (owner ruling 2026-12-27): the manual-step model shrank the
  * map-file travelState snapshot — path/pathIndex are GONE (the party steps hex
@@ -170,17 +174,17 @@ describe('useTravelManagement — map-file write-back publisher', () => {
     delete global.fetch;
   });
 
-  it('publishes NOTHING on a quiet idle mount', () => {
-    const { onTravelStateChange } = renderPublishing();
-    expect(onTravelStateChange).not.toHaveBeenCalled();
-  });
-
-  it('publishes planning and each advance exactly once with the exact snapshot shape — identical-byte churn adds nothing', () => {
+  it('publishes NOTHING on a quiet mount, then planning and each advance exactly once with the exact snapshot shape — identical-byte churn adds nothing', () => {
     const { result, onTravelStateChange } = renderPublishing();
+    // Quiet idle mount: zero publishes — the loader's dirty-gate baseline
+    // stays byte-equal, so open+back emits zero PUTs.
+    expect(onTravelStateChange).not.toHaveBeenCalled();
+
     // The step seam reads the day's budget from the STORE synchronously — bake
     // it (the arm lane) so the advance below can land. A raw store seed is NOT
     // a synced-state write, so it publishes nothing on its own.
     getStore('campaign').set('travel-dailyBudget', 6);
+    expect(onTravelStateChange).not.toHaveBeenCalled();
 
     act(() => { result.current.setDestination({ col: 2, row: 0 }); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);

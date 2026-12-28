@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:52:49
 // Scope (trimmed 2026-12-25): this suite owns the two forced-march-debt
 // budget seams that no other useTravelManagement sibling pins with the REAL
 // penalty formula:
@@ -34,7 +34,9 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  getDailyHexBudget: vi.fn((paceId) => (paceId === 'slow' ? 2 : paceId === 'fast' ? 6 : 4)),
+  // Ground-truth values: floor(hexesPerHour × 8) from the real TRAVEL_PACES
+  // (slow 1/3 → 2, normal 1/2 → 4, fast 2/3 → 5) — keep numerically honest.
+  getDailyHexBudget: vi.fn((paceId) => (paceId === 'slow' ? 2 : paceId === 'fast' ? 5 : 4)),
   getHexMoveCost: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
   TRAVEL_PACES: [

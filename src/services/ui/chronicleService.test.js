@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 08:24:11
 // Chronicle compose model (backlog Item 2): the deliberate include/exclude
 // entry-type set, session grouping, forward-time ordering, the unsessioned
 // bucket, session section dating, and the Markdown export built from the SAME
@@ -73,7 +73,10 @@ describe('chronicleBeatFor — the include list', () => {
 
   it('encounter started/completed seams become beats; joined/loot_awarded do not', () => {
     expect(chronicleBeatFor(enc())).toMatchObject({ kind: 'encounter', action: 'started', encounterName: 'Orc Ambush', monsters: ['Goblin', 'Orc'] });
-    expect(chronicleBeatFor(enc({ id: 'e2', action: 'completed', xpPerChar: 900 }))).toMatchObject({ action: 'completed', xpPerChar: 900 });
+    // each seam carries only its own field: the started seam never awards XP,
+    // the completed seam never re-lists monsters.
+    expect(chronicleBeatFor(enc({ id: 'e3', action: 'started', xpPerChar: 500 }))).toMatchObject({ xpPerChar: 0 });
+    expect(chronicleBeatFor(enc({ id: 'e2', action: 'completed', xpPerChar: 900 }))).toMatchObject({ action: 'completed', xpPerChar: 900, monsters: [] });
     expect(chronicleBeatFor(enc({ action: 'joined' }))).toBeNull();
     expect(chronicleBeatFor(enc({ action: 'loot_awarded' }))).toBeNull();
   });
@@ -90,6 +93,8 @@ describe('chronicleBeatFor — the include list', () => {
 
   it('story travel legs become beats; event-menu/cancel plumbing does not', () => {
     expect(chronicleBeatFor(travel())).toMatchObject({ kind: 'travel', label: 'Arrived at', hex: '(3, -7)', terrain: 'Hills', weather: 'Clear' });
+    // the label map mirrors the Log view's TravelActionConfig phrasing
+    expect(chronicleBeatFor(travel({ id: 't5', action: 'camp' }))).toMatchObject({ label: 'Camped at' });
     // Producers pass hex: null when the path ends (arrived-at-end bytes,
     // HexMap.travel.test) — the beat renders no coordinates, never invents them.
     expect(chronicleBeatFor(travel({ id: 't3', hex: null }))).toMatchObject({ kind: 'travel', hex: null });
@@ -161,8 +166,14 @@ describe('chronicleBeatFor — the exclude list (mechanics noise stays out)', ()
     { type: 'map_regenerated', message: 'regen' },
     { type: 'something_else', message: 'future type defaults OUT' },
   ];
-  it.each(NOISE)('$type rows never become beats', (row) => {
-    expect(chronicleBeatFor({ id: 'x', timestamp: T(1), ...row })).toBeNull();
+  // One loop, not 48 it() cases: every row rides the SAME code path (a
+  // whitelist miss → null), so all rows are asserted with identical strength
+  // while the suite stays at minimum count. A leak names the offending types.
+  it('every mechanics-noise / audit / chatter row type composes to null', () => {
+    const leaks = NOISE
+      .filter((row) => chronicleBeatFor({ id: 'x', timestamp: T(1), ...row }) !== null)
+      .map((row) => row.type);
+    expect(leaks).toEqual([]);
   });
 });
 
@@ -197,10 +208,11 @@ describe('composeChronicle — grouping and ordering', () => {
 
   it('formatChronicleDate renders the section date with month, day and year', () => {
     const out = formatChronicleDate(T(25));
-    expect(out).toContain('2026');
-    expect(out).toContain('25');
-    // month + day + year as three tokens, whatever the locale's order/punctuation
-    expect(out.trim().split(/[\s,]+/)).toHaveLength(3);
+    // month + day + year as three exact tokens, whatever the locale's order/punctuation
+    const tokens = out.trim().split(/[\s,]+/);
+    expect(tokens).toHaveLength(3);
+    expect(tokens).toContain('2026');
+    expect(tokens).toContain('25');
   });
 });
 
@@ -209,6 +221,7 @@ describe('chronicleToMarkdown — export from the same composed model', () => {
     narrative({ id: 'n1', timestamp: T(1, 1), description: 'The gate groans **open**.', session: 'Session 1' }),
     enc({ id: 'e1', timestamp: T(1, 2), session: 'Session 1' }),
     loot({ id: 'l1', timestamp: T(1, 3), xpPerChar: 1200, lootItems: ['Bag of Holding'], session: 'Session 1' }),
+    enc({ id: 'e2', action: 'completed', xpPerChar: 900, timestamp: T(1, 8), session: 'Session 1' }),
     { ...rest(), timestamp: T(1, 4), session: 'Session 1' },
     recap({ id: 'rc1', timestamp: T(1, 5) }),
     played({ id: 'sp1', timestamp: T(1, 6) }),
@@ -232,6 +245,7 @@ describe('chronicleToMarkdown — export from the same composed model', () => {
     expect(md).toContain('The gate groans **open**.');
     // milestone/seam/loot/rest lines render
     expect(md).toContain('- **Encounter Started** — Orc Ambush (Goblin, Orc)');
+    expect(md).toContain('- **Encounter Completed** — Orc Ambush — 900 XP per character');
     expect(md).toContain('- **Loot Awarded** — 1,200 XP per character\n  - Bag of Holding');
     expect(md).toContain('- **Long Rest** — The party rests at camp | HP restored');
     expect(md).toContain('- **Session Played** — Session “Session 1” marked as played — the dragon fled');

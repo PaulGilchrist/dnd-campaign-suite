@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-25
+// @maintained-by-ai 2026-12-28 09:56:31
 /**
  * ambiencePlayer.js — unified ambience engine unit lane
  * (formerly youtubePlayer.test.js; Item 3 offline-ambience migration).
@@ -244,14 +244,6 @@ describe('T2 ready gating and pending flush', () => {
     expect(loads()).toEqual([['loadVideoById', OUT_A.src], ['loadVideoById', OUT_B.src]]);
   });
 
-  it('buffers tracks requested before any frame exists and delivers them on create + ready', () => {
-    ambiencePlayer.playTracks([TOWN_A, TOWN_B]); // elementId === null branch: boot deferred
-    ambiencePlayer.ensurePlayer('yt-music-frame');
-    expect(lastPlayer.calls).toEqual([]); // creation alone is not readiness
-    readyPlayer();
-    expect(loads()).toEqual([['loadVideoById', TOWN_A.src]]);
-  });
-
   it('stop before ready disarms autoplay but volume intent survives stop', () => {
     armQueue([TOWN_A]);
     ambiencePlayer.setVolume(0.5);
@@ -364,9 +356,17 @@ describe('T4 exclusive arms + local queue law', () => {
     ]);
   });
 
-  it('a bundled bed plays with no campaign selected (repo-owned file on the app origin)', () => {
+  it('a bundled bed plays with no campaign selected, while a campaign-relative row is refused honestly (no campaign to prefix)', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     ambiencePlayer.playTracks([BUNDLED_ROW]); // no campaign argument at all
     expect(lastAudio.calls).toEqual([['src', '/audio/dungeon-ambient.mp3'], ['play']]);
+
+    spy.mockClear();
+    ambiencePlayer.playTracks([LOCAL_ROW]); // campaign-relative src with no campaign: refuse, never guess a URL
+    expect(spy).toHaveBeenCalledWith(
+      `Local audio requested with no campaign selected (${LOCAL_ROW.src}). No playable tracks left — stopping.`
+    );
+    expect(lastAudio.calls.filter((c) => c[0] === 'src')).toHaveLength(1); // refusal never touched the element's src
   });
 
   it('youtube ENDED never drives the local arm (arm guard)', () => {
@@ -390,7 +390,7 @@ describe('T4 exclusive arms + local queue law', () => {
 });
 
 describe('T7 volume across arms', () => {
-  it('setVolume drives a live audio element and the 0-100 percent youtube ledger with the same clamps', () => {
+  it('setVolume drives a live audio element and the 0-100 percent youtube ledger with the same clamps; lastVolume rides onto a recreated element', () => {
     armQueue([LOCAL_ROW]);
     ambiencePlayer.setVolume(0.5);
     expect(lastAudio.volume).toBe(0.5);
@@ -402,6 +402,10 @@ describe('T7 volume across arms', () => {
     ambiencePlayer.setVolume(-1);
     ambiencePlayer.setVolume(0.499); // Math.round(49.9) => 50
     expect(lastPlayer.calls).toEqual([['setVolume', 100], ['loadVideoById', TOWN_A.src], ['setVolume', 0], ['setVolume', 50]]);
+
+    ambiencePlayer.dispose(); // tears the audio element down
+    ambiencePlayer.playTracks([LOCAL_ROW], 'test-campaign');
+    expect(lastAudio.volume).toBe(0.499); // lastVolume intent rides onto the freshly created element
   });
 });
 

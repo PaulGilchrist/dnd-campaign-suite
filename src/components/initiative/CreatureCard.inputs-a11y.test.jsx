@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:48:01
 // Initiative creature-card INPUT accessible-name census (backlog XY 2026-11-23):
 // every `<input>` rendered inside a `.creature-card` must carry a descriptive
 // aria-label following the existing "<Name> <field>" convention (e.g.
@@ -12,12 +12,14 @@
 // module mock), so it exercises EVERY input lane a GM card actually mounts —
 // initiative, current HP, max HP, and the NPC rename input (faithful
 // pass-through mock). Owned here:
-//   GM PC row: initiative + current HP inputs both carry non-empty labels
-//   GM monster row: initiative + current HP + max HP + name all labeled
-//   visitor monster row: NO new editable inputs mount (read-only spans only)
-//   census selector resolves zero unlabeled inputs across all card types
-// NOT owned here: blur/Enter commit dispatch (interactions test), the real
-//   MaxHpInput/CurrentHpInput onBlur commit logic (createCreatureHandlers lanes).
+//   exact "<Name> initiative" label on PC and monster rows
+//   per-card census: GM PC (≥2 inputs) and GM monster (≥4 inputs) mount all
+//     lanes and resolve zero unlabeled inputs
+//   visitor monster row: NO editable inputs mount at all (read-only spans)
+// NOT owned here: the "<Name> name" rename label (name-a11y test), blur/Enter
+//   commit dispatch (interactions test), MaxHpInput/CurrentHpInput onBlur
+//   commit logic (createCreatureHandlers lanes), the visitor initiative-face
+//   lane (initiativeVisitorFace test).
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
@@ -139,46 +141,30 @@ describe('CreatureCard - input accessible-name census', () => {
         ...overrides,
     });
 
-    const censusUnlabeled = (container) =>
-        [...container.querySelectorAll('.creature-card input')]
-            .filter(el => !el.getAttribute('aria-label') || !el.getAttribute('aria-label').trim());
-
-    it('INITIATIVE (the previously-unlabeled field) now carries "<Name> initiative"', () => {
-        const { container } = render(<CreatureCard {...cardProps(player)} />);
+    it.each([
+        [player, 'Alice'],
+        [goblin, 'Goblin'],
+    ])('initiative input carries the exact accessible name "%s initiative"', (creature, name) => {
+        const { container } = render(<CreatureCard {...cardProps(creature)} />);
         const init = container.querySelector('[data-testid="initiative-input"]');
         expect(init).toBeInTheDocument();
-        expect(init.getAttribute('aria-label')).toBe('Alice initiative');
+        expect(init.getAttribute('aria-label')).toBe(`${name} initiative`);
     });
 
-    it('GM PC card mounts NO unlabeled input', () => {
-        const { container } = render(<CreatureCard {...cardProps(player)} />);
-        // Sanity: this card does mount inputs (initiative + current HP).
-        expect(container.querySelectorAll('.creature-card input').length).toBeGreaterThan(0);
-        expect(censusUnlabeled(container)).toHaveLength(0);
-    });
-
-    it('GM monster card mounts NO unlabeled input (initiative + current HP + max HP + name)', () => {
-        const { container } = render(<CreatureCard {...cardProps(goblin)} />);
-        expect(container.querySelectorAll('.creature-card input').length).toBeGreaterThanOrEqual(4);
-        expect(censusUnlabeled(container)).toHaveLength(0);
+    it.each([
+        ['PC', player, 2],
+        ['monster', goblin, 4],
+    ])('GM %s card mounts its full input lanes and NONE is unlabeled', (_label, creature, minInputs) => {
+        const { container } = render(<CreatureCard {...cardProps(creature)} />);
+        const inputs = [...container.querySelectorAll('.creature-card input')];
+        // Sanity: the card must mount real inputs, else the census passes vacuously.
+        expect(inputs.length).toBeGreaterThanOrEqual(minInputs);
+        expect(inputs.every(el => !!el.getAttribute('aria-label')?.trim())).toBe(true);
     });
 
     it('visitor monster card does NOT gain new editable inputs (read-only spans preserved)', () => {
         const { container } = render(<CreatureCard {...cardProps(goblin, null, { isLocalhost: false })} />);
         // Read-only lane: the visitor monster card mounts zero inputs at all.
         expect(container.querySelectorAll('.creature-card input')).toHaveLength(0);
-    });
-
-    it('ONE census finds zero unlabeled inputs across every GM card type', () => {
-        const all = [player, goblin];
-        const { container } = render(
-            <>
-                <CreatureCard {...cardProps(player, all)} />
-                <CreatureCard {...cardProps(goblin, all)} />
-            </>
-        );
-        const inputs = [...container.querySelectorAll('.creature-card input')];
-        expect(inputs.length).toBeGreaterThan(0);
-        expect(inputs.every(el => !!el.getAttribute('aria-label')?.trim())).toBe(true);
     });
 });

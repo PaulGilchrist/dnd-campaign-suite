@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:50:55
 /*
  * useTravelManagement — first-travel auto-roll lands INSIDE the arm batch
  * (bug-hex-first-roll-unseeded-budget; trimmed by improve 2026-12-13,
@@ -149,7 +149,7 @@ describe('useTravelManagement — first-travel auto-roll folds into the arm batc
     // rolls FIRST, then arms) stamps floor(4×0.75)=3 in the SAME tick;
     // pre-fold this lane needed the weather one render later plus a solo
     // per-key POST beside the batch.
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    const { result, unmount } = renderHook(() => useTravelManagement(baseArgs()));
     // Fresh map, no travel keys: base 4 lazy, nothing written.
     expect(result.current.dailyBudget).toBe(4);
     expect(budgetWrites()).toEqual([]);
@@ -167,6 +167,7 @@ describe('useTravelManagement — first-travel auto-roll folds into the arm batc
     // roll (`rolledWeather ?? weather`). The arg must win: the stamp is 4,
     // not the stale closure's 3. (HexMap's hex-click lane passes no arg and
     // legitimately rides the closure; this is the roll-before-arm lane.)
+    unmount(); // retire lane 1's hook so its store listeners can't fire on lane 2's writes
     _stores.clear();
     setRuntimeObject.mockClear();
     setRuntimeValue.mockClear();

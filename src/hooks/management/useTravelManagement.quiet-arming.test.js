@@ -1,12 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:04:17
 /*
  * useTravelManagement — quiet arming + deferred resets (improve 2026-12-05
  * run-AY backlog; re-maintained 2026-12-25: 5 tests, trims — the plan-commit
  * test dropped its hook-face assertions (owned by useTravelManagement.test.js
  * "sets destination and path when path is non-empty"), and the cancel test
  * kept only its unique hook-face retirement (the store bytes + travelMode are
- * pinned in quiet-cancel.test.js)).
+ * pinned in quiet-cancel.test.js);
+ * re-maintained 2026-12-28: the surviving-prose test dropped its plan-commit
+ * tail (the deferred reset's exact batch is owned by the plan-commit census
+ * below), the arm test dropped the path-lane export-absence pins (the exports
+ * are gone with the manual-step model — a no-legacy pin, not a behavior),
+ * and the cancel-face test injects a surviving prose frame so its retirement
+ * assertions are non-vacuous (lastMessage was null-by-default in that flow).
  *
  * HEX-CRAWL REWORK (owner ruling 2026-12-27): the manual-step model retired
  * travel-path/travel-pathIndex — the deferred reset set is now just
@@ -179,17 +185,17 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(result.current.travelMode).toBe('planning');
     expect(result.current.isTravelActive).toBe(true);
     expect(result.current.destination).toBeNull();
-    // The path-lane exports are GONE with the manual-step model.
-    expect(result.current.path).toBeUndefined();
-    expect(result.current.pathIndex).toBeUndefined();
   });
 
-  it('arming never re-POSTs or nulls a surviving lastMessage prose (deferred to the plan commit)', () => {
+  it('arming leaves a surviving lastMessage prose untouched — it rides until the plan commit retires it', () => {
     // A surviving lastMessage prose rides the store (e.g. persisted from a
     // prior trip's header the exit did not retire). Arming must leave it
     // UNTOUCHED — the null reset is DEFERRED to the plan commit (the source
     // documents this: lastMessage null stays deferred to setDestination/
-    // commitRoute, where fresh prose bytes replace it anyway).
+    // commitRoute, where fresh prose bytes replace it anyway). The plan
+    // commit's exact batch is censused in the next test; this one owns the
+    // KEY-PRESENT store state (the arm census above runs on a fresh store
+    // where the key never existed).
     const store = getStore('campaign');
     store.set('travel-mode', 'inactive');
     const SURVIVING_MESSAGE = '⚡ A travel event the panel header still shows';
@@ -199,18 +205,13 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     act(() => { result.current.startPlanning(); });
 
     // Exactly one write, no null reset of travel-lastMessage anywhere, and
-    // the surviving prose stays UNTOUCHED in the store (neither re-POSTed
-    // nor nulled)…
+    // the surviving prose stays UNTOUCHED (neither re-POSTed nor nulled)…
     expect(setRuntimeObject).toHaveBeenCalledTimes(1);
     expect(setRuntimeObject.mock.calls[0][1]).not.toHaveProperty('travel-lastMessage');
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(store.get('travel-lastMessage')).toBe(SURVIVING_MESSAGE);
-    // …the stale byte is retired at the plan commit instead.
-    act(() => { result.current.setDestination({ col: 1, row: 0 }); });
-    const planProps = setRuntimeObject.mock.calls[1][1];
-    expect(planProps['travel-lastMessage']).toBeNull();
-    expect(store.get('travel-lastMessage')).toBeNull();
-    expect(result.current.lastMessage).toBeNull();
+    // …and the panel keeps showing it while armed.
+    expect(result.current.lastMessage).toBe(SURVIVING_MESSAGE);
   });
 
   it('the plan commit lands the deferred resets in ONE batched write with real values', () => {
@@ -242,11 +243,20 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     act(() => { result.current.startPlanning(); });
     act(() => { result.current.setDestination({ col: 1, row: 0 }); });
 
+    // A prose frame lands after the plan (the event lane's real write face —
+    // a skipSync batch record that fires the store listeners, exactly like a
+    // cross-tab SSE echo), so the panel header shows live prose at exit time
+    // and the retirement assertions below cannot pass vacuously.
+    const LIVE_PROSE = '⚡ The road ahead forks in two';
+    act(() => { setRuntimeObject('campaign', { 'travel-lastMessage': LIVE_PROSE }, 'test-campaign', true); });
+    expect(result.current.destination).toEqual({ col: 1, row: 0 });
+    expect(result.current.lastMessage).toBe(LIVE_PROSE);
+
     act(() => { result.current.cancelTravel(); });
 
-    // The hook-face retirement of the deferred route keys — this file owns it
-    // per quiet-cancel.test.js's ownership map (that file pins the exit CENSUS
-    // and the store bytes off the same setup).
+    // The hook-face retirement of the deferred route keys + the live prose —
+    // this file owns it per quiet-cancel.test.js's ownership map (that file
+    // pins the exit CENSUS and the store bytes off the same setup).
     expect(result.current.destination).toBeNull();
     expect(result.current.lastMessage).toBeNull();
   });

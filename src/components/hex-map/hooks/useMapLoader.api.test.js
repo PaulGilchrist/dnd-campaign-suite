@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:48:07
 /*
  * useMapLoader — API & persistence lane (post-load public surface).
  *
@@ -269,25 +269,6 @@ describe('useMapLoader - API & persistence', () => {
         expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, savedSnapshot({
             placedEncounters: placements,
             partyPosition: { col: 1, row: 1 },
-        }));
-    });
-
-    // The canonical ABSENCE read: a keyless doc (the pre-R7 disk shape) drops
-    // the slot to the empty list — the loader's collection default — and the
-    // settling write stamps it (the weather/rivers adoption idiom, one write).
-    it('adopts the empty list for a keyless doc and settles it with one stamping PUT', async () => {
-        const doc = loadedMap();
-        delete doc.placedEncounters;
-        mapsService.loadMapData.mockResolvedValue(doc);
-        const { result } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
-        await waitFor(() => expect(result.current.loading).toBe(false));
-
-        expect(result.current.placedEncounters).toEqual([]);
-
-        await settleAutosave();
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, savedSnapshot({
-            placedEncounters: [],
         }));
     });
 

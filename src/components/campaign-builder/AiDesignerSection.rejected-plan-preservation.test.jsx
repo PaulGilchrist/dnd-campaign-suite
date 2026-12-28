@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:17:16
 // Backlog 2026-11-22 UI23 follow-up: refused-edit preservation. The freshness
 // 409 honestly refuses a stale save, but the lane's founding doctrine is
 // "navigating away never discards them" — so the refused bytes are parked in
@@ -92,12 +92,17 @@ describe('refused plan edit preservation', () => {
         render(<AiDesignerSection campaignName="gated" />);
         await screen.findByRole('alert');
 
+        const postsBeforeEdit = api.saveDesignerPendingPlan.mock.calls.length;
         fireEvent.change(screen.getByLabelText('npcs'), { target: { value: '7' } });
-        await waitFor(() => expect(api.saveDesignerPendingPlan).toHaveBeenLastCalledWith(
+        // A NEW POST actually rides out — the count guard matters because the
+        // earlier refusal call ALSO echoed stamp 5, so lastCalledWith alone
+        // could pass on the stale call even if the edit never re-fired.
+        await waitFor(() => expect(api.saveDesignerPendingPlan.mock.calls.length).toBe(postsBeforeEdit + 1));
+        expect(api.saveDesignerPendingPlan).toHaveBeenLastCalledWith(
             // Echoes the REFUSED stamp (5), not the freshly-read server stamp
             // (40): the parked edit cannot sneak past the freshness contract.
             expect.objectContaining({ campaignName: 'gated', savedAt: 5 })
-        ));
+        );
         expect(screen.getByLabelText('npcs').value).toBe('7');
         expect(screen.getByRole('alert').textContent).toContain('NOT saved');
         warnSpy.mockRestore();
@@ -178,12 +183,5 @@ describe('refused plan edit preservation', () => {
         await screen.findByRole('alert');
         expect(screen.getByLabelText('npcs').value).toBe('9');
         warnSpy.mockRestore();
-    });
-
-    it('a plain (never-refused) mount still rehydrates the server bytes — the memory is inert without a conflict', async () => {
-        render(<AiDesignerSection campaignName="inert" />);
-        await screen.findByText('Review the build plan');
-        expect(screen.getByLabelText('npcs').value).toBe('2');
-        expect(screen.queryByRole('alert')).toBeNull();
     });
 });

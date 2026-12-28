@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:17:01
 // Contract test for useWizardNameGuard: the touched-gated required hint, the
 // live duplicate check, the guard-owned-error-only write discipline, and the
 // (field, value) pass-through of the wrapped change handler. Deterministic
@@ -25,13 +25,10 @@ function renderGuard(props = {}) {
 }
 
 describe('useWizardNameGuard', () => {
-  it('writes NOTHING on mount while an empty name is untouched (pristine arrival is silent)', () => {
-    const { setErrors } = renderGuard();
-    expect(setErrors).not.toHaveBeenCalled();
-  });
-
-  it('arms the required error only after blur marks the field touched', () => {
+  it('keeps the required hint silent until first touch — blurring an untouched empty name arms it', () => {
     const { result, setErrors } = renderGuard();
+    // Pristine arrival with an empty name: the guard must not write anything.
+    expect(setErrors).not.toHaveBeenCalled();
     act(() => result.current.handleNameBlur());
     expect(setErrors).toHaveBeenCalledWith({ name: CHARACTER_NAME_REQUIRED_ERROR });
   });

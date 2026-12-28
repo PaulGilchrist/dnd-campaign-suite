@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:35:10
 // Item 4 encounter sheet handout contract: the SAVED pool row (name,
 // selectedMonsters refs, description, effectiveXP) renders a full roster
 // table whose CR/XP columns are derived from the bestiary rows the host
@@ -44,6 +44,7 @@ describe('EncounterSheetHandout', () => {
     expect(rows).toHaveLength(2);
     const [first, second] = rows.map(r => r.textContent);
     expect(first).toContain('Goblin');
+    expect(first).toContain('15'); // AC derived from the bestiary row
     expect(first).toContain('1/4');
     expect(first).toContain('100'); // 50 XP × qty 2
     expect(second).toContain('Hobgoblin');
@@ -64,6 +65,7 @@ describe('EncounterSheetHandout', () => {
     expect(container.textContent).toContain('100 XP');
     // 400 effective XP vs a 50-medium threshold → Deadly (shared bands).
     expect(container.textContent).toContain('Deadly');
+    expect(container.textContent).toContain('400 effective XP');
   });
 
   it('renders the markdown description through the shared sink', () => {
@@ -79,6 +81,8 @@ describe('EncounterSheetHandout', () => {
       <EncounterSheetHandout encounter={{ name: 'Empty', selectedMonsters: [] }} monsters={[]} partyLevels={[1]} />
     );
     expect(container.textContent).toContain('This encounter has no monsters selected.');
+    // No savedAt on the fixture → honest "Unsaved draft", not a fabricated date.
+    expect(container.textContent).toContain('Unsaved draft');
   });
 
   it('no party levels: honest no-verdict line, no fabricated difficulty', () => {
@@ -100,6 +104,8 @@ describe('EncounterSheetHandout', () => {
     const row = container.querySelector('.handout-roster-row');
     expect(row.textContent).toContain('Lost Beast');
     expect(row.textContent).toContain('—');
+    // Unknown XP poisons the total → honest dash, never a partial sum.
+    expect(container.querySelector('tfoot').textContent).toContain('—');
   });
 
   it('missing encounter renders an honest empty face', () => {

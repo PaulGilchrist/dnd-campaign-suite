@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:22:23
 //
 // ── HoH pre-spend-at-full-HP improve — REFUSE PRE-SPEND (owner decision) ──
 // SUBJECT: performMonkHeal's confirm-time capacity + Focus gates in
@@ -11,25 +11,34 @@
 // to the commit itself).
 //
 // Locked faces:
-//   - full-HP confirm = refusal note payload, ZERO roll / heal / FP write /
-//     log row / SSE heal — and the refusal wins over a STALE damaged row
-//     because the bucket is re-read at CONFIRM time (no stale-enable hole)
-//   - render→commit race: target damaged when the picker payload was built,
-//     healed to max before the confirm click → still refused
+//   - render→commit race: picker built against the damaged bucket-less row,
+//     ANOTHER writer heals the target to max before the confirm click → still
+//     refused — full-HP confirm = refusal note payload, ZERO roll / heal / FP
+//     write / log row / SSE heal; the bucket is re-read at CONFIRM time so the
+//     stale damaged row cannot stale-enable the spend
 //   - inverse stale face: damaged bucket under a full cs row → NOT refused
-//     (bucket-first, no false refusals)
+//     (bucket-first, no false refusals) — the commit proceeds through the choke
 //   - damaged leg unchanged: spend (storedFP − 1), choke heal, honest
 //     ability_use row, modal payload
 //   - pool drained while the picker dwelt open → zero-spend refusal
-//   - monk Focus ladder validate-first (gated#14, #11 loud-gate twin): 2024
-//     authored face honored (explicit 0 SILENT — `== null` not `||`), 2024
-//     absent/corrupt face loud (console.error) + zero-spend refusal, 5e
-//     rule-true absence silent (the ki ladder rung still honored)
 //   - out-of-combat self lanes (cs null): full → popup refusal; damaged →
 //     CLA-092 applyHealingDirectly fallback intact
+//   - 5e wording face: the refusal reports the ki pool (dual-ruleset label
+//     branch)
+//   - monk Focus ladder validate-first (gated#14, #11 loud-gate twin): 2024
+//     authored face honored (explicit 0 SILENT — `== null` not `||`, with the
+//     laundering target FUNDED so the face discriminates), 2024 absent/corrupt
+//     face loud (console.error) + zero-spend refusal, 5e rule-true absence
+//     silent (the ki ladder rung still honored)
 //
-// Lane map in healingHandler.handOfHealing.cla159.test.js (armed target,
-// picker seam, formula, skip/damaged self) — do NOT duplicate those.
+// Lane map: the monster-row-at-max / no-cache-adopted gate faces are pinned in
+// healingHandler.handOfHealing.live-cs-hp-echo.test.js ("no cache adopted") —
+// do NOT duplicate. Picker row DISPLAY bucket-first → touchTargetLiveHp;
+// armed target / picker seam / formula / skip-damaged-self → cla159; self
+// commit census → monk.test.js; application-leg clamp →
+// stale-snapshot-apply-leg. The combatData live-cache read is mocked null here
+// so the no-cache-adopted precondition is a DECLARED fixture, not implicit
+// real-module state (sibling convention).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -57,6 +66,12 @@ vi.mock('../../../rules/combat/applyHealing.js', () => ({
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
+}));
+
+// No adopted live cache by default → the gate keeps its captured-cs bytes
+// (explicit precondition; the sibling live-cs-hp-echo lane pins the echo side).
+vi.mock('../../../encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(() => null),
 }));
 
 vi.mock('../../../rules/combat/rangeCheck.js', () => ({
@@ -147,10 +162,14 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
     getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 3 : null));
   });
 
-  it('refuses a target the bucket says is at max over a STALE damaged cs row — zero roll, heal, spend, and log', async () => {
+  it('render→commit race: picker built against the damaged bucket-less row, healed to max before the confirm click → still refused with ZERO roll, heal, spend, and log', async () => {
     const payload = await openPicker({ creatures: [monkCsRow, rogueCsRow] });
-    // Confirm-time re-read (no stale-enable): the bucket has been healed to max
-    // even though the cs row still reads 60/143.
+    // Render-time face: with NO bucket, the picker row displays the damaged cs
+    // row (60/143) — the state the picker was built against…
+    expect(payload.creatureTargets.find(t => t.name === 'Fighting_Rogue')).toMatchObject({ currentHp: 60, maxHp: 143 });
+    // …then ANOTHER writer heals the target to max before the click. The gate
+    // re-reads the bucket at CONFIRM time (bucket-first), so the stale damaged
+    // row cannot stale-enable the spend.
     getRuntimeValue.mockImplementation((name, key) => {
       if (key === 'focusPoints') return 3;
       if (name === 'Fighting_Rogue' && key === 'currentHitPoints') return 143;
@@ -169,25 +188,7 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
     expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
   });
 
-  it('render→commit race: damaged when the picker opened, healed to max before the confirm click → still refused', async () => {
-    const payload = await openPicker({ creatures: [monkCsRow, rogueCsRow] });
-    // Picker rows were collected against the damaged bucket (60/143)…
-    expect(payload.creatureTargets.find(t => t.name === 'Fighting_Rogue')).toMatchObject({ currentHp: 60, maxHp: 143 });
-    // …then ANOTHER writer fills the target before the click.
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'focusPoints') return 3;
-      if (name === 'Fighting_Rogue' && key === 'currentHitPoints') return 143;
-      return null;
-    });
-
-    const result = await payload.confirmHeal('Fighting_Rogue');
-
-    expect(result).toEqual({ refusal: 'Fighting_Rogue is already at full HP. No focus spent.' });
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('does NOT false-refuse a damaged bucket under a full cs row (bucket-first, inverse face)', async () => {
+  it('does NOT false-refuse a damaged bucket under a full cs row (bucket-first, inverse face) — the commit proceeds', async () => {
     const fullRow = { name: 'Fighting_Rogue', type: 'player', currentHp: 143, maxHp: 143 };
     const payload = await openPicker({ creatures: [monkCsRow, fullRow] });
     getRuntimeValue.mockImplementation((name, key) => {
@@ -201,16 +202,19 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
 
     expect(result.refusal).toBeUndefined();
     expect(result.targetName).toBe('Fighting_Rogue');
+    // The gate opened: the heal actually lands through the CLA-092 choke.
+    expect(applyHealing.applyHealingToTarget).toHaveBeenCalled();
   });
 
-  it('refuses a monster cs row at max on the row values alone (no bucket for monsters)', async () => {
-    const fullBandit = { name: 'Bandit 1', type: 'monster', currentHp: 11, maxHp: 11 };
-    const payload = await openPicker({ creatures: [monkCsRow, fullBandit] });
+  it('pool drained while the picker dwelt open: commit refuses with zero spend, zero heal, zero row', async () => {
+    const payload = await openPicker({ creatures: [monkCsRow, rogueCsRow] });
+    getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 0 : null));
 
-    const result = await payload.confirmHeal('Bandit 1');
+    const result = await payload.confirmHeal('Fighting_Rogue');
 
-    expect(result).toEqual({ refusal: 'Bandit 1 is already at full HP. No focus spent.' });
+    expect(result).toEqual({ refusal: 'No Focus Points remaining.' });
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });
 
@@ -230,18 +234,6 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
     }));
   });
 
-  it('pool drained while the picker dwelt open: commit refuses with zero spend, zero heal, zero row', async () => {
-    const payload = await openPicker({ creatures: [monkCsRow, rogueCsRow] });
-    getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 0 : null));
-
-    const result = await payload.confirmHeal('Fighting_Rogue');
-
-    expect(result).toEqual({ refusal: 'No Focus Points remaining.' });
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
   it('out-of-combat self at max is refused before any spend; damaged self keeps the CLA-092 direct-write fallback', async () => {
     targetResolver.resolveTarget.mockResolvedValue(null);
     damageUtils.getCombatContext.mockResolvedValue(null);
@@ -258,7 +250,7 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 2, campaignName);
   });
 
-  it('5e wording face: the refusal reports the ki pool (dual-ruleset label branch)', async () => {
+  it('5e wording face: a monster row at max (no bucket) refuses on the row values alone with the ki label (dual-ruleset label branch)', async () => {
     const fullBandit = { name: 'Bandit 1', type: 'monster', currentHp: 11, maxHp: 11 };
     targetResolver.resolveTarget.mockResolvedValue(null);
     damageUtils.getCombatContext.mockResolvedValue({ creatures: [monkCsRow, fullBandit] });
@@ -303,8 +295,12 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
     it('2024 AUTHORED 0 stays honored AND silent (`== null` not `||`) — zero-pool refusal, zero spend, no console.error', async () => {
       openSelfLadder();
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      // The disk's lv1 face: an explicit authored 0 must NOT fall through the
-      // ladder (the old `||` laundered it into the getClassFeatures rung).
+      // The laundering target is FUNDED (maxFocusPoints 5): a regressed `||`
+      // read would silently spend from the next rung instead of honoring the
+      // explicit 0 — the face only discriminates when the rung it must NOT
+      // fall through to can actually pay. The disk's lv1 face: an explicit
+      // authored 0 (`??` honors it; `||` would launder it).
+      classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 12, maxFocusPoints: 5 });
       const ps = { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 0 }] } };
 
       const result = await handle(hohAction, ps, campaignName, null, []);

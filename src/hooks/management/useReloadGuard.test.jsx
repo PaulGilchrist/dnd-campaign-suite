@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-24
+// @maintained-by-ai 2026-12-28 10:24:00
 // Hook-contract suite for useReloadGuard (improve 2026-10-28-T backlog;
 // QA backlog 2026-11-24 native-dialog sweep): the dirty-check the six .ct-*
 // CRUD lanes share. Seed/clear bookkeeping drives the deep draft comparison,
@@ -72,6 +72,8 @@ describe('useReloadGuard — silent fast paths (no dialog, resolves true)', () =
     const { result } = setup({ formData: { ...seed } });
     act(() => result.current.seedDraft(seed));
     await expect(result.current.confirmDiscardDraft()).resolves.toBe(true);
+    // The fast path never armed the toll — no dialog element was ever staged.
+    expect(result.current.discardDialog).toBeNull();
   });
 
   it('reverted-to-seed draft counts as clean', async () => {
@@ -143,19 +145,21 @@ describe('useReloadGuard — the in-app keep/discard toll', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('ESCAPE answers Keep (zero discard)', async () => {
+  // Escape and a pure backdrop click are DeleteConfirmModal's dismiss lanes
+  // (routing pinned in DeleteConfirmModal.test.jsx); at THIS level both must
+  // answer the armed toll KEEP — the caller's proceed-branch never fires and
+  // the host survives.
+  it.each([
+    { lane: 'ESCAPE', dismiss: () => fireEvent.keyDown(keepBtn(), { key: 'Escape' }) },
+    {
+      lane: 'BACKDROP click',
+      dismiss: () => fireEvent.click(document.querySelector('.modal-shell-overlay')),
+    },
+  ])('$lane answers Keep (zero discard) and the host survives', async ({ dismiss }) => {
     dirtyHost(SEED, DIRTY);
     act(() => ask());
     await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    fireEvent.keyDown(keepBtn(), { key: 'Escape' });
-    await waitFor(() => expect(verdict).toBe(false));
-  });
-
-  it('BACKDROP click answers Keep and the host (editor stand-in) survives', async () => {
-    dirtyHost(SEED, DIRTY);
-    act(() => ask());
-    await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    fireEvent.click(document.querySelector('.modal-shell-overlay'));
+    dismiss();
     await waitFor(() => expect(verdict).toBe(false));
     expect(screen.getByTestId('host')).toBeInTheDocument();
   });
@@ -164,11 +168,16 @@ describe('useReloadGuard — the in-app keep/discard toll', () => {
     dirtyHost(SEED, DIRTY);
     act(() => ask('First ask?'));
     await screen.findByText('First ask?');
-    guardRef.confirmDiscardDraft('Second ask?');
+    let secondVerdict = null;
+    act(() => {
+      guardRef.confirmDiscardDraft('Second ask?').then((v) => { secondVerdict = v; });
+    });
     await screen.findByText('Second ask?');
-    // The first promise was answered false by the re-arm.
+    // The first promise was answered false by the re-arm — none stranded.
     await waitFor(() => expect(verdict).toBe(false));
+    // The LAST ask is the live toll: Discard answers ITS caller true.
     fireEvent.click(discardBtn());
+    await waitFor(() => expect(secondVerdict).toBe(true));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

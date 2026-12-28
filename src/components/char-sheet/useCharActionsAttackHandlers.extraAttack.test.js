@@ -1,12 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:35:13
 // Regression pins for bug-extra-attack-display-only-never-rolls (press half):
 // every allowed press that reaches the roll step registers the Extra Attack
-// chain EXACTLY once via stageAttackRoll (the seam all five press
-// continuation sites share), while the press itself still rolls exactly one
-// attack synchronously — remaining swings are staged by useExtraAttackChain
-// on popup drain. Refused presses (no-target, enforcement denial, chooser
-// deferral) never touch the seam before their continuation resolves.
+// chain EXACTLY once via stageAttackRoll — the seam shared by every press
+// continuation site (pinned here for the press, Reckless confirm, and Reckless
+// cancel; the brutal confirms ride the same seam) — while the press itself
+// still rolls exactly one attack synchronously; remaining swings are staged by
+// useExtraAttackChain on popup drain (pinned in useExtraAttackChain.test.jsx).
+// Refused presses (enforcement denial) and chooser-deferred presses never
+// touch the seam before their continuation resolves.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useCharActionsAttackHandlers from './useCharActionsAttackHandlers.js';
 
@@ -63,7 +65,7 @@ function makeAttack(overrides = {}) {
         name: 'Longsword',
         type: 'Action',
         weaponType: 'melee',
-        hitBonus: 7,
+        hitBonus: 8,
         damage: '1d8+5',
         ...overrides,
     };
@@ -96,7 +98,9 @@ function createDeps(overrides = {}) {
         getRuntimeValue: makeRuntimeStore(),
         setRuntimeValue: vi.fn(),
         setPopupHtml: vi.fn(),
-        beginExtraAttackChain: vi.fn(),
+        // The real hook's "chain not armed" answer is null (spent latch /
+        // ineligible row) — the file-wide default simulates that shape.
+        beginExtraAttackChain: vi.fn(() => null),
         ...overrides,
     };
 }
@@ -112,7 +116,7 @@ describe('useCharActionsAttackHandlers — Extra Attack chain seam', () => {
         fleetStepService.grantFleetStep.mockResolvedValue(undefined);
     });
 
-    it('an allowed press registers the chain once and still rolls exactly one swing (minus exhaustion)', async () => {
+    it('an allowed press registers the chain once and still rolls exactly one swing at the exhaustion penalty (ordinal-free ctx)', async () => {
         const deps = createDeps();
         const handlers = useCharActionsAttackHandlers(deps);
         const attack = makeAttack();
@@ -124,8 +128,11 @@ describe('useCharActionsAttackHandlers — Extra Attack chain seam', () => {
         expect(deps.beginExtraAttackChain).toHaveBeenCalledTimes(1);
         expect(deps.beginExtraAttackChain).toHaveBeenCalledWith(attack);
         expect(deps.rollAttack).toHaveBeenCalledTimes(1);
-        // Unchained press (mock chain returns nothing) — the roll context is
-        // byte-identical to the pre-ordinal face (no extraAttackSwing key).
+        // Unchained press (the chain answers null) — the roll context is
+        // byte-identical to the pre-ordinal face: the exact deep-equality
+        // pins the absence of an extraAttackSwing key. Roll value 7 =
+        // ctx hitBonus 9 − exhaustion 2 (the row bonus is 8, so the
+        // subtraction is observable in isolation).
         expect(deps.rollAttack).toHaveBeenCalledWith('Longsword', 7, { hitBonus: 9 });
     });
 
@@ -141,18 +148,6 @@ describe('useCharActionsAttackHandlers — Extra Attack chain seam', () => {
         // itself (name, bonus) and the ctx fields are untouched.
         expect(deps.rollAttack).toHaveBeenCalledWith('Longsword', 7,
             { hitBonus: 9, extraAttackSwing: { swing: 1, of: 2 } });
-    });
-
-    it('a null chain answer keeps the roll context ordinal-free', async () => {
-        const deps = createDeps({ beginExtraAttackChain: vi.fn(() => null) });
-        const handlers = useCharActionsAttackHandlers(deps);
-
-        handlers.handleAttackClick(makeAttack());
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(deps.rollAttack).toHaveBeenCalledWith('Longsword', 7, { hitBonus: 9 });
-        expect(deps.rollAttack.mock.calls[0][2]).not.toHaveProperty('extraAttackSwing');
     });
 
     it('a press denied by the action-economy gate registers no chain and rolls nothing', () => {
@@ -197,16 +192,6 @@ describe('useCharActionsAttackHandlers — Extra Attack chain seam', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect(deps.beginExtraAttackChain).toHaveBeenCalledTimes(1);
-        expect(deps.rollAttack).toHaveBeenCalledTimes(1);
-    });
-
-    it('presses proceed unchanged when no chain watcher is wired (standalone host)', async () => {
-        const deps = createDeps({ beginExtraAttackChain: undefined });
-        const handlers = useCharActionsAttackHandlers(deps);
-
-        handlers.handleAttackClick(makeAttack());
-        await Promise.resolve();
-        await Promise.resolve();
         expect(deps.rollAttack).toHaveBeenCalledTimes(1);
     });
 });

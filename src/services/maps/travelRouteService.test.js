@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:11:31
 // travel-route-choices plan §1–§4 — the pure corridor generator's contract:
 // determinism (seed = hash(start, end, board)), the three corridor kinds
 // (Direct fewest-hexes land-only, Wary hazard-averse, Alternative penalised
@@ -96,6 +96,8 @@ describe('overlapRatio', () => {
         expect(overlapRatio(kept, kept)).toBe(1);
         expect(overlapRatio([{ col: 0, row: 0 }], kept)).toBe(1);
         expect(overlapRatio([{ col: 5, row: 5 }], kept)).toBe(0);
+        // Empty-candidate guard (no division by zero).
+        expect(overlapRatio([], kept)).toBe(0);
         // 2 of 4 candidate hexes shared → 0.5 (below the 0.7 reject line)
         expect(overlapRatio(
             [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 8, row: 8 }, { col: 9, row: 9 }],
@@ -112,10 +114,10 @@ describe('generateRouteCandidates — corridors (plan §1)', () => {
             expect(c.hexes[0]).toEqual(START);
             expect(c.hexes[c.hexes.length - 1]).toEqual(END);
             expect(['direct', 'wary', 'alternative']).toContain(c.id);
-            // The archetype payload the randomEventService lanes read.
-            expect(typeof c.archetype.id).toBe('string');
-            expect(typeof c.archetype.label).toBe('string');
-            expect(typeof c.archetype.description).toBe('string');
+            // The archetype is a row of the INJECTED pool (pass-through, not
+            // fabricated content), and the payload the randomEventService
+            // lanes read is normalised to their expected shapes.
+            expect(ARCHETYPES.map(a => a.id)).toContain(c.archetype.id);
             expect(typeof c.archetype.eventChanceBias).toBe('number');
             expect(typeof c.archetype.eventWeights).toBe('object');
         }
@@ -383,8 +385,11 @@ describe('generateRouteCandidates — journeyChallenge slot (plan §4)', () => {
         expect(direct.hexes).toContainEqual(slot);
         expect(slot).not.toEqual(direct.hexes[0]);
         expect(slot).not.toEqual(direct.hexes[direct.hexes.length - 1]);
-        // The flat-board direct route stays low-danger → no slot.
+        // The flat-board direct route stays low-danger → no slot. Non-vacuity
+        // guard: the flat board must really afford a <4-danger route so the
+        // null-slot assertion below actually runs.
         const flat = generateRouteCandidates(baseArgs(flatBoard()));
+        expect(flat.some(c => c.danger < 4)).toBe(true);
         for (const c of flat) {
             if (c.danger < 4) expect(c.journeyChallenge).toBeNull();
         }

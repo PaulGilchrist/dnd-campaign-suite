@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:06:11
 /* Lane: renderPopup's "Arm a target" deep-link footer (backlog 2026-11-24
  * run BA). The sheet's no-target refusal popup value carries
  * { html, armTargetName } — the host keeps the refusal copy byte-identical
@@ -35,6 +35,7 @@ function renderArmPopup(overrides = {}) {
 afterEach(() => {
     // Drain any armed focus request so module state never leaks across specs.
     consumePendingArmTarget('Korgath');
+    vi.restoreAllMocks();
 });
 
 describe('renderPopup — unarmed-refusal "Arm a target" affordance', () => {
@@ -48,18 +49,23 @@ describe('renderPopup — unarmed-refusal "Arm a target" affordance', () => {
     });
 
     it('clicking arms the focus request, navigates, closes — writes no game state', () => {
+        // Zero-write law: every game-state write lane rides fetch (the runtime
+        // store POSTs), so a never-called fetch spy pins "ephemeral UI only".
+        const fetchSpy = vi.spyOn(globalThis, 'fetch');
         const { setPopupHtml, onViewInitiative } = renderArmPopup();
 
         fireEvent.click(screen.getByRole('button', { name: 'Arm a target' }));
 
-        // Popup closed, Initiative view requested, and the ATTACKER's exact
-        // board row holds the single-shot focus request…
+        // Popup closed, Initiative view requested once, and the ATTACKER's
+        // exact board row holds the single-shot focus request…
         expect(setPopupHtml).toHaveBeenCalledWith(null);
         expect(onViewInitiative).toHaveBeenCalledTimes(1);
         expect(consumePendingArmTarget('Korgath')).toBe(true);
         expect(consumePendingArmTarget('Korgath')).toBe(false);
-        // …and the only writers were the local popup state + the local view
-        // callback: no target select, no fetch, no runtime store touched.
+        // …and neither the render nor the click reached the network: no target
+        // select write, no runtime-store write — the only writers were the
+        // local popup state and the local view callback.
+        expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it('a plain {html} popup (no armTargetName) keeps its chrome byte-unchanged', () => {

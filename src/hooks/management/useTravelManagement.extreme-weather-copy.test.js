@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:52:53
 /*
  * useTravelManagement — extreme-weather prompt copy (bug 2026-10-27-G).
  *
@@ -185,8 +185,11 @@ describe('useTravelManagement — extreme-weather prompt copy', () => {
     act(() => { result.current.forceCamp(CLOUDY); });
 
     // Ignoring the override (stale EXTREME closure) or keeping the stored
-    // blocked budget both land 0 — only the override path reaches 4.
+    // blocked budget both land 0 — only the override path reaches 4. The
+    // store mirror is pinned too: the refreshed budget must reach every
+    // client through the synced lane, not just this tab's hook state.
     expect(result.current.dailyBudget).toBe(4);
+    expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
     expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
   });
 });

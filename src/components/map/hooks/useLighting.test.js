@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-22
+// @maintained-by-ai 2026-12-28 11:12:55
 /**
  * Deferred plan C — useLighting hook contract (fog hook stays single-purpose
  * and owns its own suite; ray math is owned by lighting.test.js).
@@ -53,15 +53,18 @@ describe('useLighting (plan C)', () => {
         expect(computeSpy).not.toHaveBeenCalled();
     });
 
-    it('a token move re-derives (the drag lane lights live)', () => {
+    it('a token move re-derives AND returns the latest compute (drag lane lights live)', () => {
+        const first = { bright: new Set(['1,1']), dim: new Set() };
+        const second = { bright: new Set(['7,1']), dim: new Set() };
+        computeSpy.mockReturnValueOnce(first).mockReturnValueOnce(second);
         const { result, rerender } = renderHook(
             ({ ps }) => useLighting(true, ps, new Set(), [], 30),
             { initialProps: { ps: players } },
         );
-        expect(computeSpy).toHaveBeenCalledTimes(1);
+        expect(result.current).toBe(first);
         rerender({ ps: [{ ...players[0], gridX: 7 }] });
         expect(computeSpy).toHaveBeenCalledTimes(2);
         expect(computeSpy.mock.calls[1][0][0].gridX).toBe(7);
-        expect(result.current).toBeTruthy();
+        expect(result.current).toBe(second);
     });
 });

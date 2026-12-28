@@ -1,9 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:09:38
 /*
  * useTravelManagement — persisted (map-file) weather under the day-pool fold
  * (improve 2026-10-26-E, reforged by the run-BA fold of 2026-12-05, trimmed
- * 2026-12-13, re-trimmed 2026-12-25).
+ * 2026-12-13, re-trimmed 2026-12-25, re-maintained 2026-12-28: no trims —
+ * every surviving test owns a unique branch per the lane map; the
+ * arrival-press lane gained its one-batch census pin).
  *
  * History: a storm-seeded map used to show the un-modded base 4 until the
  * first pace/camp/reroll seam re-derived it, so a mount weather-seed effect
@@ -210,8 +212,11 @@ describe('useTravelManagement — persisted weather under the day-pool fold', ()
     expect(budgetWrites()).toEqual([]);
     expect(armWrites()).toEqual([]);
 
-    // The press reads the ARRIVED weather, not the mount-time closure.
+    // The press reads the ARRIVED weather, not the mount-time closure —
+    // and it is STILL the one-batch lane (census: a stray second batch
+    // must not let the [0] index below pass silently).
     act(() => { result.current.startPlanning(); });
+    expect(armWrites()).toHaveLength(1);
     expect(armWrites()[0][1]['travel-dailyBudget']).toBe(3);
     expect(result.current.dailyBudget).toBe(3);
   });

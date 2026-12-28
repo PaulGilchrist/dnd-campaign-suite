@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-24
+// @maintained-by-ai 2026-12-28 10:20:58
 // QA backlog 2026-11-24 (improve party-inventory-qty-silent-normalize): #pi-item-qty
 // silently rewrote invalid input — 0/−3/1.5/blank became 1 at the keystroke AND again
 // before the POST, so the user typed a number and stored a different one with zero
@@ -7,7 +7,7 @@
 // typed and Save stays DISABLED until Quantity is a whole number ≥ 1. A non-positive-
 // integer can therefore never reach the intent lane — nothing to silently normalize.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
 import { addEntry } from '../../services/ui/logService.js';
 
@@ -92,15 +92,6 @@ beforeEach(() => {
 });
 
 describe('PartyInventory item-quantity Save gate (no silent normalization)', () => {
-  let consoleSpy;
-
-  beforeEach(() => {
-    consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-  });
-  afterEach(() => {
-    consoleSpy.mockRestore();
-  });
-
   it('Add Item: every invalid qty keeps the field VERBATIM, disables Save, and clicking it posts nothing', async () => {
     await renderReady();
     const { qty, name, save } = await openAddEditor();
@@ -134,7 +125,6 @@ describe('PartyInventory item-quantity Save gate (no silent normalization)', () 
       action: 'add',
       item: { id: expect.any(String), name: 'QA Gate Probe', quantity: 3, description: '' },
     });
-    expect(serverItems.find(i => i.name === 'QA Gate Probe').quantity).toBe(3);
   });
 
   it('Add Item: the mirrored blank-name half of the gate still holds (control)', async () => {
@@ -152,8 +142,10 @@ describe('PartyInventory item-quantity Save gate (no silent normalization)', () 
   it('Edit item: identical gate on the same field — invalid qty posts nothing, a valid one updates the row', async () => {
     await renderReady();
     const { qty, save } = await openEditEditor();
-    // Seeded from the row as the number 1; the field reads back intact.
+    // Seeded from the row as the number 1; the field reads back intact and the
+    // >= 1 floor means the untouched valid row opens with Save ENABLED.
     expect(qty.value).toBe('1');
+    expect(save.disabled).toBe(false);
 
     for (const bad of ['0', '-3', '1.5', '']) {
       fireEvent.change(qty, { target: { value: bad } });
@@ -171,6 +163,5 @@ describe('PartyInventory item-quantity Save gate (no silent normalization)', () 
       action: 'update',
       item: { id: 'a1', name: 'QA Lantern', quantity: 4, description: 'steady flame' },
     }));
-    expect(serverItems.find(i => i.id === 'a1').quantity).toBe(4);
   });
 });

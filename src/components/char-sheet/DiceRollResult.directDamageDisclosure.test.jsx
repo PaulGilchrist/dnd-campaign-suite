@@ -1,15 +1,20 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:40:25
 // HHH 2026-11-21 improve damage-chip-disclosure: the Actions-table DAMAGE-column
 // chip is the ungated direct roller (useSimpleDamageRoll) — it rolls freely even
 // while the paired HIT chip's shot is refused by the armed-target/LoS gates.
-// Owner decision: DISCLOSURE, not gating. This lane owns the disclosure seam:
+// Owner decision: DISCLOSURE, not gating. This lane owns the consumer-side
+// disclosure seam — the producer-side payload pins (log row + setPopupHtml
+// shape incl. the note) live in CharActions.simpleDamageRoll.test.jsx:
 //   - the direct-roll face (payload carrying note === DIRECT_DAMAGE_ROLL_NOTE)
 //     shows the disclosure line, riding the existing .dice-roll-save-info notice;
-//   - the gated staged HIT/MISS attack face (handleAttackClick payload) and every
-//     other damage popup (different or absent note) never show it.
-// The producer-side payload pins (log row + setPopupHtml shape incl. the note)
-// live in CharActions.simpleDamageRoll.test.jsx.
+//   - the gated staged HIT/MISS attack face (handleAttackClick payload) and the
+//     other real damage faces (a different producer note, or no note) never
+//     show it — the gate is the EXACT note string, so a near-miss note proves
+//     exact-match, not truthiness or substring.
+// The generic roll-face fused-token readability law (total digit vs breakdown)
+// is owned by DiceRollResult.roll-line-separation.test.jsx; the fused-text test
+// here pins ONLY the disclosure seam that lane never renders.
 import { render, screen } from '@testing-library/react';
 import DiceRollResult from './DiceRollResult.jsx';
 import { DIRECT_DAMAGE_ROLL_NOTE } from '../../hooks/combat/useSimpleDamageRoll.js';
@@ -29,16 +34,12 @@ const directDamagePopup = () => ({
 });
 
 describe('DiceRollResult direct damage-roll disclosure', () => {
-    it('direct damage-roll face shows the disclosure line and its note', () => {
+    it('direct damage-roll face shows the disclosure line riding the save-info notice', () => {
         const { container } = render(<DiceRollResult {...directDamagePopup()} />);
         expect(screen.getByText(DISCLOSURE)).toBeInTheDocument();
-        expect(container.querySelector('.dice-roll-save-info')).toBeInTheDocument();
-    });
-
-    it('note constant is the producer signature from useSimpleDamageRoll', () => {
-        // The gate is this exact string — if the producer's note ever drifts,
-        // the disclosure silently dies; pin the value.
-        expect(DIRECT_DAMAGE_ROLL_NOTE).toBe('Direct damage roll (no target)');
+        // The owner decision: the line RIDES the existing .dice-roll-save-info
+        // notice (the styled info box) — it is not a bare unstyled sentence.
+        expect(container.querySelector('.dice-roll-save-info')).toHaveTextContent(DISCLOSURE);
     });
 
     it.each([
@@ -64,22 +65,19 @@ describe('DiceRollResult direct damage-roll disclosure', () => {
                 note: 'combined_damage_roll',
             },
         },
-        {
-            label: 'plain damage popup with no note',
-            props: { name: 'Fireball', type: 'damage', rolls: [6, 4], total: 10 },
-        },
     ])('$label never shows the disclosure', ({ props }) => {
-        const { container } = render(<DiceRollResult {...props} />);
+        render(<DiceRollResult {...props} />);
         expect(screen.queryByText(DISCLOSURE)).not.toBeInTheDocument();
-        expect(container.querySelector('.dice-roll-save-info')).not.toBeInTheDocument();
     });
 
-    it('the disclosure never corrupts the fused roll-face textContent tokens', () => {
-        // 2026-11-18 readability law: the raw total digit must not abut the
-        // disclosure sentence into a bogus token inside the popup root text.
+    it('the disclosure reads as a separate token in the fused roll-face textContent', () => {
+        // 2026-11-18 readability law, disclosure seam only: when the popup is
+        // read as one string (textContent of the roll-face root), no digit may
+        // abut the disclosure sentence into a bogus token, and the sentence
+        // must stay whitespace-separated.
         const { container } = render(<DiceRollResult {...directDamagePopup()} />);
         const text = container.querySelector('.dice-roll-result').textContent;
-        expect(text).toContain('8 1d8+2');
-        expect(text).toContain(DISCLOSURE);
+        expect(text).not.toMatch(/\dDirect/);
+        expect(text).toMatch(/\sDirect damage roll — ignores your armed target and enforcement gates\./);
     });
 });

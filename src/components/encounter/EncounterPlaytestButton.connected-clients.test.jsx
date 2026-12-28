@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:32:33
 // Playtest confirm connected-clients heads-up (backlog 2026-11-25): the
 // confirm step asks the hub how many OTHER SSE clients are connected
 // (fetchOtherConnectedClients — the GM-only /api/sse-clients lane, whose
@@ -50,37 +50,34 @@ it('is ABSENT when no other clients are connected, and asks the hub for the camp
     mount();
     const dialog = await armConfirm();
     await waitFor(() => expect(fetchOtherConnectedClients).toHaveBeenCalledWith('test-campaign'));
-    // Let any resolved notice land, then prove the face stays clean.
-    await waitFor(() => expect(dialog).toHaveTextContent(BASE_COPY));
+    // The zero-count answer can never change the face (setOtherClients(0) on an
+    // initial 0 bails out, and otherTabsNotice(0) is null), so the absence
+    // assertions below have teeth from first paint — no settle-flush needed.
+    expect(dialog).toHaveTextContent(BASE_COPY);
     expect(dialog).not.toHaveTextContent('other tab');
     expect(dialog).not.toHaveTextContent('other tabs');
 });
 
-it('appears naming the count (plural) with the rollback promise, styled as a warning', async () => {
-    vi.mocked(fetchOtherConnectedClients).mockResolvedValue(3);
+it.each([
+    [3,
+        '3 other tabs are connected — this test rolls the whole campaign back when it ends.',
+        'Those tabs watch the staged board live and are rolled back with it.'],
+    [1,
+        '1 other tab is connected — this test rolls the whole campaign back when it ends.',
+        'That tab watches the staged board live and is rolled back with it.'],
+])('shows the non-blocking heads-up naming the count (%i) with honest grammar and warning styling', async (count, firstSentence, secondSentence) => {
+    vi.mocked(fetchOtherConnectedClients).mockResolvedValue(count);
     mount();
     const dialog = await armConfirm();
     const notice = await screen.findByRole('status');
-    expect(notice).toHaveTextContent(
-        '3 other tabs are connected — this test rolls the whole campaign back when it ends.'
-    );
-    expect(notice).toHaveTextContent('rolled back with it');
-    expect(notice.className).toContain('warning');
-    expect(notice.className).toContain('encounter-playtest-notice');
+    expect(notice).toHaveTextContent(firstSentence);
+    expect(notice).toHaveTextContent(secondSentence);
+    // Warning colour rides the global .warning token; the layout hook is the
+    // component-scoped class EncounterBuilder.css targets — contract both.
+    expect(notice).toHaveClass('warning', 'encounter-playtest-notice');
     // Non-blocking: the base copy AND the Start affordance stay intact.
     expect(dialog).toHaveTextContent(BASE_COPY);
     expect(screen.getByRole('button', { name: 'Start Playtest' })).toBeEnabled();
-});
-
-it('appears with honest single-tab grammar at a count of one', async () => {
-    vi.mocked(fetchOtherConnectedClients).mockResolvedValue(1);
-    mount();
-    await armConfirm();
-    const notice = await screen.findByRole('status');
-    expect(notice).toHaveTextContent(
-        '1 other tab is connected — this test rolls the whole campaign back when it ends.'
-    );
-    expect(notice).toHaveTextContent('That tab watches the staged board live');
 });
 
 it('re-arming the confirm re-asks the hub (stale answers from a closed dialog never show)', async () => {

@@ -1,19 +1,27 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:49:05
 // rulesFactory getPlayerStats FIGHTING-STYLE SURVIVAL lane (regression for
-// bug-rulesfactory-wipes-fightingstyles-mapping): rulesFactory.js:103 REPLACES
+// bug-rulesfactory-wipes-fightingstyles-mapping): rulesFactory.js:45 REPLACES
 // playerStats.class with a fresh cr.getClass(allClasses, playerSummary) merge
 // AFTER the trunk builds stats — so the ONLY shape that survives to consumers
 // (CharClassFeatures display, automationExpressions Superior Technique die,
 // race-rules Blind Fighting gates, trackedResources) is the canonical
 // file-carried class.fightingStyles. The former top-level fightingStyles→class
-// lift inside rules.getPlayerStats was a guaranteed no-op (wiped two lines
-// later) and is DELETED per the repo no-legacy policy — T2 pins it stays dead.
-// Unlike rulesFactory.test.js (mocked class lane, selector/resistance owner),
-// THIS lane runs the REAL classRules.js:28 + classRules2024.js:85 getClass
-// against a minimal class table so the merge-carry is pinned against the
-// actual lodash-merge / Object.assign behavior. Race lane, trunk, tracked
+// lift was a guaranteed no-op (wiped by the :45 re-assignment) and is DELETED
+// per the repo no-legacy policy — T2 pins it stays dead at the factory seam.
+// Unlike rulesFactory.test.js (mocked class lane, selector/routing owner) and
+// rules.getPlayerStats.test.js (mocked class lane, real-trunk orchestration —
+// its T6 pins the no-lift on the REAL trunk), THIS lane runs the REAL
+// classRules.js:75 + classRules2024.js:85 getClass against a minimal class
+// table, so the merge-carry is pinned against the actual lodash-merge /
+// Object.assign behavior through the factory seam. Race lane, trunk, tracked
 // resources and runtime stores are inert mocks — cited, not re-run.
+// 3 tests, shape kept (2026-12-28 pass): T1/T1b stay — they are the ONLY
+// lane where the real class rules run through the factory (every sibling
+// mocks the class lane), and their neighbor assertions prove the carry does
+// not clobber getClass work; T2 gained the symmetric inert-clone assertion
+// on its 2024 arm; stale source line refs refreshed (:103→:45, getClass
+// :28→:75).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import rulesFactory from './rulesFactory.js'
 
@@ -140,6 +148,9 @@ describe('rulesFactory.getPlayerStats fighting-style survival', () => {
     }
 
     const result5e = await callFactory(lift, TABLE_5E)
+    // getClass merges ONLY playerSummary.class onto the table row — widening
+    // either lane to merge the whole summary would leak the top-level byte
+    // into class (the deleted lift's face), flipping this pin.
     expect(result5e.class.fightingStyles).toBeUndefined()
     // the byte survives only as the inert clone carried by the trunk — no
     // consumer may read it back into class
@@ -147,5 +158,6 @@ describe('rulesFactory.getPlayerStats fighting-style survival', () => {
 
     const result24 = await callFactory({ ...lift, rules: '2024' }, TABLE_2024)
     expect(result24.class.fightingStyles).toBeUndefined()
+    expect(result24.fightingStyles).toEqual(['Defense'])
   })
 })

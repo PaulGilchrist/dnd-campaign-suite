@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:06:12
 /*
  * useTravelManagement — quiet cancel exit (improve 2026-12-05 run-AZ backlog;
  * re-maintained 2026-12-13: 5 tests → 3, the two census halves consolidated;
@@ -12,12 +12,13 @@
  * just retired: one wildcard POST per travel byte, six SSE frames, and
  * `key: null` ghosts where the route had lived.
  *
- * HEX-CRAWL REWORK (owner ruling 2026-12-27): COMPLETED_TRIP_KEYS is now just
- * `travel-destination` (the travel-path/travel-pathIndex DELETEs are gone with
- * the path lane). The batched park writes `travel-destination: null` + the
- * three probe-first keys (route identity, the open challenge, the event-mod
- * shift); the DELETE census is the carried completed-trip key plus any
- * probe-first key the store carries a LIVE value for.
+ * HEX-CRAWL REWORK (owner ruling 2026-12-27): the travel-path/travel-pathIndex
+ * DELETEs are gone with the path lane, leaving COMPLETED_TRIP_KEYS =
+ * `travel-destination` + `travel-believedPosition` (R5's arm stamp). The
+ * batched park writes both nulls + the three probe-first keys (route identity,
+ * the open challenge, the event-mod shift); the DELETE census is the carried
+ * completed-trip keys plus any probe-first key the store carries a LIVE value
+ * for.
  *
  * Pinned contract — this file owns the CANCEL exit census (the sole trip exit
  * now):
@@ -136,10 +137,10 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 
 const { setRuntimeValue, setRuntimeObject } = await import('../runtime/useRuntimeState.js');
 
-// COMPLETED_TRIP_KEYS is now just travel-destination (the manual-step model
-// retired travel-path/travel-pathIndex). A planned trip carries the
-// destination AND the arm-stamped believed position (R5, Phase 2), so the
-// cancel exit's DELETE census is exactly those two keys; the probe-first keys
+// COMPLETED_TRIP_KEYS = travel-destination + travel-believedPosition (the
+// manual-step model retired travel-path/travel-pathIndex; R5 Phase 2 added the
+// arm-stamped believed position). A planned trip carries both, so the cancel
+// exit's DELETE census is exactly those two keys; the probe-first keys
 // (route/challenge/shift) DELETE only when the store carries a LIVE value (a
 // plain arm+plan commit carries none).
 const CARRIED_DELETES = [
@@ -249,7 +250,12 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     // stamp (R5's believed position — every armed trip carries it) retires
     // with the trip through the same probe lane.
     expect(postingBucketWrites()).toHaveLength(1);
-    expect(parkedBucketWrites()).toHaveLength(1);
+    // The SAME idle face parks on EVERY trip exit (the contract the census
+    // test above pins byte-for-byte): the arm-only exit must not park a
+    // thinner face — the stale believed {col,row} would survive the exit.
+    const parks = parkedBucketWrites();
+    expect(parks).toHaveLength(1);
+    expect(parks[0][1]).toEqual(RETIRED_IDLE_FACE);
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(fetchCensus()).toEqual([
       'DELETE /api/campaigns/test-campaign/travel-believedPosition',

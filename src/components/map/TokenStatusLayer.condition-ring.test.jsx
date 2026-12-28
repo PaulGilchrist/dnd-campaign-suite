@@ -1,15 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:43:42
 // ─── Lane: TokenStatusLayer — Item 5 uniform condition ring (indoor 2D) ───────
-// OWNED here: the DASHED condition ring painted by the hoisted token-status
-// layer (the lane that already owns the per-creature live subscription and
-// the fog/ghost/hidden cull laws) — present exactly when the shared
-// predicate's indicator set is non-empty (conditions OR campaign
-// targetEffects aimed at the creature), absent when clean, ONE circle per
-// chipped token on BOTH token classes (players[] and creature placedItems),
-// live add/remove repaint through the store, and the ghost law carrying the
-// ring with the chips (a culled row paints neither). Chip-row occlusion
-// order and per-chip tones stay in TokenStatusLayer.test.jsx (unmodified).
+// OWNED here: the ring ELEMENT contract on the hoisted token-status layer —
+// exactly ONE circle.token-condition-ring per chipped row (never one per
+// condition) on BOTH token classes (players[] and creature placedItems), at
+// the shared TOKEN_CONDITION_RING_RADIUS, centred on the token's own cell,
+// with presentation only in CSS (never inline styles). Present iff the shared
+// predicate's indicator set is non-empty — conditions OR campaign
+// targetEffects aimed at the creature — absent when clean. The row-level
+// laws (fog/hidden/ghost cull, live SSE repaint, occlusion order, chip
+// tones) are proven once in TokenStatusLayer.test.jsx and the ring rides
+// them structurally (it lives inside the row); the predicate semantics live
+// in tokenStatus.condition-ring.test.js; the hex surface in
+// MarchingOrderPanel.cosmetics.test.jsx. Nothing here re-proves them.
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import TokenStatusLayer from './TokenStatusLayer.jsx';
@@ -23,15 +26,15 @@ const gridCenterY = (gy) => gy * 40 + 20;
 const thorin = { id: 'p1', name: 'Thorin', gridX: 2, gridY: 2 };
 const goblin = { id: 'token-1', name: 'Goblin 2', type: 'monster', gridX: 2, gridY: 3, visible: true };
 
-const renderLayer = ({ players = [], placedItems = [], isLocalhost = true, fog = new Set() } = {}) =>
+const renderLayer = ({ players = [], placedItems = [] } = {}) =>
     render(
         <svg>
             <TokenStatusLayer
                 campaignName={CAMPAIGN}
                 players={players}
                 placedItems={placedItems}
-                isLocalhost={isLocalhost}
-                fog={fog}
+                isLocalhost={true}
+                fog={new Set()}
                 gridCenterX={gridCenterX}
                 gridCenterY={gridCenterY}
                 playerOffsets={new Map()}
@@ -40,11 +43,8 @@ const renderLayer = ({ players = [], placedItems = [], isLocalhost = true, fog =
         </svg>
     );
 
-const ringFor = (creatureName) => {
-    const row = screen.queryAllByTestId('token-status-indicators')
-        .find(r => r.getAttribute('data-creature') === creatureName);
-    return row ? row.querySelector('circle.token-condition-ring') : null;
-};
+const rowFor = (creatureName) => screen.queryAllByTestId('token-status-indicators')
+    .find(r => r.getAttribute('data-creature') === creatureName) || null;
 
 describe('condition ring rides the shared indicator derivation', () => {
     beforeEach(() => {
@@ -53,16 +53,26 @@ describe('condition ring rides the shared indicator derivation', () => {
         getStore('campaign').clear();
     });
 
-    it('a conditioned player token wears exactly one dashed ring at the shared radius', () => {
-        setRuntimeObject('Thorin', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
-        const { container } = renderLayer({ players: [thorin] });
-        const ring = ringFor('Thorin');
-        expect(ring).toBeInTheDocument();
-        expect(Number(ring.getAttribute('r'))).toBe(TOKEN_CONDITION_RING_RADIUS);
-        expect(ring).toHaveClass('token-condition-ring');
-        // Presentation lives in CSS (tokenCosmetics.css), never inline colors.
-        expect(ring).not.toHaveAttribute('style');
-        expect(container).toBeTruthy();
+    it('every chipped token — player AND placedItem — wears exactly one ring at the shared radius', () => {
+        // Two conditions on the player: the ring must stay ONE circle, not
+        // one per condition.
+        setRuntimeObject('Thorin', { activeConditions: ['poisoned', 'blinded'] }, CAMPAIGN, true);
+        setRuntimeObject('Goblin 2', { activeConditions: ['prone'] }, CAMPAIGN, true);
+        renderLayer({ players: [thorin], placedItems: [goblin] });
+        for (const [name, gx, gy] of [['Thorin', 2, 2], ['Goblin 2', 2, 3]]) {
+            const row = rowFor(name);
+            expect(row, `chip row for ${name}`).toBeTruthy();
+            const rings = row.querySelectorAll('circle.token-condition-ring');
+            expect(rings).toHaveLength(1);
+            const ring = rings[0];
+            expect(Number(ring.getAttribute('r'))).toBe(TOKEN_CONDITION_RING_RADIUS);
+            // The ring hugs the token disc at the cell centre (not the chip
+            // row painted below it).
+            expect(Number(ring.getAttribute('cx'))).toBe(gridCenterX(gx));
+            expect(Number(ring.getAttribute('cy'))).toBe(gridCenterY(gy));
+            // Presentation lives in CSS (tokenCosmetics.css), never inline colors.
+            expect(ring).not.toHaveAttribute('style');
+        }
     });
 
     it('targetEffects alone also wear the ring (same predicate as the chips)', () => {
@@ -70,44 +80,12 @@ describe('condition ring rides the shared indicator derivation', () => {
             targetEffects: [{ target: 'Thorin', effect: 'sanctuary', source: 'Cleric' }],
         }, CAMPAIGN, true);
         renderLayer({ players: [thorin] });
-        expect(ringFor('Thorin')).toBeInTheDocument();
+        expect(rowFor('Thorin').querySelector('circle.token-condition-ring')).toBeInTheDocument();
     });
 
     it('clean tokens wear neither chips nor ring', () => {
         renderLayer({ players: [thorin], placedItems: [goblin] });
         expect(screen.queryAllByTestId('token-condition-ring')).toHaveLength(0);
-    });
-
-    it('creature placedItems wear the same ring as player tokens (one style everywhere)', () => {
-        setRuntimeObject('Goblin 2', { activeConditions: ['prone'] }, CAMPAIGN, true);
-        renderLayer({ players: [thorin], placedItems: [goblin] });
-        expect(ringFor('Goblin 2')).toBeInTheDocument();
-        expect(ringFor('Thorin')).toBeNull();
-    });
-
-    it('the fog/hidden laws cull the ring with the row (visitor sees nothing the art hides)', () => {
-        setRuntimeObject('Thorin', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
-        setRuntimeObject('Goblin 2', { activeConditions: ['poisoned'] }, CAMPAIGN, true);
-        // Hidden creature from a visitor: no row, no ring.
-        const hidden = renderLayer({ placedItems: [{ ...goblin, visible: false }], isLocalhost: false });
-        expect(hidden.container.querySelectorAll('circle.token-condition-ring')).toHaveLength(0);
-        hidden.unmount();
-        // Player token standing in a fogged cell from a visitor: same cull.
-        const fogged = renderLayer({ players: [thorin], isLocalhost: false, fog: new Set(['2,2']) });
-        expect(fogged.container.querySelectorAll('circle.token-condition-ring')).toHaveLength(0);
-    });
-
-    it('live add and clear repaint the ring (SSE bucket lane)', () => {
-        renderLayer({ players: [thorin] });
-        expect(ringFor('Thorin')).toBeNull();
-        setRuntimeObject('Thorin', { activeConditions: ['blinded'] }, CAMPAIGN, true);
-        // setRuntimeObject notifies subscribers synchronously; the
-        // useRuntimeValue hook schedules the state update — flush it by
-        // re-reading through a fresh layer mount of the same store.
-        const { container } = renderLayer({ players: [thorin] });
-        expect(container.querySelectorAll('circle.token-condition-ring').length).toBe(1);
-        setRuntimeObject('Thorin', { activeConditions: [] }, CAMPAIGN, true);
-        const { container: cleared } = renderLayer({ players: [thorin] });
-        expect(cleared.querySelectorAll('circle.token-condition-ring')).toHaveLength(0);
+        expect(screen.queryAllByTestId('token-status-chip')).toHaveLength(0);
     });
 });

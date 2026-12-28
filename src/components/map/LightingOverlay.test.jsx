@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-22
+// @maintained-by-ai 2026-12-28 11:13:09
 /**
  * Deferred plan C — LightingOverlay render tiers + THE OFF-STATE IDENTITY
  * LAW: `lighting === null` renders ZERO DOM (the pre-feature map, byte-for-
@@ -8,6 +8,7 @@
  */
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
+import { CELL_SIZE } from '../../config/mapConfig';
 import LightingOverlay from './LightingOverlay.jsx';
 
 const svg = (ui) => render(<svg>{ui}</svg>);
@@ -16,6 +17,8 @@ describe('LightingOverlay (plan C)', () => {
     it('off (null) renders NOTHING — no rects, no wrapper', () => {
         const { container } = svg(<LightingOverlay lighting={null} gridSize={5} isLocalhost />);
         expect(container.querySelectorAll('rect')).toHaveLength(0);
+        // Zero-DOM law: not even a wrapper node inside the svg.
+        expect(container.querySelector('svg').children).toHaveLength(0);
     });
 
     it('GM tab: bright cells unrendered, dim ring = light-cell-ring, unlit = light-cell-dark', () => {
@@ -40,8 +43,9 @@ describe('LightingOverlay (plan C)', () => {
         const lighting = { bright: new Set(), dim: new Set(['2,3']) };
         const { container } = svg(<LightingOverlay lighting={lighting} gridSize={4} isLocalhost />);
         const ring = container.querySelector('rect[data-cell="2,3"]');
-        expect(ring).toHaveAttribute('x', '80'); // 2 × 40
-        expect(ring).toHaveAttribute('y', '120'); // 3 × 40
-        expect(ring).toHaveAttribute('width', '40');
+        expect(ring).toHaveAttribute('x', String(2 * CELL_SIZE));
+        expect(ring).toHaveAttribute('y', String(3 * CELL_SIZE));
+        expect(ring).toHaveAttribute('width', String(CELL_SIZE));
+        expect(ring).toHaveAttribute('height', String(CELL_SIZE));
     });
 });

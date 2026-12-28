@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:22:57
 /**
  * Regression: bug-character-store-ghost-keys-survive-campaign-switch.
  *
@@ -22,15 +22,19 @@
  * Same-campaign re-select must NOT evict (the char seed effect skips a
  * re-select, so locally-derived seeds would strand).
  *
- * Pins (harness mirrors App.campaign-store-rescope.test.jsx):
+ * Pins the ENTER-SEAM WIRING (the evictCharacterStores contract itself —
+ * bucket wipe, notify wake, memory-only, idempotence — is pinned in its
+ * canonical home, useRuntimeState.evictCharacterStores.test.js; harness
+ * mirrors App.campaign-store-rescope.test.jsx):
  *  - A→B switch WITHOUT reload: A's `NPC 1` bucket (the confirmed-ally ghost)
  *    is unreadable under B — getRuntimeValue('NPC 1','selectedAllies') is
  *    null and the store is empty; B's own campaign-scope keys still adopt;
- *  - the evict WAKES a mounted character-store consumer (notify);
- *  - re-selecting the SAME campaign keeps live character bytes (mirror law);
- *  - B→A round trip evicts B's writes too (scope follows the campaign);
- *  - the rescope POSTs NOTHING — a stale mirror POSTing A's bucket into B is
- *    the data-pollution twin of this bug (whole-mirror law).
+ *    and the whole switch POSTs NOTHING — a stale mirror POSTing A's bucket
+ *    into B is the data-pollution twin of this bug (whole-mirror law);
+ *  - re-selecting the SAME campaign keeps live character bytes (the
+ *    charScopedCampaignRef gate must NOT evict on re-select — the char seed
+ *    effect skips a re-select, so eviction would strand locally-derived
+ *    seeds until a reload).
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -44,7 +48,6 @@ import {
   getRuntimeValue,
   setRuntimeValue,
   hasRuntimeValue,
-  addStorageChangeListener,
   listeners,
 } from './hooks/runtime/useRuntimeState.js';
 
@@ -291,13 +294,16 @@ describe('App — character-store rescope on campaign change (ghost-bucket evict
     vi.restoreAllMocks();
   });
 
-  it('A→B switch WITHOUT reload evicts A\'s NPC 1 bucket (the ghost selectedAllies is unreadable under B)', async () => {
+  it('A→B switch WITHOUT reload evicts A\'s NPC 1 bucket and POSTs NOTHING (memory-only seam)', async () => {
     mockState.characters = [];
     render(<App />);
     await selectCampaign();
 
     confirmNpcAlliesUnderCampaignA();
     expect(getRuntimeValue('NPC 1', 'selectedAllies')).toEqual(['AasimarTest', 'NPC 1']);
+    // Exclude the ally-confirm's own whole-mirror POST; everything from here
+    // on must be POST-free (the switch is a memory-only rescope).
+    fetchCalls.length = 0;
 
     // Same tab, no reload: back to the picker, into the zero-character
     // throwaway whose server snapshot carries NO 'NPC 1' key.
@@ -318,27 +324,18 @@ describe('App — character-store rescope on campaign change (ghost-bucket evict
     expect(getStore('NPC 1').size).toBe(0);
     // The campaign-scope lane from d25431cab is unchanged: B's own truth adopts.
     expect(getStore('campaign').get('travel-mode')).toBe('planning');
-  });
 
-  it('the evict WAKES a mounted character-store consumer (notify)', async () => {
-    mockState.characters = [];
-    render(<App />);
-    await selectCampaign();
-
-    confirmNpcAlliesUnderCampaignA();
-    const woke = vi.fn();
-    addStorageChangeListener('NPC 1', woke);
-
-    leaveCampaign();
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
-    mockState.campaignName = 'qa-starter';
-    await selectCampaign();
-
-    // Consumers registered on the character key are notified, so a card/modal
-    // mounted across the switch re-reads (declared defaults win) — no reload.
-    expect(woke).toHaveBeenCalled();
+    // Memory-only seam: ghost bytes evict LOCALLY only. A POST of A's NPC 1
+    // mirror to B would be the cross-campaign data-pollution twin of this bug
+    // (whole-mirror law) — and A's bucket must not be re-POSTed to A either.
+    const pollutingPosts = fetchCalls.filter(
+      (c) => c.method === 'POST' && /\/api\/campaigns\/qa-starter\/NPC/.test(c.url)
+    );
+    expect(pollutingPosts).toEqual([]);
+    const aResends = fetchCalls.filter(
+      (c) => c.method === 'POST' && /\/api\/campaigns\/test-campaign\/NPC/.test(c.url)
+    );
+    expect(aResends).toEqual([]);
   });
 
   it('re-selecting the SAME campaign keeps live character bytes (mirror law)', async () => {
@@ -363,59 +360,5 @@ describe('App — character-store rescope on campaign change (ghost-bucket evict
     // would strand locally-derived seeds until a reload.
     expect(getRuntimeValue('NPC 1', 'selectedAllies')).toEqual(['AasimarTest', 'NPC 1']);
     expect(getRuntimeValue('NPC 1', 'targetName')).toBe('AasimarTest');
-  });
-
-  it('B→A round trip evicts B\'s writes too (scope follows the campaign)', async () => {
-    mockState.characters = [];
-    render(<App />);
-    await selectCampaign();
-
-    leaveCampaign();
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
-    mockState.campaignName = 'qa-starter';
-    await selectCampaign();
-    setRuntimeValue('Goblin', 'activeConditions', ['Poisoned'], 'qa-starter');
-    expect(getRuntimeValue('Goblin', 'activeConditions')).toEqual(['Poisoned']);
-
-    // Round trip back into test-campaign.
-    leaveCampaign();
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
-    mockState.campaignName = 'test-campaign';
-    await selectCampaign();
-
-    expect(getStore('Goblin').size).toBe(0);
-    // Eviction is not sticky in campaign scope: A's snapshot re-adopts.
-    expect(getStore('campaign').get('aiConfig')).toEqual(GHOST_AI_CONFIG);
-  });
-
-  it('the character rescope POSTs NOTHING (memory-only skipSync law)', async () => {
-    mockState.characters = [];
-    render(<App />);
-    await selectCampaign();
-    confirmNpcAlliesUnderCampaignA();
-    fetchCalls.length = 0;
-
-    leaveCampaign();
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
-    mockState.campaignName = 'qa-starter';
-    await selectCampaign();
-
-    // Ghost bytes evict LOCALLY only. A POST of A's NPC 1 mirror to B would be
-    // the cross-campaign data-pollution twin of this bug (whole-mirror law).
-    const pollutingPosts = fetchCalls.filter(
-      (c) => c.method === 'POST' && /\/api\/campaigns\/qa-starter\/NPC/.test(c.url)
-    );
-    expect(pollutingPosts).toEqual([]);
-    // And A's bucket must not be re-POSTed to A either during the switch.
-    const aResends = fetchCalls.filter(
-      (c) => c.method === 'POST' && /\/api\/campaigns\/test-campaign\/NPC/.test(c.url)
-    );
-    expect(aResends).toEqual([]);
   });
 });

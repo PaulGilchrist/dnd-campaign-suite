@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
+// @maintained-by-ai 2026-12-28 08:21:39
 // SP-008 family (#1196/S177 — Class C family extension of the
 // clearExpirationEffects.aura-of-life.test.js (#1289) +
 // clearExpirationEffects.aura-of-purity.test.js (#1189/S170) siblings): Holy
@@ -48,15 +48,15 @@ function seedAura(target) {
         { name: 'Holy Aura', effect: 'holy_aura', duration: 'Concentration, up to 1 minute', sourceCharacter: CLERIC, auraRange: 30 },
         { name: 'Bless', effect: 'bless', sourceCharacter: CLERIC },
     ];
-    // The caster-side lane keys (holyAuraHandler.js:87 holyAuraSaveDc /
-    // :133 holyAuraTargets): the per-cast save DC + the target roster.
+    // The caster-side lane keys written by holyAuraHandler (holyAuraSaveDc /
+    // holyAuraTargets): the per-cast save DC + the target roster.
     runtimeStore[`${CLERIC}.holyAuraSaveDc`] = 16;
     runtimeStore[`${CLERIC}.holyAuraTargets`] = [target, 'OtherAlly'];
 }
 
-// Exact production payload registered by holyAuraHandler.js:113-115 (the
-// rounds:10 'combat'-backstop clock maturity and the sweep seams both flush
-// this leg through clearPendingExpirations).
+// Exact production payload registered by holyAuraHandler's addExpiration call
+// (the rounds:10 'combat'-backstop clock maturity and the sweep seams both
+// flush this leg through clearPendingExpirations).
 const AURA_EXPIRATION_EFFECTS = [
     { type: 'remove_active_buff', buffName: 'Holy Aura' },
 ];
@@ -117,8 +117,8 @@ describe('SP-008 family Holy Aura expiry cleanup leg (#1196/S177)', () => {
         // Per-target reads resolve to clean empty arrays downstream — a
         // re-fire against a target without the aura leaves the clean baseline.
         expect(runtimeStore[`${TARGET}.activeBuffs`]).toEqual([]);
-        // The roster leg is dirty-guarded: no roster in the store (or one
-        // without this target) means ZERO caster-side writes.
+        // The roster leg is dirty-guarded: with no roster in the store the
+        // key never materializes — ZERO caster-side writes.
         expect(runtimeStore[`${CLERIC}.holyAuraTargets`]).toBeUndefined();
     });
 });

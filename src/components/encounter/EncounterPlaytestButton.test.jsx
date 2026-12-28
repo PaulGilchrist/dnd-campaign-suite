@@ -1,11 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:28:52
 // EncounterPlaytestButton — EB's Playtest CTA (plan 2026-11-25). Owns ONLY
 // the button/modal wiring: one-test-at-a-time locking while a stamp is
 // active, the confirm-copy name resolution, start wiring (args + onStarted
 // on success, onToast on failure). The orchestration itself is owned by
 // playtestService.test.js — cited, never re-driven.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import EncounterPlaytestButton from './EncounterPlaytestButton.jsx';
 import { startEncounterPlaytest } from '../../services/encounters/playtestService.js';
 
@@ -37,9 +37,8 @@ function mount(overrides = {}) {
 
 async function openConfirmAndCommit() {
     fireEvent.click(screen.getByRole('button', { name: /Playtest/i }));
-    const dialog = await screen.findByRole('dialog');
+    await screen.findByRole('dialog');
     fireEvent.click(screen.getByRole('button', { name: 'Start Playtest' }));
-    return dialog;
 }
 
 beforeEach(() => {
@@ -62,13 +61,25 @@ it('locks with the cause while a playtest session is already active', () => {
     expect(btn).toHaveAttribute('title', expect.stringContaining('End the current playtest before starting a new one'));
 });
 
-it('confirm copy names the loaded encounter and promises the full-party rollback contract', async () => {
-    mount();
-    fireEvent.click(screen.getByRole('button', { name: /Playtest/i }));
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Ambush from the Brush');
-    expect(dialog).toHaveTextContent('full party');
-    expect(dialog).toHaveTextContent('no player tabs');
+// The confirm's name resolution (currentEncounterName wins through the REAL
+// formatEncounterName — never mocked here; unnamed draft falls back to the
+// 'this encounter' phrase) plus the static full-party rollback contract copy.
+const NAME_CASES = [
+    { props: { currentEncounterName: 'brush-ambush' }, expectName: 'Brush Ambush' },
+    { props: { currentEncounterName: null, encounterTitle: 'Ambush from the Brush' }, expectName: 'Ambush from the Brush' },
+    { props: { currentEncounterName: null, encounterTitle: 'Encounter Builder' }, expectName: 'this encounter' },
+];
+
+it('confirm copy names the encounter under test and promises the full-party rollback contract', async () => {
+    for (const { props, expectName } of NAME_CASES) {
+        mount(props);
+        fireEvent.click(screen.getByRole('button', { name: /Playtest/i }));
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog).toHaveTextContent(expectName);
+        expect(dialog).toHaveTextContent('full party');
+        expect(dialog).toHaveTextContent('no player tabs');
+        cleanup();
+    }
 });
 
 it('Cancel closes the confirm without starting anything', async () => {

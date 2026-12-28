@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:33:40
 /* Item 4 — the stat-block modal header earns a labeled Print Card verb that
  * opens the shared paper preview with the SAME monsters.json row the
  * interactive card runs. Boundary mocks identical to MonsterCardModal.test.jsx
@@ -116,20 +116,16 @@ describe('MonsterCardModal — Print Card handout lane', () => {
     global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
   });
 
-  const renderModal = () => render(
-    <MonsterCardModal monster={baseMonster} onClose={vi.fn()} campaignName="test-campaign" />
+  const renderModal = (onClose = vi.fn()) => render(
+    <MonsterCardModal monster={baseMonster} onClose={onClose} campaignName="test-campaign" />
   );
 
-  it('the header carries a labeled Print Card verb marked .no-print', () => {
+  it('the .no-print Print Card verb opens the paper portal with the modal data model — and writes nothing', () => {
     renderModal();
     const btn = screen.getByRole('button', { name: 'Print stat card for Goblin' });
     expect(btn.className).toContain('no-print');
     expect(btn.textContent).toContain('Print Card');
-  });
-
-  it('pressing Print opens the paper portal with the monster from the modal data model', () => {
-    renderModal();
-    fireEvent.click(screen.getByRole('button', { name: 'Print stat card for Goblin' }));
+    fireEvent.click(btn);
     const portal = document.body.querySelector('.handout-preview-portal');
     expect(portal).not.toBeNull();
     const paper = portal.textContent.replace(/\u00a0/g, ' ');
@@ -144,9 +140,7 @@ describe('MonsterCardModal — Print Card handout lane', () => {
 
   it('Escape answers ONLY the preview — the monster modal survives the keystroke', () => {
     const onClose = vi.fn();
-    render(
-      <MonsterCardModal monster={baseMonster} onClose={onClose} campaignName="test-campaign" />
-    );
+    renderModal(onClose);
     fireEvent.click(screen.getByRole('button', { name: 'Print stat card for Goblin' }));
     fireEvent.keyDown(document.body, { key: 'Escape', bubbles: true });
     expect(document.body.querySelector('.handout-preview-portal')).toBeNull();

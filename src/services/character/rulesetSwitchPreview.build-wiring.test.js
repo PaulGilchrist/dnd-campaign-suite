@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:18:46
 /**
  * Wiring lock for the over-cap ledger fix
  * (bug-ruleset-switch-ledger-persists-overcap-feats-skills):
@@ -59,6 +59,9 @@ describe('buildRulesetSwitchPreview — target-ruleset feat slot math', () => {
   it('evaluates getFeatLimits with the TARGET ruleset applied to the draft', async () => {
     await buildRulesetSwitchPreview(draft, '5e');
     expect(getFeatLimits).toHaveBeenCalledWith(expect.objectContaining({ rules: '5e', level: 1 }));
+    // The target ruleset must be applied to a COPY — the wizard keeps this
+    // draft object after the switch, so an in-place rules flip would corrupt it.
+    expect(draft.rules).toBe('2024');
   });
 
   it('classifies the name-legal origin feat as an over-cap removal when the target grants 0 slots', async () => {

@@ -1,25 +1,36 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:09:18
 /**
  * Regression lock for the Save-gate belt of
  * `bug-ruleset-switch-ledger-persists-overcap-feats-skills`.
  *
  * Live bug face: an EDIT-mode wizard loaded a saved 5e level-1 draft whose
- * Feats step honestly printed "You have selected 1 of 0 allowed feat(s)" and
- * whose Skills step printed "3 of 2 allowed skill proficiency/ies" — and the
+ * Feats step honestly printed "You have selected 1 of 0 allowed feat(s)"
+ * and whose Skills step printed "3 of 2 allowed skill proficiency/ies" — and the
  * sidebar ✓ Save stayed ENABLED, persisting the invalid build to the
  * character file with 200 PUTs, forever re-savable.
  *
  * Pinned here through the real wizard tree (harness mirrors
  * CharacterCreationWizard.edit-ruleset-switch.test.jsx — real classifier/
- * validators over real public/data bytes):
- *  1. a loaded over-cap draft DISABLES the sidebar Save (both lanes feed
- *     the same validators the steps gate Next on — FT-002 parity between
- *     live selection and loaded state);
- *  2. fixing only the feat lane keeps Save gated (the skill row is still
+ * validators over real public/data bytes), as ONE continuous gate walk plus
+ * one control render:
+ *  1. a loaded over-cap draft DISABLES both save controls — the sidebar ✓
+ *     Save and the last-step footer Save Changes (one gate, same caps cause
+ *     title) — while the steps keep printing the honest over-cap faces;
+ *  2. fixing only the feat lane keeps BOTH gated (the skill row is still
  *     3-of-2 — the half-fix is not an escape hatch);
- *  3. once both lanes sit within cap, Save re-enables and the payload that
- *     reaches the edit-save PUT lane is clean.
+ *  3. once both lanes sit within cap, both controls re-arm and the payload
+ *     that reaches the edit-save PUT lane is clean;
+ *  4. control: a compliant loaded draft (at-cap skills, no feats) is never
+ *     gated — no false belt.
+ *
+ * Lane split: the cap MATH lives in config/utils.feat-cap.test.js +
+ * utils.skill-cap.test.js (mocked limits services); the cause-title
+ * sentences in steps-config.test.js; the footer/sidebar title RENDERING in
+ * WizardFooter/WizardSidebar tests; step-level checkbox refusals in
+ * WizardStepSkills.skill-cap.test.jsx; submit-handler wiring under mocked
+ * validators in CharacterCreationWizard.submission.test.jsx. This lane pins
+ * ONLY the real-data wiring between them.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -84,14 +95,14 @@ const OVER_CAP_CHARACTER = {
   skillProficiencies: ['Athletics', 'Acrobatics', 'Intimidation'],
 };
 
-function renderEditWizard() {
+function renderEditWizard(character = OVER_CAP_CHARACTER) {
   const onComplete = vi.fn();
   const utils = render(
     <CharacterCreationWizard
       onComplete={onComplete}
       onCancel={vi.fn()}
       allClasses={[]}
-      characterData={cloneDeep(OVER_CAP_CHARACTER)}
+      characterData={cloneDeep(character)}
       isEditing={true}
       campaignName="test-campaign"
       existingCharacters={[]}
@@ -116,18 +127,27 @@ function skillCheckbox(name) {
   return label?.querySelector('input[type=checkbox]');
 }
 
+const CAPS_CAUSE = 'Feats/skills exceed the rules limit — fix highlighted steps';
+
 describe('CharacterCreationWizard — loaded over-cap feats/skills gate the Save lane', () => {
-  it('loaded 1-of-0 feats + 3-of-2 skills: Save is disabled, and one lane at a time must be repaired', async () => {
+  it('loaded 1-of-0 feats + 3-of-2 skills: both Save controls stay gated until both lanes are repaired, then the payload is clean', async () => {
     const { onComplete } = renderEditWizard();
     await screen.findByText('Step 2: Basic Information');
 
     // The belt lands async (same validators, same fetch lane the steps use).
     await waitFor(() => expect(saveButton()).toBeDisabled());
     // The disabled Save names the caps cause instead of staying silent.
-    expect(saveButton()).toHaveAttribute(
-      'title',
-      'Feats/skills exceed the rules limit — fix highlighted steps'
-    );
+    expect(saveButton()).toHaveAttribute('title', CAPS_CAUSE);
+
+    // The caps belt is NOT a ladder break: the last-step tab stays reachable
+    // and the footer submit mirrors the sidebar gate exactly — same disable,
+    // same cause title (run-AZ backlog fix: the belt used to be silent).
+    const specialTab = await screen.findByRole('button', { name: /Special Actions/ });
+    await waitFor(() => expect(specialTab).toBeEnabled());
+    fireEvent.click(specialTab);
+    const footerSave = await screen.findByRole('button', { name: 'Save Changes' });
+    expect(footerSave).toBeDisabled();
+    expect(footerSave).toHaveAttribute('title', CAPS_CAUSE);
 
     // Feat lane face is real: the step still renders the row as selected.
     goToStep('Feats');
@@ -147,10 +167,16 @@ describe('CharacterCreationWizard — loaded over-cap feats/skills gate the Save
       .toMatch(/selected 3 of 2 allowed skill proficiency/);
     fireEvent.click(skillCheckbox('Intimidation'));
 
-    // Both lanes within cap → the ladder's Save gate opens again.
+    // Both lanes within cap → the sidebar Save gate opens again.
     await waitFor(() => expect(saveButton()).toBeEnabled());
-    fireEvent.click(saveButton());
 
+    // The footer tracks the SAME live gate, not a constant: it re-arms too.
+    goToStep('Special Actions');
+    const armedFooterSave = await screen.findByRole('button', { name: 'Save Changes' });
+    expect(armedFooterSave).toBeEnabled();
+
+    // The bug's lane (sidebar ✓ Save) now submits the clean build.
+    fireEvent.click(saveButton());
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
     const payload = onComplete.mock.calls[0][0];
     expect(payload.feats).toEqual([]);
@@ -158,67 +184,15 @@ describe('CharacterCreationWizard — loaded over-cap feats/skills gate the Save
   });
 
   it('control: a compliant loaded draft (0 feats of 0, 2 skills of 2) saves freely on the plain ladder', async () => {
-    const onComplete = vi.fn();
-    render(
-      <CharacterCreationWizard
-        onComplete={onComplete}
-        onCancel={vi.fn()}
-        allClasses={[]}
-        characterData={cloneDeep({
-          ...cloneDeep(OVER_CAP_CHARACTER),
-          feats: [],
-          skillProficiencies: ['Athletics', 'Acrobatics'],
-        })}
-        isEditing={true}
-        campaignName="test-campaign"
-        existingCharacters={[]}
-      />
-    );
+    const { onComplete } = renderEditWizard({
+      ...cloneDeep(OVER_CAP_CHARACTER),
+      feats: [],
+      skillProficiencies: ['Athletics', 'Acrobatics'],
+    });
     await screen.findByText('Step 2: Basic Information');
     // No false gate: the belt settles clean and Save rides the plain ladder.
     await waitFor(() => expect(saveButton()).toBeEnabled());
     fireEvent.click(saveButton());
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
-  });
-
-  it('footer Save Changes on the last step mirrors the sidebar ✓ Save gate exactly', async () => {
-    const { onComplete } = renderEditWizard();
-    await screen.findByText('Step 2: Basic Information');
-    await waitFor(() => expect(saveButton()).toBeDisabled());
-
-    // The ladder (steps 1-7) is VALID here — only the caps belt blocks —
-    // so the last-step tab is reachable and the footer renders its submit.
-    const specialTab = await screen.findByRole('button', { name: /Special Actions/ });
-    await waitFor(() => expect(specialTab).toBeEnabled());
-    fireEvent.click(specialTab);
-
-    const footerSave = await screen.findByRole('button', { name: 'Save Changes' });
-    // Same gate: both disabled, and the caps-only block names its CAUSE on
-    // both controls (run-AZ backlog fix: the belt used to be silent).
-    const capsCause = 'Feats/skills exceed the rules limit — fix highlighted steps';
-    expect(footerSave).toBeDisabled();
-    expect(saveButton()).toBeDisabled();
-    expect(footerSave).toHaveAttribute('title', capsCause);
-    expect(saveButton()).toHaveAttribute('title', capsCause);
-
-    // Repair the feat lane (the loaded skill row was already 3-of-2; the
-    // sibling test owns the full repair walk) — re-derive via deselect here
-    // too so BOTH gates flip together with zero extra clicks in between.
-    goToStep('Feats');
-    await screen.findByText('Step 7: Feats');
-    fireEvent.click(featItem('Savage Attacker').querySelector('.list-item-checkbox'));
-    goToStep('Skill Proficiencies');
-    await screen.findByText('Step 9: Skill Proficiencies');
-    fireEvent.click(skillCheckbox('Intimidation'));
-    await waitFor(() => expect(saveButton()).toBeEnabled());
-
-    goToStep('Special Actions');
-    const armed = await screen.findByRole('button', { name: 'Save Changes' });
-    expect(armed).toBeEnabled();
-    fireEvent.click(armed);
-    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
-    const payload = onComplete.mock.calls[0][0];
-    expect(payload.feats).toEqual([]);
-    expect(payload.skillProficiencies).toEqual(['Athletics', 'Acrobatics']);
   });
 });

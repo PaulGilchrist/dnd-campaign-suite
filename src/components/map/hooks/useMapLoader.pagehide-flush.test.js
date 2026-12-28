@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:26:57
 /**
  * Lane: map loader — pagehide keepalive flush (backlog 2026-11-24 QE).
  * Hard reload/tab-close mid-stroke (pointer DOWN, moves already in state) or
@@ -9,13 +9,20 @@
  * PUT lane (saveMapDataKeepalive, mirrors soundOwner.js
  * releaseTvPresenceKeepalive), stay SILENT when nothing is dirty (zero extra
  * traffic on an idle mount + reload), and stay idempotent with the existing
- * pointer-up/debounce/unmount flushes (a doc already flushed must never
- * double-PUT on pagehide).
+ * pointer-up/debounce flushes (a doc already flushed must never double-PUT on
+ * pagehide).
  *
  * Authored debounce timers = permitted save-debounce category (No-Game-Timers
  * allowlist); vi.useFakeTimers flushed deterministically like the sibling
  * useMapLoader.test.js. jsdom has no PageTransitionEvent, so the harness
  * dispatches a plain Event('pagehide') — the listener only cares about type.
+ *
+ * Deliberately NOT here (sibling lanes own them): the normal-lane PUT side of
+ * the pointer-up/debounce/unmount flushes (useMapLoader.test.js) and the
+ * read-only gate itself (useMapLoader.read-only.test.js) — only its pagehide
+ * seam lives in this file. Listener-removal-on-unmount is unobservable through
+ * the public surface: the unmount flush always consumes the pending doc first,
+ * so even a leaked listener would PUT nothing — asserted nowhere, by design.
  */
 import { useState } from 'react';
 import { renderHook, act } from '@testing-library/react';
@@ -139,27 +146,26 @@ describe('useMapLoader pagehide keepalive flush', () => {
     expect(saveMapDataSpy).not.toHaveBeenCalled();
   });
 
-  it('does not double-PUT after a pointer-up flush already consumed the pending doc', async () => {
+  it('stays silent once ANY seam already flushed the pending doc (pointer-up flush AND debounce)', async () => {
     const { result } = renderLoader();
     await loadQuiet();
 
+    // Seam 1 — pointer-up flush (Map.jsx handleToolPointerUp → flushSave()):
+    // the normal lane PUT consumes the doc; the later reload must not
+    // double-PUT it through the keepalive lane.
     paintStrokeCells(result, ['7,0', '7,1']);
-    // Map.jsx handleToolPointerUp → flushSave() (normal lane).
-    act(() => result.current.flushSave());
+    // Await so the PUT's settle handlers drain (baseline moves, in-flight
+    // entry clears) before the next seam queues — otherwise the debounce
+    // below would trip the in-flight guard and re-arm instead of firing.
+    await act(async () => { result.current.flushSave(); });
     expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-
     dispatchPageHide();
     expect(keepaliveSpy).not.toHaveBeenCalled();
-  });
 
-  it('does not double-PUT when the 1s debounce already flushed before the reload', async () => {
-    const { result } = renderLoader();
-    await loadQuiet();
-
+    // Seam 2 — the 1s debounce fires on its own before the reload: same story.
     paintStrokeCells(result, ['9,9']);
     await act(async () => { vi.advanceTimersByTime(1000); });
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
     dispatchPageHide();
     expect(keepaliveSpy).not.toHaveBeenCalled();
   });
@@ -175,19 +181,5 @@ describe('useMapLoader pagehide keepalive flush', () => {
 
     expect(keepaliveSpy).not.toHaveBeenCalled();
     expect(saveMapDataSpy).not.toHaveBeenCalled();
-  });
-
-  it('unmounting removes the pagehide listener (no stale-hook flushes after navigation)', async () => {
-    const { result, unmount } = renderLoader();
-    await loadQuiet();
-
-    paintStrokeCells(result, ['3,3']);
-    unmount();
-    // The unmount flush consumed the pending doc through the NORMAL lane.
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-
-    dispatchPageHide();
-    expect(keepaliveSpy).not.toHaveBeenCalled();
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
   });
 });

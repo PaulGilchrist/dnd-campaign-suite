@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:54:30
 /**
  * Header-title lane for CharacterCreationWizard — pins the wizard title
  * BUILDING (WizardHeader itself is a generic prop pass-through, see
@@ -79,17 +79,14 @@ function renderWizard(props = {}) {
 const headerTitle = (container) => container.querySelector('.wizard-header h2');
 
 describe('CharacterCreationWizard - header title', () => {
-  it('edit lane: header reads Edit "<name>" with straight double quotes', () => {
+  it('edit lane: header reads Edit "<captured name>" and does not re-title when the draft is renamed', () => {
     const { container } = renderWizard({ characterData: EDIT_TARGET, isEditing: true });
 
     expect(headerTitle(container).textContent).toBe('Edit "War_Cleric"');
-  });
 
-  it('edit lane: title tracks the CAPTURED target, not the draft name field', () => {
-    const { container } = renderWizard({ characterData: EDIT_TARGET, isEditing: true });
-    // Edit mode lands on Basic Information — rename the draft.
+    // Edit mode lands on Basic Information — rename the draft. The title
+    // must track the CAPTURED characterData, not the draft's live name.
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'RenamedCleric' } });
-
     expect(screen.getByRole('textbox')).toHaveValue('RenamedCleric');
     expect(headerTitle(container).textContent).toBe('Edit "War_Cleric"');
   });

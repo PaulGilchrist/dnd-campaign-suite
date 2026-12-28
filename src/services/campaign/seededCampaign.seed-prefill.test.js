@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:20:52
 // seedPrefillName (backlog 2026-11-22 improve seed-prefill-lock-aware): under
 // a CAMPAIGN_LOCK set that refuses the dated quick-create default, the modal
 // prefill must land on a FREE ALLOWLISTED NAME (folder-absent), preferring
@@ -19,14 +19,13 @@ const SET_LOCK = ['test-campaign', 'qa-arena', 'qa-starter'];
 const BASELINE_FOLDERS = ['Frostfall', 'test-campaign', 'Testing G1', 'Testing G2', 'Testing G3'];
 
 describe('seedPrefillName', () => {
-  it('unlocked: prefills the dated default (behavior unchanged)', () => {
+  it('dated default still committable (unlocked, or allowlisted itself): keeps it', () => {
+    // unlocked — lock never consulted
     expect(seedPrefillName('Arena', false, SET_LOCK, BASELINE_FOLDERS))
       .toBe(seededDefaultName('Arena'));
     expect(seedPrefillName('Starter', false, [], BASELINE_FOLDERS))
       .toBe(seededDefaultName('Starter'));
-  });
-
-  it('locked but the dated default is itself allowlisted: keeps the dated default', () => {
+    // locked, but the dated default is itself an allowlist member
     const lock = [seededDefaultName('Arena'), 'test-campaign'];
     expect(seedPrefillName('Arena', true, lock, BASELINE_FOLDERS))
       .toBe(seededDefaultName('Arena'));
@@ -58,13 +57,11 @@ describe('seedPrefillName', () => {
     expect(seedPrefillName('Starter', true, lock, BASELINE_FOLDERS)).toBe('qa-foo');
   });
 
-  it('locked with NO free allowlisted name: keeps the dated default (the honest refused-note face)', () => {
-    const folders = [...BASELINE_FOLDERS, 'qa-arena', 'qa-starter'];
-    expect(seedPrefillName('Arena', true, SET_LOCK, folders)).toBe(seededDefaultName('Arena'));
-    expect(seedPrefillName('Starter', true, SET_LOCK, folders)).toBe(seededDefaultName('Starter'));
-  });
-
-  it('locked with an empty allowlist (malformed config): dated default, no crash', () => {
+  it('no free allowlisted name — all taken, or empty allowlist (malformed config): keeps the dated default (the honest refused-note face)', () => {
+    const allTaken = [...BASELINE_FOLDERS, 'qa-arena', 'qa-starter'];
+    expect(seedPrefillName('Arena', true, SET_LOCK, allTaken)).toBe(seededDefaultName('Arena'));
+    expect(seedPrefillName('Starter', true, SET_LOCK, allTaken)).toBe(seededDefaultName('Starter'));
+    // empty allowlist: nothing can ever be free — no crash, dated default
     expect(seedPrefillName('Arena', true, [], BASELINE_FOLDERS)).toBe(seededDefaultName('Arena'));
   });
 });

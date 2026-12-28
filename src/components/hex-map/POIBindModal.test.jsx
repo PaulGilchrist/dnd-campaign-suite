@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:13:09
 // POI bind editor (map-campaign-weave §1) — the staged-draft contract: lanes
 // load on open (a rejected lane degrades to an empty list — the services
 // throw on fetch failure), the name-match assist one-clicks the
@@ -8,7 +8,7 @@
 // setPois merge lives in usePoiWeave and is pinned there), Cancel/Escape
 // discard with zero writes. GM lanes (not board lanes) feed the pickers —
 // drafts included, the GM's choice. Mock shapes match production: quests
-// arrive as a bare array (loadQuests), the other three as {key: [...]}
+// arrive as a bare array (loadQuests), the other four as {key: [...]}
 // bodies — both unwrap branches ride the load test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -70,14 +70,15 @@ describe('POIBindModal — load + name-match assist', () => {
         vi.clearAllMocks();
     });
 
-    it('loads the four GM lanes, renders all four sections, and the name-match assist one-clicks the link (starter-campaign case)', async () => {
+    it('loads the five GM lanes, renders all five sections, and the name-match assist one-clicks the link (starter-campaign case)', async () => {
         const { onApply } = renderModal();
         expect(screen.getByTestId('poi-bind-modal')).toBeInTheDocument();
         await waitLoaded();
 
-        // All four sections render from the lanes — quests arrive as a bare
-        // array, the other three as {key: [...]} bodies (both unwrap branches).
+        // All five sections render from the lanes — quests arrive as a bare
+        // array, the other four as {key: [...]} bodies (both unwrap branches).
         expect(screen.getByTestId('poi-bind-settlement')).toBeInTheDocument();
+        expect(screen.getByTestId('poi-bind-dungeon')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-quests')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-npcs')).toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-factions')).toBeInTheDocument();
@@ -112,7 +113,7 @@ describe('POIBindModal — load + name-match assist', () => {
     });
 
     it('an already-bound settlement shows the Bound row + Unbind; the name-match hides while bound to it', async () => {
-        renderModal({ entity: { ...POI, settlementId: 'Ironhaven' } });
+        const { onApply } = renderModal({ entity: { ...POI, settlementId: 'Ironhaven' } });
         await waitLoaded();
 
         expect(screen.getByText(/Bound:/)).toBeInTheDocument();
@@ -122,6 +123,10 @@ describe('POIBindModal — load + name-match assist', () => {
         // Unbind clears the draft — the Bound row retires, the assist returns.
         expect(screen.queryByText(/Bound:/)).not.toBeInTheDocument();
         expect(screen.getByTestId('poi-bind-name-match')).toBeInTheDocument();
+
+        // The cleared draft is what Apply carries (absence-is-unbound).
+        fireEvent.click(screen.getByTestId('poi-bind-apply'));
+        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: '' }));
     });
 });
 

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:15:36
 // poiStory read helpers (map-campaign-weave §1-3) — the binding-level test
 // (hasAnyBinding) and the story index every weave surface renders from
 // (buildPoiStory → usePoiWeave → POIPopover/QuestPinLayer/trail): resolution
@@ -69,16 +69,18 @@ describe('poiStory — buildPoiStory', () => {
         expect(story.byPoi.has('p-unbound')).toBe(false);
     });
 
-    it('resolves each binding field against its lane (settlements/npcs by NAME, quests/factions by id) and drops dangling or malformed entries, order preserved', () => {
+    it('resolves each binding field against its lane (settlements/dungeons/npcs by NAME, quests/factions by id) and drops dangling or malformed entries, order preserved', () => {
         const story = buildPoiStory([{
             id: 'p-1',
             settlementId: 'Ironhaven',
+            dungeonId: 'Undermountain',
             questIds: [null, 'q-gone', '', 'q-2', 'q-1'],
             npcIds: ['Marta Copperkettle', 'Oldhem'],
             factionTags: ['f-1'],
         }], LANES);
         const resolved = story.byPoi.get('p-1');
         expect(resolved.settlement.name).toBe('Ironhaven');
+        expect(resolved.dungeon.name).toBe('Undermountain');
         // Non-string/empty entries and dangling ids drop; binding order is kept (not sorted).
         expect(resolved.quests.map(q => q.id)).toEqual(['q-2', 'q-1']);
         expect(resolved.npcs.map(n => n.name)).toEqual(['Marta Copperkettle', 'Oldhem']);
@@ -100,15 +102,6 @@ describe('poiStory — buildPoiStory', () => {
         expect(story.byPoi.get('p-1')).toEqual({ settlement: null, dungeon: null, quests: [], npcs: [], factions: [] });
         // …and no pins mint from dangling quest ids.
         expect(story.questPins).toEqual([]);
-    });
-
-    it('resolves a bound dungeonId against the dungeons lane (by name)', () => {
-        const story = buildPoiStory([{ id: 'p-1', dungeonId: 'Undermountain' }], LANES);
-        const resolved = story.byPoi.get('p-1');
-        expect(resolved.dungeon.name).toBe('Undermountain');
-        // The other sections stay empty — the dungeon is the only binding.
-        expect(resolved.settlement).toBeNull();
-        expect(resolved.quests).toEqual([]);
     });
 
     it('feeds quest pins for every RESOLVED quest bound to a POI — any status (the pin layer colors/fades)', () => {

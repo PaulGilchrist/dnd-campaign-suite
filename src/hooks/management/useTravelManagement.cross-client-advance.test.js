@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:48:20
 /*
  * useTravelManagement — cross-client shared-trip adoption keeps the day's
  * budget in lockstep with the SYNCED store (migrated 2026-12-27 for the
@@ -15,12 +15,12 @@
  * The old test 2 ("external path replacement is adopted") pinned exactly
  * that deleted state and is DELETED with it.
  *
- * THE SURVIVING LANE: the step reads travel-dailyBudget/travel-accruedCost
- * from the STORE synchronously (same-tick arm+step contract), so an external
- * (echo-simulated) charge composed by another client is visible to THIS
- * client's next press — each press charges exactly ONE hex on top of the
- * store byte, never a phantom replay of a visitor's step. No sibling file
- * simulates an external mid-trip store write.
+ * THE SURVIVING LANE: an external (echo-simulated) charge composed by
+ * another client lands in BOTH halves of the lockstep — the store listener
+ * mirrors it into THIS hook's synced state (the adoption half), and the step
+ * reads the STORE synchronously (same-tick arm+step contract), so each press
+ * charges exactly ONE hex on top of the store byte, never a phantom replay of
+ * a visitor's step. No sibling file simulates an external mid-trip store write.
  *
  * Lane map: mount/resume seeding is owned by navigation-restore.test.js,
  * the map-file adoption by map-writeback.test.js, cleared-key null echoes
@@ -157,6 +157,13 @@ describe('useTravelManagement — cross-client echo adoption keeps the day budge
     // Tab B adopts the trip via the echo and steps one hex: server truth
     // becomes accruedCost 1 while Tab A sits idle.
     externalWrite('travel-accruedCost', 1);
+
+    // ADOPTION half of the lockstep: the echoed byte lands in the SYNCED
+    // store AND the listener mirrors it into this hook's state (the panel
+    // and derived gates read the hook value). Without this pin the whole
+    // listener path could be broken and the step lane (store-direct) would
+    // still pass.
+    expect(result.current.accruedCost).toBe(1);
 
     // Tab A steps: the step reads the STORE synchronously, so the charge
     // composes ON TOP of the visitor's byte (a stale synced value would

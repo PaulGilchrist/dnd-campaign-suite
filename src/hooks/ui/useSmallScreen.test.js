@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:53:02
 // Contract for the small-screen breakpoint hook (backlog 2026-11-23
 // collapsible-sidebar). jsdom has no matchMedia, so the hook's documented
 // fallback lane is live in tests: window.innerWidth + the `resize` listener.
@@ -24,24 +24,21 @@ afterEach(() => {
 });
 
 describe('useSmallScreen', () => {
-  it('pins the breakpoint to the CSS media-query seam (768px)', () => {
+  it('reads the viewport on mount: desktop (1024) is not small, 420 is small', () => {
+    const desktop = renderHook(() => useSmallScreen());
+    expect(desktop.result.current).toBe(false);
+    cleanup();
+
+    setViewportWidth(420);
+    const small = renderHook(() => useSmallScreen());
+    expect(small.result.current).toBe(true);
+  });
+
+  it('pins the breakpoint to the CSS media-query seam (768px) and includes the boundary', () => {
     // Keep in lockstep with the `@media (max-width: 768px)` preludes pinned
     // in App.css.test.jsx — a rename on one side must break this loudly.
     expect(SMALL_SCREEN_MAX_PX).toBe(768);
-  });
 
-  it('reads desktop (1024) as NOT small on mount', () => {
-    const { result } = renderHook(() => useSmallScreen());
-    expect(result.current).toBe(false);
-  });
-
-  it('reads a 420px viewport as small on mount', () => {
-    setViewportWidth(420);
-    const { result } = renderHook(() => useSmallScreen());
-    expect(result.current).toBe(true);
-  });
-
-  it('includes the boundary width and excludes one pixel past it', () => {
     setViewportWidth(SMALL_SCREEN_MAX_PX);
     const at = renderHook(() => useSmallScreen());
     expect(at.result.current).toBe(true);

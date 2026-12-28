@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:37:43
 // Item 4 quest board one-pager contract: PLAYER-FACING FIELDS ONLY — the
 // component reads {name, status, description, rewards}, so a raw GM planner
 // row's `notes` can never reach paper even when passed directly (the law is
@@ -40,11 +40,16 @@ const plannerRows = [
 describe('QuestBoardHandout', () => {
   afterEach(cleanup);
 
-  it('groups Active → Completed → Failed with labels and counts', () => {
+  it('prints each quest under its status group in ladder order, with count, name and status pill', () => {
     const { container } = render(<QuestBoardHandout quests={plannerRows} />);
-    const headings = [...container.querySelectorAll('.handout-section-title')].map(h => h.textContent);
-    expect(headings.map(h => h.replace(/\s*\(\d\)$/, ''))).toEqual(['Active', 'Completed', 'Failed']);
-    expect(container.textContent).toContain('(1)');
+    const headings = [...container.querySelectorAll('.handout-section-title')].map(h => h.textContent.replace(/\s*\(\d\)$/, ''));
+    expect(headings).toEqual(['Active', 'Completed', 'Failed']);
+    expect([...container.querySelectorAll('.handout-quest-count')].map(c => c.textContent)).toEqual(['(1)', '(1)', '(1)']);
+    expect(screen.getByText('The Lost Artifact')).toBeInTheDocument();
+    expect(screen.getByText('The Sunken Shrine')).toBeInTheDocument();
+    expect(screen.getByText('The Broken Pact')).toBeInTheDocument();
+    // each row carries the shared status pill, normalized to its own status
+    expect([...container.querySelectorAll('.quest-status-pill')].map(p => p.textContent)).toEqual(['active', 'completed', 'failed']);
   });
 
   it('GM-only notes NEVER reach paper, even from raw planner rows', () => {
@@ -59,7 +64,8 @@ describe('QuestBoardHandout', () => {
     const { container } = render(<QuestBoardHandout quests={plannerRows} />);
     expect(container.querySelector('.handout-quest strong')?.textContent).toBe('ruins');
     expect(container.querySelector('.handout-quest em')?.textContent).toBe('magic sword');
-    expect(container.querySelector('.handout-quest-rewards-title')).not.toBeNull();
+    // q2's empty rewards prints no Rewards block; q1 and q3 do
+    expect(container.querySelectorAll('.handout-quest-rewards-title')).toHaveLength(2);
   });
 
   it('draft rows never print (same law as the /quests/board lane)', () => {
@@ -76,12 +82,5 @@ describe('QuestBoardHandout', () => {
     cleanup();
     const onlyDrafts = render(<QuestBoardHandout quests={[{ id: 'd', name: 'D', draft: true }]} />);
     expect(onlyDrafts.container.textContent).toContain('No player-facing quests to print');
-  });
-
-  it('quest name and status pill print for each row', () => {
-    render(<QuestBoardHandout quests={plannerRows} />);
-    expect(screen.getByText('The Lost Artifact')).toBeInTheDocument();
-    expect(screen.getByText('The Sunken Shrine')).toBeInTheDocument();
-    expect(screen.getByText('The Broken Pact')).toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:58:27
 // Lane: createCreatureHandlers.js PC-row target ownership gate + arming audit
 // (bug-visitor-arms-any-pc-target-cross-player-write). A LAN (non-localhost)
 // tab may arm a target ONLY on the row its device plays — the sidebar
@@ -10,7 +10,11 @@
 // audit. Monster rows are UNTOUCHED: a delegated row stays LAN-trusted for
 // any device. Every armed-target transition that lands writes exactly one
 // "Target Selection" audit row (the friendly-fire lane keeps its own
-// friendlyFire-flagged row and never double-logs).
+// friendlyFire-flagged row and never double-logs). Scope split: the FF
+// confirmed-lane row + bytes are pinned by createCreatureHandlers.friendly-
+// fire.test.js; the delegated-row seenController bytes by
+// createCreatureHandlers.arm-race-context.test.js; the TargetSelect
+// component's read-only face by TargetSelect.visitor-ownership.test.jsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
@@ -55,6 +59,7 @@ function makeHandlers(overrides = {}) {
         ],
     };
     const setCombatSummary = vi.fn();
+    const requestFriendlyFireConfirm = vi.fn();
     const handlers = createCreatureHandlers({
         combatSummary,
         campaignName,
@@ -67,10 +72,10 @@ function makeHandlers(overrides = {}) {
         isLocalhost: true,
         localCharacterName: null,
         showToast: vi.fn(),
-        requestFriendlyFireConfirm: vi.fn(),
+        requestFriendlyFireConfirm,
         ...overrides,
     });
-    return { handlers, combatSummary, setCombatSummary };
+    return { handlers, combatSummary, setCombatSummary, requestFriendlyFireConfirm };
 }
 
 let errorSpy;
@@ -85,8 +90,11 @@ afterEach(() => {
 const auditCalls = () => addEntry.mock.calls.filter(c => c[1]?.abilityName === 'Target Selection');
 
 describe('visitor PC-row ownership gate (bug-visitor-arms-any-pc-target-cross-player-write)', () => {
-    it('visitor arming ANOTHER player\'s row: refused — zero setTarget, zero board write, zero audit, named console.error', () => {
-        const { handlers, setCombatSummary } = makeHandlers({ isLocalhost: false, localCharacterName: 'Bob' });
+    it.each([
+        { desc: "selecting ANOTHER player's row", localCharacterName: 'Bob' },
+        { desc: 'with NO sidebar selection at all', localCharacterName: null },
+    ])('visitor arming a foreign PC row $desc: refused at the routing seam — zero writes, zero audit, named console.error', ({ localCharacterName }) => {
+        const { handlers, setCombatSummary } = makeHandlers({ isLocalhost: false, localCharacterName });
 
         handlers.handleTargetChange('Alice', 'Zombie');
 
@@ -98,30 +106,20 @@ describe('visitor PC-row ownership gate (bug-visitor-arms-any-pc-target-cross-pl
         expect(setCombatSummary).not.toHaveBeenCalled();
     });
 
-    it('visitor with NO sidebar selection cannot arm any PC row', () => {
-        const { handlers } = makeHandlers({ isLocalhost: false, localCharacterName: null });
-
-        handlers.handleTargetChange('Alice', 'Zombie');
-        handlers.handleTargetChange('Bob', 'Zombie');
-
-        expect(setTarget).not.toHaveBeenCalled();
-        expect(storage.patch).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('visitor refuses BEFORE friendly-fire routing — a foreign ally row never arms the confirm prompt', () => {
+    it('ownership gate runs BEFORE friendly-fire routing — a foreign ally row never arms the confirm prompt', () => {
         getRuntimeValue.mockImplementation((name, key) =>
             (name === 'Alice' && key === 'selectedAllies') ? ['Bob'] : null);
-        const { handlers } = makeHandlers({ isLocalhost: false, localCharacterName: 'Bob' });
+        const { handlers, requestFriendlyFireConfirm } = makeHandlers({ isLocalhost: false, localCharacterName: 'Bob' });
 
         handlers.handleTargetChange('Alice', 'Bob');
 
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('not the character played on this device'));
+        expect(requestFriendlyFireConfirm).not.toHaveBeenCalled();
         expect(setTarget).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('write-seam belt: confirmFriendlyFireTarget on a foreign PC row never reaches the board (GM-side fixture mirrors via applyTargetSelection refusal)', () => {
+    it('write-seam belt (applyTargetSelection): a DIRECT call on a foreign PC row reaches no board write — the routing seam above is the only reachable UI path', () => {
         // Visitor tab: applyTargetSelection is the shared write tail — the gate
         // refuses the write even if a caller skips handleTargetChange.
         const { handlers } = makeHandlers({ isLocalhost: false, localCharacterName: 'Bob' });
@@ -135,20 +133,23 @@ describe('visitor PC-row ownership gate (bug-visitor-arms-any-pc-target-cross-pl
         expect(auditCalls().filter(c => c[1]?.friendlyFire)).toHaveLength(1);
     });
 
-    it('visitor arming its OWN character row lands: scoped PATCH + exactly one generic Target Selection audit row', () => {
-        const { handlers, combatSummary } = makeHandlers({ isLocalhost: false, localCharacterName: 'Bob' });
+    it.each([
+        { desc: "visitor's OWN PC row", isLocalhost: false, localCharacterName: 'Bob', armer: 'Bob' },
+        { desc: 'GM on any PC row', isLocalhost: true, localCharacterName: null, armer: 'Alice' },
+    ])('arming a permitted row — $desc: setTarget + scoped PATCH + exactly one generic Target Selection audit row', ({ isLocalhost, localCharacterName, armer }) => {
+        const { handlers, combatSummary } = makeHandlers({ isLocalhost, localCharacterName });
 
-        handlers.handleTargetChange('Bob', 'Zombie');
+        handlers.handleTargetChange(armer, 'Zombie');
 
-        expect(setTarget).toHaveBeenCalledWith(combatSummary, 'Bob', 'Zombie');
-        expect(storage.patch).toHaveBeenCalledWith('combatSummary', { creatures: [{ name: 'Bob', targetName: 'Zombie' }] }, campaignName);
+        expect(setTarget).toHaveBeenCalledWith(combatSummary, armer, 'Zombie');
+        expect(storage.patch).toHaveBeenCalledWith('combatSummary', { creatures: [{ name: armer, targetName: 'Zombie' }] }, campaignName);
         const rows = auditCalls();
         expect(rows).toHaveLength(1);
         expect(rows[0][1]).toMatchObject({
             type: 'ability_use',
-            characterName: 'Bob',
+            characterName: armer,
             abilityName: 'Target Selection',
-            description: 'Bob armed Zombie as a target.',
+            description: `${armer} armed Zombie as a target.`,
         });
         expect(rows[0][1].friendlyFire).toBeUndefined();
     });
@@ -160,17 +161,6 @@ describe('visitor PC-row ownership gate (bug-visitor-arms-any-pc-target-cross-pl
 
         expect(setTarget).toHaveBeenCalledWith(combatSummary, 'Zombie', 'Alice');
         expect(storage.patch).toHaveBeenCalled();
-    });
-
-    it('GM arming any PC row works and writes its audit row (visibility + audit pattern)', () => {
-        const { handlers } = makeHandlers({ isLocalhost: true });
-
-        handlers.handleTargetChange('Alice', 'Zombie');
-
-        expect(setTarget).toHaveBeenCalled();
-        const rows = auditCalls();
-        expect(rows).toHaveLength(1);
-        expect(rows[0][1].description).toBe('Alice armed Zombie as a target.');
     });
 
     it('clearing an armed target logs the clear transition (audit covers every armed-target transition)', () => {
@@ -207,25 +197,14 @@ describe('visitor PC-row ownership gate (bug-visitor-arms-any-pc-target-cross-pl
         expect(auditCalls()).toHaveLength(0);
     });
 
-    it('friendly-fire lane stays EXACTLY ONE audit row — the generic row is suppressed on the FF-confirmed arm', () => {
-        getRuntimeValue.mockImplementation((name, key) =>
-            (name === 'Alice' && key === 'selectedAllies') ? ['Bob'] : null);
-        const { handlers } = makeHandlers({ isLocalhost: true });
-
-        handlers.handleTargetChange('Alice', 'Bob'); // routes to the confirm bridge
-        handlers.confirmFriendlyFireTarget('Alice', 'Bob');
-
-        const rows = auditCalls();
-        expect(rows).toHaveLength(1);
-        expect(rows[0][1]).toMatchObject({ friendlyFire: true, abilityName: 'Target Selection' });
-    });
-
-    it('unknown creature rows stay inert (legacy no-write, no-audit lane)', () => {
-        const { handlers } = makeHandlers({ isLocalhost: true });
+    it('unknown creature rows stay inert — no write, no audit, untouched mirror republished for the controlled select', () => {
+        const { handlers, setCombatSummary } = makeHandlers({ isLocalhost: true });
 
         handlers.handleTargetChange('Nobody', 'Zombie');
 
         expect(storage.patch).not.toHaveBeenCalled();
+        expect(storage.set).not.toHaveBeenCalled();
         expect(auditCalls()).toHaveLength(0);
+        expect(setCombatSummary).toHaveBeenCalledTimes(1);
     });
 });

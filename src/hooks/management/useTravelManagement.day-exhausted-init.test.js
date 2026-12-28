@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:51:04
 /*
  * useTravelManagement — over-budget MOUNT flag (improve 2026-10-26-E backlog).
  *
@@ -14,7 +14,9 @@
  * Pinned contract (mount seam, mirrors the step reject-and-flag producer):
  * - AC1: idle mount with accrued + cheapest affordable adjacent-hex cost
  *   OVER budget → dayExhausted true immediately, persisted through the SAME
- *   synced setRuntimeValue lane (change-data truth == rendered banner);
+ *   synced setRuntimeValue lane (change-data truth == rendered banner); the
+ *   mount runs on the EMPTY-terrain-dict shape (API-created maps) so the
+ *   plains default is pinned here too;
  * - AC3: the flag writes exactly ONCE — re-renders and re-presses never
  *   re-write;
  * - AC2 no false positives: accrued + cheapest <= budget (equality included)
@@ -163,9 +165,14 @@ describe('useTravelManagement — over-budget mount flag (spent-day resume)', ()
   it('AC1: mount with accrued + cheapest step over budget flags dayExhausted at once', () => {
     // The exact post-exit bytes of the live repro: a spent day (3.5) survived
     // the trip exit; the next plains hex (1) busts the 4 budget (3.5 + 1 = 4.5).
+    // Terrain is the EMPTY dict — the API-created-map shape (POST /maps
+    // {type:'outdoor'} ships terrain {}, live 2026-10-26 finding): unknown
+    // IN-BOUNDS hexes default to plains 1, so the mount scan must agree and
+    // still flag. (Explicit dict keys at the mount scan are pinned by the
+    // adjacency "every in-bounds neighbor expensive" case below.)
     seedDay(3.5);
 
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    const { result } = renderHook(() => useTravelManagement(baseArgs({ terrain: {} })));
 
     // Banner gate + advanceDisabled read dayExhausted — true on this mount,
     // BEFORE any route is planned (the pre-fix state showed false + a dead
@@ -234,18 +241,6 @@ describe('useTravelManagement — over-budget mount flag (spent-day resume)', ()
 
     expect(result.current.dayExhausted).toBe(expected);
     expect(exhaustedWrites()).toHaveLength(expected ? 1 : 0);
-  });
-
-  it('API-created map (EMPTY terrain dict) plays as plains defaults and flags', () => {
-    // Live 2026-10-26 finding: POST /maps {type:'outdoor'} ships terrain {}
-    // — stepToHex defaults unknown IN-BOUNDS hexes to
-    // plains 1, so the mount scan must agree: 3.5 + 1 = 4.5 > 4.
-    seedDay(3.5);
-
-    const { result } = renderHook(() => useTravelManagement(baseArgs({ terrain: {} })));
-
-    expect(result.current.dayExhausted).toBe(true);
-    expect(exhaustedWrites()).toHaveLength(1);
   });
 
   it('extreme weather (every cost null) stays in the travel-impossible lane', () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:38:10
 // Item 4 NPC handout card contract: a combat-ready NPC prints the full stat
 // block (AC/HP+HD/speed/initiative, abilities+mods, saves/skills/defenses,
 // actions/traits/reactions) PLUS the roleplay essentials; a lore-only NPC
@@ -61,15 +61,12 @@ const loreNpc = {
 describe('NpcStatCard', () => {
   afterEach(cleanup);
 
-  it('combat-ready NPC prints the full stat block', () => {
+  it('combat-ready NPC prints the full stat block plus roleplay essentials, attitude and tags', () => {
     const { container } = render(<NpcStatCard npc={combatNpc} />);
     expect(screen.getByText('Cap Drill Sergeant')).toBeInTheDocument();
     expect(screen.getByText('Human / Drill Sergeant')).toBeInTheDocument();
     expect(container.querySelector('.handout-statblock')).not.toBeNull();
 
-    const rules = container.querySelectorAll('.handout-rule').length
-      + container.querySelectorAll('.handout-rule-lead').length;
-    expect(rules).toBeGreaterThan(0);
     const text = container.textContent;
     expect(text).toContain('Armor Class');
     expect(text).toContain('18 (4d8)');
@@ -79,7 +76,13 @@ describe('NpcStatCard', () => {
     expect(text).toContain('+1');
     ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].forEach(label =>
       expect(screen.getByText(label)).toBeInTheDocument());
-    expect(screen.getAllByText('14').length).toBeGreaterThanOrEqual(1); // DEX score cell (+ AC line)
+    // Ability grid: each score paired with its signed 5e modifier ((score − 10) ÷ 2 floor).
+    const abilityCells = Object.fromEntries([...container.querySelectorAll('.handout-ability')]
+      .map(cell => [cell.querySelector('.handout-ability-label').textContent,
+        `${cell.querySelector('.handout-ability-score').textContent}/${cell.querySelector('.handout-ability-mod').textContent}`]));
+    expect(abilityCells.STR).toBe('12/+1');
+    expect(abilityCells.DEX).toBe('14/+2');
+    expect(abilityCells.CHA).toBe('10/+0');
     expect(text).toContain('Saving Throws');
     expect(text).toContain('STR +3');
     expect(text).toContain('Skills');
@@ -89,23 +92,20 @@ describe('NpcStatCard', () => {
     expect(text).toContain('Needler Bolt');
     expect(text).toContain('Formation Voice');
     expect(text).toContain('Parry');
-  });
 
-  it('combat-ready NPC also prints roleplay essentials, attitude and tags', () => {
-    const { container } = render(<NpcStatCard npc={combatNpc} />);
+    // Roleplay essentials and the attitude/tags meta line share the same card.
     expect(screen.getByText('Appearance')).toBeInTheDocument();
-    expect(container.textContent).toContain('Bald, whistle always at the ready');
+    expect(text).toContain('Bald, whistle always at the ready');
     expect(screen.getByText('Personality')).toBeInTheDocument();
     expect(screen.getByText('Goals')).toBeInTheDocument();
-    expect(container.textContent).toContain('Attitude: negative');
-    expect(container.textContent).toContain('Tags: sandbox-experiment');
+    expect(text).toContain('Attitude: negative');
+    expect(text).toContain('Tags: sandbox-experiment');
   });
 
-  it('GM-eyes-only secrets and notes NEVER reach paper', () => {
-    const { container } = render(<NpcStatCard npc={combatNpc} />);
-    expect(container.textContent).not.toContain('Deserted the Third Company');
-    expect(container.textContent).not.toContain('GM-only sandbox marker');
-    cleanup();
+  it('GM-eyes-only secrets and notes NEVER reach paper on either card face', () => {
+    const combat = render(<NpcStatCard npc={combatNpc} />);
+    expect(combat.container.textContent).not.toContain('Deserted the Third Company');
+    expect(combat.container.textContent).not.toContain('GM-only sandbox marker');
     const lore = render(<NpcStatCard npc={loreNpc} />);
     expect(lore.container.textContent).not.toContain('sealed letter');
     expect(lore.container.textContent).not.toContain('never reveal the letter');

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:57:46
 /*
  * useTravelManagement — trip survives view navigation (backlog 2026-10-26-E,
  * owner design decision: clicking away mid-trip stays FREE and must never
@@ -13,8 +13,10 @@
  * change-data is the authority (hasRuntimeValue guard).
  *
  * Pinned contract:
- * - unmounting mid-trip performs ZERO change-data writes (no cancel, no key
- *   removal — leaving the map is not leaving the trip);
+ * - unmounting mid-trip performs ZERO change-data writes on EITHER lane — the
+ *   per-key setter (setRuntimeValue) AND the batched campaign-bucket lane
+ *   (setRuntimeObject, the lane every trip-exit actually rides): no cancel,
+ *   no key removal — leaving the map is not leaving the trip;
  * - remount restores destination/accruedCost/budget byte-identical (no new
  *   trip started, nothing cleared);
  * - a restore-only mount writes NOTHING on its own — no new trip, no resume
@@ -69,7 +71,13 @@ vi.mock('../runtime/useRuntimeState.js', () => {
     _listeners = new Map();
   }
   return {
-    getRuntimeValue: vi.fn(() => null),
+    // Store-faithful read (the real getRuntimeValue reads the store and
+    // returns null for absent keys) — a constant-null mock would mask any
+    // store read this lane legitimately performs.
+    getRuntimeValue: vi.fn((characterKey, propertyName) => {
+      const store = _stores.get(characterKey);
+      return store && store.has(propertyName) ? store.get(propertyName) : null;
+    }),
     setRuntimeObject: vi.fn((characterKey, properties) => {
       if (!properties || typeof properties !== 'object') return;
       if (!_stores.has(characterKey)) _stores.set(characterKey, new Map());
@@ -102,7 +110,7 @@ vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(async () => {}),
 }));
 
-const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
+const { setRuntimeValue, setRuntimeObject, getStore } = await import('../runtime/useRuntimeState.js');
 
 const DEST = { col: 3, row: 0 };
 
@@ -119,6 +127,19 @@ const baseArgs = (partyPosition) => ({
   characters: [{ name: 'Hero' }],
   campaignName: 'test-campaign',
 });
+
+// The silence census: every travel-* write on EITHER change-data lane — the
+// per-key setter (setRuntimeValue) AND the batched campaign-bucket lane
+// (setRuntimeObject), the lane cancelTravel/removeCompletedTripKeys ride.
+const travelKeyWrites = () => [
+  ...setRuntimeValue.mock.calls.filter(
+    ([who, key]) => who === 'campaign' && String(key).startsWith('travel-'),
+  ),
+  ...setRuntimeObject.mock.calls.filter(
+    ([who, object]) => who === 'campaign' && object
+      && Object.keys(object).some((key) => String(key).startsWith('travel-')),
+  ),
+];
 
 describe('useTravelManagement — trip survives view navigation (unmount → remount)', () => {
   beforeEach(() => {
@@ -145,13 +166,12 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     expect(before).toEqual({ travelMode: 'traveling', destination: DEST, accruedCost: 1, dailyBudget: 6 });
 
     // ── Leg 2: sidebar click → HexMap unmounts. Leaving is NOT leaving the
-    // trip: the unmount must write no travel key (no cancel, no removals). ──
+    // trip: the unmount must write no travel key on either lane (no cancel,
+    // no removals). ──
     setRuntimeValue.mockClear();
+    setRuntimeObject.mockClear();
     first.unmount();
-    const cancelWrites = setRuntimeValue.mock.calls.filter(
-      ([who, key]) => who === 'campaign' && String(key).startsWith('travel-'),
-    );
-    expect(cancelWrites).toEqual([]);
+    expect(travelKeyWrites()).toEqual([]);
 
     // The store still carries every trip key (module-level store survives).
     const store = getStore('campaign');
@@ -163,6 +183,7 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     // ── Leg 3: Maps → open the hex map again. Fresh hook instance, party at
     // the stepped position. Cold mount reads the LIVE store bytes. ──
     setRuntimeValue.mockClear();
+    setRuntimeObject.mockClear();
     const onTravelStateChange = vi.fn();
     const secondArgs = { ...baseArgs({ col: 1, row: 0 }), onTravelStateChange };
     const second = renderHook(() => useTravelManagement(secondArgs));
@@ -176,12 +197,9 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     // The party's hex IS the position now (no path derivation).
     expect(second.result.current.currentPosition).toEqual({ col: 1, row: 0 });
 
-    // Restore-only mount = ZERO change-data writes (no new trip, no
-    // re-adoption, no cancel — the hasRuntimeValue authority guard).
-    const restoreWrites = setRuntimeValue.mock.calls.filter(
-      ([who, key]) => who === 'campaign' && String(key).startsWith('travel-'),
-    );
-    expect(restoreWrites).toEqual([]);
+    // Restore-only mount = ZERO change-data writes on either lane (no new
+    // trip, no re-adoption, no cancel — the hasRuntimeValue authority guard).
+    expect(travelKeyWrites()).toEqual([]);
     // …and ZERO map-file publishes even across a re-render: the resume
     // publish stays deferred until the file lane lands bytes or the user
     // acts, so the restored trip writes NOTHING on its own.
@@ -191,7 +209,6 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     // ── Leg 4: step on the restored instance itself — the day's budget and
     // accrual ride the module-level store the fresh instance reads, so the
     // trip continues: the step charges onto the restored accrual (1 → 2). ──
-    setRuntimeValue.mockClear();
     let res2;
     act(() => { res2 = second.result.current.stepToHex({ col: 2, row: 0 }); });
     expect(res2.moved).toBe(true);

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-25
+// @maintained-by-ai 2026-12-28 09:54:10
 /**
  * ambiencePlayer.js — dead-track queue-exhaustion lane
  * (bug-music-dead-track-infinite-skip-loop; Item 3 made the queue
@@ -173,6 +173,7 @@ describe('dead-track exhaustion cap', () => {
     fireError(150); // DEAD fails again — streak restarted, still (1 < 2): skip, not terminal
 
     expect(exhaustedEvents).toHaveLength(0);
+    expect(stopCalls()).toEqual([]); // a mixed queue with a playable track is never halted
     expect(loads()).toEqual([
       ['loadVideoById', DEAD_ROW.src],
       ['loadVideoById', TOWN_A.src],

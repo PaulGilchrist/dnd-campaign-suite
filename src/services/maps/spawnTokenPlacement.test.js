@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:45:44
 // Pure placement math for the quick-spawn map-token stamp (2026-11-20 CCC
 // backlog). Every law the opt-in flow promises the GM is pinned here without a
 // single fetch: party-relative anchor, fixed preferred offset, deterministic
@@ -56,12 +56,10 @@ describe('occupiedCells', () => {
 describe('findFreeSpawnCell', () => {
     const occ = (...cells) => new Set(cells);
 
-    it('takes the party + preferred offset cell when free', () => {
+    it('takes the preferred offset cell (2 along +x) from the anchor when free', () => {
+        expect(SPAWN_TOKEN_PREFERRED_OFFSET).toEqual({ dx: 2, dy: 0 });
         const cell = findFreeSpawnCell({ anchor: { gridX: 3, gridY: 4 }, occupied: occ(), gridSize: 20 });
-        expect(cell).toEqual({
-            gridX: 3 + SPAWN_TOKEN_PREFERRED_OFFSET.dx,
-            gridY: 4 + SPAWN_TOKEN_PREFERRED_OFFSET.dy,
-        });
+        expect(cell).toEqual({ gridX: 5, gridY: 4 });
     });
 
     it('scans deterministically to the next free cell when the preferred one is occupied', () => {
@@ -133,10 +131,12 @@ describe('buildSpawnTokenRows', () => {
 describe('renumberSeriesToken', () => {
     const mkPlain = () => ({ id: 'quick-spawn-goblin-5-4', type: 'npc', name: 'Goblin', gridX: 5, gridY: 4, visible: true });
 
-    it('follows the join-lane renumber: orphaned plain token takes the lowest unclaimed board number', () => {
-        const rows = [mkPlain()];
-        expect(renumberSeriesToken(rows, ['Goblin 1', 'Goblin 2', 'Alice'], 'Goblin')).toBe(true);
-        expect(rows[0].name).toBe('Goblin 1');
+    it('follows the join-lane renumber: orphaned plain token takes the lowest unclaimed board number (npc or monster type)', () => {
+        for (const type of ['npc', 'monster']) {
+            const rows = [{ ...mkPlain(), type }];
+            expect(renumberSeriesToken(rows, ['Goblin 1', 'Goblin 2', 'Alice'], 'Goblin')).toBe(true);
+            expect(rows[0].name).toBe('Goblin 1');
+        }
     });
 
     it('is a no-op while the plain board row still exists, when no token is orphaned, or when no free series number is on the board', () => {

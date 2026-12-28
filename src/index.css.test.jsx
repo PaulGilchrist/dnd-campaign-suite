@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:58:57
 /**
  * Contract tests for index.css — the global theme-token sheet.
  *
@@ -12,16 +12,31 @@
  * `--color-section-heading-light` — a token defined NOWHERE. The invalid var
  * made `color` inherit body ink (#222) onto the band.
  *
- * These pins hold the cure at the TOKEN level (one shared law, no per-header
- * patches):
- *  - every theme face defines --color-section-heading;
- *  - its contrast against that theme's band token (--background-color-header)
- *    clears WCAG AA (4.5:1) — dark, explicit light, and the system-light
- *    fallback alike;
+ * Item 7 (audit F9/F21): light mode renders cards/inputs near-WHITE; the
+ * ghost family (Initiative Init inputs, dashed add buttons, disabled
+ * selects) was white-on-white. The cure is two tokens —
+ * --color-disabled-text / --color-disabled-border — with contract-pinned
+ * faces on every theme.
+ *
+ * These pins hold the cures at the TOKEN level (values + WCAG contrast, one
+ * shared law per contract, no per-selector patches):
+ *  - every theme face (dark :root, explicit light, system-light fallback)
+ *    defines the heading inks and clears AA (4.5:1) on its band and page
+ *    surfaces, and pairs its disabled-control inks at AA on the card/input
+ *    faces with a 3:1 non-text floor on the control border;
  *  - the dead `--color-section-heading-light` reference never comes back in
  *    ANY stylesheet of the tree;
- *  - the char-sheet band rules all ride the single shared band token (no
- *    private literals), so the token cure reaches every section.
+ *  - index.css never consumes a fallback-less var() token it does not
+ *    declare (the F1 failure mode in situ);
+ *  - the char-sheet band rules all ride the single shared band background
+ *    token (no private literals), so the token cure reaches every section.
+ *
+ * Division of labour: this file owns the TOKEN contract.
+ * CharSheet.surface-contrast.test.js owns the SURFACE wiring (which rules
+ * resolve which token) and defers the 3-face heading contrast here;
+ * App.css.test.jsx owns App.css's consumer sweep and the disabled ct-btn
+ * wiring. Parsed, not rendered: jsdom never applies component CSS, so these
+ * pins read the stylesheet text (same parser shape as App.css.test.jsx).
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -104,6 +119,21 @@ function styleFor(selector, rules = topRules) {
   return found ? props : null;
 }
 
+/**
+ * The three shipped theme faces as [label, token block | null]: dark :root,
+ * explicit light, and the system-light fallback block inside
+ * `@media (prefers-color-scheme: light)`. A missing media query yields null
+ * (never a silent topRules lookup, which would read the wrong block).
+ */
+function themeFaces() {
+  const query = [...mediaQueries.keys()].find((q) => normalize(q).startsWith('@media (prefers-color-scheme: light)'));
+  return [
+    ['dark :root', styleFor(':root')],
+    ['explicit light', styleFor('[data-theme="light"]')],
+    ['system-light fallback', query ? styleFor('body:not([data-theme])', mediaQueries.get(query)) : null],
+  ];
+}
+
 /** #rgb / #rrggbb / rgb(r, g, b) → [r, g, b]; null for anything else. */
 function parseColor(value) {
   if (!value) return null;
@@ -145,120 +175,95 @@ function expectPairReadable(props, inkToken, bgToken, label) {
 }
 
 describe('index.css theme tokens', () => {
-  describe('.sectionHeader band family (F1)', () => {
-    it('colors section headings from the dedicated band-ink token', () => {
-      const header = styleFor('.sectionHeader');
-      expect(header, '.sectionHeader rule must exist').not.toBeNull();
-      // Band ink is its own token: one color cannot clear AA on BOTH the
-      // dark band and the page surface in light mode, so .sectionHeader
-      // must never be repointed at the page-surface heading token.
-      expect(header.color).toBe('var(--color-band-heading)');
-    });
-
-    it('defines a readable band-ink pair in the DARK theme', () => {
-      const root = styleFor(':root');
-      expect(root, ':root theme block must exist').not.toBeNull();
-      expectPairReadable(root, '--color-band-heading', '--background-color-header', 'dark :root band pair');
-      expectPairReadable(root, '--color-section-heading', '--background-color-main', 'dark page-surface heading');
-    });
-
-    it('defines readable band AND page-surface heading inks in the explicit LIGHT theme', () => {
-      const light = styleFor('[data-theme="light"]');
-      expect(light, '[data-theme="light"] block must exist').not.toBeNull();
-      expect(
-        light['--color-band-heading'],
-        'light theme must define --color-band-heading (F1: the missing ink token let body ink leak onto the dark-green band)'
-      ).toBeTruthy();
-      expectPairReadable(light, '--color-band-heading', '--background-color-header', 'explicit light band pair');
-      // Chronicle's session headers ride --color-section-heading on the
-      // PAGE surface — the light value must clear AA on white, or the band
-      // cure regresses Chronicle (caught live during the Item 6 pass).
-      expectPairReadable(light, '--color-section-heading', '--background-color-main', 'explicit light page-surface heading');
-    });
-
-    it('defines readable heading inks in the system-light fallback', () => {
-      const query = [...mediaQueries.keys()].find((q) => normalize(q).startsWith('@media (prefers-color-scheme: light)'));
-      expect(query, 'system-light media block must exist').toBeTruthy();
-      const fallback = styleFor('body:not([data-theme])', mediaQueries.get(query));
-      expect(fallback, 'system-light body:not([data-theme]) token block must exist').not.toBeNull();
-      expectPairReadable(fallback, '--color-band-heading', '--background-color-header', 'system-light band pair');
-      expectPairReadable(fallback, '--color-section-heading', '--background-color-main', 'system-light page-surface heading');
-    });
-
-    it('keeps the dead --color-section-heading-light reference out of every stylesheet', () => {
-      // F1 root cause guard: that token was NEVER defined; any var() pointing
-      // at it silently inherits body ink. The token cascade owns light faces
-      // now — a resurrection anywhere in the tree is a regression.
-      const offenders = [];
-      for (const entry of readdirSync(SRC_DIR, { recursive: true })) {
-        if (!String(entry).endsWith('.css')) continue;
-        const file = join(SRC_DIR, String(entry));
-        if (readCss(file).includes('--color-section-heading-light')) {
-          offenders.push(String(entry));
-        }
-      }
-      expect(offenders, 'no stylesheet may reference --color-section-heading-light').toEqual([]);
-    });
-
-    it('declares every var()-consumed theme token in index.css itself', () => {
-      // The two-token heading split must stay honest: index.css may not
-      // consume a token it never declares (the F1 failure mode in situ).
-      const declared = new Set([...themeCss.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
-      const used = [...themeCss.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]);
-      expect(used.length).toBeGreaterThan(0);
-      const missing = [...new Set(used)].filter((t) => !declared.has(t));
-      expect(missing, 'index.css consumes undeclared tokens').toEqual([]);
-    });
-
-    it('paints every char-sheet band with the single shared band token', () => {      // The token cure reaches all sections ONLY while each lane keeps
-      // taking its band background from --background-color-header (no
-      // private literals, no per-section variants).
-      const sheetDir = join(SRC_DIR, 'components/char-sheet');
-      const bandRules = [];
-      for (const entry of readdirSync(sheetDir, { recursive: true })) {
-        if (!String(entry).endsWith('.css')) continue;
-        for (const rule of parseRules(readCss(join(sheetDir, String(entry))))) {
-          if (rule.selector.endsWith('.sectionheader') && 'background-color' in rule.props) {
-            bandRules.push([String(entry), rule]);
-          }
-        }
-      }
-      expect(bandRules.length, 'the sheet bands must declare their background').toBeGreaterThanOrEqual(5);
-      for (const [file, rule] of bandRules) {
-        expect(
-          rule.props['background-color'],
-          `${file}: "${rule.selector}" must ride var(--background-color-header)`
-        ).toBe('var(--background-color-header)');
-      }
-    });
+  it('colors section headings from the dedicated band-ink token', () => {
+    const header = styleFor('.sectionHeader');
+    expect(header, '.sectionHeader rule must exist').not.toBeNull();
+    // Band ink is its own token: one color cannot clear AA on BOTH the
+    // dark band and the page surface in light mode, so .sectionHeader
+    // must never be repointed at the page-surface heading token.
+    expect(header.color).toBe('var(--color-band-heading)');
   });
 
-  describe('disabled/ghost control family (Item 7, audit F9/F21)', () => {
-    // Light mode renders cards/inputs near-WHITE; the audit's ghost family
-    // (Initiative Init inputs, dashed add buttons, disabled selects) was
-    // white-on-white. The cure is two tokens with contract-pinned faces.
-    const faces = [
-      ['dark :root', () => styleFor(':root')],
-      ['explicit light', () => styleFor('[data-theme="light"]')],
-      ['system-light fallback', () => {
-        const query = [...mediaQueries.keys()].find((q) => normalize(q).startsWith('@media (prefers-color-scheme: light)'));
-        return styleFor('body:not([data-theme])', mediaQueries.get(query));
-      }],
-    ];
+  it('gives every theme face AA-readable band and page-surface heading inks (F1)', () => {
+    // The F1 cure is the two-token split, held on ALL THREE faces: the
+    // missing light-face ink token let body ink leak onto the dark-green
+    // band. Band ink rides --color-band-heading (on the band); the
+    // page-surface ink rides --color-section-heading — Chronicle's session
+    // headers ride it on white, so the light value must clear AA there too
+    // (caught live during the Item 6 pass).
+    for (const [label, props] of themeFaces()) {
+      expect(props, `${label} token block must exist`).not.toBeNull();
+      expectPairReadable(props, '--color-band-heading', '--background-color-header', `${label} band pair`);
+      expectPairReadable(props, '--color-section-heading', '--background-color-main', `${label} page-surface heading`);
+    }
+  });
 
-    for (const [label, get] of faces) {
-      it(`${label} defines a readable disabled-ink pair`, () => {
-        const props = get();
-        expect(props, `${label} token block must exist`).not.toBeNull();
-        expectPairReadable(props, '--color-disabled-text', '--background-color-card', `${label} disabled ink on card`);
-        expectPairReadable(props, '--color-disabled-text', '--background-color-input', `${label} disabled ink on input`);
-        // WCAG non-text UI contrast floor for the visible control border.
-        const border = parseColor(props['--color-disabled-border']);
-        const card = parseColor(props['--background-color-card']);
-        expect(border && card, `${label} border/card colors must parse`).toBeTruthy();
-        const ratio = contrast(border, card);
-        expect(ratio, `${label}: disabled border is ${ratio.toFixed(2)}:1 (needs ≥ 3:1)`).toBeGreaterThanOrEqual(3);
-      });
+  it('gives every theme face AA-readable disabled-control inks (Item 7 F9/F21)', () => {
+    // The ghost family cure: --color-disabled-text over the card and input
+    // faces at AA, plus the WCAG non-text floor (3:1) for the visible
+    // control border against the card.
+    for (const [label, props] of themeFaces()) {
+      expect(props, `${label} token block must exist`).not.toBeNull();
+      expectPairReadable(props, '--color-disabled-text', '--background-color-card', `${label} disabled ink on card`);
+      expectPairReadable(props, '--color-disabled-text', '--background-color-input', `${label} disabled ink on input`);
+      const border = parseColor(props['--color-disabled-border']);
+      const card = parseColor(props['--background-color-card']);
+      expect(border, `${label}: --color-disabled-border must be a parseable color`).not.toBeNull();
+      expect(card, `${label}: --background-color-card must be a parseable color`).not.toBeNull();
+      const ratio = contrast(border, card);
+      expect(ratio, `${label}: disabled border is ${ratio.toFixed(2)}:1 (needs ≥ 3:1)`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('keeps the dead --color-section-heading-light reference out of every stylesheet', () => {
+    // F1 root cause guard: that token was NEVER defined; any var() pointing
+    // at it silently inherits body ink. The token cascade owns light faces
+    // now — a resurrection anywhere in the tree is a regression.
+    const offenders = [];
+    for (const entry of readdirSync(SRC_DIR, { recursive: true })) {
+      if (!String(entry).endsWith('.css')) continue;
+      const file = join(SRC_DIR, String(entry));
+      if (readCss(file).includes('--color-section-heading-light')) {
+        offenders.push(String(entry));
+      }
+    }
+    expect(offenders, 'no stylesheet may reference --color-section-heading-light').toEqual([]);
+  });
+
+  it('declares every fallback-less var()-consumed token in index.css itself', () => {
+    // The F1 failure mode in situ: an undeclared var() with NO fallback is
+    // invalid at computed-value time and silently inherits body ink, so
+    // index.css may not consume a token it never declares. A var() WITH a
+    // fallback is safe by definition and exempt — same semantics as the
+    // App.css.test.jsx consumer sweep.
+    const declared = new Set([...themeCss.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+    const used = [...themeCss.matchAll(/var\(\s*(--[\w-]+)((?:[^()]|\([^()]*\))*)\)/g)];
+    expect(used.length).toBeGreaterThan(0);
+    const unsafe = used.filter(([, , rest]) => !rest.trim().startsWith(','));
+    const missing = [...new Set(unsafe.map((m) => m[1]))].filter((t) => !declared.has(t));
+    expect(missing, 'index.css consumes undeclared tokens without a fallback').toEqual([]);
+  });
+
+  it('paints every char-sheet band with the single shared band token', () => {
+    // The token cure reaches all sections ONLY while each lane keeps
+    // taking its band background from --background-color-header (no
+    // private literals, no per-section variants).
+    const sheetDir = join(SRC_DIR, 'components/char-sheet');
+    const bandRules = [];
+    for (const entry of readdirSync(sheetDir, { recursive: true })) {
+      if (!String(entry).endsWith('.css')) continue;
+      for (const rule of parseRules(readCss(join(sheetDir, String(entry))))) {
+        if (rule.selector.endsWith('.sectionheader') && 'background-color' in rule.props) {
+          bandRules.push([String(entry), rule]);
+        }
+      }
+    }
+    expect(bandRules.length, 'the sheet bands must declare their background').toBeGreaterThanOrEqual(5);
+    for (const [file, rule] of bandRules) {
+      expect(
+        rule.props['background-color'],
+        `${file}: "${rule.selector}" must ride var(--background-color-header)`
+      ).toBe('var(--background-color-header)');
     }
   });
 });

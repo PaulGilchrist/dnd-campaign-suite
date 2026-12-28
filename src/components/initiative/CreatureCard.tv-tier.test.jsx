@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:45:51
 // TV-mode GM card census (ZA 2026-11-23 backlog, owner decision 2026-11-23):
 // a GM tab in TV presentation mode is a table-mounted screen shared with
 // players, so its initiative cards must read EXACTLY like a LAN visitor's.
@@ -13,12 +13,12 @@
 //   GM + tvMode armed monster: TvTargetChip readout, no target select
 //   GM + tvMode PC row EVEN for the sidebar-selected character: no target
 //     select — the display tier plays no character (target-readonly span)
-//   GM + TV OFF census byte-unchanged: monster 4 inputs (name/current HP/
-//     max HP/initiative) + target + control selects + remove button; PC
-//     2 inputs (current HP/initiative) — the inputs-a11y pin restated as an
-//     explicit TV-off control
+//   GM + TV OFF census byte-unchanged: monster 4 inputs + target + control
+//     selects + remove button; PC 2 inputs + target select + away toggle —
+//     the explicit TV-off control (the "<Name> <field>" label convention
+//     itself is owned by CreatureCard.inputs-a11y.test.jsx)
 //   visitor tabs unchanged in BOTH modes, including the device-played PC's
-//     own live target-select lane
+//     own live target-select lane (foreign rows stay read-only)
 //   shared away law: a TV-mode GM away row keeps the visitor disabled-input
 //     face verbatim (bug-away-card-initiative-input-resurrects-slot)
 // NOT owned here: the toolbar Next/Prev/Clear + TV music transport (out of
@@ -152,21 +152,17 @@ describe('CreatureCard - TV display tier (GM tabs read like visitor tabs)', () =
     });
 
     describe('GM + TV ON — display-only census', () => {
-        it('monster card: ZERO inputs, ZERO selects, no remove/away affordances', () => {
+        it('monster card: ZERO inputs/selects/remove/away affordances; name/HP/initiative ride the visitor span faces', () => {
             const { container } = render(<CreatureCard {...cardProps(goblin, { tvMode: true })} />);
+            // Negative census — nothing editable or authoring mounts:
             expect(container.querySelectorAll('.creature-card input')).toHaveLength(0);
             expect(container.querySelectorAll('.creature-card select')).toHaveLength(0);
             expect(container.querySelector('[data-testid="target-select"]')).toBeNull();
             expect(container.querySelector('[data-testid="control-select"]')).toBeNull();
             expect(container.querySelector('.npc-remove-btn')).toBeNull();
             expect(container.querySelector('.away-toggle-btn')).toBeNull();
-        });
-
-        it('monster card rides the visitor span faces verbatim (name span, HP spans + badge, initiative-value)', () => {
-            const { container } = render(<CreatureCard {...cardProps(goblin, { tvMode: true })} />);
-            const name = container.querySelector('.creature-name');
-            expect(name.querySelector('span').textContent).toBe('Goblin');
-            expect(screen.getByTestId('initiative-value').tagName).toBe('SPAN');
+            // Positive faces — the card reads exactly like a LAN visitor's:
+            expect(container.querySelector('.creature-name span').textContent).toBe('Goblin');
             expect(screen.getByTestId('initiative-value').textContent).toBe('18');
             // TV HP row (already the visitor idiom): HP n/m spans + status badge
             expect(container.querySelector('.hp-max-val').textContent).toBe('7/7');
@@ -202,25 +198,17 @@ describe('CreatureCard - TV display tier (GM tabs read like visitor tabs)', () =
     });
 
     describe('GM + TV OFF — full edit lane byte-unchanged', () => {
-        it('monster card keeps 4 labeled inputs + target/control selects + remove button', () => {
-            const { container } = render(<CreatureCard {...cardProps(goblin)} />);
-            const labels = [...container.querySelectorAll('.creature-card input')]
-                .map(el => el.getAttribute('aria-label'));
-            expect(labels.sort()).toEqual([
-                'Goblin current HP', 'Goblin initiative', 'Goblin max HP', 'Goblin name',
-            ]);
-            expect(container.querySelector('[data-testid="target-select"]')).toBeInTheDocument();
-            expect(container.querySelector('[data-testid="control-select"]')).toBeInTheDocument();
-            expect(container.querySelector('.npc-remove-btn')).toBeInTheDocument();
-        });
+        it('monster keeps 4 inputs + target/control selects + remove button; PC keeps 2 inputs + target select + away toggle', () => {
+            const monster = render(<CreatureCard {...cardProps(goblin)} />);
+            expect(monster.container.querySelectorAll('.creature-card input')).toHaveLength(4);
+            expect(monster.container.querySelector('[data-testid="target-select"]')).toBeInTheDocument();
+            expect(monster.container.querySelector('[data-testid="control-select"]')).toBeInTheDocument();
+            expect(monster.container.querySelector('.npc-remove-btn')).toBeInTheDocument();
 
-        it('PC card keeps 2 inputs (current HP + initiative) + target select + away toggle', () => {
-            const { container } = render(<CreatureCard {...cardProps(player)} />);
-            const labels = [...container.querySelectorAll('.creature-card input')]
-                .map(el => el.getAttribute('aria-label')).sort();
-            expect(labels).toEqual(['Alice current HP', 'Alice initiative']);
-            expect(container.querySelector('[data-testid="target-select"]')).toBeInTheDocument();
-            expect(container.querySelector('.away-toggle-btn')).toBeInTheDocument();
+            const pc = render(<CreatureCard {...cardProps(player)} />);
+            expect(pc.container.querySelectorAll('.creature-card input')).toHaveLength(2);
+            expect(pc.container.querySelector('[data-testid="target-select"]')).toBeInTheDocument();
+            expect(pc.container.querySelector('.away-toggle-btn')).toBeInTheDocument();
         });
     });
 
@@ -235,22 +223,18 @@ describe('CreatureCard - TV display tier (GM tabs read like visitor tabs)', () =
             }
         });
 
-        it('device-played PC row keeps its LIVE target select in both modes (criterion: unchanged lane)', () => {
+        it('visitor PC rows in BOTH modes: the device-played row keeps its LIVE target select, a foreign row stays read-only', () => {
             for (const tvMode of [false, true]) {
-                const { container } = render(
+                const owned = render(
                     <CreatureCard {...cardProps(player, { isLocalhost: false, tvMode, localCharacterName: 'Alice' })} />
                 );
-                expect(container.querySelector('[data-testid="target-select"]')).toBeInTheDocument();
-            }
-        });
+                expect(owned.container.querySelector('[data-testid="target-select"]')).toBeInTheDocument();
 
-        it('foreign PC row keeps the read-only span in both modes', () => {
-            for (const tvMode of [false, true]) {
-                const { container } = render(
+                const foreign = render(
                     <CreatureCard {...cardProps(player, { isLocalhost: false, tvMode, localCharacterName: undefined })} />
                 );
-                expect(container.querySelector('[data-testid="target-select"]')).toBeNull();
-                expect(container.querySelector('[data-testid="target-readonly"]')).toBeInTheDocument();
+                expect(foreign.container.querySelector('[data-testid="target-select"]')).toBeNull();
+                expect(foreign.container.querySelector('[data-testid="target-readonly"]')).toBeInTheDocument();
             }
         });
     });

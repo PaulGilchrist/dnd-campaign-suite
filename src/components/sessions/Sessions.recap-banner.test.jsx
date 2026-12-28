@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:34:50
 /* Backlog 2026-11-21 GGG (recap success feedback asymmetric): a successful
  * Write recap left only the transient toast — once it faded, the OPEN planner
  * modal held zero witness that the recap landed. Success now rides the SAME
@@ -112,6 +112,13 @@ async function openRecapFace(recapImpl) {
   fireEvent.click(screen.getByRole('button', { name: /write recap/i }));
 }
 
+// Second-attempt leg: swap in a never-resolving recap (recapBusy is back to
+// false after the first success, so the button is still clickable).
+function clickRecapPending() {
+  requestSessionRecap.mockReturnValue(new Promise(() => {}));
+  fireEvent.click(screen.getByRole('button', { name: /write recap/i }));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   sessionMockStore.items = [];
@@ -155,7 +162,7 @@ describe('Sessions planner banner — recap success face (2026-11-21 GGG)', () =
 
     // Second attempt never resolves — the reset must be visible immediately,
     // no stale success banner glowing while a new recap generates.
-    openRecapFacePending();
+    clickRecapPending();
     await waitFor(() => expect(requestSessionRecap).toHaveBeenCalledTimes(2));
     expect(successBanner()).toBeNull();
     expect(errorBanner()).toBeNull();
@@ -176,10 +183,3 @@ describe('Sessions planner banner — recap success face (2026-11-21 GGG)', () =
     expect(errorBanner()).toBeNull();
   });
 });
-
-// Helper for the reset leg: swap in a never-resolving recap with the button
-// still enabled (recapBusy already back to false after the first success).
-function openRecapFacePending() {
-  requestSessionRecap.mockReturnValue(new Promise(() => {}));
-  fireEvent.click(screen.getByRole('button', { name: /write recap/i }));
-}

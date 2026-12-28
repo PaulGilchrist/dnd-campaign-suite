@@ -1,19 +1,20 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:26:55
 /**
  * Campaign-lock DISCLOSURE (not gating) of the Delete Campaign affordance in
  * CampaignAdmin: when GET /api/server-config reports campaignLocked, the
- * delete lane renders a visible plain-English note (admin-lock-note, the
- * rename note's style) disclosing the typed-name delete as the intentional
- * escape hatch — while the button stays ENABLED (owner ruling 2026-11-22:
- * disclose, do NOT gate). Unlocked, the note renders nowhere.
+ * delete lane renders a visible plain-English note (admin-lock-note)
+ * disclosing the typed-name delete as the intentional escape hatch — while
+ * the button stays ENABLED (owner ruling 2026-11-22: disclose, do NOT gate).
+ * Unlocked or config-unreachable, the note renders nowhere (fail-open).
  *
- * Mirrors CampaignAdmin.rename-lock.test.jsx (same config-fetch mocking).
- * The full delete-modal flow lives in CampaignAdmin.delete.test.jsx; this
- * file only pins the lock-note legs — the modal is opened and CANCELLED,
- * never confirmed (a delete must never complete in a test).
+ * Lock-set membership is irrelevant to this note — DeleteLockNote reads only
+ * campaignLocked — so member/allowlist behavior is NOT pinned here; it is the
+ * rename lane, owned by CampaignAdmin.rename-lock.test.jsx. The delete-modal
+ * flow is owned by CampaignAdmin.delete.test.jsx; nothing here opens or
+ * confirms the modal.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import CampaignAdmin from './CampaignAdmin.jsx';
 
@@ -33,9 +34,9 @@ function mockServerConfig(config) {
     return fetchMock;
 }
 
-function renderAdmin(campaignName = CAMPAIGN) {
+function renderAdmin() {
     render(<CampaignAdmin
-        campaignName={campaignName}
+        campaignName={CAMPAIGN}
         theme="dark"
         toggleTheme={vi.fn()}
         onRenameCampaign={vi.fn()}
@@ -44,45 +45,38 @@ function renderAdmin(campaignName = CAMPAIGN) {
 
 const deleteButton = () => screen.getByRole('button', { name: 'Delete Campaign' });
 
+// Let every fetch the component fires on mount settle so a negative "note is
+// absent" assertion is evaluated AFTER the config lane resolved, not before
+// it could have rendered anything. One macrotask tick drains the mock's
+// promise chain; act then flushes the resulting state updates.
+async function settleMountFetches() {
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+}
+
 afterEach(() => {
     vi.restoreAllMocks();
 });
 
 describe('CampaignAdmin - Delete Campaign lock disclosure', () => {
-    it('shows the escape-hatch note while locked and keeps the button enabled (modal opens, Cancel closes)', async () => {
-        mockServerConfig({ campaignLocked: true, lockedCampaign: CAMPAIGN });
+    it('while locked, discloses the escape-hatch note and keeps the Delete button enabled', async () => {
+        mockServerConfig({ campaignLocked: true });
         renderAdmin();
 
         await waitFor(() => expect(screen.getByText(NOTE)).toBeInTheDocument());
         expect(deleteButton()).toBeEnabled();
-
-        fireEvent.click(deleteButton());
-        expect(screen.getByText(/Type the exact campaign name to confirm deletion/)).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(screen.queryByText(/Type the exact campaign name to confirm deletion/)).not.toBeInTheDocument();
     });
 
-    it('renders no lock note when the server reports no lock, button stays enabled', async () => {
-        mockServerConfig({ campaignLocked: false });
+    it.each([
+        { label: 'the server reports no lock', setup: () => mockServerConfig({ campaignLocked: false }) },
+        { label: 'the config fetch fails (fail-open)', setup: () => vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down')) },
+    ])('renders no lock note and keeps the Delete button enabled when $label', async ({ setup }) => {
+        setup();
         renderAdmin();
+        await settleMountFetches();
 
-        await waitFor(() => expect(deleteButton()).toBeEnabled());
-        expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
-    });
-
-    it('fails open: a failed config fetch renders no lock note', async () => {
-        vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
-        renderAdmin();
-
-        await waitFor(() => expect(deleteButton()).toBeEnabled());
-        expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
-    });
-
-    it('shows the note for a throwaway member under a set-form lock too', async () => {
-        mockServerConfig({ campaignLocked: true, lockedCampaign: `${CAMPAIGN},qa-arena,qa-starter` });
-        renderAdmin('qa-starter');
-
-        await waitFor(() => expect(screen.getByText(NOTE)).toBeInTheDocument());
         expect(deleteButton()).toBeEnabled();
+        expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
     });
 });

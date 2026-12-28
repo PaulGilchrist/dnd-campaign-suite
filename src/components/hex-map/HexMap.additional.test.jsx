@@ -1,5 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:32:21
+// Audit pass 2026-12-28: re-verified every assertion against HexMap.jsx (handleForceCamp incl. its
+// ration-note arm, handleEventAccept/Skip/Reroll row bytes, handleReRollWeather, handlePoiEnter
+// gates) and re-mapped the sibling fleet. ADDITIONS, each a gap verified unpinned elsewhere: the
+// camp row's ration note (R8 Phase 4 — TravelPanel.test.jsx pins the panel banner, never the LOG
+// row) and the fired event's description prose on event_accept/event_skip/event_reroll rows (owner
+// 2026-12-27 Chronicle-as-story ruling — HexMap.travel.test.jsx pins only advance_with_event); the
+// bare-encounter row now pins the currentPosition||partyPosition preference with a divergent map
+// hex (the accept twins previously shared one hex, proving neither side). NOTHING removed: the
+// 5-row camp/forced-march matrix stays (per-handler position-branch proof, see below), the weather
+// reroll keeps its terrain-keyed ('desert') + no-log arm vs HexMap.weather-mount's plains arm, and
+// the reroll→challenge_opened test is the only pin of that seam (HexMap.travel-challenge.test.jsx
+// covers the step and provoke seams).
 // Audit pass 2026-12-25: every assertion re-verified against HexMap.jsx (logTravel/hexTerrainAt/
 // handleEventAccept/handleForceCamp/handleForcedMarch/handleReRollWeather/handlePoiEnter). The
 // 5-row camp/forced-march matrix is NOT redundant — each row pins a distinct handler × position-
@@ -151,6 +163,7 @@ import useEncounterGeneration from './hooks/useEncounterGeneration.js';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
 import useTravelManagement from '../../hooks/management/useTravelManagement.js';
 import useLog from '../../hooks/runtime/useLog.js';
+import { getStore } from '../../hooks/runtime/useRuntimeState.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import * as mapsService from '../../services/maps/mapsService.js';
 import { generateWeather } from '../../services/campaign/weatherService.js';
@@ -291,6 +304,10 @@ describe('HexMap event & command wiring', () => {
         vi.clearAllMocks();
         poiLayerProps.current = null;
         autoEncounterCalls.length = 0;
+        // The ration-note rows seed the REAL synchronous runtime store (the
+        // getStore pattern from useTravelManagement.test.js) — clear the key
+        // before EVERY test so a mid-test failure can never leak it forward.
+        getStore('campaign').delete('travel-partyRations');
         setupDefaultMocks();
     });
 
@@ -335,6 +352,36 @@ describe('HexMap event & command wiring', () => {
             } else {
                 expect(generateWeather).not.toHaveBeenCalled();
             }
+        });
+
+        // R8 Phase 4 ration note (automation-must-log): the camp row names the
+        // pool state through the row's message face. The panel BANNER copy is
+        // owned by TravelPanel.test.jsx; the LOG row's note is pinned here — the
+        // full decision table (out / very-low / healthy-silent; the matrix rows
+        // above already pin the no-partySize guard cell). The silent row is the
+        // threshold fall-through (>3 days), distinct from the guard short-circuit.
+        it.each([
+            { label: 'names an out-of-rations pool on the camp row', rations: 0, partySize: 4, message: 'Out of rations — the next camp enforces a forage challenge.' },
+            { label: 'names a very-low pool on the camp row', rations: 6, partySize: 2, message: 'Very low rations — 3 days left.' },
+            { label: 'stays silent on a healthy pool', rations: 40, partySize: 4, message: null },
+        ])('$label', ({ rations, partySize, message }) => {
+            getStore('campaign').set('travel-partyRations', rations);
+            const addEntry = vi.fn();
+            const tm = makeTravelMgmt({ isTravelActive: true, currentPosition: { col: 10, row: 5 }, partySize });
+            useTravelManagement.mockReturnValue(tm);
+            useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
+            useMapLoader.mockReturnValue(makeMapLoader({
+                partyPosition: { col: 10, row: 5 },
+                terrain: { '10,5': 'forest' },
+                weather: { label: 'Clear' },
+            }));
+            render(<HexMap campaignName="test" mapName="test-map" />);
+            fireEvent.click(screen.getByTestId('btn-camp'));
+            expect(addEntry).toHaveBeenCalledWith({
+                type: 'travel', action: 'camp', hex: { col: 10, row: 5 }, terrain: 'forest',
+                weather: 'Clear', weatherIcon: null, eventType: null, eventTitle: null,
+                ...(message ? { message } : {}),
+            });
         });
     });
 
@@ -428,7 +475,11 @@ describe('HexMap event & command wiring', () => {
             expect(autoEncounterCalls[0].event).toEqual(expect.objectContaining({ title: 'Goblin Raid' }));
             // travel/event_accept row (backlog 2026-10-27 run F): exactly one
             // row, existing fields byte-identical, PLUS battleMap carrying the
-            // RESOLVED spawn label (not a hard-coded string).
+            // RESOLVED spawn label (not a hard-coded string). This event carries
+            // no description — the strict toEqual also pins the Chronicle-as-
+            // story spread's negative arm (no eventDescription key when the
+            // fired event has none; the described arms are pinned by the
+            // non-combat accept matrix and the skip/reroll matrix below).
             const acceptRows = addEntry.mock.calls.map(([e]) => e).filter((e) => e.action === 'event_accept');
             expect(acceptRows).toHaveLength(1);
             expect(acceptRows[0]).toEqual({
@@ -459,15 +510,20 @@ describe('HexMap event & command wiring', () => {
             });
         });
 
+        // Row 1's map party hex DIVERGES from the travel position: the bare
+        // encounter AND its event_accept row must resolve the TRAVEL hex — the
+        // currentPosition || partyPosition preference the camp/skip/reroll
+        // handlers pin with their own fixtures (previously both sides shared
+        // one hex here, proving neither).
         it.each([
-            { scenario: 'starts a bare encounter when the event has no monsters', pos: { col: 15, row: 8 }, expectStart: true },
-            { scenario: 'starts no encounter when there is no position', pos: null, expectStart: false },
-        ])('$scenario', async ({ pos, expectStart }) => {
+            { scenario: 'starts a bare encounter at the travel position when the event has no monsters', pos: { col: 15, row: 8 }, partyPos: { col: 20, row: 12 }, expectStart: true },
+            { scenario: 'starts no encounter when there is no position', pos: null, partyPos: null, expectStart: false },
+        ])('$scenario', async ({ pos, partyPos, expectStart }) => {
             const encounter = { generateMonsterPlacements: vi.fn(), handleStartEncounter: vi.fn() };
             const { tm, addEntry } = renderEventAccept({
                 pendingEvent: { type: 'combat' },
                 travelOverrides: { currentPosition: pos },
-                mapOverrides: { partyPosition: pos },
+                mapOverrides: { partyPosition: partyPos },
                 encounter,
             });
             fireEvent.click(screen.getByTestId('event-accept'));
@@ -485,8 +541,11 @@ describe('HexMap event & command wiring', () => {
             }
             // No spawn label resolved ⇒ event_accept row keeps its exact
             // pre-run-F shape: battleMap absent, not null, never a stale name.
+            // The hex is the travel position when one exists, null-honest when
+            // the day is genuinely position-less.
             const acceptRows = addEntry.mock.calls.map(([e]) => e).filter((e) => e.action === 'event_accept');
             expect(acceptRows).toHaveLength(1);
+            expect(acceptRows[0].hex).toEqual(pos);
             expect(acceptRows[0]).not.toHaveProperty('battleMap');
         });
 
@@ -497,7 +556,7 @@ describe('HexMap event & command wiring', () => {
         ])('accepting $eventType (travel active=$isTravelActive) applies side effects and logs the exact entry', async ({ eventType, isTravelActive, expectWeatherRegen, expectPaceResume }) => {
             const encounter = { generateMonsterPlacements: vi.fn(), handleStartEncounter: vi.fn() };
             const { tm, addEntry } = renderEventAccept({
-                pendingEvent: { type: eventType, title: 'Storm Front' },
+                pendingEvent: { type: eventType, title: 'Storm Front', description: 'The sky darkens to the horizon.' },
                 travelOverrides: { isTravelActive, travelPace: 'fast' },
                 mapOverrides: { terrain: { '10,5': 'desert' } },
                 encounter,
@@ -519,23 +578,28 @@ describe('HexMap event & command wiring', () => {
             // Non-combat advisory accept spawns no battle map: exactly one row,
             // shape byte-identical to pre-run-F (strict toEqual has no room for
             // a battleMap key — criterion: field absent when nothing spawns).
+            // Chronicle-as-story (owner 2026-12-27): the fired event's
+            // description prose rides every row that carries the event — the
+            // combat twin's description-free event pins the opt-in negative
+            // (no key when the event has no description).
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith({
                 type: 'travel', action: 'event_accept', hex: { col: 10, row: 5 }, terrain: 'desert',
                 weather: null, weatherIcon: null, eventType, eventTitle: 'Storm Front',
+                eventDescription: 'The sky darkens to the horizon.',
             });
         });
     });
 
     describe('Event skip and reroll', () => {
         it.each([
-            { handler: 'skipEvent', action: 'event_skip', btnTestId: 'event-skip', eventType: 'skirmish', eventTitle: 'Goblin Ambush', weather: 'Cloudy' },
-            { handler: 'rerollEvent', action: 'event_reroll', btnTestId: 'event-reroll', eventType: 'wild-magic', eventTitle: 'Wild Surge', weather: 'Fog' },
-        ])('handles $handler and logs the exact travel entry', ({ handler, action, btnTestId, eventType, eventTitle, weather }) => {
+            { handler: 'skipEvent', action: 'event_skip', btnTestId: 'event-skip', eventType: 'skirmish', eventTitle: 'Goblin Ambush', weather: 'Cloudy', description: 'Shapes move among the rocks a hundred yards ahead.' },
+            { handler: 'rerollEvent', action: 'event_reroll', btnTestId: 'event-reroll', eventType: 'wild-magic', eventTitle: 'Wild Surge', weather: 'Fog', description: 'Magic crackles out of pattern around the camp.' },
+        ])('handles $handler and logs the exact travel entry', ({ handler, action, btnTestId, eventType, eventTitle, weather, description }) => {
             const addEntry = vi.fn();
             const tm = makeTravelMgmt({
                 isTravelActive: true,
-                pendingEvent: { type: eventType, title: eventTitle },
+                pendingEvent: { type: eventType, title: eventTitle, description },
                 [handler]: vi.fn(),
                 currentPosition: { col: 12, row: 6 },
             });
@@ -543,7 +607,9 @@ describe('HexMap event & command wiring', () => {
             useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
             // The event hex carries authored terrain: skip/reroll rows must
             // name it exactly like the sibling accept/advance rows do
-            // (bug-travel-event-skip-reroll-rows-null-terrain).
+            // (bug-travel-event-skip-reroll-rows-null-terrain), and the fired
+            // event's description prose rides the row (Chronicle-as-story,
+            // owner 2026-12-27).
             useMapLoader.mockReturnValue(makeMapLoader({
                 partyPosition: { col: 10, row: 5 },
                 terrain: { '12,6': 'forest' },
@@ -555,6 +621,7 @@ describe('HexMap event & command wiring', () => {
             expect(addEntry).toHaveBeenCalledWith({
                 type: 'travel', action, hex: { col: 12, row: 6 }, terrain: 'forest',
                 weather, weatherIcon: null, eventType, eventTitle,
+                eventDescription: description,
             });
         });
 

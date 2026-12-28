@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-24
+// @maintained-by-ai 2026-12-28 10:25:46
 // Stale-save (409) face for the item EDIT lane (QA backlog 2026-11-24: the
 // native alert "…was deleted elsewhere — this window now shows the current
 // list; your edit was NOT saved." is retired onto an IN-MODAL error banner
@@ -7,10 +7,11 @@
 // OWNED HERE: an update intent that 409s REOPENS the editor seeded with the
 // submitted draft, the honest sentence renders inside the modal
 // (role="alert", .pi-form-error — not the root strip, never a native alert),
-// the merged server doc converges underneath (the vanished row is gone), and
-// Cancel closes cleanly with the converged list — the re-seed path. The
-// root-strip legs (setQty 409, delete races, non-409s) are pinned by
-// PartyInventory.item-intent-lane / delete-item-log / failed-save-reconcile.
+// the merged server doc converges underneath (the vanished row is gone),
+// Cancel closes cleanly with the converged list — the re-seed path — and
+// re-saving pays the 409 again without stacking banners. The root-strip legs
+// (setQty 409, delete races, non-409s) are pinned by PartyInventory.item-intent-lane
+// / delete-item-log / failed-save-reconcile.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -90,39 +91,38 @@ describe('PartyInventory stale-save 409 → in-modal banner (Quests-planner idio
     fireEvent.click(within(modal).getByRole('button', { name: /Save/ }));
   };
 
-  it('the 409 reopens the editor with the honest sentence in-modal — the server sentence\'s "reload" advice stays trimmed', async () => {
+  it('the 409 reopens the editor seeded with the submitted draft — honest sentence in-modal, never a native alert or the root strip — while the merged truth converges underneath: ghost row gone, Cancel closes on the converged list with zero phantom writes', async () => {
     await renderReady();
     await openEditorAndSave();
 
-    // Editor reopened seeded with the submitted draft, banner inside it.
-    const modal = await screen.findByText('Edit QA Ghost Lantern');
-    const banner = modal.closest('.pi-modal').querySelector('.pi-form-error');
+    // Editor reopened seeded with the submitted draft (the title carries the
+    // SUBMITTED name, not the stale server row); the banner rides inside it.
+    const modal = (await screen.findByText('Edit QA Ghost Lantern')).closest('.pi-modal');
+    const banner = modal.querySelector('.pi-form-error');
     expect(banner).not.toBeNull();
     expect(banner.getAttribute('role')).toBe('alert');
+    // Exact honest sentence: names the loss AND the live convergence. The
+    // exact match subsumes the copy law — no dead "reload the list" advice
+    // (merged-doc adoption is already rendered) and no generic "Save failed:"
+    // prefix burying the conflict-specific sentence.
     expect(banner.textContent).toBe(HONEST_COPY);
-    // The trimmed copy names the loss and the live convergence — no dead
-    // "reload the list" advice (merged-doc adoption is already rendered).
-    expect(banner.textContent).not.toMatch(/reload the list/i);
     // Never a native alert, and never the generic root strip for this face.
     expect(alertSpy).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert', { hidden: true })).not.toBeNull();
-    const rootStrip = document.querySelector('.pi-action-error');
-    expect(rootStrip).toBeNull();
-  });
+    expect(document.querySelector('.pi-action-error')).toBeNull();
 
-  it('the merged truth converges under the open banner — ghost row gone, zero phantom writes', async () => {
-    await renderReady();
-    await openEditorAndSave();
-
-    await waitFor(() => expect(mockApplyItemIntent).toHaveBeenCalledTimes(1));
-    // The list UNDER the reopened editor already shows the current server
-    // truth: the deleted row is gone with no ghost, and nothing re-POSTed.
+    // ONE update intent on the wire, carrying the draft row. The POST is
+    // dispatched synchronously by the Save click and the banner only renders
+    // from the 409's catch — so by the time the reopen is on screen the single
+    // call is settled, and the adopted merged doc (lantern gone) already
+    // converged underneath with nothing re-POSTed.
+    expect(mockApplyItemIntent).toHaveBeenCalledTimes(1);
     expect(mockApplyItemIntent).toHaveBeenCalledWith('test-campaign', {
       action: 'update',
       item: { id: 'a1', name: 'QA Ghost Lantern', quantity: 1, description: 'steady flame' },
     });
-    // Cancel out: editor closes, converged (empty) list stands, no second write.
-    const modal = screen.getByText('Edit QA Ghost Lantern').closest('.pi-modal');
+
+    // Cancel out: editor closes, converged (empty) list stands — no ghost of
+    // the vanished row under either name — and still no second write.
     fireEvent.click(within(modal).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByText('Edit QA Ghost Lantern')).toBeNull());
     expect(screen.queryByText('QA Lantern')).toBeNull();
@@ -130,14 +130,18 @@ describe('PartyInventory stale-save 409 → in-modal banner (Quests-planner idio
     expect(mockApplyItemIntent).toHaveBeenCalledTimes(1);
   });
 
-  it('re-saving the reopened draft pays the 409 again with the SAME single banner (no stacking)', async () => {
+  it('re-saving the reopened draft pays the 409 again — the banner stays singular (no stacking)', async () => {
     await renderReady();
     await openEditorAndSave();
     await screen.findByText('Edit QA Ghost Lantern');
 
     const modal = screen.getByText('Edit QA Ghost Lantern').closest('.pi-modal');
     fireEvent.click(within(modal).getByRole('button', { name: /Save/ }));
-    await waitFor(() => expect(mockApplyItemIntent).toHaveBeenCalledTimes(2));
-    expect(document.querySelectorAll('.pi-form-error')).toHaveLength(1);
+    // One waitFor, both conditions: retries until the SECOND 409's catch has
+    // re-rendered (call count alone can settle before the re-open lands).
+    await waitFor(() => {
+      expect(mockApplyItemIntent).toHaveBeenCalledTimes(2);
+      expect(document.querySelectorAll('.pi-form-error')).toHaveLength(1);
+    });
   });
 });

@@ -1,13 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:41:14
 // HexMap travel lane — the travel-tool hex click branching (ADJACENT → STEP
-// the party, arm-first when travel is idle; FAR → the route advisor), the
-// own-hex hint flag lifecycle (mount-side only), and the step seam: exact log
-// bytes (advance / advance_with_event / reason-gated day_exhausted / silence)
-// plus the journey-trail append riding the same press (map-campaign-weave §4 —
-// entered hex + any POI standing on it; no other file asserts the seam's
-// append). The 'arrived' action is GONE with the arrival seam (owner ruling
-// 2026-12-27: travel ends only by closing the panel — no arrival exists).
+// the party, arm-first when travel is idle; FAR → the route advisor; the ring
+// read is the BELIEVED position while a trip is live — R5 ring law, owner
+// ruling 2026-12-27), the own-hex hint flag lifecycle (mount-side only), and
+// the step seam: exact log bytes (advance / advance_with_event / the R10
+// dismount-beach note / reason-gated day_exhausted / silence) plus the
+// journey-trail append riding the same press (map-campaign-weave §4 — entered
+// hex + any POI standing on it; no other file asserts the seam's append). The
+// 'arrived' action is GONE with the arrival seam (owner ruling 2026-12-27:
+// travel ends only by closing the panel — no arrival exists).
 // Base container wiring lives in HexMap.test.jsx (#793); camp / forced-march / weather-reroll /
 // event accept-skip-reroll live in HexMap.additional.test.jsx (#792); the extreme_weather row's
 // hex/terrain content is owned by HexMap.extreme-weather.test.jsx — none re-tested here.
@@ -233,15 +235,16 @@ describe('HexMap travel', () => {
             { label: 'arms planning and routes a far hex to the advisor while idle', isTravelActive: false, partyPosition: PARTY, hexes: [FAR], button: 0, expectStartPlanning: true, expectStep: false, expectDestination: true },
             { label: 'does nothing when there is no party position', isTravelActive: false, partyPosition: null, hexes: [ADJACENT], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
             { label: 'does nothing when the click resolves to no hex', isTravelActive: false, partyPosition: PARTY, hexes: [null], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
-            { label: 'does nothing for off-grid hexes (negative q or r)', isTravelActive: false, partyPosition: PARTY, hexes: [{ col: -1, row: 5 }, { col: 10, row: -2 }], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
             // Backlog 2026-10-26-E (mid-trip navigation guard): the owner's exact
             // scenario — click-clicks whose coordinates resolve off-grid WHILE a
             // trip is live must be clean no-ops: no re-plan, no step, no advisor
             // write, nothing cancelled. The click handler lives on the SVG, so the
             // only way an off-map click reaches it is an in-SVG but off-GRID
-            // coordinate. (gridSize 30 ⇒ hexCols 26, hexRows 30; one PAST the far
-            // edge per axis — the exact col>=hexCols / row>=hexRows boundaries.)
-            { label: 'does nothing for past-the-far-edge clicks mid-trip', isTravelActive: true, partyPosition: PARTY, hexes: [{ col: 26, row: 5 }, { col: 10, row: 30 }], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
+            // coordinate. ONE row pins all FOUR boundary comparisons of the bounds
+            // branch (gridSize 30 ⇒ hexCols 26, hexRows 30): negative q AND
+            // negative r, plus one PAST the far edge per axis (col>=hexCols /
+            // row>=hexRows) — the exact 2026-10-26-E mid-trip scenario.
+            { label: 'does nothing for off-grid clicks mid-trip (negative or past-the-far-edge, per axis)', isTravelActive: true, partyPosition: PARTY, hexes: [{ col: -1, row: 5 }, { col: 10, row: -2 }, { col: 26, row: 5 }, { col: 10, row: 30 }], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
             { label: 'does nothing when the click resolves to the party hex', isTravelActive: false, partyPosition: PARTY, hexes: [PARTY], button: 0, expectStartPlanning: false, expectStep: false, expectDestination: false },
             { label: 'does nothing on a right-click', isTravelActive: false, partyPosition: PARTY, hexes: [ADJACENT], button: 2, expectStartPlanning: false, expectStep: false, expectDestination: false },
         ])('$label', ({ isTravelActive, partyPosition, hexes, button, expectStartPlanning, expectStep, expectDestination }) => {
@@ -277,6 +280,42 @@ describe('HexMap travel', () => {
             // shows no hint either — the flag only arms on a live dead-click.
             expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
         });
+
+        // R5 ring law (owner ruling 2026-12-27): the CLICK lane's own-hex +
+        // adjacency ring read the BELIEVED position while a trip is live — a
+        // LOST party (believed ≠ actual) is stepped from what it thinks it
+        // stands on. HexMap.test.jsx (#793) pins the MARKER's ring lane; this
+        // row pins the click handler's read of the same law.
+        it('rings the believed position while a trip is live — a lost party steps from the believed hex', () => {
+            // Believed {10,5} / actual {10,6}: {11,5} is adjacent to the BELIEVED
+            // hex but NOT to the actual one, and {10,5} IS the believed hex —
+            // both outcomes discriminate the ring's source.
+            const { tm } = renderWithTravelTool({
+                tmOverrides: {
+                    isTravelActive: true,
+                    believedPosition: { col: 10, row: 5 },
+                },
+                hoverOverrides: {
+                    getHexFromEvent: vi.fn()
+                        .mockReturnValueOnce({ col: 10, row: 5 }) // believed hex — dead click + hint
+                        .mockReturnValueOnce({ col: 11, row: 5 }), // believed-adjacent, actual-FAR — step
+                },
+                mapOverrides: { partyPosition: { col: 10, row: 6 } },
+            });
+            // Click 1 — the BELIEVED hex is the dead click (hint arms), NOT a
+            // step off the actual hex it neighbours.
+            fireEvent.click(mapSvg());
+            expect(screen.getByTestId('own-hex-hint')).toBeInTheDocument();
+            expect(tm.stepToHex).not.toHaveBeenCalled();
+            expect(tm.startPlanning).not.toHaveBeenCalled();
+            // Click 2 — adjacent to the BELIEVED hex: a step, never the advisor
+            // (a ring read off the actual hex would route {11,5} as FAR).
+            fireEvent.click(mapSvg());
+            expect(tm.stepToHex).toHaveBeenCalledWith({ col: 11, row: 5 });
+            expect(tm.setDestination).not.toHaveBeenCalled();
+            // The valid click also clears the armed hint.
+            expect(screen.queryByTestId('own-hex-hint')).not.toBeInTheDocument();
+        });
     });
 
     describe('own-hex dead-click hint lifecycle', () => {
@@ -284,8 +323,8 @@ describe('HexMap travel', () => {
         // hex used to be a pure silent no-op (panel stuck in planning). The
         // click must STILL write nothing, but the panel now shows an inline
         // hint — armed only by that dead-click, cleared by the next valid
-        // step/destination click, by cancel (travel → inactive), and by tool
-        // deactivation.
+        // click (step or destination alike — one pre-branch clear), by cancel
+        // (travel → inactive), and by tool deactivation.
         const LIVE = { tmOverrides: { isTravelActive: true }, mapOverrides: { partyPosition: PARTY } };
 
         it('sets no step or destination on a live own-hex click, arming the hint instead', () => {
@@ -406,6 +445,36 @@ describe('HexMap travel', () => {
                 },
             },
             {
+                // R10 (owner ruling 2026-12-27): the step seam cleared an
+                // out-of-context transport boolean — the row carries the
+                // authored note through the log lane's message face. The
+                // flags themselves are pinned by useTravelManagement.test.js;
+                // these two rows pin the seam's flag→note→message conversion
+                // (mutually exclusive by terrain: a hex is water or it is not).
+                label: 'a dismounting step carries the dismount note',
+                stepResult: { moved: true, event: null, actual: { col: 11, row: 5 }, dismounted: true },
+                mapOverrides: { terrain: { '11,5': 'forest' }, weather: { label: 'Overcast', icon: 'cloud' } },
+                expected: {
+                    action: 'advance',
+                    hex: { col: 11, row: 5 }, terrain: 'forest',
+                    weather: 'Overcast', weatherIcon: 'cloud',
+                    eventType: null, eventTitle: null,
+                    message: 'Horses refuse the water — the party dismounts.',
+                },
+            },
+            {
+                label: 'a beaching step carries the beach note',
+                stepResult: { moved: true, event: null, actual: { col: 11, row: 5 }, beached: true },
+                mapOverrides: { terrain: { '11,5': 'plains' }, weather: { label: 'Clear', icon: 'sun' } },
+                expected: {
+                    action: 'advance',
+                    hex: { col: 11, row: 5 }, terrain: 'plains',
+                    weather: 'Clear', weatherIcon: 'sun',
+                    eventType: null, eventTitle: null,
+                    message: 'The party leaves the boat beached at the shore.',
+                },
+            },
+            {
                 // Banner-row terrain parity (owner ruling 2026-12-08): the
                 // day_exhausted row stamps the party's current hex + that
                 // hex's terrain like the camp/forced-march/event twins; it
@@ -464,17 +533,12 @@ describe('HexMap travel', () => {
                 },
             },
             {
-                label: 'nothing when the step refuses without a loggable reason',
-                stepResult: { moved: false },
-                mapOverrides: { weather: { condition: 'clear', moveCostMod: 1 } },
-                expected: null,
-            },
-            {
-                // The reason-gating law (owner ruling 2026-12-27): a blocked
-                // refusal (cost-null anomaly / no baked budget — the step
-                // seam's honest refusal channel) mints NO row the log would
-                // read as a march or a spent day.
-                label: 'nothing when the step refuses as blocked (anomaly refusal)',
+                // The reason-gating law (owner ruling 2026-12-27): a refusal
+                // carrying NO loggable reason — the blocked channel (cost-null
+                // anomaly / no baked budget, useTravelManagement's honest
+                // refusal) or a reason-less refusal alike — mints NO row the
+                // log would read as a march or a spent day.
+                label: 'nothing when the step refuses without a loggable reason (blocked anomaly)',
                 stepResult: { moved: false, reason: 'blocked' },
                 mapOverrides: { weather: { condition: 'clear', moveCostMod: 1 } },
                 expected: null,

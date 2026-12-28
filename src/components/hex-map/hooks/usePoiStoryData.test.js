@@ -1,11 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
-// usePoiStoryData — the four board-lane loader contract: mount load of all
+// @maintained-by-ai 2026-12-28 09:14:22
+// usePoiStoryData — the board-lane loader contract: mount load of all
 // whitelisted lanes, `<kind>-list` SSE frame → refetch-the-changed-lane
 // liveness (QuestBoard precedent — refetch, never merge the frame row),
-// fail-soft per lane, and campaign-switch reset + late-resolve guard. The
-// frames ride the ONE shared SSE connection (HexMap's handleSSEEvent funnels
-// them in — one-connection law).
+// fail-soft per lane (mount rejection + failed-refresh row retention), the
+// GM-only dungeons gate (visitor ⇒ empty lane, never a fetch), and
+// campaign-switch reset + late-resolve guard. The frames ride the ONE shared
+// SSE connection (HexMap's handleSSEEvent funnels them in — one-connection law).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import usePoiStoryData from './usePoiStoryData.js';
@@ -22,9 +23,15 @@ vi.mock('../../../services/campaign/questsService.js', () => ({
 vi.mock('../../../services/campaign/factionsService.js', () => ({
     loadFactionStandings: vi.fn(() => Promise.resolve([{ id: 'f-1', name: 'Consortium' }])),
 }));
-// The dungeons lane is GM-only (dungeons-lane plan Phase 2): loadDungeonsForStory
-// gates on isLocalhostBrowser and resolves { dungeons: [...] }. Mocked empty so
-// the lane shape is deterministic in the test env regardless of the jsdom host.
+// GM-origin predicate (MusicPlayer.local-tracks.test.jsx idiom): the dungeons
+// lane is GM-only (dungeons-lane plan Phase 2) — loadDungeonsForStory gates on
+// isLocalhostBrowser and unwraps { dungeons: [...] }. The holder defaults to
+// the GM host so the mount tests exercise the fetch leg deterministically;
+// the visitor face flips it.
+const host = vi.hoisted(() => ({ localhost: true }));
+vi.mock('../../../services/ui/isLocalhostBrowser.js', () => ({
+    isLocalhostBrowser: () => host.localhost,
+}));
 vi.mock('../../../services/campaign/dungeonsService.js', () => ({
     loadDungeons: vi.fn(() => Promise.resolve({ dungeons: [] })),
 }));
@@ -33,15 +40,20 @@ import { loadSettlementBoard } from '../../../services/campaign/settlementsServi
 import { loadNpcBoard } from '../../../services/npcs/npcsService.js';
 import { loadQuestBoard } from '../../../services/campaign/questsService.js';
 import { loadFactionStandings } from '../../../services/campaign/factionsService.js';
+import { loadDungeons } from '../../../services/campaign/dungeonsService.js';
 
 const CAMPAIGN = 'test-campaign';
 
 beforeEach(() => {
     vi.clearAllMocks();
+    host.localhost = true;
 });
 
 describe('usePoiStoryData — mount load', () => {
     it('loads the four board lanes + the GM-only dungeons lane on mount', async () => {
+        // The GM host fetches the dungeons lane; the { dungeons: [...] }
+        // envelope is unwrapped into the lane's rows.
+        loadDungeons.mockResolvedValueOnce({ dungeons: [{ id: 'd-1', name: 'Underdark' }] });
         const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
         await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
 
@@ -49,13 +61,26 @@ describe('usePoiStoryData — mount load', () => {
         expect(loadNpcBoard).toHaveBeenCalledWith(CAMPAIGN);
         expect(loadQuestBoard).toHaveBeenCalledWith(CAMPAIGN);
         expect(loadFactionStandings).toHaveBeenCalledWith(CAMPAIGN);
+        expect(loadDungeons).toHaveBeenCalledWith(CAMPAIGN);
         expect(result.current.lanes).toEqual({
             settlements: [{ name: 'Ironhaven' }],
             npcs: [{ name: 'Marta', attitude: 'positive' }],
             quests: [{ id: 'q-1', status: 'active' }],
             factions: [{ id: 'f-1', name: 'Consortium' }],
-            dungeons: [],
+            dungeons: [{ id: 'd-1', name: 'Underdark' }],
         });
+    });
+
+    it('a visitor host never fetches the dungeons lane — it stays honestly empty (GM-only face)', async () => {
+        host.localhost = false;
+        const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
+        await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
+
+        // The owner-ruling gate (dungeons-lane Phase 2): a visitor fetch would
+        // 403, so the hook must not issue it at all — the lane stays empty and
+        // the popover omits the section.
+        expect(loadDungeons).not.toHaveBeenCalled();
+        expect(result.current.lanes.dungeons).toEqual([]);
     });
 
     it('a failed lane stays empty while the others load (fail-soft — the popover omits the section)', async () => {
@@ -138,6 +163,21 @@ describe('usePoiStoryData — SSE lane-frame liveness', () => {
 
         expect(loadQuestBoard).not.toHaveBeenCalled();
         expect(loadSettlementBoard).not.toHaveBeenCalled();
+    });
+
+    it('a failed lane refresh keeps the last rows (fail-soft — the service logged the failure)', async () => {
+        const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
+        await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
+
+        // The frame's refetch rejects: the lane must keep the rows it already
+        // had — the refreshLane .catch is the documented fail-soft contract.
+        let rejectRefresh;
+        loadQuestBoard.mockImplementationOnce(() => new Promise((_, reject) => { rejectRefresh = reject; }));
+        act(() => { result.current.handleLaneFrame({ key: `quests-list-${CAMPAIGN}` }); });
+        expect(loadQuestBoard).toHaveBeenCalledTimes(2);
+
+        await act(async () => { rejectRefresh(new Error('board down')); });
+        expect(result.current.lanes.quests).toEqual([{ id: 'q-1', status: 'active' }]);
     });
 });
 

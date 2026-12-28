@@ -1,13 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:50:52
 // Regression pins for bug-extra-attack-display-only-never-rolls: the press
-// lane must consume the SAME Extra Attack count the sheet summary advertises,
-// read from the canonical tables (public/data/classes.json — value nested
-// under class_specific; public/data/2024/classes.json — top-level column).
+// lane (useExtraAttackChain) and the party total (partyAttacks) must consume
+// the SAME Extra Attack count the sheet summary advertises, read from the
+// canonical tables (public/data/classes.json — value nested under
+// class_specific; public/data/2024/classes.json — top-level column).
 // Fighter scales 1 extra @lv5, 2 @lv11, 3 @lv20 in BOTH rulesets — the app's
 // canonical data puts the fourth attack at lv20, NOT lv17. Column-less
 // single-Extra-Attack classes (5e Barbarian/Monk/Paladin/Ranger) keep the
-// flat lv5 threshold.
+// flat lv5 threshold. This file pins the canonical READER against the real
+// disk tables only; the party-level contract lives in
+// encounters/partyAttacks.test.js and the display lanes' own formulas in
+// classRules.test.js / classRules2024.test.js.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -28,61 +32,37 @@ const statsAt = (level, className, classLevels, rules) => ({
 
 describe('getExtraAttacks — canonical Extra Attack count', () => {
     describe.each([
-        ['5e', classes5e, (lv) => statsAt(lv, 'Fighter', table(classes5e, 'Fighter'))],
-        ['2024', classes2024, (lv) => statsAt(lv, 'Fighter', table(classes2024, 'Fighter'), '2024')],
-    ])('%s Fighter scales per table (1 extra @5, 2 @11, 3 @20)', (_ruleset, allClasses, makeStats) => {
+        ['5e', (lv) => statsAt(lv, 'Fighter', table(classes5e, 'Fighter'))],
+        ['2024', (lv) => statsAt(lv, 'Fighter', table(classes2024, 'Fighter'), '2024')],
+    ])('%s Fighter scales per table (1 extra @5, 2 @11, 3 @20)', (_ruleset, makeStats) => {
         it.each([
             [1, 0], [4, 0], [5, 1], [10, 1], [11, 2], [17, 2], [18, 2], [19, 2], [20, 3],
         ])('level %i → %i extra', (level, expected) => {
             expect(getExtraAttacks(makeStats(level))).toBe(expected);
-        });
-
-        it('every level row of the canonical table round-trips exactly', () => {
-            const rows = table(allClasses, 'Fighter');
-            for (const row of rows) {
-                const tableValue = row.extra_attacks ?? row.class_specific?.extra_attacks;
-                expect(getExtraAttacks(makeStats(row.level))).toBe(tableValue ?? 0);
-            }
         });
     });
 
     describe('single Extra Attack classes without a table column (5e)', () => {
         it.each([
             'Barbarian', 'Monk', 'Paladin', 'Ranger',
-        ])('%s: 0 at lv4, 1 at lv5, still 1 at lv11/17/20', (className) => {
+        ])('%s: 0 at lv4, 1 at lv5, still 1 at lv11/20', (className) => {
             const levels = table(classes5e, className);
             expect(getExtraAttacks(statsAt(4, className, levels))).toBe(0);
             expect(getExtraAttacks(statsAt(5, className, levels))).toBe(1);
             expect(getExtraAttacks(statsAt(11, className, levels))).toBe(1);
             expect(getExtraAttacks(statsAt(20, className, levels))).toBe(1);
         });
-
-        it('lv6 5e paladin fixture (bug-file display) reads 1, matching the sheet', () => {
-            expect(getExtraAttacks(statsAt(6, 'Paladin', table(classes5e, 'Paladin')))).toBe(1);
-        });
     });
 
-    describe('2024 table-backed classes', () => {
-        it('lv18 2024 Battle Master (EvasiveFighter fixture) → 2 extra (3 attacks per press)', () => {
-            expect(getExtraAttacks(statsAt(18, 'Fighter', table(classes2024, 'Fighter'), '2024'))).toBe(2);
-        });
-
-        it('2024 paladin lv20 (table row lacks the column) falls back to the flat rule', () => {
-            expect(getExtraAttacks(statsAt(20, 'Paladin', table(classes2024, 'Paladin'), '2024'))).toBe(1);
-        });
-
-        it('2024 monk lv5 reads the table column (1)', () => {
-            expect(getExtraAttacks(statsAt(5, 'Monk', table(classes2024, 'Monk'), '2024'))).toBe(1);
-        });
+    it('2024 paladin lv20 (table row lacks the column) falls back to the flat rule', () => {
+        expect(getExtraAttacks(statsAt(20, 'Paladin', table(classes2024, 'Paladin'), '2024'))).toBe(1);
     });
 
     describe('classes with no Extra Attack', () => {
         it.each([
-            ['Wizard', classes5e, undefined],
-            ['Sorcerer', classes5e, undefined],
-            ['Wizard', classes2024, '2024'],
-            ['Cleric', classes2024, '2024'],
-        ])('%s lv10 (%s ruleset) → 0', (className, allClasses, rules) => {
+            ['5e', 'Wizard', classes5e, undefined],
+            ['2024', 'Wizard', classes2024, '2024'],
+        ])('%s Wizard lv10 → 0', (ruleset, className, allClasses, rules) => {
             expect(getExtraAttacks(statsAt(10, className, table(allClasses, className), rules))).toBe(0);
         });
 

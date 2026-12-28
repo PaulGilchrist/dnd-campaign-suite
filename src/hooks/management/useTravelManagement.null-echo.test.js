@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:03:47
 /*
  * useTravelManagement — cleared-key null echoes must never blank the SPA
  * (bug-hex-arrival-null-echo-blank-screen, 2026-10-27 run L).
@@ -24,8 +24,9 @@
  * - this file: the hook's render-phase tolerance for a cleared
  *   travel-destination in BOTH shapes — destination lands on its idle null,
  *   currentPosition stays the partyPosition prop (a store echo can never blank
- *   it the way a cleared path used to), and the retired path/pathIndex exports
- *   stay GONE (the crash vector is dead).
+ *   it the way a cleared path used to). (The retired path-lane exports'
+ *   absence is pinned once in useTravelManagement.test.js "initial state" —
+ *   not re-pinned here.)
  *
  * Lane map: the full cancel-exit sequence and the per-key DELETE census are
  * pinned by useTravelManagement.quiet-cancel.test.js; this file owns ONLY the
@@ -176,11 +177,5 @@ describe('useTravelManagement — cleared-key null echoes (blank-screen regressi
     // so a cleared store key can NEVER blank it the way a cleared path used
     // to in the pre-rework crash).
     expect(result.current.currentPosition).toEqual({ col: 0, row: 0 });
-    // The retired path exports stay GONE — the render-phase crash vector is
-    // dead (nothing reads a path off the store anymore).
-    expect(result.current.path).toBeUndefined();
-    expect(result.current.pathIndex).toBeUndefined();
-    expect(result.current.remainingSteps).toBeUndefined();
-    expect(result.current.hexesRemaining).toBeUndefined();
   });
 });

@@ -1,12 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:00:00
 // useHeldKeys — the shared held-key camera pump (owner 2026-11-25, trackpad
 // game-day lane). This file owns the hook's CONTRACT: press-and-hold pumps one
-// onFrame per rAF tick with summed axes + dt, release stops the pump, the
-// guard matrix (typing hosts, dialogs/menus, browser modifiers, disabled)
-// never fires, R is a one-shot action ignoring auto-repeat, and handled keys
-// are preventDefault'd. Axis INTERPRETATION (pan speed, orbit math) belongs to
-// each consumer's tests (useZoomPan.test.js ×2, cameraStep.test.js).
+// onFrame per rAF tick with summed axes + dt (0 on the first frame, real dt
+// after, capped at 0.05s), release stops the pump, the guard matrix (typing
+// hosts, dialogs/menus, browser modifiers, disabled) never fires, R is a
+// one-shot action ignoring auto-repeat, handled keys are preventDefault'd
+// (unhandled keys are NOT), and keyup is never guarded so a key can never
+// stick. Axis INTERPRETATION (pan speed, orbit math) belongs to each
+// consumer's tests (useZoomPan.test.js ×2, cameraStep.test.js).
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useHeldKeys from './useHeldKeys.js';
@@ -62,18 +64,22 @@ describe('useHeldKeys', () => {
         expect(onAction).not.toHaveBeenCalled();
     });
 
-    it('press-hold-release: first frame has dt 0, later frames carry real dt, pump stops after release', () => {
+    it('press-hold-release: dt is 0 on the first frame, real after, capped at 0.05s; pump stops on release', () => {
         const { onFrame } = setup();
         press('KeyW');
-        expect(rafQueue.length).toBe(1);
+        expect(rafQueue.length).toBe(1); // one press arms exactly one pump, not a storm
         flush(1);
         expect(onFrame).toHaveBeenCalledTimes(1);
         expect(onFrame).toHaveBeenLastCalledWith({ forward: 1, strafe: 0, zoom: 0, shift: false, dt: 0 });
         flush(1);
         expect(onFrame).toHaveBeenLastCalledWith({ forward: 1, strafe: 0, zoom: 0, shift: false, dt: 0.016 });
+        // A backgrounded tab can deliver a huge frame gap — dt must clamp so
+        // the camera never teleports.
+        flush(1, 500);
+        expect(onFrame).toHaveBeenLastCalledWith({ forward: 1, strafe: 0, zoom: 0, shift: false, dt: 0.05 });
         release('KeyW');
         flush(3);
-        expect(onFrame).toHaveBeenCalledTimes(2);
+        expect(onFrame).toHaveBeenCalledTimes(3);
     });
 
     it('arrow keys share the WASD axes; A/D strafe, W/S forward', () => {
@@ -91,41 +97,49 @@ describe('useHeldKeys', () => {
         );
     });
 
-    it('opposing keys cancel to zero axes — no onFrame, but the pump keeps ticking', () => {
+    it('axes sum across held keys; opposing keys on one axis cancel; the pump keeps ticking until every key is up', () => {
         const { onFrame } = setup();
-        press('KeyA');
-        press('KeyD');
-        flush(2);
-        expect(onFrame).not.toHaveBeenCalled();
-        // Still pumping (a third key would join mid-hold): releasing both lets
-        // the last queued tick drain without rescheduling.
+        press('KeyW');
+        press('KeyD'); // joins mid-hold: no second pump — one summed frame per tick
+        flush(1);
+        expect(onFrame).toHaveBeenCalledTimes(1);
+        expect(onFrame).toHaveBeenLastCalledWith({ forward: 1, strafe: 1, zoom: 0, shift: false, dt: 0 });
+        release('KeyW');
+        press('KeyA'); // A+D cancel on strafe — no frame, but the pump must stay alive
+        flush(1);
+        expect(onFrame).toHaveBeenCalledTimes(1);
         release('KeyA');
         release('KeyD');
         flush(1);
-        expect(rafQueue.length).toBe(0);
+        expect(rafQueue.length).toBe(0); // pump drained, nothing rescheduled
     });
 
-    it('+ / - and their numpad twins drive the zoom axis', () => {
+    it('zoom axis: + and - keys drive zoom, with their numpad twins', () => {
         const { onFrame } = setup();
-        press('Equal');
-        flush(1);
-        expect(onFrame).toHaveBeenLastCalledWith({ forward: 0, strafe: 0, zoom: 1, shift: false, dt: 0 });
-        release('Equal');
-        press('NumpadSubtract');
-        flush(1);
-        expect(onFrame).toHaveBeenLastCalledWith(
-            expect.objectContaining({ forward: 0, strafe: 0, zoom: -1, shift: false }),
-        );
+        for (const [code, zoom] of [['Equal', 1], ['NumpadAdd', 1], ['Minus', -1], ['NumpadSubtract', -1]]) {
+            press(code);
+            flush(1);
+            expect(onFrame).toHaveBeenLastCalledWith({ forward: 0, strafe: 0, zoom, shift: false, dt: 0 });
+            release(code);
+            flush(1); // drain so the next press starts a fresh dt-0 frame
+        }
     });
 
-    it('reports the held-shift flag for the same frame payload', () => {
+    it('the shift flag is live: true while ShiftLeft/ShiftRight is held, false the moment it is released', () => {
         const { onFrame } = setup();
         press('ShiftLeft');
         press('KeyD');
         flush(1);
-        expect(onFrame).toHaveBeenLastCalledWith(
-            expect.objectContaining({ strafe: 1, shift: true }),
-        );
+        expect(onFrame).toHaveBeenLastCalledWith(expect.objectContaining({ strafe: 1, shift: true }));
+        release('ShiftLeft'); // KeyD still held — the flag must drop without stopping the pump
+        flush(1);
+        expect(onFrame).toHaveBeenLastCalledWith(expect.objectContaining({ strafe: 1, shift: false }));
+        release('KeyD');
+        flush(1);
+        press('ShiftRight'); // the twin shift code drives the same flag
+        press('KeyD');
+        flush(1);
+        expect(onFrame).toHaveBeenLastCalledWith(expect.objectContaining({ shift: true }));
     });
 
     it('R fires onAction("reset") once per press, ignoring auto-repeat', () => {
@@ -137,11 +151,16 @@ describe('useHeldKeys', () => {
         expect(onAction).toHaveBeenCalledWith('reset');
     });
 
-    it('preventDefaults owned keys (arrows must never scroll the page)', () => {
+    it('preventDefaults every owned key and leaves unowned keys alone', () => {
         setup();
-        const ev = new KeyboardEvent('keydown', { code: 'ArrowLeft', cancelable: true });
-        act(() => { window.dispatchEvent(ev); });
-        expect(ev.defaultPrevented).toBe(true);
+        for (const code of ['ArrowLeft', 'ShiftLeft', 'KeyR']) {
+            const ev = new KeyboardEvent('keydown', { code, cancelable: true });
+            act(() => { window.dispatchEvent(ev); });
+            expect(ev.defaultPrevented, `${code} must never scroll/act on the page`).toBe(true);
+        }
+        const stray = new KeyboardEvent('keydown', { code: 'KeyZ', cancelable: true });
+        act(() => { window.dispatchEvent(stray); });
+        expect(stray.defaultPrevented, 'an unowned key must stay with the page').toBe(false);
     });
 
     describe('guard matrix', () => {
@@ -192,16 +211,21 @@ describe('useHeldKeys', () => {
         });
     });
 
-    it('releasing a key from OUTSIDE a guard still clears it (no stuck-strafe)', () => {
+    it('keyup is never guarded: a key released from inside a text field still drains (no stuck-strafe)', () => {
         const { onFrame } = setup();
         press('KeyD'); // armed normally
         flush(1);
         expect(onFrame).toHaveBeenCalledTimes(1);
-        // Even if the keyup lands while some other handler thinks it owns the
-        // key, our keyup listener never guards — the set must drain.
-        act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyD' })); });
+        const input = document.createElement('input');
+        document.body.append(input);
+        // The keyup lands on a guard host — the keyup listener never guards,
+        // so the set must still drain.
+        const up = new KeyboardEvent('keyup', { code: 'KeyD', bubbles: true });
+        act(() => { input.dispatchEvent(up); });
         flush(2);
         expect(onFrame).toHaveBeenCalledTimes(1);
+        expect(rafQueue.length).toBe(0);
+        input.remove();
     });
 
     it('unmount tears down listeners and the pump', () => {

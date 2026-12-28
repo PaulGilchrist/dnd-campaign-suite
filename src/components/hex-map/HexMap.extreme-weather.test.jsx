@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:28:40
 /*
  * HexMap — extreme-weather audit row + stale-prompt clear (bug 2026-10-27-G).
  *
@@ -97,10 +97,12 @@ vi.mock('../../services/maps/mapsService.js', () => ({
     loadMapData: vi.fn(() => Promise.resolve(null)),
     formatMapName: vi.fn((name) => name || ''),
 }));
-// Default NEW roll travels (Clear, moveCostMod 1); individual cases retarget
-// it to prove the not-lifted lane leaves the prompt alone.
+// Default NEW roll travels (CLEAR); beforeEach re-arms it per test and the
+// not-lifted cases retarget it to prove the prompt is left alone. (The
+// factory's arrow closes over CLEAR and only dereferences it at call time —
+// the same idiom as HexMap.weather-mount.test.jsx.)
 vi.mock('../../services/campaign/weatherService.js', () => ({
-    generateWeather: vi.fn(() => ({ condition: 'clear', label: 'Clear', icon: 'sun', moveCostMod: 1, budgetMod: 1, encounterMod: 0, description: 'Clear skies' })),
+    generateWeather: vi.fn(() => CLEAR),
 }));
 
 import useMapLoader from './hooks/useMapLoader.js';
@@ -122,6 +124,10 @@ const PARTY = { col: 15, row: 8 };
 const EXTREME = { condition: 'extreme', label: 'Extreme', icon: 'triangle-exclamation', moveCostMod: null, budgetMod: 0, encounterMod: 30 };
 // A non-blocking wet roll — previous weather that never blocked.
 const RAIN = { condition: 'rain', label: 'Rain', icon: 'cloud-rain', moveCostMod: 1.25, budgetMod: 1 };
+// A travel-able roll (moveCostMod 1) — the NEW roll that LIFTS a block. Also
+// the per-test default: beforeEach re-arms it so no test ever inherits a
+// previous case's retargeted roll (clearAllMocks keeps mockReturnValue).
+const CLEAR = { condition: 'clear', label: 'Clear', icon: 'sun', moveCostMod: 1, budgetMod: 1, encounterMod: 0, description: 'Clear skies' };
 
 function makeMapLoader(overrides = {}) {
     return {
@@ -204,6 +210,10 @@ describe('HexMap — extreme-weather audit row + stale-prompt clear', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         setupDefaultMocks();
+        // clearAllMocks does NOT drop a prior case's mockReturnValue, so the
+        // travel-able default is re-armed here — every test starts from the
+        // same roll regardless of declaration order.
+        generateWeather.mockReturnValue(CLEAR);
     });
 
     describe('extreme_weather log row', () => {
@@ -241,7 +251,7 @@ describe('HexMap — extreme-weather audit row + stale-prompt clear', () => {
 
         it.each([
             { label: 'the re-roll is STILL blocking', previousWeather: EXTREME, roll: EXTREME },
-            { label: 'no block existed before the re-roll', previousWeather: RAIN, roll: { condition: 'clear', label: 'Clear', icon: 'sun', moveCostMod: 1, budgetMod: 1 } },
+            { label: 'no block existed before the re-roll', previousWeather: RAIN, roll: CLEAR },
         ])('leaves the prompt alone when $label', ({ previousWeather, roll }) => {
             generateWeather.mockReturnValue(roll);
             const { tm } = renderActive({

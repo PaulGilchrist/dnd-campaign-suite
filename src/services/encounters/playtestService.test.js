@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:30:29
 // Playtest orchestration contract (plan 2026-11-25): snapshot FIRST (nothing
 // writes before the restore point exists), awaited stamp BEFORE any lane that
 // could roll back (in-flight stamp vs rollback race), staging → join order,
@@ -159,19 +159,25 @@ describe('startEncounterPlaytest — lane order and failure legs', () => {
 describe('endEncounterPlaytest — rollback handoff', () => {
     const stamp = { active: true, snapshot: SNAP, encounterName: 'Goblin Drill' };
 
-    it('POSTs the EXACT restore point, stores the post-restore notice, and reloads', async () => {
+    it('POSTs the EXACT restore point, stores the SERVER-CONFIRMED restore, and reloads — no manual stamp clear', async () => {
         vi.mocked(getRuntimeValue).mockReturnValue(stamp);
+        // The server's `restored` value deliberately differs from the stamped
+        // filename: the notice must echo what the server confirmed, not the
+        // request. Success lane never evicts the stamp manually — the rollback
+        // removed it with the campaign dir.
+        mockFetch(() => jsonResponse(200, { message: 'Rollback complete', restored: 'server-confirmed.zip' }));
         await endEncounterPlaytest(CN);
         const rollback = fetchCalls.find((f) => f.url.includes('/admin/rollback'));
         expect(rollback.init).toMatchObject({ method: 'POST' });
         expect(JSON.parse(rollback.init.body)).toEqual({ filename: SNAP });
         expect(JSON.parse(sessionStorage.getItem('postRestoreNotice'))).toEqual({
-            campaign: CN, restored: SNAP,
+            campaign: CN, restored: 'server-confirmed.zip',
         });
         expect(window.location.reload).toHaveBeenCalled();
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
     });
 
-    it('pruned snapshot (404) throws the admin-list guidance WITHOUT reloading or storing a notice', async () => {
+    it('pruned snapshot (404) throws the admin-list guidance WITHOUT reloading, storing a notice, or evicting the stamp', async () => {
         vi.mocked(getRuntimeValue).mockReturnValue(stamp);
         mockFetch((url) => (
             url.includes('/admin/rollback') ? jsonResponse(404, { error: 'No snapshot found' }) : jsonResponse(200, {})
@@ -179,6 +185,8 @@ describe('endEncounterPlaytest — rollback handoff', () => {
         await expect(endEncounterPlaytest(CN)).rejects.toThrow(/Restore point .* no longer exists/);
         expect(sessionStorage.getItem('postRestoreNotice')).toBeNull();
         expect(window.location.reload).not.toHaveBeenCalled();
+        // The banner stays up so the GM can restore manually from the admin list.
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
     });
 
     it('refuses to run without an active stamp', async () => {
@@ -201,20 +209,15 @@ describe('fetchOtherConnectedClients — confirm heads-up lane', () => {
         vi.mocked(getOwnSseClientId).mockReturnValue(null);
     });
 
-    it('names this tab\'s hub-issued client id as exclude so a solo GM never counts themselves', async () => {
-        vi.mocked(getOwnSseClientId).mockReturnValue('client-77');
-        mockFetch(() => jsonResponse(200, { count: 2 }));
-        await expect(fetchOtherConnectedClients(CN)).resolves.toBe(2);
-        expect(fetchCalls[0].url)
-            .toBe(`/api/sse-clients?campaign=${CN}&exclude=client-77`);
+    it.each([
+        ['client-77', `/api/sse-clients?campaign=${CN}&exclude=client-77`],
+        [null, `/api/sse-clients?campaign=${CN}`],
+    ])('own hub client id %s rides as exclude (omitted when no connection stamp) — a solo GM never counts themselves', async (ownId, expectedUrl) => {
+        vi.mocked(getOwnSseClientId).mockReturnValue(ownId);
+        mockFetch(() => jsonResponse(200, { count: 1 }));
+        await expect(fetchOtherConnectedClients(CN)).resolves.toBe(1);
+        expect(fetchCalls[0].url).toBe(expectedUrl);
         expect(getOwnSseClientId).toHaveBeenCalledWith(CN);
-    });
-
-    it('omits exclude while no connection stamp exists (server then answers the raw total)', async () => {
-        vi.mocked(getOwnSseClientId).mockReturnValue(null);
-        mockFetch(() => jsonResponse(200, { count: 0 }));
-        await expect(fetchOtherConnectedClients(CN)).resolves.toBe(0);
-        expect(fetchCalls[0].url).toBe(`/api/sse-clients?campaign=${CN}`);
     });
 
     it('throws with the server refusal message (confirm hides the notice on a failed read)', async () => {

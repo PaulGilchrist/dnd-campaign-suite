@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:03:56
 //
 // .ct-* design-kit convergence (tranche 3): the NPCs view chrome rides the
 // shared App.css kit. The view arrived ALREADY container-rooted (the
@@ -14,8 +14,11 @@
 //   - the NPC stat editor widens via the compound tier .ct-container
 //     .ct-modal.npcs-modal (the retired bare .npcs-modal rule was dead code);
 //   - the 409 "Reload list" recovery button rides ct-btn ct-btn-sm.
-// Behaviour pins (save/delete gates, bestiary-name guard, SSE sync) stay in
-// the sibling test files — do not duplicate them here.
+// Behaviour pins stay in the sibling test files — do not duplicate them here,
+// so this file pins TIERS only on the shared seams: the statless chip's
+// disabled gate + refusal copy live in NPCListItem.test.jsx; the 409 conflict
+// copy + Reload wiring live in NPCFormModal.test.jsx; the empty/loading copy
+// lives in NPCs.test.jsx. None of that copy is re-asserted here.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -122,27 +125,22 @@ describe('NPCs .ct-* kit classes (tranche 3 convergence)', () => {
     expect(chip).toHaveAttribute('title', 'Add Gandalf to Initiative');
   });
 
-  it('the statless row keeps its disabled gate and refusal copy', () => {
-    renderNPCs([{ name: 'Marta', armorClass: undefined, hitPoints: null, actions: [] }]);
-    const chip = screen.getByRole('button', {
-      name: "Fill in Marta's AC and HP (Stats tab) before adding to Initiative",
-    });
-    expect(chip).toHaveClass('npcs-init-btn', 'ct-btn', 'ct-btn-sm');
-    expect(chip).toBeDisabled();
-  });
-
-  it('loading and empty faces ride ct-empty-state', () => {
+  it('loading and empty faces ride the ct-empty-state tier', () => {
+    // Exact copy ("Loading NPCs…" / "No NPCs yet.") is owned by NPCs.test.jsx;
+    // here only the kit tier is pinned (Log.kit-classes idiom) — BOTH the
+    // loading and empty branches must ride ct-empty-state.
     mockUseNPCsManagement.mockReturnValue({
       items: [], loading: true, loadItems: vi.fn(), deleteItem: vi.fn(),
     });
-    const { rerender } = render(<NPCs campaignName="test-campaign" onViewInitiative={vi.fn()} />);
-    expect(document.querySelector('.ct-empty-state')).toBeInTheDocument();
+    const { container, rerender } = render(
+      <NPCs campaignName="test-campaign" onViewInitiative={vi.fn()} />
+    );
+    expect(container.querySelector('.ct-empty-state')).toBeInTheDocument();
     mockUseNPCsManagement.mockReturnValue({
       items: [], loading: false, loadItems: vi.fn(), deleteItem: vi.fn(),
     });
     rerender(<NPCs campaignName="test-campaign" onViewInitiative={vi.fn()} />);
-    const empty = document.querySelector('.ct-empty-state');
-    expect(empty).toHaveTextContent('No NPCs yet.');
+    expect(container.querySelector('.ct-empty-state')).toBeInTheDocument();
   });
 
   it('modal chrome rides the ct-modal tiers and the footer keeps the variant hierarchy', () => {
@@ -157,10 +155,12 @@ describe('NPCs .ct-* kit classes (tranche 3 convergence)', () => {
   });
 
   it('the 409 Reload list recovery button rides the compact kit tier', () => {
+    // Conflict copy verbatim + the Reload wiring are owned by
+    // NPCFormModal.test.jsx; here only the kit tier + locator token are
+    // pinned (Sessions.kit-classes idiom).
     renderFormModal({ error: conflictCopy, errorConflict: true });
     const reload = screen.getByRole('button', { name: /Reload list/ });
     expect(reload).toHaveClass('ct-btn', 'ct-btn-sm', 'npcs-error-reload-btn');
-    expect(screen.getByText(conflictCopy)).toBeInTheDocument();
   });
 
   it('retired bespoke rules are removed from NPCs.css', async () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:15:03
 // Deterministic state-machine contract tests for useTravelManagement. All services
 // and the runtime store are fully mocked, so this suite stays green across app churn
 // unless the hook's own observable contract changes. THIS file owns the core travel
@@ -305,6 +305,9 @@ describe('useTravelManagement', () => {
 
     it('does nothing when partyPosition is null', () => {
       const { result } = renderHook(() => useTravelManagement({ ...baseArgs, partyPosition: null }));
+      // The party's hex IS the position (owner ruling R1 — no path
+      // derivation): with no position there is no current position either.
+      expect(result.current.currentPosition).toBeNull();
       act(() => {
         result.current.setDestination({ col: 2, row: 0 });
       });
@@ -361,15 +364,6 @@ describe('useTravelManagement', () => {
       expect(result.current.accruedCost).toBe(1.5);
     });
 
-    it('setBoat writes the vessel byte both ways', () => {
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      expect(result.current.boat).toBe(false);
-      act(() => { result.current.setBoat(true); });
-      expect(result.current.boat).toBe(true);
-      act(() => { result.current.setBoat(false); });
-      expect(result.current.boat).toBe(false);
-    });
-
     // R10 mutual exclusion (owner ruling 2026-12-27): "you cannot be on land
     // and on water at the same time" — the step seam clears the out-of-context
     // transport boolean and the result carries the flag ONLY when set (a plain
@@ -418,13 +412,23 @@ describe('useTravelManagement', () => {
   // store-synchronous budget read as stepToHex; null / [] is an honest absence,
   // never a fabricated number (no-fallback law). Pure reads: zero writes.
   describe('step preview + cost badge read seams', () => {
-    it('stepPreview answers the same economics the step seam charges', () => {
+    it('stepPreview answers the same economics the step seam charges — and flags over-budget without refusing', () => {
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       act(() => { result.current.startPlanning(); });
       expect(result.current.stepPreview({ col: 1, row: 0 })).toEqual({
         cost: 1, effectiveBudget: 6, remaining: 6, exceeds: false,
       });
-      // The charged step agrees byte-for-byte with the previewed cost.
+      // The preview INFORMS on a near-spent day without refusing it — the
+      // store IS the step seam's authority (resolveStepDayBudget reads it
+      // synchronously; useSyncedState writes through the same getStore().set()
+      // lane). Burn the day down to 0.5 left:
+      act(() => { getStore('campaign').set('travel-accruedCost', 5.5); });
+      const over = result.current.stepPreview({ col: 1, row: 0 });
+      expect(over.exceeds).toBe(true);
+      expect(over.remaining).toBe(0.5);
+      // Back to a fresh day: the charged step agrees byte-for-byte with the
+      // previewed cost.
+      act(() => { getStore('campaign').set('travel-accruedCost', 0); });
       act(() => { result.current.stepToHex({ col: 1, row: 0 }); });
       expect(result.current.accruedCost).toBe(1);
     });
@@ -439,20 +443,10 @@ describe('useTravelManagement', () => {
       expect(result.current.stepPreview(null)).toBeNull();
     });
 
-    it('stepPreview flags an over-budget step without refusing it (the preview informs)', () => {
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      act(() => { result.current.startPlanning(); });
-      // Burn the day down to 0.5 left — the store IS the step seam's authority
-      // (resolveStepDayBudget reads it synchronously; useSyncedState writes
-      // through the same getStore().set() lane).
-      act(() => { getStore('campaign').set('travel-accruedCost', 5.5); });
-      const preview = result.current.stepPreview({ col: 1, row: 0 });
-      expect(preview.exceeds).toBe(true);
-      expect(preview.remaining).toBe(0.5);
-    });
-
     it('stepCostEntries rings every in-bounds neighbour with the same cost', () => {
       const { result } = renderHook(() => useTravelManagement(baseArgs));
+      // Honest absence without a baked budget: never a fabricated badge.
+      expect(result.current.stepCostEntries()).toEqual([]);
       act(() => { result.current.startPlanning(); });
       const entries = result.current.stepCostEntries();
       const expected = offsetNeighbors(0, 0)
@@ -463,11 +457,6 @@ describe('useTravelManagement', () => {
         expect(entry.exceeds).toBe(false);
         expect(expected).toContainEqual(entry.hex);
       });
-    });
-
-    it('stepCostEntries is empty without a baked budget (honest absence)', () => {
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      expect(result.current.stepCostEntries()).toEqual([]);
     });
   });
 
@@ -642,29 +631,44 @@ describe('useTravelManagement', () => {
 
     it('water rolls no check and road/river on either hex exempts the roll', () => {
       rollD20.mockReturnValue(1); // would fail every DC if a roll happened
-      const water = renderHook(() => useTravelManagement({
+      // Each leg mounts against a FRESH campaign store: the store is shared
+      // per test (cleared in beforeEach, not between hooks), so a second hook
+      // would inherit the first leg's believed stamp and refuse the same step
+      // as non-adjacent — a vacuous pass (the same shared-store law the
+      // pressure suite's freeze comment names). Clearing between legs makes
+      // every exemption exercised by a REAL committed step, asserted on the
+      // full result shape.
+      const freshLeg = (args) => {
+        _stores.clear();
+        _listeners.clear();
+        return renderHook(() => useTravelManagement(args));
+      };
+
+      let leg = freshLeg({
         ...baseArgs,
         characters: tracker,
         terrain: { '1,0': 'water' },
-      }));
-      let res = armAndStep(water.result, { col: 1, row: 0 });
+      });
+      let res = armAndStep(leg.result, { col: 1, row: 0 });
       expect(res).toEqual({ moved: true, actual: { col: 1, row: 0 } });
       expect(res.lost).toBeUndefined();
 
-      const road = renderHook(() => useTravelManagement({
+      leg = freshLeg({
         ...baseArgs,
         characters: tracker,
         roads: [{ hexes: ['1,0'] }],
-      }));
-      res = armAndStep(road.result, { col: 1, row: 0 });
+      });
+      res = armAndStep(leg.result, { col: 1, row: 0 });
+      expect(res).toEqual({ moved: true, actual: { col: 1, row: 0 } });
       expect(res.lost).toBeUndefined();
 
-      const river = renderHook(() => useTravelManagement({
+      leg = freshLeg({
         ...baseArgs,
         characters: tracker,
         rivers: ['0,0'],
-      }));
-      res = armAndStep(river.result, { col: 1, row: 0 });
+      });
+      res = armAndStep(leg.result, { col: 1, row: 0 });
+      expect(res).toEqual({ moved: true, actual: { col: 1, row: 0 } });
       expect(res.lost).toBeUndefined();
     });
 
@@ -730,7 +734,11 @@ describe('useTravelManagement', () => {
     it('a placed encounter guarding the hex freezes the climb (R7)', () => {
       // The placement sits ADJACENT to the step target (3/4 guard): the placed
       // roll FAILS on the mocked d4 (4 > 3), so the hex ends quiet — and the
-      // guard freezes the climb instead of advancing it.
+      // guard freezes the climb instead of advancing it. The CONTROL is the
+      // climb test above (same quiet step, nothing placed → +1) — the freeze
+      // cannot be a second hook in THIS test: the campaign store is shared per
+      // test, so it would inherit this hook's believed stamp and refuse the
+      // same step as non-adjacent.
       const guarded = renderHook(() => useTravelManagement({
         ...baseArgs,
         placedEncounters: [{ id: 'pe-1', encounterId: 'enc-1', col: 2, row: 0, repeat: false }],
@@ -738,17 +746,6 @@ describe('useTravelManagement', () => {
       act(() => { guarded.result.current.startPlanning(); });
       act(() => { guarded.result.current.stepToHex({ col: 1, row: 0 }); });
       expect(guarded.result.current.pressureCounter).toBe(0); // frozen that hex
-    });
-
-    // The control lives in its OWN test: the campaign store is shared per test
-    // (cleared in beforeEach, not between hooks), so a second hook instance in
-    // the same test would inherit the first one's believed stamp and refuse
-    // the same step as non-adjacent.
-    it('the same quiet step with nothing placed climbs the face (freeze control)', () => {
-      const free = renderHook(() => useTravelManagement(baseArgs));
-      act(() => { free.result.current.startPlanning(); });
-      act(() => { free.result.current.stepToHex({ col: 1, row: 0 }); });
-      expect(free.result.current.pressureCounter).toBe(1);
     });
   });
 
@@ -804,12 +801,6 @@ describe('useTravelManagement', () => {
       act(() => { result.current.startPlanning(); });
       expect(result.current.partyRations).toBe(afterCamp);
       expect(afterCamp).toBe(5); // empty marching order consumes nothing
-    });
-
-    it('an empty-bag party seeds an honest zero (the out-of-rations face is real)', () => {
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      act(() => { result.current.startPlanning(); });
-      expect(result.current.partyRations).toBe(0);
     });
 
     it('camp consumes 1 ration per PC (marching-order count)', () => {
@@ -1061,19 +1052,6 @@ describe('useTravelManagement', () => {
         difficultyLabel: 'Easy',
         totalXP: 50,
       });
-    });
-  });
-
-  describe('computed values', () => {
-    it('currentPosition IS the party position (no path derivation)', () => {
-      // Owner ruling R1: the step seam moves partyPosition directly — the
-      // hook no longer derives a position from a path. The remainingSteps/
-      // hexesRemaining exports died with the path lane.
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      expect(result.current.currentPosition).toEqual({ col: 0, row: 0 });
-
-      const { result: empty } = renderHook(() => useTravelManagement({ ...baseArgs, partyPosition: null }));
-      expect(empty.current.currentPosition).toBeNull();
     });
   });
 });

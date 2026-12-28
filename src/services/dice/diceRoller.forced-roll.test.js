@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:52:17
 // ── diceRoller DEV forced-d20 seam lane ──────────────────────────────
 // Owns the harness seam added by backlog 2026-11-20 BBB: globalThis.__forceNextD20
 // (one-shot arm → consume → auto-disarm) plus the `?testRoll=<n>` URL-param
@@ -50,6 +50,16 @@ describe('diceRoller dev forced-d20 seam', () => {
     expect(rng).toHaveReturnedTimes(1);
   });
 
+  it('the seam rides ONLY rollD20: rollDie/rollDice consume real RNG and leave it armed', async () => {
+    const { rollD20, rollDie, rollDice } = await freshImport();
+    expect(globalThis.__forceNextD20(20)).toBe(true);
+    const rng = mockRandomAt(0.4); // unpinned d6 face is 3
+    expect(rollDie(6)).toBe(3);
+    expect(rollDice(1, 6)).toEqual({ rolls: [3], total: 3 });
+    expect(rng).toHaveReturnedTimes(2); // damage dice never touch the seam
+    expect(rollD20()).toBe(20); // only a d20 call consumes and disarms
+  });
+
   it('disarming with null drops a pending armed value', async () => {
     const { rollD20 } = await freshImport();
     expect(globalThis.__forceNextD20(5)).toBe(true);
@@ -59,14 +69,13 @@ describe('diceRoller dev forced-d20 seam', () => {
     expect(rng).toHaveReturnedTimes(1);
   });
 
+  // One case per rejection sub-condition (armForcedD20 has a single guard:
+  // value < 1 | value > 20 | !Number.isInteger — the latter also swallows
+  // strings/NaN/undefined, so one non-integer case pins the whole class).
   it.each([
     { label: 'zero', value: 0 },
     { label: 'above 20', value: 21 },
-    { label: 'negative', value: -3 },
     { label: 'non-integer', value: 1.5 },
-    { label: 'string', value: '20' },
-    { label: 'NaN', value: NaN },
-    { label: 'undefined', value: undefined },
   ])('rejects $label ($value) with a loud console.error and stays unarmed', async ({ value }) => {
     const { rollD20 } = await freshImport();
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});

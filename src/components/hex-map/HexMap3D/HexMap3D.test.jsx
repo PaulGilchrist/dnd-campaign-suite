@@ -1,7 +1,7 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:44:53
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMap3D from './HexMap3D.jsx';
 
 // HexMap3D container lane (outdoor twin of Map3D.test.jsx). Map3D.test owns
@@ -108,6 +108,12 @@ describe('HexMap3D', () => {
         initMock.mockResolvedValue(undefined);
         buildMapMock.mockResolvedValue(true);
         constructedContainers.length = 0;
+    });
+
+    // A failed assertion mid-test must not leak a console.error spy into the
+    // next test (nested spies + swallowed real errors).
+    afterEach(() => {
+        vi.restoreAllMocks();
     });
 
     it('renders the toolbar name — falling back to "3D Map" when unnamed — and fires onExit from the 2D button', () => {
@@ -269,7 +275,6 @@ describe('HexMap3D', () => {
         // ~16-context cap starves later mounts). Exactly one dispose: the
         // component stays mounted here, so the unmount cleanup adds none.
         expect(disposeMock).toHaveBeenCalledTimes(1);
-        spy.mockRestore();
     });
 
     it('releases a scene whose init resolves AFTER unmount — exactly one dispose, no late build', async () => {
@@ -301,7 +306,6 @@ describe('HexMap3D', () => {
         expect(spy).toHaveBeenCalled();
         expect(screen.queryByText('Loading 3D map…')).not.toBeInTheDocument();
         expect(screen.queryByText('The 3D view could not be initialized.')).not.toBeInTheDocument();
-        spy.mockRestore();
     });
 
     it('patches party and weather WITHOUT a scene rebuild', async () => {
@@ -357,6 +361,10 @@ describe('HexMap3D', () => {
         // The keyboard lane is gated on readiness — nothing is hijacked
         // before the scene is live.
         expect(keyLane.opts.enabled).toBe(false);
+        // The Top-down BUTTON is inert pre-ready too — the gate covers every
+        // camera entry point, not just the keyboard lane.
+        fireEvent.click(screen.getByRole('button', { name: 'Top-down view' }));
+        expect(topDownMock).not.toHaveBeenCalled();
 
         await act(async () => {});
         expect(keyLane.opts.enabled).toBe(true);

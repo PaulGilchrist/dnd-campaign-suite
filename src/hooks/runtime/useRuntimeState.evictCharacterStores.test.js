@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:24:08
 // Canonical home for the evictCharacterStores contract (useRuntimeState.js) —
 // the campaign-CHANGE character-scope rescope (bug-character-store-ghost-keys-
 // survive-campaign-switch, sibling of the 'campaign'-store fix d25431cab).
@@ -55,7 +55,7 @@ describe('useRuntimeState — evictCharacterStores (campaign-change scope rescop
     expect(getRuntimeValue('campaign', 'aiConfig')).toEqual({ mode: 'suggest' });
   });
 
-  it('wakes consumers registered on an evicted character key (notify)', () => {
+  it('wakes consumers on an evicted key (notify) — memory-only, never POSTs', () => {
     getStore('NPC 1').set('selectedAllies', ['AasimarTest']);
     const woke = vi.fn();
     addStorageChangeListener('NPC 1', woke);
@@ -64,20 +64,20 @@ describe('useRuntimeState — evictCharacterStores (campaign-change scope rescop
 
     expect(woke).toHaveBeenCalled();
     expect(getRuntimeValue('NPC 1', 'selectedAllies')).toBeNull();
-  });
-
-  it('is memory-only — never POSTs an evicted mirror to any campaign', () => {
-    getStore('NPC 1').set('selectedAllies', ['AasimarTest']);
-    addStorageChangeListener('NPC 1', () => {});
-
-    evictCharacterStores();
-
+    // A notify implemented by re-POSTing the evicted mirror would ship the
+    // previous scope's stale bytes into the NEW campaign's change-data.
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('is idempotent — a second sweep on an empty scope changes nothing', () => {
+  it('is idempotent on a dirty scope — a second sweep evicts nothing more and never touches the campaign bucket', () => {
+    getStore('NPC 1').set('selectedAllies', ['AasimarTest']);
+    getStore('combatSummary').set('round', 3);
+    getStore('campaign').set('aiConfig', { mode: 'suggest' });
+
     evictCharacterStores();
     evictCharacterStores();
-    expect(getAllStoreKeys().filter((k) => k !== 'campaign')).toEqual([]);
+
+    expect(getAllStoreKeys()).toEqual(['campaign']);
+    expect(getRuntimeValue('campaign', 'aiConfig')).toEqual({ mode: 'suggest' });
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:27:08
 /* QA backlog 2026-11-24 (session-terminating log rows): the server stamps every
  * campaign log row from its LIVE sessionState at write time
  * (server/routes/log.js addEntry — pinned there by server/routes/log.test.js),
@@ -90,7 +90,6 @@ vi.mock('../../services/ai/aiClient.js', () => ({
   refineEntity: vi.fn(),
 }));
 
-import { saveSession } from '../../services/campaign/sessionsService.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { setActiveSession } from '../../services/combat/sessionService.js';
 
@@ -136,48 +135,40 @@ beforeEach(() => {
 });
 
 describe('Sessions — Mark-as-Played bookend stamp ordering (2026-11-24)', () => {
-  it('with an ACTIVE session, the session-played row is posted BEFORE the clear lands', async () => {
+  it('with an ACTIVE session, the save → session-played row → clear sequence lands in that order', async () => {
     runtime.sessionState = { phase: 'exploration', name: 'Session 7' };
     renderSessions();
     await confirmMarkPlayed();
 
     // The recap row rides the live session (still "Session 7" server-side),
     // and the clear runs only AFTER it — the producer writes both bookend rows
-    // while the stamp source is still tracked.
+    // while the stamp source is still tracked. (The exact row text and the
+    // saved status/summary are pinned by the happy-path test in
+    // Sessions.test.jsx; this file owns the ORDER and the clear.)
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'session-played',
-      text: 'Session “Session 7” marked as played — Great session recap',
     }));
     expect(setActiveSession).toHaveBeenCalledWith({ campaignName: 'test-campaign', name: null });
     // The producer sequence itself: archive the row, THEN clear.
     expect(laneCalls).toEqual(['save', 'played-row', 'clear']);
 
-    // Played archive itself unregressed.
-    const saved = saveSession.mock.calls.at(-1)[1];
-    expect(saved.status).toBe('played');
-    expect(saved.summary).toBe('Great session recap');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('with NO active session, the row still posts and nothing is cleared (server stamps it null honestly)', async () => {
+  it.each([
+    { label: 'no active session', sessionState: null },
+    { label: 'a DIFFERENT session active', sessionState: { phase: 'exploration', name: 'Session 8' } },
+  ])('with $label, the row still posts and nothing is cleared', async ({ sessionState }) => {
+    runtime.sessionState = sessionState;
     renderSessions();
     await confirmMarkPlayed();
 
+    // The row is posted (stamped live with whatever session the table is
+    // playing, or null honestly); only a played session that WAS the active
+    // one gets cleared.
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry.mock.calls[0][1].type).toBe('session-played');
-    expect(setActiveSession).not.toHaveBeenCalled();
-    expect(saveSession.mock.calls.at(-1)[1].status).toBe('played');
-  });
-
-  it('marking a DIFFERENT session played leaves the active session untouched', async () => {
-    runtime.sessionState = { phase: 'exploration', name: 'Session 8' };
-    renderSessions();
-    await confirmMarkPlayed();
-
-    // The row is still posted (stamped live with whatever session the table
-    // is playing); only a played session that WAS the active one gets cleared.
-    expect(addEntry).toHaveBeenCalledTimes(1);
     expect(setActiveSession).not.toHaveBeenCalled();
   });
 });

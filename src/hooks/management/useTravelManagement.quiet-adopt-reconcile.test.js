@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:04:55
 /*
  * useTravelManagement — quiet-adopt reconciliation (bug-hex-quiet-adopt-stale-file-travelstate).
  *
@@ -28,7 +28,15 @@
  * tests remain the intentional minimum set — each pins one contract bullet
  * above, and no sibling (map-writeback, navigation-restore,
  * useMapLoader.quiet-adopt-reconcile, cross-client-advance) covers the same
- * hook-side lane.
+ * hook-side lane. Re-audited 2026-12-28 (test-maintain): 4 → 4 — each test
+ * re-traced against the publisher effect's branches (defer / settle-seed /
+ * adoption / in-window mutation): all four pin a DISTINCT branch with
+ * exact-shape assertions that fail on the defect they guard. Sibling scan
+ * confirmed no overlap: map-writeback's adoption test never wires
+ * onTravelStateChange (test 3's publish is pinned only here);
+ * navigation-restore pins restore-mount silence but no post-defer mutation
+ * publish (test 4); useMapLoader.quiet-adopt-reconcile owns the loader-side
+ * save-ref/PUT lane, not the hook-side publisher.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';

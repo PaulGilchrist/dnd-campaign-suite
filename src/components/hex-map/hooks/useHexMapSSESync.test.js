@@ -1,5 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 08:27:23
+/**
+ * Scope: the map-data SSE funnel — key filter, per-field dispatch sweep,
+ * multi-field/typed-event merge, the travelState callback lane and the
+ * equality-guard wiring. Delegates: the mergeUnflushedMarchingOrder merge
+ * branch → useHexMapSSESync.unflushed-marching-order.test.js; useSSEEqualityGuard
+ * value semantics → src/hooks/runtime/useSSEEqualityGuard.test.js (this file
+ * pins only that the hook WRAPS its setters, not the guard's equality rules).
+ */
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useHexMapSSESync from './useHexMapSSESync.js';
@@ -100,9 +108,12 @@ describe('useHexMapSSESync', () => {
         expectExactDispatches(args, { [setter]: [value] });
     });
 
-    it('dispatches every present field from one event and leaves setMapData alone without a type', () => {
+    it('dispatches every present field from one event; typed events also merge into mapData', () => {
         const args = createArgs();
         const { result } = renderHook(() => useHexMapSSESync(args));
+
+        // Untyped multi-field event: every present field dispatches exactly
+        // once and setMapData stays untouched without a type.
         act(() => {
             result.current.handleSSEEvent(makeEvent({
                 gridSize: 15,
@@ -117,6 +128,17 @@ describe('useHexMapSSESync', () => {
             setRivers: [['river1']],
             onTravelStateChange: ['resting'],
         });
+
+        // Typed event: fields dispatch as usual AND setMapData receives a single
+        // functional updater that merges the frame into the existing doc.
+        act(() => {
+            result.current.handleSSEEvent(makeEvent({ type: 'map', gridSize: 20, terrain: 'desert' }));
+        });
+        expect(args.setMapData).toHaveBeenCalledTimes(1);
+        const updater = args.setMapData.mock.calls[0][0];
+        expect(updater({ type: 'map', gridSize: 10, zoom: 2 })).toEqual({ type: 'map', gridSize: 20, zoom: 2, terrain: 'desert' });
+        expect(args.setGridSize).toHaveBeenLastCalledWith(20);
+        expect(args.setTerrain).toHaveBeenLastCalledWith('desert');
     });
 
     it('dispatches travelState unguarded: falsy values pass through and identical echoes re-dispatch', () => {
@@ -132,27 +154,6 @@ describe('useHexMapSSESync', () => {
         expect(args.onTravelStateChange).toHaveBeenCalledTimes(3);
         expect(args.onTravelStateChange).toHaveBeenNthCalledWith(2, 'marching');
         expect(args.onTravelStateChange).toHaveBeenNthCalledWith(3, 'marching');
-    });
-
-    it('tolerates a missing onTravelStateChange callback while dispatching other fields', () => {
-        const args = createArgs({ onTravelStateChange: undefined });
-        const { result } = renderHook(() => useHexMapSSESync(args));
-        act(() => { result.current.handleSSEEvent(makeEvent({ gridSize: 20, travelState: 'marching' })); });
-        expectExactDispatches(args, { setGridSize: [20] });
-    });
-
-    it('merges typed events into existing mapData via a functional update', () => {
-        const args = createArgs();
-        const { result } = renderHook(() => useHexMapSSESync(args));
-        act(() => {
-            result.current.handleSSEEvent(makeEvent({ type: 'map', gridSize: 20, terrain: 'desert' }));
-        });
-        // Merge plus field dispatch from one event; setMapData is the only
-        // observable output, so inspect the functional updater it receives.
-        expect(args.setMapData).toHaveBeenCalledTimes(1);
-        const updater = args.setMapData.mock.calls[0][0];
-        expect(updater({ type: 'map', gridSize: 10, zoom: 2 })).toEqual({ type: 'map', gridSize: 20, zoom: 2, terrain: 'desert' });
-        expect(args.setGridSize).toHaveBeenCalledWith(20);
     });
 
     it('suppresses SSE echoes identical to current state but dispatches changed values', () => {

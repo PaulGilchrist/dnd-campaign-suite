@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:46:53
 // bug-monster-ranged-attack-wrong-range-bands: the monster-card press lane's
 // resolveAttackRange fell back to a hard-coded 30 ft when an action JSON
 // carried no structured `range` field (42 ranged actions, incl. Goblin
@@ -17,33 +17,33 @@ describe('resolveAttackRange — structured fields win, prose is the fallback', 
   const GOB_SHORTBOW = { name: 'Shortbow', description: 'Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 (1d6 + 2) piercing damage.' };
   const HOB_LONGBOW = { name: 'Longbow', description: 'Ranged Weapon Attack: +3 to hit, range 150/600 ft., one target. Hit: 5 (1d8 + 1) piercing damage.' };
 
-  it('structured reach beats everything', () => {
-    expect(resolveAttackRange(GOB_SCIMITAR)).toBe('5 ft.');
+  it('structured reach beats a structured range AND prose', () => {
+    // All three sources present at once — asserts the reach-first precedence,
+    // not just the reach pass-through (a reach-only fixture passed even with
+    // the reach/range checks swapped in the source).
+    expect(resolveAttackRange({ ...GOB_SCIMITAR, range: '20/60 ft.' })).toBe('5 ft.');
   });
 
   it('structured range wins over prose', () => {
     expect(resolveAttackRange({ range: '20/60 ft.', description: '… range 80/320 ft. …' })).toBe('20/60 ft.');
   });
 
-  it('prose dual notation is derived RAW (never a fabricated 30)', () => {
-    expect(resolveAttackRange(GOB_SHORTBOW)).toBe('80/320 ft.');
-    expect(resolveAttackRange(HOB_LONGBOW)).toBe('150/600 ft.');
+  it.each([
+    ['dual notation survives RAW (Goblin Shortbow)', GOB_SHORTBOW, '80/320 ft.'],
+    ['dual notation survives RAW (Hobgoblin Longbow)', HOB_LONGBOW, '150/600 ft.'],
+    ['single prose range keeps its unit suffix', { description: 'Ranged Spell Attack: +7 to hit, range 60 ft., one target.' }, '60 ft.'],
+    ['prose reach token normalizes "feet" → "ft."', { description: 'Melee Weapon Attack: +5 to hit, reach 10 feet, one target.' }, '10 ft.'],
+    ['whitespace inside the dual token is normalized', { description: 'Ranged Weapon Attack: +6 to hit, range 30 / 120 ft., one target.' }, '30/120 ft.'],
+  ])('prose fallback: %s', (_label, action, expected) => {
+    expect(resolveAttackRange(action)).toBe(expected);
   });
 
-  it('prose single range and reach tokens carry through with a unit suffix', () => {
-    expect(resolveAttackRange({ description: 'Ranged Spell Attack: +7 to hit, range 60 ft., one target.' })).toBe('60 ft.');
-    expect(resolveAttackRange({ description: 'Melee Weapon Attack: +5 to hit, reach 10 feet, one target.' })).toBe('10 ft.');
-  });
-
-  it('whitespace inside the dual token is normalized for rangePairToFeet', () => {
-    expect(resolveAttackRange({ description: 'Ranged Weapon Attack: +6 to hit, range 30 / 120 ft., one target.' })).toBe('30/120 ft.');
-  });
-
-  it('nothing derivable → null (lenient — the band is never invented)', () => {
-    expect(resolveAttackRange({ description: 'Melee Spell Attack: +5 to hit, one target. Hit: 10 necrotic damage.' })).toBeNull();
-    expect(resolveAttackRange({})).toBeNull();
-    expect(resolveAttackRange(null)).toBeNull();
-    // Prose naming the word without a numeric feet token is not a range.
-    expect(resolveAttackRange({ description: 'The target must move within range or fall.' })).toBeNull();
+  it.each([
+    ['melee-spell prose with no range token', { description: 'Melee Spell Attack: +5 to hit, one target. Hit: 10 necrotic damage.' }],
+    ['empty action', {}],
+    ['null action', null],
+    ['the word "range" without a numeric feet token', { description: 'The target must move within range or fall.' }],
+  ])('nothing derivable → null (LENIENT — the band is never invented): %s', (_label, action) => {
+    expect(resolveAttackRange(action)).toBeNull();
   });
 });

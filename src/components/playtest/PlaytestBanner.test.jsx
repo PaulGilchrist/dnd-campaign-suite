@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:57:53
 // PlaytestBanner — the app-level session ribbon (plan 2026-11-25). Owns ONLY:
 // stamp-driven visibility (incl. the GM-only gate), the End→confirm→rollback
 // handoff wiring, and the honest failure face when the restore point is gone
@@ -31,14 +31,12 @@ beforeEach(() => {
     vi.mocked(endEncounterPlaytest).mockReset();
 });
 
-it('renders nothing without an active stamp', () => {
-    vi.mocked(useRuntimeValue).mockReturnValue(null);
-    const { container } = mount();
-    expect(container).toBeEmptyDOMElement();
-});
-
-it('renders nothing for a visitor origin (GM-only ribbon)', () => {
-    const { container } = render(<PlaytestBanner campaignName={CN} isLocalhost={false} />);
+it.each([
+    ['no active stamp', null, true],
+    ['a visitor origin (GM-only ribbon)', STAMP, false],
+])('renders nothing with %s', ([_label, stamp, isLocalhost]) => {
+    vi.mocked(useRuntimeValue).mockReturnValue(stamp);
+    const { container } = render(<PlaytestBanner campaignName={CN} isLocalhost={isLocalhost} />);
     expect(container).toBeEmptyDOMElement();
 });
 
@@ -57,6 +55,9 @@ it('End routes through the shared confirm dialog and fires the rollback', async 
     expect(dialog).toHaveTextContent(SNAP);
     fireEvent.click(screen.getByRole('button', { name: 'Roll back campaign' }));
     await waitFor(() => expect(endEncounterPlaytest).toHaveBeenCalledWith(CN));
+    // While the rollback is pending the End button locks out re-fires.
+    const end = screen.getByRole('button', { name: /Rolling back/i });
+    expect(end).toBeDisabled();
 });
 
 it('Cancel on the confirm never rolls back', () => {

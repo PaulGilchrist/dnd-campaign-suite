@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:16:35
 // skillValidation limits.js SOURCE-ATTRIBUTION lane (RH 2026-11-24 fix):
 // getSkillLimits' details sentence must name each slot bucket by its REAL source.
 //   • 5e quick-build lane (background '' BY DESIGN — the wizard hides the
@@ -61,8 +61,9 @@ describe('getSkillLimits source attribution (limits.js details sentence)', () =>
       [],
     );
 
+    // Exact pin: no 'from your background' clause, and the free-choice bucket
+    // is folded into the class count — the sentence itself proves the absence.
     expect(result.details).toBe('In 5e rules, you get 2 skill choice(s), 0 from your race (2 total)');
-    expect(result.details).not.toContain('background');
     // The stated total is exactly what the validator enforces.
     expect(result.allowed).toBe(2);
     expect(statedTotal(result.details)).toBe(result.allowed);
@@ -86,6 +87,9 @@ describe('getSkillLimits source attribution (limits.js details sentence)', () =>
     expect(result.details).toBe(
       'In 5e rules, you get 2 skill choice(s) from Arcana, History, 0 from your race, and 2 from your background (4 total)'
     );
+    // Pin the enforced total absolutely — statedTotal===allowed alone would
+    // pass even if both were consistently wrong.
+    expect(result.allowed).toBe(4);
     expect(statedTotal(result.details)).toBe(result.allowed);
   });
 
@@ -106,6 +110,8 @@ describe('getSkillLimits source attribution (limits.js details sentence)', () =>
       'Intimidation, Persuasion, Perception, Survival, 1 from your race, ' +
       'and 2 from your background (5 total)'
     )).toBe(true);
+    // class 2 + race 1 + background 2 — pin the enforced total absolutely.
+    expect(result.allowed).toBe(5);
     expect(statedTotal(result.details)).toBe(result.allowed);
     expect(result.fromBackground).toEqual({ count: 2, skills: ['Athletics', 'Perception'], isChoice: false });
   });
@@ -120,7 +126,12 @@ describe('getSkillLimits source attribution (limits.js details sentence)', () =>
       [],
     );
 
-    expect(result.details).not.toContain('from your background');
+    // Exact pin: same class/race sentence as the Guard build above, with the
+    // background clause dropped entirely — no weaker 'not.toContain' check.
+    expect(result.details).toBe(
+      'You get 2 skill choice(s) from Acrobatics, Animal Handling, Athletics, History, Insight, ' +
+      'Intimidation, Persuasion, Perception, Survival, 1 from your race (3 total)'
+    );
     // class 2 + race 1 + background 0: total stays honest against `allowed`.
     expect(statedTotal(result.details)).toBe(result.allowed);
     expect(result.allowed).toBe(3);

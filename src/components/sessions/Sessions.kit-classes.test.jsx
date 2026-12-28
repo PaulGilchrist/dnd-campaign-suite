@@ -1,13 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:00:51
 //
 // .ct-* design-kit convergence (tranche 3): the Sessions lane arrived
 // ALREADY container-rooted and kit-skinned end to end (the zero-ct-* census
 // was stale — the planner rode ct-modal-* and ct-btn/* from birth). OWNED
 // HERE are the residual seams:
-//   - the 409 "Reload list" recovery button rides ct-btn ct-btn-sm — its
-//     former lane `padding` line (0-1-0) was dead under the 0-2-0 kit base
-//     and is retired now that the sm tier lives in App.css;
+//   - the 409 "Reload list" recovery button rides ct-btn ct-btn-sm (the
+//     former dead `padding` line in its Sessions.css rule was retired in
+//     tranche 3 — a retired line's absence is not behaviour, so no CSS-text
+//     pin survives; the compound width law is owned by App.css.test.jsx);
 //   - the footer variant hierarchy (danger / plain / primary) and the kit
 //     modal chrome are re-pinned so a future re-skin cannot drift them.
 // Behaviour pins (discard confirms, conflict reload, recap, picker cache)
@@ -94,20 +95,5 @@ describe('Sessions planner .ct-* kit classes (tranche 3 convergence)', () => {
     });
     const reload = screen.getByRole('button', { name: /Reload list/ });
     expect(reload).toHaveClass('ct-btn', 'ct-btn-sm', 'sessions-error-reload-btn');
-  });
-
-  it('the dead padding line is retired from the Sessions.css reload-button rule', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { join, dirname } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    const css = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'Sessions.css'),
-      'utf-8'
-    ).replace(/\/\*[\s\S]*?\*\//g, '');
-    // The compound width law survives (App.css.test.jsx owns its assertions).
-    expect(css).toMatch(/\.ct-container \.ct-modal\.sessions-modal\s*{/);
-    const reloadBlock = css.match(/\.sessions-error-reload-btn\s*{([^}]*)}/);
-    expect(reloadBlock, 'placement rule must survive').not.toBeNull();
-    expect(reloadBlock[1], 'kit .ct-btn-sm owns the sizing now').not.toContain('padding');
   });
 });

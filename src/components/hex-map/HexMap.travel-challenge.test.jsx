@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:40:29
 // HexMap × the travel challenge wiring (travel-events-expansion plan): the
 // shared modal mounts from travel-activeChallenge on every origin; its Roll /
 // Resolve presses dispatch through useTravelChallengeControls to the lanes
@@ -7,8 +7,9 @@
 // the STEP seam that fires a challenge mints challenge_opened beside the
 // plain advance row; the GM's Provoke Event mints event_provoke (+
 // challenge_opened for a challenge). Mount/mock style mirrors
-// HexMap.visitor-event-accept.test.jsx — the lanes hook + controls hook run
-// REAL against a mocked travelMgmt + addEntry.
+// HexMap.visitor-event-accept.test.jsx — the CONTROLS hook
+// (useTravelChallengeControls, the audit-row author) runs REAL against a
+// mocked travelMgmt (lane stubs are vi.fn returns) + addEntry.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -262,6 +263,17 @@ describe('HexMap × travel challenge wiring', () => {
             title: 'The Broken Wagon', outcome: 'success',
         });
         expect(rows[0].message).toContain('The Broken Wagon');
+    });
+
+    it('a resolve the lane no-ops (nothing to resolve) mints NO row', () => {
+        // The default lane stub returns null (the challenge was already cleared
+        // on another device, or an unknown outcome) — the GM's press must not
+        // fabricate an audit row from nothing (no-fallback law).
+        const tm = makeTravelMgmt({ activeChallenge: CHALLENGE });
+        const { addEntry } = renderHex({ tm });
+
+        fireEvent.click(screen.getByTestId('travel-challenge-resolve-success'));
+        expect(travelRows(addEntry)).toHaveLength(0);
     });
 
     it('a visitor sees NO adjudicate row (rolls only)', () => {

@@ -1,18 +1,24 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:44:21
 // Lane: AllySelectionModal dismissal (backlog ZA 2026-11-23). The sp-overlay
 // allies editor used to answer ONLY its Cancel button, so an Escape-left-open
-// modal kept intercepting clicks on the board behind it. OWNED here: Escape and
-// a PURE backdrop click route through the shared hooks/ui/useModalDismiss.js
-// tier (SeededCampaignModal/DeleteConfirmModal precedent) to the SAME inert
-// onCancel lane — never onConfirm, so a draft selection can never commit via a
-// dismiss. Pinned: panel/inner-button/overlay-targeted Escapes (subtree lane,
-// firing exactly once), the stranded-on-BODY face via the hook's window-rescue
-// lane, the panel→backdrop drag guard, Cancel/Confirm lanes byte-unchanged,
-// and the hook contract's `{disabled:true}` inertness under this family's
+// modal kept intercepting clicks on the board behind it. OWNED here: Escape
+// from inside the panel and a PURE backdrop click route through the shared
+// hooks/ui/useModalDismiss.js tier (SeededCampaignModal/DeleteConfirmModal
+// precedent) to the SAME inert onCancel lane — never onConfirm, so a draft
+// selection can never commit via a dismiss. Pinned: the subtree Escape lane
+// (firing exactly once), the stranded-on-BODY face via the hook's window-
+// rescue lane, the panel→backdrop drag guard (and its reset), panel clicks
+// staying inert, the Cancel/Confirm button lanes byte-unchanged, and the
+// hook contract's `{disabled:true}` inertness under this family's
 // '.sp-modal' panelSelector (the component itself passes no disabled flag —
 // nothing is ever in flight here — so the inert face is pinned at the hook
 // seam with this consumer's exact options).
+// PINNED ELSEWHERE — do not re-pin here: the hook's lane-split mechanics,
+// non-Escape silence, and stranded-target rescue (useModalDismiss.escape-
+// body-focus.test.jsx); entrance focus (sp-overlay-entrance-focus-census +
+// useOverlayEntranceFocus.test.jsx); the confirm payload and draft toggling
+// (AllySelectionModal.test.jsx).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AllySelectionModal from './AllySelectionModal.jsx';
@@ -57,9 +63,10 @@ beforeEach(() => {
 });
 
 describe('Escape dismisses through the same inert onCancel lane as Cancel', () => {
-  it('Escape with focus on an inner control (checkbox) routes to onCancel, never onConfirm', () => {
+  it('Escape with focus on an inner control (checkbox) routes to onCancel exactly once, never onConfirm', () => {
     renderModal();
-    // Draft first: a dismiss must drop it, not commit it.
+    // Draft first: if the dismiss lane ever misrouted to confirm, it would
+    // commit this draft — expectDismissOnly proves it never does.
     fireEvent.click(checkboxFor('Goblin'));
 
     fireEvent.keyDown(checkboxFor('Goblin'), { key: 'Escape' });
@@ -67,28 +74,12 @@ describe('Escape dismisses through the same inert onCancel lane as Cancel', () =
     expectDismissOnly();
   });
 
-  it('Escape with focus on the entrance-focused button closes too', () => {
-    renderModal();
-    // useOverlayEntranceFocus pulls focus to the first focusable element on open.
-    expect(panel().contains(document.activeElement)).toBe(true);
-
-    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
-
-    expectDismissOnly();
-  });
-
-  it('a panel-targeted Escape fires EXACTLY once (window rescue defers to the subtree lane)', () => {
-    renderModal();
-
-    fireEvent.keyDown(panel(), { key: 'Escape' });
-
-    expectDismissOnly();
-  });
-
   it('Escape with focus stranded on document.body closes via the window-rescue lane', () => {
     renderModal();
     // The documented stranded-focus face: a keydown targeted at BODY never
-    // bubbles through the overlay, only the hook's window listener sees it.
+    // bubbles through the overlay, only the hook's window listener sees it —
+    // and that rescue only answers while THIS family's '.sp-modal' panel is
+    // mounted (the component's panelSelector wiring).
     document.activeElement.blur();
     expect(document.activeElement).toBe(document.body);
 
@@ -96,21 +87,12 @@ describe('Escape dismisses through the same inert onCancel lane as Cancel', () =
 
     expectDismissOnly();
   });
-
-  it('a non-Escape key dispatched at BODY does nothing', () => {
-    renderModal();
-
-    fireEvent.keyDown(document.body, { key: 'Enter' });
-
-    expect(onCancel).not.toHaveBeenCalled();
-    expect(onConfirm).not.toHaveBeenCalled();
-  });
 });
 
 describe('a pure backdrop click dismisses like Escape', () => {
   it('mousedown + click fully on the .sp-overlay scrim routes to onCancel', () => {
     renderModal();
-    fireEvent.click(checkboxFor('Orc')); // draft selection must be dropped
+    fireEvent.click(checkboxFor('Orc')); // draft selection must never commit
 
     fireEvent.mouseDown(overlay());
     fireEvent.click(overlay());
@@ -144,19 +126,6 @@ describe('the drag guard holds', () => {
     fireEvent.mouseDown(overlay());
     fireEvent.click(overlay());
     expectDismissOnly();
-  });
-
-  it('text dragged off the header and released on the scrim stays draft', () => {
-    renderModal();
-    fireEvent.click(checkboxFor('Goblin'));
-
-    fireEvent.mouseDown(screen.getByText('Select Allies'));
-    fireEvent.mouseUp(overlay());
-    fireEvent.click(overlay());
-
-    expect(onCancel).not.toHaveBeenCalled();
-    expect(onConfirm).not.toHaveBeenCalled();
-    expect(checkboxFor('Goblin')).toBeChecked();
   });
 });
 

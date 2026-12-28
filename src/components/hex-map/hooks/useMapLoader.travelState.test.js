@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:48:04
 /*
  * useMapLoader — travelInit derivation lane.
  *
@@ -11,9 +11,10 @@
  *
  * HEX-CRAWL REWORK (owner ruling 2026-12-27): travelInit is the REDUCED
  * snapshot shape { travelMode, travelPace, destination, accruedCost,
- * dailyBudget, dayExhausted, forcedMarchHours } — the path/pathIndex lane is
- * GONE. A legacy disk doc carrying path bytes still LOADS; the keys are
- * simply ignored (the verbatim-restore test below pins the ignoring).
+ * dailyBudget, dayExhausted, forcedMarchHours, believedPosition } — the
+ * path/pathIndex lane is GONE. A legacy disk doc carrying path bytes still
+ * LOADS; the keys are simply ignored (the verbatim-restore test below pins
+ * the ignoring).
  *
  * Lane map (do NOT duplicate across these files):
  * - mount/load args + loaded-field application  -> useMapLoader.loadExisting.test.js
@@ -120,26 +121,6 @@ describe('useMapLoader - travel state', () => {
         });
     });
 
-    it('derives fresh defaults from a destination-only travel block', async () => {
-        const result = await renderLoadedMap({
-            travelState: { destination: 'City' },
-        });
-
-        // Pins normal-pace budget 4 from the real travelService: an
-        // inactive-but-destined block is a live trip with every missing
-        // field defaulted.
-        expect(result.current.travelInit).toEqual({
-            travelMode: 'inactive',
-            travelPace: 'normal',
-            forcedMarchHours: 0,
-            accruedCost: 0,
-            dailyBudget: 4,
-            destination: 'City',
-            dayExhausted: false,
-            believedPosition: null,
-        });
-    });
-
     it.each([
         ['absent', {}],
         ['empty', { travelState: {} }],
@@ -150,18 +131,27 @@ describe('useMapLoader - travel state', () => {
         expect(result.current.travelInit).toBeNull();
     });
 
-    it('surfaces an exact travelInit for an active trip without a destination — the live-trip gate is mode OR destination, not AND', async () => {
-        const result = await renderLoadedMap({
-            travelState: { travelMode: 'active' },
-        });
+    // The positive side of the same gate, consolidated into one parameterized
+    // test: EITHER witness — a destination under inactive mode, or an active
+    // mode with no destination — makes the block a live trip. The gate is
+    // mode OR destination, not AND; both rows take the identical derivation
+    // path (full defaults) and pin the identical full shape.
+    it.each([
+        ['a destination-only block', { travelState: { destination: 'City' } }, 'inactive', 'City'],
+        ['an active trip with no destination', { travelState: { travelMode: 'active' } }, 'active', null],
+    ])('derives the full default shape for %s', async (_label, overrides, travelMode, destination) => {
+        const result = await renderLoadedMap(overrides);
 
+        // Pins normal-pace budget 4 from the real travelService: a
+        // gate-witnessing block is a live trip with every missing field
+        // defaulted; the witness fields themselves ride verbatim.
         expect(result.current.travelInit).toEqual({
-            travelMode: 'active',
+            travelMode,
             travelPace: 'normal',
             forcedMarchHours: 0,
             accruedCost: 0,
             dailyBudget: 4,
-            destination: null,
+            destination,
             dayExhausted: false,
             believedPosition: null,
         });

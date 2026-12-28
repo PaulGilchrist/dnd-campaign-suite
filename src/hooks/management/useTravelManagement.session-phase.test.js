@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:05:56
 // Lane: useTravelManagement's L5 §10.1 session-phase OWNERSHIP seam
 // (bug-autoencounter-travel-phase-clobber): an INACTIVE exit restores
 // exploration WHILE AND ONLY WHILE travel owns the phase.
@@ -177,6 +177,8 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
     expect(phaseWrites()).toEqual([
       ['campaign', 'sessionState', expect.objectContaining({ phase: 'exploration', changedBy: 'travel management' }), CN],
     ]);
+    // "Exactly once" is enforced, not just described: one write, one audit.
+    expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CN, expect.objectContaining({
       type: 'session_phase',
       phase: 'exploration',

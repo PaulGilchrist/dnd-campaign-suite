@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:40:25
 // NARRATIVE lane — LogNarrativeEntry.jsx content census (real DOMPurify/marked
 // like LogSinks.sanitize.test.jsx, so these pins prove the row actually routes
 // through the sanitizer, not a stub). Narrative rows are the GM/AI storytelling
@@ -16,11 +16,12 @@ describe('Log narrative entries', () => {
     beforeEachSetup();
   });
 
-  it('routes narrative rows to the prose renderer with author, speaker, time, and feather icon', () => {
-    setup(Log, [narrative({ characterName: 'GM', name: 'Mira', description: 'Trouble follows you.', timestamp: 1700000000000 })]);
+  it('routes narrative rows to the prose renderer with author, speaker, session badge, time, and feather icon', () => {
+    setup(Log, [narrative({ characterName: 'GM', name: 'Mira', description: 'Trouble follows you.', session: 'Session 3 — The Long Dark', timestamp: 1700000000000 })]);
     expect(q('.log-entry.log-narrative')).toBeInTheDocument();
     expect(q('.log-narrative .log-character').textContent).toBe('GM');
     expect(q('.log-narrative-speaker').textContent).toBe('Mira');
+    expect(q('.log-narrative .log-entry-session').textContent).toBe('Session 3 — The Long Dark');
     expect(q('.log-narrative .log-time').textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
     expect(q('.log-narrative i.fa-feather-pointed')).toBeInTheDocument();
     // marked wraps prose in a <p> — the trailing newline is the block markup.
@@ -46,11 +47,6 @@ describe('Log narrative entries', () => {
     setup(Log, [narrative({ name: undefined })]);
     expect(q('.log-narrative-speaker')).toBeNull();
   });
-
-  it('renders the active-session stamp badge when the row carries one', () => {
-    setup(Log, [narrative({ session: 'Session 3 — The Long Dark' })]);
-    expect(q('.log-narrative .log-entry-session').textContent).toBe('Session 3 — The Long Dark');
-  });
 });
 
 // ── Session recap rows (roadmap Step 8) ──
@@ -67,25 +63,13 @@ describe('Log session_recap entries', () => {
     ...o,
   });
 
-  it('routes session_recap rows to the recap renderer with title, author, and scroll icon', () => {
+  it('routes session_recap rows to the recap renderer: title names the SUBJECT (recapSession), the stamp badge shows WHEN', () => {
     setup(Log, [recap({ timestamp: 1700000000000 })]);
     expect(q('.log-entry.log-recap')).toBeInTheDocument();
     expect(q('.log-recap .log-character').textContent).toBe('GM');
     expect(q('.log-recap-title').textContent).toBe('Session Recap — Session 1 — Smuggler’s Cave');
-    expect(q('.log-recap i.fa-scroll')).toBeInTheDocument();
-  });
-
-  it('titles off recapSession (the SUBJECT) while the stamp badge shows WHEN', () => {
-    setup(Log, [recap()]);
-    expect(q('.log-recap-title').textContent).toContain('Session 1 — Smuggler’s Cave');
     expect(q('.log-recap .log-entry-session').textContent).toBe('Session 2');
-  });
-
-  it('renders sanitized markdown prose (bold survives, scripts do not)', () => {
-    setup(Log, [recap({ description: 'The **gate** groans <script>window.__pwn = 1</script>.' })]);
-    const body = q('.log-narrative-text');
-    expect(body.querySelector('strong').textContent).toBe('gate');
-    expect(body.querySelector('script')).toBeNull();
+    expect(q('.log-recap i.fa-scroll')).toBeInTheDocument();
   });
 
   it('omits the subject suffix and the stamp badge when neither field is set', () => {

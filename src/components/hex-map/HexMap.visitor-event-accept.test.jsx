@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:45:08
 // Visitor-origin combat-accept gate (bug-visitor-travel-event-accept-half-
 // applies): a LAN visitor's Accept of a combat event used to half-apply —
 // the shared writes (travel-pendingEvent consume, combatSummary board
@@ -152,11 +152,9 @@ function makeTravelMgmt(overrides = {}) {
 function renderHex({ isLocalhost, pendingEvent }) {
     const addEntry = vi.fn();
     const acceptEvent = vi.fn(() => pendingEvent);
-    const skipEvent = vi.fn();
-    const rerollEvent = vi.fn();
     const handleStartEncounter = vi.fn(async () => 'Travel Encounter Stage');
     const generateMonsterPlacements = vi.fn(() => [{ name: 'Gnoll Pack Lord' }]);
-    const tm = makeTravelMgmt({ pendingEvent, acceptEvent, skipEvent, rerollEvent });
+    const tm = makeTravelMgmt({ pendingEvent, acceptEvent });
     useMapLoader.mockReturnValue({
         loading: false, setMapData: vi.fn(),
         gridSize: 30, setGridSize: vi.fn(),
@@ -192,7 +190,7 @@ function renderHex({ isLocalhost, pendingEvent }) {
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
     render(<HexMap campaignName="test" mapName="test-map" isLocalhost={isLocalhost} />);
     fireEvent.click(screen.getByTestId('tool-travel'));
-    return { tm, addEntry, acceptEvent, skipEvent, rerollEvent, handleStartEncounter, generateMonsterPlacements };
+    return { tm, addEntry, acceptEvent, handleStartEncounter, generateMonsterPlacements };
 }
 
 const rows = (addEntry) => addEntry.mock.calls.map(([e]) => e).filter((e) => e.type === 'travel');
@@ -230,40 +228,23 @@ describe('HexMap visitor combat-accept refusal', () => {
         expect(travelRows[0].battleMap).toBeUndefined();
     });
 
-    it('GM-origin Accept still runs the full combat chain unchanged', async () => {
-        const lanes = renderHex({ isLocalhost: true, pendingEvent: COMBAT_EVENT });
+    // The refusal gate is visitor+combat ONLY — both non-refusal arms must run
+    // the normal accept chain to completion (consume + exactly one event_accept
+    // row, never event_accept_refused). Chain SPAWN/AUDIT detail is pinned
+    // byte-strict for the GM origin in HexMap.additional.test.jsx (its
+    // renderEventAccept renders isLocalhost), and the Skip/Reroll lanes are
+    // pinned there too (its fixtures render at the visitor DEFAULT origin) —
+    // so neither is duplicated here.
+    it.each([
+        { label: 'GM-origin combat', isLocalhost: true, pendingEvent: COMBAT_EVENT },
+        { label: 'visitor non-combat', isLocalhost: false, pendingEvent: NPC_EVENT },
+    ])('$label Accept is NOT refused — the chain consumes and logs it', async ({ isLocalhost, pendingEvent }) => {
+        const lanes = renderHex({ isLocalhost, pendingEvent });
         fireEvent.click(screen.getByTestId('event-accept'));
         expect(lanes.acceptEvent).toHaveBeenCalledTimes(1);
-        expect(lanes.handleStartEncounter).toHaveBeenCalledWith(10, 5, [{ name: 'Gnoll Pack Lord' }], 'Pack of Gnolls');
-        await vi.waitFor(() => expect(autoStartEncounterFromEvent).toHaveBeenCalledTimes(1));
+        expect(screen.queryByText(VISITOR_COMBAT_ACCEPT_REFUSAL)).not.toBeInTheDocument();
         await vi.waitFor(() => {
-            const row = rows(lanes.addEntry).find((r) => r.action === 'event_accept');
-            expect(row).toBeTruthy();
-            expect(row.battleMap).toBe('Travel Encounter Stage');
+            expect(rows(lanes.addEntry).map((r) => r.action)).toEqual(['event_accept']);
         });
-        expect(rows(lanes.addEntry).some((r) => r.action === 'event_accept_refused')).toBe(false);
-        expect(screen.queryByText(VISITOR_COMBAT_ACCEPT_REFUSAL)).not.toBeInTheDocument();
-    });
-
-    it('visitor Accept of a NON-combat event is unchanged (consumes + logs event_accept)', () => {
-        const lanes = renderHex({ isLocalhost: false, pendingEvent: NPC_EVENT });
-        fireEvent.click(screen.getByTestId('event-accept'));
-        expect(lanes.acceptEvent).toHaveBeenCalledTimes(1);
-        expect(lanes.handleStartEncounter).not.toHaveBeenCalled();
-        const travelRows = rows(lanes.addEntry);
-        expect(travelRows).toHaveLength(1);
-        expect(travelRows[0]).toMatchObject({ action: 'event_accept', eventType: 'npc', eventTitle: 'Wandering Merchant' });
-        expect(screen.queryByText(VISITOR_COMBAT_ACCEPT_REFUSAL)).not.toBeInTheDocument();
-    });
-
-    it('visitor Skip and Reroll stay shared adjudication', () => {
-        const lanes = renderHex({ isLocalhost: false, pendingEvent: COMBAT_EVENT });
-        fireEvent.click(screen.getByTestId('event-skip'));
-        fireEvent.click(screen.getByTestId('event-reroll'));
-        expect(lanes.skipEvent).toHaveBeenCalledTimes(1);
-        expect(lanes.rerollEvent).toHaveBeenCalledTimes(1);
-        expect(lanes.acceptEvent).not.toHaveBeenCalled();
-        expect(rows(lanes.addEntry).map((r) => r.action)).toEqual(['event_skip', 'event_reroll']);
-        expect(screen.queryByText(VISITOR_COMBAT_ACCEPT_REFUSAL)).not.toBeInTheDocument();
     });
 });

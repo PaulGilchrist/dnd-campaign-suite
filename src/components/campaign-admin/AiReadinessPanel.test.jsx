@@ -1,12 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-22
+// @maintained-by-ai 2026-12-28 11:11:34
 /**
  * Deferred plan B — AiReadinessPanel: the click-only contract (mount fires
  * ZERO requests), chip derivation per check outcome, the honest listed/not-
  * listed split for chip ②, the dry-run law for the test ruling (nothing is
- * applied — the panel imports no apply lane at all), the needs_human face,
- * the bounded plain-English failure tail, and the recipe disclosure on
- * failure only.
+ * applied — the panel imports no apply lane at all), the needs_human faces,
+ * and the recipe disclosure on failure only. (The bounded plain-English
+ * failure tail is pinned end-to-end in AiReadinessPanel.network-rejection
+ * .test.jsx, which drives the real aiClient transport.)
  */
 import React from 'react';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
@@ -47,6 +48,8 @@ describe('AiReadinessPanel (plan B)', () => {
         await waitFor(() => expect(ai.fetchAiModels).toHaveBeenCalledWith({ endpoint: CFG.endpoint, provider: 'ollama' }));
         await waitFor(() => expect(screen.getAllByText('pass')).toHaveLength(2));
         expect(screen.getByText('“llama3.2” is on the endpoint.')).toBeInTheDocument();
+        // Success keeps the recipe drawer hidden — it rides failures only.
+        expect(screen.queryByText(/How to start a local model server/)).not.toBeInTheDocument();
     });
 
     it('① pass + configured model NOT listed ⇒ ② honest red with a repair hint', async () => {
@@ -57,7 +60,7 @@ describe('AiReadinessPanel (plan B)', () => {
         expect(screen.getAllByText('fail')).toHaveLength(1);
     });
 
-    it('① fail shows the provider error line + recipe disclosure (hidden on success)', async () => {
+    it('① fail shows the provider error line + recipe disclosure (absent while idle)', async () => {
         ai.fetchAiModels.mockResolvedValue({ ok: false, error: 'endpoint unreachable' });
         render_();
         expect(screen.queryByText(/How to start a local model server/)).not.toBeInTheDocument();
@@ -82,6 +85,7 @@ describe('AiReadinessPanel (plan B)', () => {
         render_();
         fireEvent.click(screen.getByRole('button', { name: 'Ask test ruling' }));
         await waitFor(() => expect(screen.getByText(/No usable ruling — the model was unreachable or answered invalidly/)).toBeInTheDocument());
+        expect(screen.getAllByText('fail')).toHaveLength(1); // honest RED — contrast with the green deferral below
     });
 
     it('③ ok:true with a needs_human ANSWER stays green — a healthy judgement deferral', async () => {
@@ -89,21 +93,19 @@ describe('AiReadinessPanel (plan B)', () => {
         render_();
         fireEvent.click(screen.getByRole('button', { name: 'Ask test ruling' }));
         await waitFor(() => expect(screen.getByText(/Model answered: needs_human\. Displayed only — nothing was applied\./)).toBeInTheDocument());
-    });
-
-    it('③ failure reuses the bounded plain-English apply-failure tail', async () => {
-        ai.askAiReferee.mockResolvedValue({ ok: false, code: 'AI_ERROR', error: 'HTTP 502' });
-        render_();
-        fireEvent.click(screen.getByRole('button', { name: 'Ask test ruling' }));
-        await waitFor(() => expect(screen.getByText(/the save request failed — nothing was changed\. \(details: HTTP 502\)/)).toBeInTheDocument());
+        expect(screen.getByText('pass')).toBeInTheDocument(); // the deferral itself is GREEN
     });
 
     it('a config change resets every verdict (stale greens never linger)', async () => {
         ai.fetchAiModels.mockResolvedValue({ ok: true, models: ['llama3.2'] });
+        ai.askAiReferee.mockResolvedValue({ ok: true, ruling: { type: 'dice', expression: '1d20+4' } });
         const { rerender } = render_();
         fireEvent.click(screen.getByRole('button', { name: 'Run a check' }));
-        await waitFor(() => expect(screen.getAllByText('pass').length).toBeGreaterThan(0));
+        fireEvent.click(screen.getByRole('button', { name: 'Ask test ruling' }));
+        // Both lanes green (① + ② + ③) before the config change…
+        await waitFor(() => expect(screen.getAllByText('pass')).toHaveLength(3));
         rerender(<AiReadinessPanel campaignName="test-campaign" aiConfig={{ ...CFG, endpoint: 'http://localhost:9/v1' }} />);
+        // …so every stale verdict must be gone, not just the endpoint's.
         await waitFor(() => expect(screen.getAllByText('not checked')).toHaveLength(3));
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 09:07:21
 // Lane: useTravelManagement's L5 §10.1 session-phase producer (bug-travel-phase-
 // traveling-never-set). The phase-OWNERSHIP seam (who may clobber an armed
 // phase) is owned by useTravelManagement.session-phase.test.js — including the
@@ -133,6 +133,17 @@ const modeWrites = (value) =>
     ([who, key, v]) => who === 'campaign' && key === 'travel-mode' && (value === undefined || v === value)
   );
 
+// Shared mid-route cycle for the skip-vs-accept legs: step 1 arms TRAVELING
+// (phase write deduped by the caller's phaseIs('travel')), step 2 fires the
+// event and parks PAUSED. Callers clear setRuntimeValue/addEntry BEFORE this
+// so the census below starts clean.
+const cycleToMidRoutePause = async (result) => {
+  await act(async () => { result.current.stepToHex({ col: 1, row: 0 }); });
+  shouldTriggerEvent.mockReturnValue(true);
+  await act(async () => { result.current.stepToHex({ col: 2, row: 0 }); });
+  shouldTriggerEvent.mockReturnValue(false);
+};
+
 describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase (bug-travel-phase-traveling-never-set)', () => {
   const baseArgs = {
     hexCols: 10,
@@ -240,14 +251,9 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 
-    // Step 1: plain move — arms TRAVELING (phase write deduped by phaseIs).
-    await act(async () => { result.current.stepToHex({ col: 1, row: 0 }); });
-    // Step 2: fires the event — parks PAUSED. The step walks ON (the ring
-    // advanced with the believed position after step 1).
-    shouldTriggerEvent.mockReturnValue(true);
-    let res;
-    await act(async () => { res = result.current.stepToHex({ col: 2, row: 0 }); });
-    expect(res.event).toBeTruthy();
+    // Step 1 arms traveling; step 2 fires the event and parks paused.
+    await cycleToMidRoutePause(result);
+    expect(result.current.pendingEvent).toBeTruthy();
     expect(result.current.travelMode).toBe('paused');
 
     // Skip: pre-fix landed PLANNING mid-trip (the cosmetic defect).
@@ -266,7 +272,6 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     // AC1: the next step moves the party normally — traveling guard skips a
     // redundant mode write. The target is adjacent to the believed position
     // (the ring law rings what the party thinks it stands on).
-    shouldTriggerEvent.mockReturnValue(false);
     let next;
     await act(async () => { next = result.current.stepToHex({ col: 1, row: 0 }); });
     expect(next).toEqual({ moved: true, actual: { col: 1, row: 0 } });
@@ -280,10 +285,7 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 
-    await act(async () => { result.current.stepToHex({ col: 1, row: 0 }); }); // traveling
-    shouldTriggerEvent.mockReturnValue(true);
-    await act(async () => { result.current.stepToHex({ col: 2, row: 0 }); }); // paused (event)
-    shouldTriggerEvent.mockReturnValue(false);
+    await cycleToMidRoutePause(result);
 
     // The accept leg navigates away to the encounter map — its mode handling
     // is a separate lane and must NOT resume TRAVELING (unchanged bytes).

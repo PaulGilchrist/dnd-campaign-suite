@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:18:02
 // Backlog 2026-11-22 (UI) — the failed-apply copy law: plain-English sentence
 // first, raw transport error only as a BOUNDED tail (a proxy HTML 500 page
 // must never flood the .ai-notice). Deterministic pure-function contract,
@@ -17,18 +17,19 @@ http://proxy.local:8080/upstream/ai/chat/completions while serving the request.<
 </body></html>`;
 
 describe('applyFailureDetail — plain sentence + bounded raw tail', () => {
-    it('opens with the plain-English sentence (what the notice renders after "Not applied: ")', () => {
-        expect(applyFailureDetail(new Error('anything')).startsWith(SENTENCE)).toBe(true);
-    });
-
-    it('a short raw error is shown verbatim in the details tail', () => {
+    it('opens with the plain-English sentence and shows a short raw error verbatim in the details tail', () => {
         const d = applyFailureDetail(new Error('pt2-race-probe'));
+        expect(d.startsWith(SENTENCE)).toBe(true); // what the notice renders after "Not applied: "
         expect(d).toContain('pt2-race-probe');
-        expect(d).not.toMatch(/truncated/);
+        expect(d).not.toMatch(/truncated/); // short raws are not capped
     });
 
-    it('a bare thrown string (lane echoes response text) is treated as the raw detail', () => {
-        expect(applyFailureDetail('ledger locked')).toContain('(details: ledger locked)');
+    it.each([
+        ['a bare thrown string (lane echoes response text)', 'ledger locked', '(details: ledger locked)'],
+        ['an absent error names itself honestly', undefined, '(details: unknown error)'],
+        ['a message-less Error still yields an honest, non-empty tail', new Error(''), '(details: Error)'],
+    ])('detail fallback: %s', (_label, error, expected) => {
+        expect(applyFailureDetail(error)).toContain(expected);
     });
 
     it('a huge raw error (proxy HTML 500 page) is truncated with a visible marker and stays bounded', () => {
@@ -42,13 +43,12 @@ describe('applyFailureDetail — plain sentence + bounded raw tail', () => {
         expect(d).not.toContain('</body>');
     });
 
-    it('whitespace is collapsed BEFORE the cap so truncation buys readable bytes, not newlines', () => {
-        const d = applyFailureDetail(new Error(`Failed to fetch\n\n   \t   \n${'x'.repeat(20)}`));
-        expect(d).toContain(`Failed to fetch ${'x'.repeat(20)}`); // run of whitespace → one space
+    it('collapses whitespace BEFORE the cap, so truncation buys readable bytes, not newlines', () => {
+        const prefix = 'Failed to fetch ';
+        const d = applyFailureDetail(new Error(`${prefix}\n\n   \t   \n${'x'.repeat(RAW_DETAIL_MAX + 10)}`));
+        // Collapsed, the whitespace run is one space and the cap is FULLY consumed by
+        // content — a slice taken before collapsing would have been pure newlines.
+        expect(d).toContain(`${prefix}${'x'.repeat(RAW_DETAIL_MAX - prefix.length)}`);
         expect(d).not.toMatch(/\s\s/);
-    });
-
-    it('an empty/absent error still names itself honestly', () => {
-        expect(applyFailureDetail(undefined)).toContain('(details: unknown error)');
     });
 });

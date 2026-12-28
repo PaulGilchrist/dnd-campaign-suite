@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:20:10
 /**
  * Regression tests for the Save-gate belt of
  * `bug-ruleset-switch-ledger-persists-overcap-feats-skills`.
@@ -53,12 +53,12 @@ describe('validateStep 8 (Feats) cap gate', () => {
     getPreSelectedFeats.mockReset().mockResolvedValue([]);
   });
 
-  it('blocks the exact bug state: a held feat on a 5e level-1 build (1 selected of 0 allowed)', async () => {
+  it('blocks over-cap USER feats with the exact level + deselect message (the bug state: 1 of 0 at level 1; 2 of 1 at level 4)', async () => {
+    // The exact bug state: a held feat on a 5e level-1 build — the step
+    // honestly printed "1 of 0 allowed feat(s)" while Save stayed enabled.
     await expect(validateStep(8, fighterForm({ feats: ['Savage Attacker'] })))
       .resolves.toEqual({ feats: featError(0, 1) });
-  });
-
-  it('counts USER feats past the cap and names the deselect remainder', async () => {
+    // Cap raised to 1 — the message tracks the form's level and the deselect remainder.
     getFeatLimits.mockResolvedValue({ allowed: 1 });
     await expect(validateStep(8, fighterForm({ level: 4, feats: ['Alert', 'Lucky'] })))
       .resolves.toEqual({ feats: featError(1, 2, 4) });
@@ -98,23 +98,20 @@ describe('validateSelectionCaps — whole-form feats+skills audit (Save belt)', 
     getSkillLimits.mockReset().mockResolvedValue({ allowed: 2 });
   });
 
-  it('merges both cap violations into one errors object (the bug state: 1 feat of 0 + 3 skills of 2)', async () => {
-    const formData = fighterForm({
+  it('audits each lane independently: both over-cap merge into one errors object; skills-only over flags skills alone', async () => {
+    // The bug state: 1 feat of 0 + 3 skills of 2 — both violations in one object.
+    await expect(validateSelectionCaps(fighterForm({
       feats: ['Savage Attacker'],
       skillProficiencies: ['Athletics', 'Acrobatics', 'Intimidation'],
-    });
-    await expect(validateSelectionCaps(formData, { allFeats: [] }))
+    }), { allFeats: [] }))
       .resolves.toEqual({
         feats: featError(0, 1),
         skillProficiencies: skillError(2, 3),
       });
-  });
-
-  it('flags the skills lane ALONE when only skills are over-cap (ledger cannot pre-drop skill rows)', async () => {
-    const formData = fighterForm({
+    // Skills-only over-cap — the feats lane stays silent (the ledger cannot pre-drop skill rows).
+    await expect(validateSelectionCaps(fighterForm({
       skillProficiencies: ['Athletics', 'Acrobatics', 'Intimidation'],
-    });
-    await expect(validateSelectionCaps(formData, { allFeats: [] }))
+    }), { allFeats: [] }))
       .resolves.toEqual({ skillProficiencies: skillError(2, 3) });
   });
 

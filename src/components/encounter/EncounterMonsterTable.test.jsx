@@ -1,9 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:18:19
 // EncounterMonsterTable component lane: rendering contracts and per-row callback payloads
 // for the standalone table only. Builder-level state machines live elsewhere and are NOT re-tested here:
 //   - EncounterBuilder.additional-interactions.test.jsx — handleSort state machine via observable row order
 //   - EncounterBuilder.panel-interactions.test.jsx        — live toggle / qty / remove / modal state end-to-end
+//   - EncounterBuilder.bounded-render.test.jsx            — hiddenCount cap notice ("Showing first N of M")
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import EncounterMonsterTable from './EncounterMonsterTable.jsx';
@@ -223,21 +224,16 @@ describe('EncounterMonsterTable', () => {
       expect(atkCells[0]).toHaveAttribute('title', '1 attack per turn');
       expect(atkCells[2]).toHaveTextContent('3');
       expect(atkCells[2]).toHaveAttribute('title', '3 attacks per turn');
-      expect(screen.getByTestId('attacks-0')).toBeInTheDocument();
     });
 
-    it('renders the honest em-dash face for a stub row (no actions array)', () => {
-      const stub = { index: 'gone', name: 'Gone', challenge_rating: 1, xp: 200, type: 'aberration' };
-      const { container } = renderTable({ filteredMonsters: [stub], selectedMonsters: [] });
+    it.each([
+      { desc: 'a stub row with no actions array (unknown count)', monster: { index: 'gone', name: 'Gone', challenge_rating: 1, xp: 200, type: 'aberration' }, text: '\u2014', title: 'No determinate attack count in the stat block' },
+      { desc: 'an authored empty actions array (known zero)', monster: { index: 'sea-horse', name: 'Sea Horse', challenge_rating: 0, xp: 0, type: 'beast', actions: [] }, text: '0', title: '0 attacks per turn' },
+    ])('renders the honest face for $desc', ({ monster, text, title }) => {
+      const { container } = renderTable({ filteredMonsters: [monster], selectedMonsters: [] });
       const cell = container.querySelector('td.col-atk');
-      expect(cell).toHaveTextContent('\u2014');
-      expect(cell).toHaveAttribute('title', 'No determinate attack count in the stat block');
-    });
-
-    it('renders 0 for an authored empty actions array', () => {
-      const seaHorse = { index: 'sea-horse', name: 'Sea Horse', challenge_rating: 0, xp: 0, type: 'beast', actions: [] };
-      const { container } = renderTable({ filteredMonsters: [seaHorse], selectedMonsters: [] });
-      expect(container.querySelector('td.col-atk')).toHaveTextContent('0');
+      expect(cell.textContent).toBe(text);
+      expect(cell).toHaveAttribute('title', title);
     });
   });
 
@@ -273,22 +269,18 @@ describe('EncounterMonsterTable', () => {
       expect(props.onToggleMonster).not.toHaveBeenCalled();
     });
 
-    it.each([
-      { name: 'dispatches the exact monster object', onViewDetails: true },
-      { name: 'still renders without onViewDetails', onViewDetails: false },
-    ])('details button $name', ({ onViewDetails }) => {
-      const handler = onViewDetails ? vi.fn() : undefined;
-      renderTable({ onViewDetails: handler });
+    it('details button dispatches the full monster object and tolerates a missing handler', () => {
+      const onViewDetails = vi.fn();
+      const { props, rerender } = renderTable({ onViewDetails });
       for (const monster of sampleMonsters) {
         expect(screen.getByLabelText(`View details for ${monster.name}`)).toBeInTheDocument();
       }
-      const detailsBtn = screen.getByLabelText('View details for Goblin');
-      if (handler) {
-        fireEvent.click(detailsBtn);
-        expect(handler).toHaveBeenCalledWith(sampleMonsters[0]);
-      } else {
-        expect(() => fireEvent.click(detailsBtn)).not.toThrow();
-      }
+      fireEvent.click(screen.getByLabelText('View details for Goblin'));
+      expect(onViewDetails).toHaveBeenCalledWith(sampleMonsters[0]);
+
+      // The optional-chaining contract: a row without a handler must not throw on click.
+      rerender(<EncounterMonsterTable {...props} onViewDetails={undefined} />);
+      expect(() => fireEvent.click(screen.getByLabelText('View details for Goblin'))).not.toThrow();
     });
   });
 

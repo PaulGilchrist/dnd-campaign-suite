@@ -1,17 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:29:12
 // renderPopup routing for the condition-lane Results payload
 // (improve-condition-aoe-results-face, 2026-11-24): the Stinking Cloud
 // sheet-cast runner stamps the handler's resolved `{ type:
 // 'aoe_condition_results' }` payload on the shared popup transport AFTER the
-// last sequential save prompt resolves. This seam owns only the dispatch:
-// the payload must mount the shared condition Results face (`.abjure-result`
-// rows with saveEquationText equations, honest Poisoned/immune copy), and
-// Close must drain popupHtml. Row copy itself is pinned by
-// AOEConditionModal.subcomponents.results-face.test.jsx; payload record shape
-// by stinkingCloudHandler.results-payload.test.js.
+// last sequential save prompt resolves. This seam owns ONLY the dispatch:
+// the payload must mount the shared condition Results face (`.sp-modal`
+// "Save Results") with the handler's records/label/DC wired through the
+// route's props, and Close must drain popupHtml. Face copy laws (immune
+// skips, no-damage vocabulary, counts) are pinned by
+// AOEConditionModal.subcomponents.results-face.test.jsx; payload record
+// shape by stinkingCloudHandler.results-payload.test.js.
 import { describe, it, expect, vi } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 
 import { renderPopup } from './CharSheet.modals.jsx';
 
@@ -45,20 +46,24 @@ function renderAoeResultsPopup(popupHtml = RESULTS_PAYLOAD) {
 }
 
 describe('renderPopup — aoe_condition_results routing', () => {
-  it('mounts the shared Save Results face with per-target equation rows', () => {
+  it('mounts the shared Save Results face with the payload wired through', () => {
     renderAoeResultsPopup();
 
     expect(document.querySelector('.sp-modal').textContent).toContain('Save Results');
+    // The equation row proves results + conditionLabel + saveDc all crossed
+    // the route (a dropped/swapped prop would break the face-level tests'
+    // shared copy, which pass props directly and cannot see this wiring).
     const rows = [...document.querySelectorAll('.abjure-results-list .abjure-result')].map(r => r.textContent);
     expect(rows).toContain('Goblin A: Failed — Poisoned! (rolled 4 + -1 = 3 vs DC 15)');
-    expect(rows).toContain('FixtureLandDruid: Immune — no save needed, unaffected');
-    expect(document.body.textContent).not.toMatch(/damage/i);
   });
 
   it('Close drains the popup state (server-first UI flag, no bucket writes here)', () => {
     const setPopupHtml = renderAoeResultsPopup();
 
-    fireEvent.click(document.querySelector('.sp-actions button'));
+    // Nothing drains on mount — the close is the click's causation.
+    expect(setPopupHtml).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     expect(setPopupHtml).toHaveBeenCalledWith(null);
   });

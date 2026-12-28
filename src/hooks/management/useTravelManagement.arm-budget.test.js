@@ -1,25 +1,31 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:48:33
 /*
  * useTravelManagement — day-pool guard CYCLE across the arm/cancel seam
  * (re-maintained 2026-12-25: trimmed to the cycle's unique lane — the
  * press-#1 batch CENSUS and the budget VALUE law are owned by the siblings
- * named below, so this file no longer re-pins them).
+ * named below, so this file no longer re-pins them; re-maintained
+ * 2026-12-28: strengthened the re-press believed-position re-stamp with its
+ * VALUE assertion and corrected the stale lane-map owners).
  *
  * The one flow NO sibling pins end-to-end: the documented "same-day re-press
  * after cancel." The arm batch's OWN budget stamp is the carry the next
- * press skips — hasRuntimeValue must read the store the batch wrote (not a
- * synthetic seed as first-roll-budget.test.js uses) — and the day-pool key
- * SURVIVES the trip exit, so a spent day is never re-derived. quiet-cancel
- * censuses the exit's WRITE face (batched mode/prose/owner + DELETE trio);
- * the budget's survival is pinned HERE as the observable store/hook read.
+ * press skips — hasRuntimeValue must read the store the batch wrote (not the
+ * synthetic pre-seed weather-budget-init.test.js AC2 uses) — and the
+ * day-pool key SURVIVES the trip exit, so a spent day is never re-derived.
+ * quiet-cancel censuses the exit's WRITE face (batched mode/prose/owner +
+ * the carried-key DELETEs); the budget's survival is pinned HERE as the
+ * observable store/hook read.
  *
  * Lane map (sibling owners — do NOT re-pin here):
  * - arm batch CENSUS (one batch, exact key set, owner stamp, zero per-key
  *   writes): useTravelManagement.quiet-arming.test.js;
- * - budget VALUE law (weather modulation, arg precedence, carried-key skip
- *   off a synthetic seed): useTravelManagement.first-roll-budget.test.js;
- * - cancel exit census (write face, DELETE trio, idle-face park):
+ * - budget VALUE law (weather modulation, arg precedence):
+ *   useTravelManagement.first-roll-budget.test.js; the carried-key skip
+ *   off a SYNTHETIC seed (reload-resume shape): weather-budget-init.test.js
+ *   AC2 — this file's guard cycle is the same branch reached through the
+ *   arm's OWN batch write surviving the cancel exit;
+ * - cancel exit census (write face, carried-key DELETEs, idle-face park):
  *   useTravelManagement.quiet-cancel.test.js.
  *
  * Pinned contract (one flow, three seams):
@@ -163,7 +169,9 @@ describe('useTravelManagement — day-pool guard cycle across the arm/cancel sea
     // batch write — the re-arm batch carries NO budget byte and ZERO per-key
     // budget writes, so a spent day is never re-derived. The believed position
     // DOES ride the re-arm (R5, Phase 2): the exit parked it on null, the
-    // value-aware probe re-stamps it — a new march always re-orients. (Mocks
+    // value-aware probe re-stamps it with the party's ACTUAL position — a new
+    // march always re-orients (this is the only pin of that re-stamp's value;
+    // quiet-cancel pins the exit's null park). (Mocks
     // cleared: the cancel's parked idle-face write must not pollute the
     // re-press census.)
     setRuntimeObject.mockClear();
@@ -172,6 +180,7 @@ describe('useTravelManagement — day-pool guard cycle across the arm/cancel sea
     expect(armWrites()).toHaveLength(1);
     const [, pressTwo] = armWrites()[0];
     expect(Object.keys(pressTwo).sort()).toEqual(['travel-believedPosition', 'travel-mode', TRIP_OWNER_KEY].sort());
+    expect(pressTwo['travel-believedPosition']).toEqual({ col: 0, row: 0 });
     expect(budgetWrites()).toEqual([]);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
     expect(result.current.dailyBudget).toBe(4);

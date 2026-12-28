@@ -1,13 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:31:19
 // ZB 2026-11-23 affordance pins: during an Extra Attack chain each swing's
-// `.popup-modal` face carries an in-chain ordinal ("Swing N of N") so the GM
-// can tell which swing a Done commits. The ordinal renders ONLY when the
-// chain threaded `extraAttackSwing` on the popup payload — a single-swing
-// attack face (no field) must stay byte-identical to the pre-ordinal ship.
-// Affordance only: the Done/Cancel commit contract is owned by
-// AttackResultPopup.close-behavior/footer-button-names tests, re-asserted
-// here unchanged over an ordinal-bearing face.
+// popup face carries an in-chain ordinal ("Swing N of N") so the GM can tell
+// which swing a Done commits. The ordinal renders ONLY when the chain
+// threaded `extraAttackSwing` on the popup payload — a single-swing attack
+// face (no field) must stay byte-identical to the pre-ordinal ship.
+// Ownership seams: field transport onto the popup payload lives in
+// useLoggedDiceRollAttack.test.js; chain construction in useExtraAttackChain
+// .test.jsx; the ✗ MISS line text in DiceRollResult.combatDisplay.test.jsx
+// and the no-Done-on-miss gate in DiceRollResult.missManeuver.test.jsx.
+// This file owns the ordinal RENDER face and its non-disturbance of the
+// Done/Cancel commit contract (re-asserted here over an ordinal-bearing face).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import DiceRollResult from './DiceRollResult.jsx';
@@ -32,45 +35,31 @@ function renderSwingPopup(props = {}) {
     );
 }
 
+// Purely behavioral read: every in-chain ordinal visible anywhere in the
+// popup, in render order — no reliance on the notice's class name.
+const swingOrdinals = (container) => container.textContent.match(/Swing \d+ of \d+/g) || [];
+
 describe('DiceRollResult — Extra Attack chain swing ordinal (ZB affordance)', () => {
-    it('renders the in-chain ordinal on a staged HIT popup ("Swing 2 of 2")', () => {
-        const { container } = renderSwingPopup({ extraAttackSwing: { swing: 2, of: 2 } });
-        const notice = container.querySelector('.dice-roll-extra-attack-swing');
-        expect(notice).toBeInTheDocument();
-        expect(notice.textContent).toContain('Swing 2 of 2');
-        // Observable in the whole rendered popup text, distinct per swing.
-        expect(container.textContent).toContain('Swing 2 of 2');
-    });
-
-    it('the first swing carries its own ordinal ("Swing 1 of 2")', () => {
-        const { container } = renderSwingPopup({ extraAttackSwing: { swing: 1, of: 2 } });
-        expect(container.textContent).toContain('Swing 1 of 2');
-        expect(container.textContent).not.toContain('Swing 2 of 2');
-    });
-
-    it('resolves N>2 chains honestly ("Swing 3 of 3")', () => {
-        const { container } = renderSwingPopup({ extraAttackSwing: { swing: 3, of: 3 } });
-        expect(container.textContent).toContain('Swing 3 of 3');
-    });
-
-    it('a single-swing attack (no chain context) renders NO ordinal', () => {
-        const { container } = renderSwingPopup();
-        expect(container.querySelector('.dice-roll-extra-attack-swing')).not.toBeInTheDocument();
-        expect(container.textContent).not.toMatch(/Swing \d+ of \d+/);
-    });
-
-    it('the ordinal never disturbs the commit contract: Done still commits the staged hit', () => {
+    it.each([
+        ['first swing of two', { swing: 1, of: 2 }, 'Swing 1 of 2'],
+        ['second swing of two', { swing: 2, of: 2 }, 'Swing 2 of 2'],
+        ['final swing of a 3-chain', { swing: 3, of: 3 }, 'Swing 3 of 3'],
+    ])('the ordinal is data-driven per chain context (%s) and Done still commits the staged hit', (_label, extraAttackSwing, ordinal) => {
         const onDone = vi.fn();
-        renderSwingPopup({ extraAttackSwing: { swing: 2, of: 2 }, onDone });
+        const { container } = renderSwingPopup({ extraAttackSwing, onDone });
+        expect(swingOrdinals(container)).toEqual([ordinal]);
         fireEvent.click(screen.getByRole('button', { name: 'Done' }));
         expect(onDone).toHaveBeenCalledWith(true);
     });
 
-    it('a MISS swing face shows its ordinal and no Done commit button', () => {
+    it('a single-swing attack (no chain context) renders NO ordinal', () => {
+        const { container } = renderSwingPopup();
+        expect(swingOrdinals(container)).toEqual([]);
+    });
+
+    it('a MISS swing face carries its ordinal too', () => {
         // d20 8 + 6 = 14 vs AC 15 → the face computes a genuine MISS.
-        const { container } = renderSwingPopup({ rolls: [8], hit: false, extraAttackSwing: { swing: 1, of: 2 }, onDone: undefined });
-        expect(container.textContent).toContain('Swing 1 of 2');
-        expect(container.textContent).toContain('✗ MISS (14 vs AC 15)');
-        expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+        const { container } = renderSwingPopup({ rolls: [8], hit: false, extraAttackSwing: { swing: 1, of: 2 } });
+        expect(swingOrdinals(container)).toEqual(['Swing 1 of 2']);
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28 08:43:32
 // Travel-toggle adoption parity at the HexMap container seam (backlog 2026-10-27-G,
 // JT 2026-11-11 parity law). useTravelToolSync's own branches and the committed
 // `travelPanelOpen` face are unit-owned by hooks/useTravelToolSync*.test.js and the
@@ -9,10 +9,11 @@
 //      TravelPanel AND presses the toolbar toggle in the same committed face, and
 //      prop-identity churn re-runs the sync effect without desyncing;
 //   2. the real panel's Cancel dispatches cancelTravel, and the settled (echo)
-//      commit clears BOTH faces together — no stale pressed state;
+//      commit clears BOTH faces together — no stale pressed state, and the
+//      settled pass never re-cancels or re-plans;
 //   3. the manual lane: pressing the real toolbar button dispatches startPlanning,
 //      the button stays honestly unpressed until the activation echo commits, and
-//      the echo opens both faces in one render.
+//      the echo opens both faces in one render WITHOUT re-dispatching activation.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -185,7 +186,7 @@ describe('HexMap travel-toggle sync', () => {
     });
 
     it('file-trip adoption mounts the panel AND presses the toolbar toggle, stable under prop churn', () => {
-        setup(ADOPTED.loader, ADOPTED.tm);
+        const { tm: mountTm } = setup(ADOPTED.loader, ADOPTED.tm);
         const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
         expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
         expect(getTravelToggle()).toHaveClass('active');
@@ -194,15 +195,18 @@ describe('HexMap travel-toggle sync', () => {
         // Post-adoption churn pass (SSE echoes keep re-churning the adopted trip
         // with fresh prop identities): the sync effect re-runs and must re-press
         // the toggle — the mount face is not a one-shot.
-        const { tm } = setup(ADOPTED.loader, ADOPTED.tm);
+        const { tm: churnTm } = setup(ADOPTED.loader, ADOPTED.tm);
         rerender(<HexMap campaignName="test" mapName="test-map" />);
         expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
         expect(getTravelToggle()).toHaveClass('active');
         expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'true');
 
-        // The mirror is a pure press — never a re-plan, never a cancel.
-        expect(tm.startPlanning).not.toHaveBeenCalled();
-        expect(tm.cancelTravel).not.toHaveBeenCalled();
+        // The mirror is a pure press — never a re-plan, never a cancel, on the
+        // mount pass AND the churn pass.
+        expect(mountTm.startPlanning).not.toHaveBeenCalled();
+        expect(mountTm.cancelTravel).not.toHaveBeenCalled();
+        expect(churnTm.startPlanning).not.toHaveBeenCalled();
+        expect(churnTm.cancelTravel).not.toHaveBeenCalled();
     });
 
     it('Cancel from the adopted state dispatches cancelTravel and the settled commit unpresses the toggle with the panel', () => {
@@ -214,7 +218,7 @@ describe('HexMap travel-toggle sync', () => {
         // synced lane writes mode + unmount together).
         fireEvent.click(screen.getByTestId('btn-cancel'));
         expect(tm.cancelTravel).toHaveBeenCalledTimes(1);
-        setup(ADOPTED.loader, { isTravelActive: false, travelMode: 'inactive' });
+        const settled = setup(ADOPTED.loader, { isTravelActive: false, travelMode: 'inactive' });
         rerender(<HexMap campaignName="test" mapName="test-map" />);
 
         // Panel gone AND toggle inert in the same settled commit — the
@@ -222,6 +226,11 @@ describe('HexMap travel-toggle sync', () => {
         expect(screen.queryByTestId('travel-panel')).not.toBeInTheDocument();
         expect(getTravelToggle()).not.toHaveClass('active');
         expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'false');
+
+        // The settled commit only clears the faces — it never re-cancels or
+        // re-plans (the one cancelTravel call above is the whole cancel).
+        expect(settled.tm.cancelTravel).not.toHaveBeenCalled();
+        expect(settled.tm.startPlanning).not.toHaveBeenCalled();
     });
 
     it('manual lane: press dispatches the activation and stays honestly unpressed until the echo opens BOTH faces together', () => {
@@ -241,10 +250,15 @@ describe('HexMap travel-toggle sync', () => {
         expect(screen.queryByTestId('travel-panel')).not.toBeInTheDocument();
 
         // The activation echo commits travel-live: one render, both faces.
-        setup({}, { isTravelActive: true, travelMode: 'planning' });
+        const echo = setup({}, { isTravelActive: true, travelMode: 'planning' });
         rerender(<HexMap campaignName="test" mapName="test-map" />);
         expect(getTravelToggle()).toHaveClass('active');
         expect(getTravelToggle()).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
+
+        // The landing echo opens the faces WITHOUT re-dispatching activation —
+        // the one startPlanning above is the whole activation.
+        expect(echo.tm.startPlanning).not.toHaveBeenCalled();
+        expect(echo.tm.cancelTravel).not.toHaveBeenCalled();
     });
 });

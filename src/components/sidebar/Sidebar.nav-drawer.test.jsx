@@ -1,10 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:51:26
 // Small-screen collapsible-sidebar behavior (backlog 2026-11-23): below the
 // 768px breakpoint the sidebar docks off-canvas behind a keyboard-usable
-// toggle; opening focuses the nav, Escape/backdrop dismiss, and choosing ANY
-// destination (full GM set or reduced visitor set) fires the real handler AND
-// closes the drawer. At desktop widths nothing of the drawer chrome renders.
+// toggle; opening focuses the nav, all three dismiss lanes (Escape, backdrop,
+// toggle ×) close the drawer and restore focus to the toggle, and picking a
+// destination fires the real handler AND closes the drawer — one
+// representative per wrapper site (NavButton lane + footer Admin). Visitor
+// nav visibility lives in Sidebar.test.jsx. At desktop widths nothing of the
+// drawer chrome renders.
 // jsdom has no matchMedia, so the hook's innerWidth fallback + resize lane is
 // the test seam; cleanup restores jsdom's 1024 default for sibling suites.
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
@@ -105,30 +108,32 @@ describe('collapsible small-screen sidebar', () => {
       expect(document.activeElement).toBe(nav);
     });
 
-    it('Escape closes and restores focus to the toggle', () => {
+    // All three dismiss lanes converge on closeNav (close + focus-restore),
+    // so one parameterized contract covers them — including the toggle's own
+    // × branch, the drawer's primary close affordance.
+    it.each([
+      ['Escape key', (_container) => fireEvent.keyDown(window, { key: 'Escape' })],
+      ['backdrop click', (container) => fireEvent.click(container.querySelector('.sidebar-nav-backdrop'))],
+      ['toggle (×) click', () => fireEvent.click(screen.getByRole('button', { name: 'Close navigation' }))],
+    ])('dismisses via %s, drops the drawer, and restores focus to the toggle', (_label, dismiss) => {
       setViewportWidth(420);
       const { container } = renderSidebar();
       fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
-      fireEvent.keyDown(window, { key: 'Escape' });
-      expect(navEl(container)).not.toHaveClass('sidebar--drawer-open');
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open navigation' }));
-    });
-
-    it('a pure backdrop click closes the drawer', () => {
-      setViewportWidth(420);
-      const { container } = renderSidebar();
-      fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
-      fireEvent.click(container.querySelector('.sidebar-nav-backdrop'));
+      dismiss(container);
       expect(navEl(container)).not.toHaveClass('sidebar--drawer-open');
       expect(container.querySelector('.sidebar-nav-backdrop')).not.toBeInTheDocument();
+      const toggle = screen.getByRole('button', { name: 'Open navigation' });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(document.activeElement).toBe(toggle);
     });
 
+    // One representative per selectAndClose wrapper site: Initiative rides
+    // the NavButton navHandlers lane, Admin the SidebarFooter lane. The
+    // remaining GM rows (Encounters/Log/...) are the identical path.
     it.each([
       ['Initiative', 'onInitiativeClick'],
-      ['Encounters', 'onEncounterClick'],
-      ['Log', 'onLogClick'],
       ['Admin', 'onRepairClick'],
-    ])('choosing %s fires the real handler and closes the drawer (full GM set)', (label, handler) => {
+    ])('choosing %s fires the real handler and closes the drawer', (label, handler) => {
       setViewportWidth(420);
       const { container, props } = renderSidebar();
       fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
@@ -144,16 +149,6 @@ describe('collapsible small-screen sidebar', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
       fireEvent.click(screen.getByRole('button', { name: 'Aragorn' }));
       expect(props.onCharacterClick).toHaveBeenCalledWith({ name: 'Aragorn' });
-      expect(navEl(container)).not.toHaveClass('sidebar--drawer-open');
-    });
-
-    it('the visitor reduced set is reachable: Map navigates and closes, Admin stays absent', () => {
-      setViewportWidth(420);
-      const { container, props } = renderSidebar({ isLocalhost: false });
-      fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
-      expect(screen.queryByRole('button', { name: 'Encounters' })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Map' }));
-      expect(props.onMapsClick).toHaveBeenCalledTimes(1);
       expect(navEl(container)).not.toHaveClass('sidebar--drawer-open');
     });
 

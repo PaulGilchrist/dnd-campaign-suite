@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:14:37
 /**
  * Copilot + Sound-owner tier law (learnability plan Phases 1/5).
  *
@@ -24,17 +24,19 @@ import { describe, it, expect } from 'vitest';
 import { CAMPAIGN_KEYS, isCampaignKey } from './campaignKeys.js';
 
 describe('campaignKeys — copilot + sound-owner tier', () => {
-  it('registers gmCopilot so tip dismissals mirror across tabs live', () => {
-    expect(CAMPAIGN_KEYS.has('gmCopilot')).toBe(true);
-    expect(isCampaignKey('gmCopilot')).toBe(true);
-  });
+  it.each(['gmCopilot', 'soundOwner'])(
+    'registers %s so its campaign-level writes mirror across tabs live',
+    (key) => {
+      // Both legs: the registry member is the law; isCampaignKey is the
+      // actual routing gate applyStoreUpdate (App.jsx) consults.
+      expect(CAMPAIGN_KEYS.has(key), key).toBe(true);
+      expect(isCampaignKey(key), key).toBe(true);
+    },
+  );
 
-  it('registers soundOwner so the one-speaker claim mirrors across tabs live', () => {
-    expect(CAMPAIGN_KEYS.has('soundOwner')).toBe(true);
-    expect(isCampaignKey('soundOwner')).toBe(true);
-  });
-
-  it('name-based guard: look-alikes must not pass', () => {
+  it('treats look-alikes as character stores (the guard is exact membership, not prefix)', () => {
+    // gmCopilotDismissed (suffix) and soundOwners (plural) would BOTH pass
+    // a prefix-matching registry check — they fail only by exact membership.
     expect(isCampaignKey('gmCopilotDismissed')).toBe(false);
     expect(isCampaignKey('soundOwners')).toBe(false);
   });

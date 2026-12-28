@@ -1,11 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 09:51:47
 // ─── Lane: config/tokenCosmetics.js — the ONE palette + canonical row ─────────
 // OWNED here: palette shape (fixed ~8 in-theme swatches, unique ids), the
 // id→class mapping shared by menu + render (no duplicated hex lists), and
 // normalizeTokenCosmetics — the single reader that proves the DEFAULT row
 // (absent/null/garbage) is exactly today's behavior: ringColor null (no
-// class) and hideLabel false (label renders). Field-home rationale lives in
+// class) and hideLabel false (label renders), and that valid/garbage fields
+// are decided PER FIELD (one bad field never poisons the other).
+// Field-home rationale lives in
 // the module header; server policing lives in keyValidators.token-cosmetics.test.js.
 import { describe, it, expect } from 'vitest';
 import {
@@ -58,11 +60,17 @@ describe('normalizeTokenCosmetics — the canonical default is today', () => {
         expect(normalizeTokenCosmetics(row)).toEqual({ ringColor: null, hideLabel: false });
     });
 
-    it('keeps a valid palette ring id and a strict boolean hideLabel', () => {
+    it('keeps a valid palette ring id and a strict boolean hideLabel, field by field', () => {
         expect(normalizeTokenCosmetics({ ringColor: 'leaf', hideLabel: true }))
             .toEqual({ ringColor: 'leaf', hideLabel: true });
         expect(normalizeTokenCosmetics({ ringColor: 'leaf', hideLabel: false }))
             .toEqual({ ringColor: 'leaf', hideLabel: false });
+        // Per-field independence: one garbage field must NOT poison the other —
+        // a whole-row fallback implementation would fail this case.
+        expect(normalizeTokenCosmetics({ ringColor: 'leaf', hideLabel: 'yes' }))
+            .toEqual({ ringColor: 'leaf', hideLabel: false });
+        expect(normalizeTokenCosmetics({ ringColor: 'neon', hideLabel: true }))
+            .toEqual({ ringColor: null, hideLabel: true });
     });
 
     it('exports the one runtime bucket key the row lives under', () => {

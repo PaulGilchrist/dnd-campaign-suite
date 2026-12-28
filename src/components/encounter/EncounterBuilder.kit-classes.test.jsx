@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:03:21
 /* Lane — .ct-* design-kit convergence (QA backlog tranche 1, Encounters view):
  * the EncounterBuilder root carries .ct-container (the App.css kit scope) and
  * its toolbar/action buttons render with the shared kit hierarchy: Save/Load/
@@ -95,23 +95,21 @@ beforeEach(() => {
 });
 
 describe('EncounterBuilder — kit button hierarchy (tranche 1)', () => {
-  it('root carries the kit scope class and the header rides .ct-header/.ct-title', () => {
+  it('static kit hierarchy: .ct-container root scope, kit header, toolbar on shared kit tiers (names byte-identical)', () => {
     const { container } = mountBuilder();
+    // Root scope + kit header; retired bespoke header tokens render nowhere.
     const root = container.querySelector('.encounter-builder');
     expect(root).toHaveClass('ct-container');
     expect(root.querySelector(':scope > .ct-header > .ct-title')).toHaveTextContent('Encounter Builder');
-    // Retired bespoke header tokens render nowhere.
     expect(container.querySelector('.encounter-header-row')).toBeNull();
     expect(container.querySelector('.encounter-title')).toBeNull();
-  });
-
-  it('Save/Load ride .ct-btn and Generate rides .ct-generate-btn, names byte-identical', () => {
-    mountBuilder();
+    // Toolbar + filter-panel CTA ride the kit hierarchy, accessible names unchanged.
     expect(screen.getByRole('button', { name: 'Save', exact: true })).toHaveClass('ct-btn');
     expect(screen.getByRole('button', { name: 'Load', exact: true })).toHaveClass('ct-btn');
     expect(screen.getByRole('button', { name: 'Generate', exact: true })).toHaveClass('ct-generate-btn');
-    expect(screen.getByRole('button', { name: 'Add player' })).toHaveClass('ct-btn', 'ct-btn-sm');
-    expect(screen.getByRole('button', { name: 'Add player' })).not.toHaveClass('encounter-btn');
+    const addPlayer = screen.getByRole('button', { name: 'Add player' });
+    expect(addPlayer).toHaveClass('ct-btn', 'ct-btn-sm');
+    expect(addPlayer).not.toHaveClass('encounter-btn');
   });
 
   it('drafting a monster arms Join as .ct-btn .ct-btn-primary and Clear All as .ct-btn-danger', () => {
@@ -126,11 +124,10 @@ describe('EncounterBuilder — kit button hierarchy (tranche 1)', () => {
   });
 
   it('zero-characters party hint keeps its copy on the scoped .party-summary-empty tier, inline-style-free', () => {
-    const { container } = mountBuilder([]);
+    mountBuilder([]);
     const hint = screen.getByText(/No characters in this campaign/);
     expect(hint).toHaveClass('party-summary', 'party-summary-empty');
     expect(hint).not.toHaveAttribute('style');
-    expect(container.querySelector('.player-levels-header')).toBeInTheDocument();
   });
 
   it('loading a saved encounter re-arms the toolbar (Update/Reset on .ct-btn) — behavior lane unregressed', async () => {

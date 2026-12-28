@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:07:59
 // Lane: useTvPresentation victory-banner CROSS-TAB dismissal (bug-victory-dismiss-not-retired-in-sibling-tab-same-context).
 // Law: the dismiss stamp lives in localStorage, i.e. per browser CONTEXT. When a
 // sibling tab of the same context dismisses the banner, its write fires a
@@ -7,7 +7,9 @@
 // and re-evaluate the gate so the sibling's mounted banner retires live
 // (pre-fix face: tab B kept rendering "Victory!" while its own localStorage
 // already said dismissed, with no mechanism to notice, until a reload).
-// Unrelated-key storage events must never hide the banner.
+// Storage events that do not match (wrong stamp, unrelated key) must never
+// hide it. Mount-time reads of the persisted dismissal pref are pinned in
+// useTvPresentation.victory-gate.test.js.
 import { renderHook } from '@testing-library/react';
 import { act } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -52,23 +54,28 @@ describe('useTvPresentation — sibling-tab dismissal retires a mounted banner',
         expect(result.current.victoryVisible).toBe(false);
     });
 
-    it('a storage event at a DIFFERENT stamp leaves the banner up (fresh celebrate re-shows)', () => {
+    it('storage events not matching the current dismiss stamp never hide the banner', () => {
         const { result } = mount();
+        expect(result.current.victoryVisible).toBe(true);
+        // A sibling dismissed an OLDER fight's stamp — the gate re-evaluates
+        // but the stamp does not match the current result.
         siblingWrite('initiative-victory-dismissed', '6');
         expect(result.current.victoryVisible).toBe(true);
-    });
-
-    it('storage events for unrelated keys never hide the banner', () => {
-        const { result } = mount();
+        // An unrelated key — the listener must not touch the gate at all.
         siblingWrite('initiative-tv', '1');
         expect(result.current.victoryVisible).toBe(true);
     });
 
-    it('the listener detaches on unmount and a re-mount honors the persisted stamp', () => {
-        const { unmount } = mount();
-        unmount();
-        expect(() => siblingWrite('initiative-victory-dismissed', '7')).not.toThrow();
-        // Re-mounting reads the persisted stamp directly — banner stays retired.
-        expect(mount().result.current.victoryVisible).toBe(false);
+    it('a full storage.clear() from a sibling (key null) re-shows a dismissed banner', () => {
+        const { result } = mount();
+        siblingWrite('initiative-victory-dismissed', '7');
+        expect(result.current.victoryVisible).toBe(false);
+        // Browsers dispatch key:null events for storage.clear() — the hook
+        // must re-evaluate and, finding the stamp gone, restore the banner.
+        localStorage.clear();
+        act(() => {
+            window.dispatchEvent(new window.StorageEvent('storage', { key: null, newValue: null }));
+        });
+        expect(result.current.victoryVisible).toBe(true);
     });
 });

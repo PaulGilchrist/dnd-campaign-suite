@@ -1,14 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:01:47
 //
 // .ct-* design-kit convergence (tranche 3): the Quests planner arrived
 // ALREADY container-rooted and kit-skinned (the zero-ct-* census was stale —
 // re-census before trusting it). OWNED HERE are the residual seams:
 //   - the modal Cancel button shed its duplicated `ct-btn ct-btn` token —
 //     exactly one kit class, the plain secondary tier;
-//   - the 409 "Reload list" recovery button rides ct-btn ct-btn-sm and the
-//     dead `padding` line (0-1-0, always out-specified by the 0-2-0 base)
-//     is gone from Quests.css;
+//   - the 409 "Reload list" recovery button rides the ct-btn ct-btn-sm kit
+//     tier — pinned on the LIVE button's classes, not the CSS source (the kit
+//     owns the sizing; the component CSS keeps only block placement);
 //   - the byte-pinned planner form ids (#quest-name/#quest-status/
 //     #quest-description/#quest-rewards/#quest-notes) survive the chrome —
 //     re-pinned here alongside the kit classes so a future re-skin can
@@ -89,16 +89,26 @@ describe('Quests .ct-* kit classes (tranche 3 convergence)', () => {
     }
   });
 
-  it('the dead padding line is retired from the Quests.css reload-button rule', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { join, dirname } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    const css = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'Quests.css'),
-      'utf-8'
-    ).replace(/\/\*[\s\S]*?\*\//g, '');
-    const reloadBlock = css.match(/\.quests-error-reload-btn\s*{([^}]*)}/);
-    expect(reloadBlock, 'placement rule must survive').not.toBeNull();
-    expect(reloadBlock[1], 'kit .ct-btn-sm owns the sizing now').not.toContain('padding');
+  it('the 409 "Reload list" recovery button rides the kit small-button tier', async () => {
+    // A save rejected with a 409 conflict (err.conflict === true) surfaces the
+    // banner + one-click recovery action; that button must ride the kit's sm
+    // tier (the kit owns the sizing — the component CSS keeps only placement).
+    mockUseQuestsManagement.mockReturnValue({
+      items: [],
+      loading: false,
+      loadItems: vi.fn(),
+      saveItems: vi.fn().mockRejectedValue(
+        Object.assign(new Error('Quest list changed elsewhere — reload and re-apply'), { conflict: true })
+      ),
+      deleteItem: vi.fn().mockResolvedValue(undefined),
+    });
+    render(<Quests campaignName="test-campaign" isLocalhost />);
+    fireEvent.click(screen.getByRole('button', { name: /New Quest/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Name/ }), {
+      target: { value: 'Conflicted Quest' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    const reloadButton = await screen.findByRole('button', { name: /Reload list/ });
+    expect(reloadButton).toHaveClass('ct-btn', 'ct-btn-sm');
   });
 });

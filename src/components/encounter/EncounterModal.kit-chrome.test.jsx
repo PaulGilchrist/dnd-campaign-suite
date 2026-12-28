@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:14:38
 /* Lane — .ct-* design-kit convergence (QA backlog tranche 1, Encounters view):
  * the Load/Save/Rename modal shell rides the shared App.css kit tiers —
  * .ct-modal-overlay / .ct-modal / .ct-modal-header / .ct-modal-close /
@@ -7,10 +7,25 @@
  * every button (rows: sm / sm-primary / sm-danger), and .ct-empty-state for
  * the no-saved-encounters face. The retired bespoke tokens
  * (.encounter-modal-overlay/-header/-close/-body/-empty and the
- * .encounter-btn-* variants) must render ZERO. Backdrop dismiss is a pinned
- * behavior lane: the in-panel guard follows the kit class (.ct-modal), so an
- * inside click never closes while a pure backdrop click does.
- * Harness mirrors EncounterModal.test.jsx (real component, no mocks needed). */
+ * .encounter-btn-* variants) must render ZERO. In-panel click inertness is a
+ * pinned behavior lane: the guard follows the kit class (.ct-modal), so an
+ * inside click never closes while a pure backdrop click does (the latter is
+ * pinned in the escape-backdrop-close sibling — see below).
+ * Harness mirrors EncounterModal.test.jsx (real component, no mocks needed —
+ * no description fixtures, so MarkdownPreview never mounts).
+ * 2026-12-28 improve-and-trim (5 → 5, de-duplicated): the loading placeholder
+ * face, the Save disabled gate, the pure backdrop close and the row-count
+ * census were only re-pinned here — they live STRONGER in siblings and are
+ * NOT re-pinned below. Also fixed the in-panel test's misleading comment (the
+ * name span — not the Load button — is the handler-free click target).
+ * Owned elsewhere — never re-pinned in this file: loading placeholder face —
+ *   EncounterModal.loading-gate.test.jsx; Save/Rename disabled gates —
+ *   EncounterModal.name-gate.test.jsx; pure backdrop/Escape close ×-parity,
+ *   overlay unmount and the header Close button —
+ *   EncounterModal.escape-backdrop-close.test.jsx; row icon title↔aria census
+ *   and row counts — EncounterModal.row-icon-titles.test.jsx +
+ *   EncounterModal.test.jsx (this file keeps ONLY the Rename/Delete verbatim
+ *   title bytes, per row-icon-titles' explicit delegation). */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
@@ -57,10 +72,8 @@ describe('EncounterModal — kit chrome (tranche 1)', () => {
     expect(container.querySelectorAll('.encounter-btn, [class*="encounter-btn-"]').length).toBe(0);
   });
 
-  it('row actions ride the kit hierarchy (sm / sm-primary / sm-danger) with names and titles intact', () => {
-    const { container } = renderModal();
-    const rows = container.querySelectorAll('.encounter-list-item');
-    expect(rows.length).toBe(2);
+  it('row actions ride the kit hierarchy (sm / sm-primary / sm-danger) with verbatim titles intact', () => {
+    renderModal();
     const load = screen.getByRole('button', { name: 'Load "goblin-ambush"' });
     expect(load).toHaveClass('ct-btn', 'ct-btn-sm', 'ct-btn-primary');
     const rename = screen.getByRole('button', { name: 'Rename "goblin-ambush"' });
@@ -71,13 +84,11 @@ describe('EncounterModal — kit chrome (tranche 1)', () => {
     expect(del).toHaveAttribute('title', 'Delete "goblin-ambush"');
   });
 
-  it('empty pool renders .ct-empty-state with the unchanged copy; loading keeps its own face', () => {
+  it('empty pool renders the .ct-empty-state kit face, not the retired bespoke token', () => {
     const { container } = renderModal({ encounters: [] });
     const empty = container.querySelector('.ct-empty-state');
     expect(empty).toHaveTextContent('No saved encounters yet.');
     expect(container.querySelector('.encounter-modal-empty')).toBeNull();
-    renderModal({ encounters: [], loading: true });
-    expect(screen.getByText('Loading...')).toBeInTheDocument();
   });
 
   it('save mode fields and the commit button ride .ct-label/.ct-input/.ct-btn-primary inside the kept wrapper', () => {
@@ -86,20 +97,18 @@ describe('EncounterModal — kit chrome (tranche 1)', () => {
     expect(wrapper).toBeInTheDocument();
     expect(wrapper.querySelector('label')).toHaveClass('ct-label');
     expect(wrapper.querySelector('input')).toHaveClass('ct-input');
-    const save = screen.getByRole('button', { name: /Save/i });
-    expect(save).toHaveClass('ct-btn', 'ct-btn-primary');
-    expect(save).toBeDisabled(); // name-gate law unchanged
+    // Disabled-gate law is owned stronger by name-gate (mount + live tracking);
+    // this lane pins ONLY the kit classes on the commit button.
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveClass('ct-btn', 'ct-btn-primary');
   });
 
-  it('backdrop guard follows the kit class: in-panel clicks stay inert, pure backdrop closes', () => {
+  it('a click bubbling from inside the panel stays inert behind the .ct-modal guard', () => {
     const onClose = vi.fn();
-    const { container } = renderModal({ onClose });
-    // A row's own Load button consumes its click through the kit guard:
-    // bubbling PAST it must stay inert (the name span has no handler of its
-    // own — it only proves the .ct-modal guard).
+    renderModal({ onClose });
+    // The row's name span carries no handler of its own — the click can only
+    // reach the overlay's close path by bubbling, and the .ct-modal guard must
+    // absorb it (a pure backdrop close is pinned in escape-backdrop-close).
     fireEvent.click(screen.getByText('Goblin Ambush'));
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(container.querySelector('.ct-modal-overlay'));
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

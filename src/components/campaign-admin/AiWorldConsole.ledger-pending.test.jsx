@@ -1,11 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 11:34:42
 // MMM 2026-11-21 — quest_draft ledger-check PENDING face: while the ledger
 // fetch is in flight (ledgerNames === null) the card says "Checking ledger
 // names…" instead of posing as scrutiny-clean; the affordance is quest-card-
-// only, never blocks the action row, and retires exactly when the fetch
-// resolves (settled faces — silence or the amber advisory — are pinned by
-// AiWorldConsole.name-scrutiny.test.jsx).
+// only, never blocks the action row, retires exactly when the fetch resolves,
+// and a fresh ask re-arms it (the reset law — ledger-incomplete's header
+// points here). Settled faces — silence or the amber advisory — are pinned by
+// AiWorldConsole.name-scrutiny.test.jsx; the unreadable-lane face by
+// .ledger-incomplete.test.jsx.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
@@ -87,10 +89,24 @@ beforeEach(() => {
 });
 
 describe('AiWorldConsole — quest_draft ledger-check pending face', () => {
-    it('quest card with the ledger fetch in flight renders the pending affordance', async () => {
-        stallLedgers(RESOLVED_LEDGERS);
-        await askFor(groundedQuest);
-        expect(pending()).not.toBeNull();
+    it.each([
+        // A fully-grounded card retires to silence; a fabricated one to the
+        // advisory naming the unknown — either way the pill retires on resolve.
+        ['grounded settles silent', groundedQuest, null],
+        ['fabricated settles to the advisory', fabricatedQuest, 'Nobody McFakeface'],
+    ])('fetch resolves → pending retires: %s', async (_label, quest, unknownName) => {
+        const gate = stallLedgers(RESOLVED_LEDGERS);
+        await askFor(quest);
+        expect(pending()).not.toBeNull(); // in flight: the card says so, honestly
+        expect(advisory()).toBeNull(); // never both faces at once
+        gate.resolve(undefined);
+        await waitFor(() => expect(pending()).toBeNull());
+        if (unknownName) {
+            await waitFor(() => expect(advisory()).not.toBeNull());
+            expect(advisory().textContent).toContain(unknownName);
+        } else {
+            expect(advisory()).toBeNull(); // grounded card stays advisory-free
+        }
     });
 
     it('pending does not block the action row: Add quest and Dismiss stay clickable mid-flight', async () => {
@@ -111,35 +127,15 @@ describe('AiWorldConsole — quest_draft ledger-check pending face', () => {
         await askFor(groundedQuest);
         fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
         await waitFor(() => expect(pending()).toBeNull());
-        expect(screen.queryByText(groundedQuest.name.slice(0, 8))).toBeNull();
+        expect(screen.queryByText(/The Cellar Debt/)).toBeNull(); // the whole card went, not just the pill
         expect(applyWorldProposal).not.toHaveBeenCalled();
-    });
-
-    it('fetch resolves → pending retires and the settled faces render as before (grounded: silent)', async () => {
-        const gate = stallLedgers(RESOLVED_LEDGERS);
-        await askFor(groundedQuest);
-        expect(pending()).not.toBeNull();
-        gate.resolve(undefined);
-        await waitFor(() => expect(pending()).toBeNull());
-        expect(advisory()).toBeNull(); // grounded card stays advisory-free after resolution
-    });
-
-    it('fetch resolves → pending retires and the advisory takes over for unknown names', async () => {
-        const gate = stallLedgers(RESOLVED_LEDGERS);
-        await askFor(fabricatedQuest);
-        expect(pending()).not.toBeNull();
-        expect(advisory()).toBeNull(); // never both faces at once
-        gate.resolve(undefined);
-        await waitFor(() => expect(pending()).toBeNull());
-        await waitFor(() => expect(advisory()).not.toBeNull());
-        expect(advisory().textContent).toContain('Nobody McFakeface');
     });
 
     it('sibling kinds never show the pending face (recap card, frozen ledgers)', async () => {
         stallLedgers(RESOLVED_LEDGERS);
         await askFor({ kind: 'recap', text: 'Ash and ember.' });
         expect(pending()).toBeNull();
-        expect(loadNPCs).not.toHaveBeenCalled();
+        expect(loadNPCs).not.toHaveBeenCalled(); // the fetch never starts for non-quest cards
     });
 
     it('a fresh quest ask re-arms the pending face instead of wearing the previous card’s verdict', async () => {

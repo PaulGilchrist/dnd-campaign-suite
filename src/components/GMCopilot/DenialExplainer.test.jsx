@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-22
+// @maintained-by-ai 2026-12-28 11:10:58
 /**
  * Deferred plan A — DenialExplainer: classification lane only (the card
  * family itself is GMCopilot's own suite). Mocks the shared SSE client to
@@ -60,14 +60,13 @@ describe('DenialExplainer (plan A)', () => {
         expect(screen.getByTestId('copilot')).toHaveTextContent('denial-los');
     });
 
-    it('never subscribes on player tabs (GM-only chrome)', () => {
+    it('never subscribes off the GM working screen (player tab or TV layer)', () => {
         host.localhost = false;
-        render(<DenialExplainer campaignName={CAMPAIGN} />);
+        const player = render(<DenialExplainer campaignName={CAMPAIGN} />);
         expect(sse.handlers).toHaveLength(0);
         expect(screen.queryByTestId('copilot')).not.toBeInTheDocument();
-    });
+        player.unmount();
 
-    it('never subscribes on the TV layer (presentation only)', () => {
         render(<DenialExplainer campaignName={CAMPAIGN} tvMode />);
         expect(sse.handlers).toHaveLength(0);
     });

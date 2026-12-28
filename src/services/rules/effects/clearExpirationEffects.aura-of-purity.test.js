@@ -1,27 +1,25 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-23
-// SP-008 family (#1189/S170 — Class C family extension of SP-008's
-// clearExpirationEffects.aura-of-life.test.js, commit 87a0f78b8): Aura of
-// Purity expiry cleanup leg — when the remove_active_buff expiration for
-// 'Aura of Purity' fires (the rounds:100 'combat'-backstop clock maturity OR
-// the concentration-break seam both flush the production leg through
-// clearPendingExpirations), the buff, the aura_of_purity te badge AND the
-// auraOfPuritySaveAdvantageConditions key must ALL be purged together —
-// previously the te (+ the key) persisted after the buff purge ("badge lies";
-// the key is the cast lane's second enforcement face).
+// @maintained-by-ai 2026-12-28 08:23:31
+// SP-008 family (#1189/S170 — Class C family extension of SP-008's Aura of
+// Life expiry leg): this file owns the Aura of Purity CLOCK-EXPIRY cleanup
+// seam only — when the remove_active_buff expiration for 'Aura of Purity'
+// fires (the rounds:100 'combat'-backstop maturity and the concentration-break
+// seam both flush this leg through clearPendingExpirations), the buff, the
+// aura_of_purity te badge AND the auraOfPuritySaveAdvantageConditions key
+// must ALL be purged together (previously the te + key persisted after the
+// buff purge — "badge lies"; the key is the cast lane's second enforcement
+// face).
 //
-// TWO removal paths, one shape: the CONCENTRATION seam is the first
-// (clearAuraOfPurityBuffs opens with removeTargetEffectsByEffect — #1180);
-// this clock-driven expiry seam is the SECOND.
-//
-// Aura-family lane map: the sibling SP-008 leg lives in
-// clearExpirationEffects.aura-of-life.test.js (#1289); damage/service
-// internals in auraDamageService.test.js (#1284) and applyAuraDamage
-// consumer shapes in applyAuraDamage.test.js (#1282) — this file owns the
-// PURITY EXPIRATION CLEAR only. The handler is called DIRECTLY so
-// unconditional wrapper writes cannot mask broken dispatch. logService is
-// mocked inert: the expiry handlers emit no addEntry (the apply-side logs
-// live in auraOfPurityHandler) — the mock isolates the import graph only.
+// Lane map: apply side in auraOfPurityHandler.test.js; the CONCENTRATION
+// removal seam in cleanupConcentrationEffects.test.js; the drain-to-evict
+// law (emptied te bucket → key deleted, never an [] ghost) unit-pinned in
+// targetEffectsBucket.test.js and end-to-end in the sibling expiry lanes
+// (clearExpirationEffects.aura-of-life.test.js / .holy-aura.test.js — this
+// file's single-leg payload exercises the same shared gate + writer).
+// The handler is called DIRECTLY so unconditional wrapper writes cannot mask
+// broken dispatch. logService is mocked inert (the expiry handlers emit no
+// addEntry — the apply-side logs live in auraOfPurityHandler); the runtime
+// store mock is a plain object so end-state assertions stay observable.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -51,9 +49,8 @@ function seedAura(target) {
     runtimeStore[`${target}.auraOfPuritySaveAdvantageConditions`] = ['blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'poisoned', 'stunned'];
 }
 
-// Exact production payload registered by auraOfPurityHandler (the
-// rounds:100 'combat'-backstop clock maturity and the concentration-break
-// seam both flush this leg through clearPendingExpirations).
+// Exact production payload registered by auraOfPurityHandler: a single
+// remove_active_buff leg — the buff-name cleanup entry carries the rest.
 const AURA_EXPIRATION_EFFECTS = [
     { type: 'remove_active_buff', buffName: 'Aura of Purity' },
 ];
@@ -87,28 +84,15 @@ describe('SP-008 family Aura of Purity expiry cleanup leg (#1189/S170)', () => {
         ]);
     });
 
-    it('remove_active_buff leg ALONE — the cleanup itself drains the emptied te bucket to eviction and clears the conditions key', () => {
-        seedAura(TARGET);
-        runtimeStore['campaign.targetEffects'] = [
-            { target: TARGET, effect: 'aura_of_purity', source: CLERIC, duration: 'concentration' },
-        ];
-
-        clearExpirationEffects([{ type: 'remove_active_buff', buffName: 'Aura of Purity' }], TARGET, CLERIC, CAMPAIGN);
-
-        expect(runtimeStore[`${TARGET}.activeBuffs`]).toEqual([
-            { name: 'Bless', effect: 'bless', sourceCharacter: CLERIC },
-        ]);
-        expect(runtimeStore[`${TARGET}.auraOfPuritySaveAdvantageConditions`]).toEqual([]);
-        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: the emptied key is deleted, never persisted as an [] ghost
-    });
-
     it('empty runtime baseline → clean no-op: never throws, no spurious campaign write', () => {
+        // Unseeded target: exercises the cleanup's null-read guards and the
+        // removeTargetEffectsIfChanged write-gate — unchanged length means the
+        // campaign store is never overwritten (no needless SSE broadcast).
         expect(() => clearExpirationEffects(AURA_EXPIRATION_EFFECTS, TARGET, CLERIC, CAMPAIGN)).not.toThrow();
-        // removeTargetEffectsIfChanged write-gate: unchanged length means
-        // the campaign store is never overwritten (no needless SSE broadcast).
         expect(runtimeStore['campaign.targetEffects']).toBeUndefined();
-        // Per-target reads resolve to clean empty arrays downstream — a
-        // re-fire against a target without the aura leaves the clean baseline.
+        // The cleanup entry still dispatches on the production payload: buff
+        // list and conditions key land as clean [] — a re-fire against a
+        // target without the aura is idempotent.
         expect(runtimeStore[`${TARGET}.activeBuffs`]).toEqual([]);
         expect(runtimeStore[`${TARGET}.auraOfPuritySaveAdvantageConditions`]).toEqual([]);
     });

@@ -1,13 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 10:37:30
 // Regression pins for bug-extra-attack-display-only-never-rolls (chain half):
 // once a press arms an Extra Attack chain, each swing resolves when the
 // sheet's popup host drains, then the NEXT swing's popup is staged — never
-// racing the previous swing's damage commit (dice-roll-done extends the
-// wait across the commit faces), never re-granted by a second press within
-// the same turn, and honestly abandoned when a staged hit is cancelled or
-// the turn moves on. Harness idiom mirrors useCharActionsEventListeners.
-// cleanup.test.jsx: rerender drives the popupHtml seam.
+// re-granted by a second press within the same turn, and honestly dropped
+// when the pressed swing's staged hit is cancelled (the turn latch is
+// refunded only while the action never advanced). The commit-bridge facets
+// (dice-roll-done wait extension, chooser/save-prompt holds, damage-face
+// satisfaction) live in useExtraAttackChain.rider-commit-bridge.test.jsx —
+// nothing here duplicates them. Harness idiom mirrors
+// useCharActionsEventListeners.cleanup.test.jsx: rerender drives the
+// popupHtml seam.
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useExtraAttackChain from './useExtraAttackChain.js';
@@ -17,7 +20,6 @@ import { addEntry } from '../../services/ui/logService.js';
 vi.mock('../../services/encounters/combatData.js', () => ({
     getActiveCreatureName: vi.fn(() => null),
     getCurrentCombatRound: vi.fn(() => 1),
-    getCombatSummary: vi.fn(() => null),
 }));
 vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
@@ -27,7 +29,6 @@ const PLAYER = 'TestFighter';
 const LONGSWORD = { name: 'Longsword', type: 'Action', weaponType: 'melee', damage: '1d8+3', hitBonus: 6 };
 const MISS_POPUP = { type: 'd20', rollType: 'attack', name: 'Longsword', hit: false, isAutoMiss: false, autoDamage: { name: 'Longsword', attackerName: PLAYER } };
 const HIT_POPUP = { type: 'd20', rollType: 'attack', name: 'Longsword', hit: true, autoDamage: { name: 'Longsword', attackerName: PLAYER } };
-const DAMAGE_POPUP = { type: 'damage', name: 'Longsword', damageApplied: true, targetName: 'Goblin' };
 
 function playerStats(level, classLevels, rules) {
     return { name: PLAYER, level, rules, class: { name: 'Fighter', class_levels: classLevels } };
@@ -81,9 +82,9 @@ function logRows(automationType) {
 // Stage a swing's popup, then drain it (the Done/dismiss seam), flushing the
 // async buildCtx roll step — one full swing resolution.
 async function cycle(view, control, props = {}) {
-    await act(async () => { view.rerender(<Harness control={control} popupHtml={props.dwell ?? MISS_POPUP} {...(props.dwellProps || {})} />); });
+    await act(async () => { view.rerender(<Harness control={control} popupHtml={props.dwell ?? MISS_POPUP} />); });
     if (props.duringDwell) props.duringDwell();
-    await act(async () => { view.rerender(<Harness control={control} popupHtml={props.afterDwell ?? null} {...(props.afterDwellProps || {})} />); });
+    await act(async () => { view.rerender(<Harness control={control} popupHtml={null} />); });
     await act(async () => {});
 }
 
@@ -178,68 +179,6 @@ describe('useExtraAttackChain — staged multi-swing popup chain', () => {
         expect(control.rollAttack).toHaveBeenCalledTimes(2);
     });
 
-    it('staged HIT: the next swing waits for the damage commit faces (dice-roll-done bridge)', async () => {
-        const control = makeControl();
-        const view = render(<Harness control={control} />);
-        begin(control);
-
-        // Done on a HIT dispatches dice-roll-done then closes the popup —
-        // the drain must NOT stage swing 2 while the commit is in flight.
-        await cycle(view, control, {
-            dwell: HIT_POPUP,
-            duringDwell: () => act(() => {
-                window.dispatchEvent(new CustomEvent('dice-roll-done', {
-                    detail: { autoDamage: HIT_POPUP.autoDamage, isCrit: false, hit: true },
-                }));
-            }),
-        });
-        expect(control.rollAttack).not.toHaveBeenCalled();
-
-        // The commit's own face (damage popup) mounts and drains → swing 2.
-        await cycle(view, control, { dwell: DAMAGE_POPUP });
-        expect(control.rollAttack).toHaveBeenCalledTimes(1);
-    });
-
-    it('rider chooser during the commit extends the wait (sheet modal dwell)', async () => {
-        const control = makeControl();
-        const view = render(<Harness control={control} />);
-        begin(control);
-        await cycle(view, control, {
-            dwell: HIT_POPUP,
-            duringDwell: () => act(() => {
-                window.dispatchEvent(new CustomEvent('dice-roll-done', { detail: { autoDamage: HIT_POPUP.autoDamage } }));
-            }),
-            // popup closed but the sheet's chooser modal is still mounted
-            afterDwell: null,
-            afterDwellProps: { sheetModalMounted: true },
-        });
-        expect(control.rollAttack).not.toHaveBeenCalled();
-
-        await cycle(view, control, { dwell: DAMAGE_POPUP });
-        expect(control.rollAttack).toHaveBeenCalledTimes(1);
-    });
-
-    it('armed rider-chain save prompt holds the next swing (drain-order law)', async () => {
-        const control = makeControl();
-        const view = render(<Harness control={control} />);
-        begin(control);
-        await cycle(view, control, {
-            dwell: HIT_POPUP,
-            duringDwell: () => act(() => {
-                window.dispatchEvent(new CustomEvent('dice-roll-done', { detail: { autoDamage: HIT_POPUP.autoDamage } }));
-            }),
-        });
-        // Damage face auto-retired under the prompt: popup null, prompt armed.
-        await act(async () => { view.rerender(<Harness control={control} popupHtml={DAMAGE_POPUP} />); });
-        await act(async () => { view.rerender(<Harness control={control} popupHtml={null} chainPromptArmed />); });
-        await act(async () => {});
-        expect(control.rollAttack).not.toHaveBeenCalled();
-
-        await act(async () => { view.rerender(<Harness control={control} popupHtml={null} />); });
-        await act(async () => {});
-        expect(control.rollAttack).toHaveBeenCalledTimes(1);
-    });
-
     it('Cancel of the pressed swing drops the chain, logs no grant row, and refunds the turn latch', async () => {
         const control = makeControl();
         const view = render(<Harness control={control} />);
@@ -304,8 +243,11 @@ describe('useExtraAttackChain — staged multi-swing popup chain', () => {
         control.store.activeCreatureName = 'Goblin';
         await act(async () => { view.rerender(<Harness control={control} popupHtml={null} />); });
         await act(async () => {});
+        // Swing 2 rolls with its ordinal intact even though the active row
+        // moved to another creature — no turn guard, no abandonment.
         expect(control.rollAttack).toHaveBeenCalledTimes(1);
-        expect(logRows('extra_attack_abandoned')).toHaveLength(0);
+        expect(control.rollAttack).toHaveBeenLastCalledWith('Longsword', 6,
+            { hitBonus: 6, extraAttackSwing: { swing: 2, of: 2 } });
     });
 
     it('out of combat (no round) still grants the multi-attack and stamps no latch', async () => {
@@ -328,7 +270,11 @@ describe('useExtraAttackChain — staged multi-swing popup chain', () => {
         begin(control, javelin);
         await cycle(view, control);
         expect(control.buildCtx).toHaveBeenCalledWith(javelin);
+        // The one roll that fires is the REPLACEMENT chain's swing 2 — the
+        // stalled Longsword chain never rolls.
         expect(control.rollAttack).toHaveBeenCalledTimes(1);
+        expect(control.rollAttack).toHaveBeenCalledWith('Javelin', 6,
+            { hitBonus: 6, extraAttackSwing: { swing: 2, of: 2 } });
     });
 
     it('non-Extra-Attack characters and bonus-action rows never arm a chain', async () => {
