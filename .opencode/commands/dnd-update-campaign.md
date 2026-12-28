@@ -1,50 +1,72 @@
 ---
-name: dnd-update-campaign
-description: Takes an existing D&D campaign and the party current level, then fleshes out the next 3 levels with full detail including NPCs, encounters, combat, treasure, side quests, and foreshadowing. Use when the party has progressed through earlier levels and you need to expand the next 3 level outlines into playable content.
+description: Expand an existing story-driven campaign — reads every lane, the story bible, session states, and the party's real levels, then builds the next chunk of sessions top-down toward the arc's goals, reusing existing content and advancing the antagonist reveal. Use when the party has progressed and the next few sessions need to exist.
 agent: dnd-campaign-writer
-permission:
-  skill:
-    "*": deny
-    "dnd-tools-browser": "allow"
 ---
 
 ## Arguments
-- **campaign_name** (string, required): The name of the campaign folder (e.g., "Shadows of the Shattered Crown")
-- **current_level** (number, required): The level the party is currently at (e.g., 4)
+- **campaign_name** (string, required): the campaign folder under `public/campaigns/`
+  (e.g. "Shadows of the Shattered Crown"). Stop and ask if missing or ambiguous; write
+  ONLY to the named folder.
+- **current_level** (number, required): the level the party is at NOW (e.g. 4).
 
 ## Behavior
-- Read all exisitng campaign data files at `./public/campaigns{**campaign_name**}` (including its subfolders) to understand the full campaign arc, themes, antagonist reveal plan, and level progression
-- For each of the next 3 levels ({**current_level**}, {**current_level** + 1}, {**current_level** + 2}):
-  - Expand the outline into full detail matching the format of Levels 1-3
-  - Include:
-    - NPCs (short-term and long-term relevance) with full combat stats
-    - Main quest with investigation steps
-    - Encounters (combat, social, skill challenges) with tactics
-    - Side quests with rewards
-    - Treasure and magic items appropriate to the current player level
-    - Treasure: Gold and magic items appropriate to the current player level
-    - One or more indoor and outdoor maps used for quests or encounters using `dungeon-generator.mjs` for all indoor maps and `hex-terrain-generator.mjs` for outdoor maps.
-    - Level-up reward
-    - DM notes
-  - Maintain consistency with the campaign arc, antagonist reveal plan, and existing NPCs
-  - Ensure each level feels distinct in theme, terrain, and encounter design
-  - The antagonist should be unveiled slowly according to the campaign plan
-  - Each level should be roughly 4-8 hours of gameplay
-- Update the status field in each level note from "outline" to "detailed"
-- Update `./public/campaigns/{campaign_name}/data/sessions.json` (read by the in-app GM-only **Session Planner**) as each level is expanded:
-  - For each of the 3 newly-detailed levels, create (or flesh out the existing outline entry for) that level's session: `name` "Session {level}: <episode title>", `status` "planned", `playedAt` null, a short DM `summary`, `links` to every map, encounter, NPC, quest, and settlement created for that level (exact `name`; notes by `id` — never invent names), and 2-3 If → then `contingencies` color-coded by `branch` (green `negotiate`, blue `alternate`, amber `failure`).
-  - Populate each session's `checklist` with the auto-generated baseline — `"Player characters up to date"` (`auto-baseline-chars`), `"Initiative and dice ready"` (`auto-baseline-init`), plus per-link items `"{name} set as active map"` + `"Fog of war reset"` (`auto-map-<slug>`, `auto-map-<slug>-fog`), `"{name} encounter saved and ready"` (`auto-enc-<slug>`), `"{name} quest brief ready to share"` (`auto-quest-<slug>`), `"{name} ready to roleplay"` (`auto-settle-<slug>`), `"{name} notes on hand"` (`auto-npc-<slug>`) — all `auto: true`, `done: false`, and any DM custom items as `auto: false` with `custom-<unique>` ids (slug = name lowercased, non-alphanumeric runs → `-`).
-  - If a session exists for level {current_level} - 1 (the level the party just finished) and is still `"planned"`, set its `status` to `"played"` with a `playedAt` ISO timestamp and fold any known recap into its `summary`.
-- Confirm completion and list the 3 levels that were expanded, plus any session that was marked played
+
+### 1. Read the campaign as it actually is
+- Every lane: `design-notes.json` (storySummary — the spine), `notes.json` (arc plan,
+  foreshadowing seeds), `quests.json`, `npcs.json`, `factions.json`, `settlements.json`,
+  `encounters.json`, `dungeons.json`, `sessions.json`, and the `maps/` inventory.
+- The party's REAL state: character files at `public/campaigns/<campaign_name>/*.json`
+  (levels, classes, magic items they already carry — treasure you author must not duplicate
+  what the party has).
+- Session states: which sessions are `planned`, which are `played` (and their summaries —
+  what actually transpired may differ from the plan; the played record is canon).
+- If the chunk built by /dnd-create-campaign is thinner than the party's level suggests
+  (party out-ran the content), say so in the report and expand toward the real level.
+
+### 2. Close out the finished session
+- If a session matching the level the party is LEAVING (current_level - 1 band) is still
+  `status: "planned"`, set it to `"played"` with `playedAt: <ISO now>` and fold any known
+  recap into its `summary`. Never mark a session played that the user says was not played.
+
+### 3. Plan the next chunk against the spine
+- Re-read the story bible's reveal ladder: what rung should the party be on at
+  current_level? Name the threads the chunk must advance (from the arc plan in notes.json
+  and the played-session summaries) BEFORE writing files.
+- Reuse existing content wherever the story calls for it (the same lieutenant returns, the
+  same faction acts, the same town is the staging point) — new entities only where the
+  story needs them.
+
+### 4. Build the chunk (the agent's top-down build order, Steps 2–11)
+Expand roughly 3 sessions ahead of the party at the new tier band, per location-beat:
+outdoor map growth (extend or add boards — directional resize is the app's law, so new
+geography may be a NEW board rather than a bigger one) → settlements (+ town boards via
+`settlement-generator.mjs`) → NPCs → quests → quest-tied POIs → dungeons (with `dungeons.json`
+rooms anchored to markers) → dungeon POIs → encounters → encounter bindings
+(`dungeonId`/`roomId`, ambush pins, `fromEncounter` tokens) → treasure (chest `loot` at the
+new tier, plot-relevant, not duplicating party inventory; quest `rewards` name the items).
+
+### 5. Sessions (Step 12)
+- Create/flesh one `sessions.json` entry per new session: links by exact name (notes by
+  id — reference only existing objects), 2–3 If→then contingencies, the complete
+  auto-checklist (baseline + per-link items, `auto: true`, `done: false`).
+
+### 6. Report
+- List the sessions expanded, the new beats (maps/settlements/dungeons/encounters), which
+  spine threads advanced, what the reveal ladder learned, and the open threads left for the
+  next expansion.
+
+## Goals
+- The @dnd-campaign-writer agent file is the authority for canonical shapes, binding laws,
+  generator CLIs, data sources, and story craft — follow it exactly.
+- Consistency is a feature: match the campaign's established voice, theme, and consequences.
+  A settlement's rumors must still be true after two sessions of play.
+- Every new entity is woven (bindings, no orphans); every new treasure is deliberate
+  (tier + plot); every new session ends on a seam the next expansion can pay off.
 
 ## Assumptions
-- The campaign follows the structure created by the dnd-create-campaign command
-- Levels 1-3 are already fully detailed
-- The campaign takes place in the world of Toril on the continent of Faerun
-- The theme is classic D&D fantasy with a focus on exploration and encounters over role playing
-
-## Agent
-- @dnd-campaign-writer
-
-## Skills
-- dnd-tools-browser
+- The campaign follows the structure /dnd-create-campaign writes (story bible in
+  `design-notes.json`, woven lanes, chunked sessions). If the folder predates that shape,
+  adapt: read what exists, extend it, and bring the story bible up to date as part of the
+  chunk — never restructure content the GM has played.
+- Unless the user states otherwise: Toril/Faerûn, classic high fantasy, exploration and
+  encounters over role playing.

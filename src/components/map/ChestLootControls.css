@@ -1,0 +1,143 @@
+/* ChestLootControls — the chest contents editor + award lane inside
+   ItemDetailsDock (story-campaign-commands Workstream 3). Same token language
+   as the dock's own rows (ItemDetailsDock.css): full-width flex-basis:100%
+   sections, the shared surface/border/primary tokens, and the #f85149 error
+   red. Class prefix `chest-loot-` is the component's scope — no global bleed. */
+
+.chest-loot {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-basis: 100%;
+}
+
+.chest-loot-head {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--color-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.chest-loot-confirm-hint {
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 500;
+    color: #d4a017;
+}
+
+.chest-loot-row {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+}
+
+.chest-loot-input {
+    font: inherit;
+    font-size: 0.82rem;
+    line-height: 1.35;
+    padding: 4px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border-color);
+    background: var(--background-color-surface);
+    color: var(--color-text);
+    min-width: 0;
+}
+
+.chest-loot-input:focus {
+    outline: none;
+    border-color: var(--color-primary);
+}
+
+.chest-loot-item-name {
+    flex: 2 1 0;
+}
+
+.chest-loot-item-qty {
+    flex: 0 0 3.2rem;
+    text-align: right;
+}
+
+.chest-loot-item-desc {
+    flex: 2 1 0;
+}
+
+.chest-loot-currency {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.chest-loot-coin {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.chest-loot-coin-input {
+    flex: 0 0 3.6rem;
+    text-align: right;
+}
+
+.chest-loot-coin-key {
+    font-size: 0.72rem;
+    color: var(--color-text-secondary);
+    text-transform: uppercase;
+}
+
+.chest-loot-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.chest-loot-btn {
+    font: inherit;
+    font-size: 0.78rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border-color);
+    background: var(--background-color-surface);
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.chest-loot-btn:hover:not(:disabled) {
+    border-color: var(--color-primary);
+}
+
+.chest-loot-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.chest-loot-row-remove {
+    padding: 4px 6px;
+}
+
+.chest-loot-award {
+    border-color: #d4a017;
+}
+
+.chest-loot-award-confirm {
+    border-color: #3fb950;
+}
+
+.chest-loot-error {
+    color: #f85149;
+    font-size: 0.78rem;
+}
+
+.chest-loot-empty-hint {
+    color: var(--color-text-secondary);
+    font-size: 0.75rem;
+    font-style: italic;
+}

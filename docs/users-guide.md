@@ -293,6 +293,7 @@ The separate **Sessions** planner view (§5, item 9) is the GM's offline plannin
 - The **difficulty summary recalculates honestly** as you tick monsters — past your filter it will tell you it's Deadly.
 - **Generate Loot** scales treasure to CR (low-CR fights genuinely come up empty — CR < 0.5 is always bare). **Award** hands it to the party's inventory; **Complete Encounter** splits XP evenly, with confirmation.
 - With **auto-rewards on clear** (§8), all of the above happens automatically at combat close — kills only.
+- **Chest & POI loot** — placed treasure carries its own contents: a chest holds a structured `loot` row (catalogue items + coin), edited from the chest's details dock (left-click) or right-click → **Chest contents**; outdoor POIs get the same door (right-click the POI → **Chest contents**). **Award to Party** lands the items in the shared party inventory and the coin in the treasury with an audit row — then the chest empties, so a discovered chest pays out once.
 
 XP on character sheets tracks advancement; level-up edits happen in the character wizard.
 

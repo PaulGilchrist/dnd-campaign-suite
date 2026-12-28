@@ -22,6 +22,7 @@ import POIPanel from './POIPanel.jsx';
 import POIContextMenu from './POIContextMenu.jsx';
 import POIPopover from './POIPopover.jsx';
 import POIBindModal from './POIBindModal.jsx';
+import PoiLootModal from './PoiLootModal.jsx';
 import EncounterPanel from './EncounterPanel.jsx';
 import PlacedEncounterLayer from './PlacedEncounterLayer.jsx';
 import PlacedEncounterContextMenu from './PlacedEncounterContextMenu.jsx';
@@ -383,6 +384,22 @@ function JourneyTrailResetConfirm({ pending, journeyTrail, onCancel, onConfirm }
 function BindModalMount({ campaignName, poi, onClose, onApply }) {
     if (!poi) return null;
     return <POIBindModal campaignName={campaignName} entity={poi} onClose={onClose} onApply={onApply} />;
+}
+
+// Loot-door mount (story-campaign-commands WS3): the same internal-gate reason
+// as BindModalMount — the door stays out of HexMap's render budget while closed
+// and mounts PoiLootModal (the outdoor twin of the indoor chest dock) only for
+// the POI the menu's "Chest contents" row armed.
+function LootDoorMount({ campaignName, poi, onClose, onApplyLoot }) {
+    if (!poi) return null;
+    return (
+        <PoiLootModal
+            campaignName={campaignName}
+            poi={poi}
+            onClose={onClose}
+            onApplyLoot={onApplyLoot}
+        />
+    );
 }
 
 // Atlas-derivation flag for the resize door (plan map-resize.md): a carved
@@ -853,6 +870,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         popoverPoi, popoverStory, popoverView, popoverEnterable,
         handlePoiActivate, closePopover,
         bindPoi, handleOpenBind, handleApplyBinding, closeBind,
+        lootPoi, handleOpenLoot, handleCloseLoot, handleApplyPoiLoot,
         bigPicture, handleToggleBigPicture,
         trailReset, journeyTrailSize, handleRequestTrailReset,
     } = usePoiWeave({
@@ -862,6 +880,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         hexCols, hexRows, setZoom, setPanX, setPanY, svgRef,
         panX, panY, zoom, svgWidth, svgHeight,
     });
+
+    // ── Outdoor loot door (story-campaign-commands WS3) ────────────────────
+    // State + apply lane live in usePoiWeave (the POI weave hook already owns
+    // the bind door's state and the ONE setPois merge); HexMap destructures
+    // lootPoi/handleOpenLoot/handleCloseLoot/handleApplyPoiLoot from it and
+    // renders <LootDoorMount> below — kept out of this body for the statement
+    // and complexity ceilings.
 
     // ── SSE sync ──
     const { handleSSEEvent: handleMapDataEvent } = useHexMapSSESync({
@@ -1456,6 +1481,9 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             // bindings are GM-authored map content.
                             isLocalhost={isLocalhost}
                             onBind={handleOpenBind}
+                            // Chest contents row (story-campaign-commands WS3) —
+                            // GM only, same gate: the `loot` row is GM-authored.
+                            onLootChestContents={handleOpenLoot}
                         />
 
                         {/* Placed-encounter marker menu (encounter-map-bindings
@@ -1702,6 +1730,15 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     poi={bindPoi}
                     onClose={closeBind}
                     onApply={handleApplyBinding}
+                />
+                {/* Outdoor loot door (story-campaign-commands WS3) — mounts only
+                    while a POI's Chest contents door is open (the mount gates
+                    internally so HexMap's render stays branch-free). */}
+                <LootDoorMount
+                    campaignName={campaignName}
+                    poi={lootPoi}
+                    onClose={handleCloseLoot}
+                    onApplyLoot={handleApplyPoiLoot}
                 />
             </div>
             </HexMapStage>

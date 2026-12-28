@@ -6,6 +6,11 @@ import { useMenuRoving } from '../../hooks/ui/useMenuRoving.js';
 import MenuOption from '../common/MenuOption.jsx';
 
 const MENU_WIDTH = 160;
+
+// GM-only door gate (story-campaign-commands WS3): Bind… and Chest contents
+// are both GM-authored map-content doors — one predicate shape, hoisted so the
+// component body stays under the complexity ceiling.
+const isGmDoor = (isLocalhost, handler) => isLocalhost && typeof handler === 'function';
 const PICKER_ITEM_HEIGHT = 20;
 const MAX_PICKER_ITEMS = 6;
 
@@ -131,13 +136,14 @@ function LinkPicker({ showLinkPicker, menuX, menuY, menuWidth, layout, linkMaps,
 // ONE row in BOTH link states, so hasLink never changes the count — the old
 // hasLink ternary allocated a phantom 5th row (22px dead space on every
 // linked-POI menu, backlog run2#2324 head #9).
-function poiMenuMetrics(hasRoads, showBindRow) {
+function poiMenuMetrics(hasRoads, showBindRow, showLootRow) {
     const bindRowOffset = showBindRow ? 22 : 0;
-    const rowCount = 4 + (hasRoads ? 1 : 0) + (showBindRow ? 1 : 0);
-    return { bindRowOffset, rowCount };
+    const lootRowOffset = showLootRow ? 22 : 0;
+    const rowCount = 4 + (hasRoads ? 1 : 0) + (showBindRow ? 1 : 0) + (showLootRow ? 1 : 0);
+    return { bindRowOffset, lootRowOffset, rowCount };
 }
 
-function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onDelete, onRename, onLinkMap, onUnlinkMap, onRemoveRoads, setShowRename, onClose, linkMapsByKind = { indoor: [], settlement: [] }, viewPortBounds, roads = [], isLocalhost = false, onBind }) {
+function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onDelete, onRename, onLinkMap, onUnlinkMap, onRemoveRoads, setShowRename, onClose, linkMapsByKind = { indoor: [], settlement: [] }, viewPortBounds, roads = [], isLocalhost = false, onBind, onLootChestContents }) {
     const [showLinkPicker, setShowLinkPicker] = useState(false);
 
     // Escape = dismiss-zero-write (backlog 2026-11-13, REPLACING the
@@ -205,8 +211,12 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
     // map content, so a visitor menu never offers it (the server's
     // outdoorEditorDelta refuses the write anyway; the lane simply doesn't
     // advertise it). The row offsets live in poiMenuMetrics above.
-    const showBindRow = isLocalhost && typeof onBind === 'function';
-    const { bindRowOffset, rowCount } = poiMenuMetrics(hasRoads, showBindRow);
+    const showBindRow = isGmDoor(isLocalhost, onBind);
+    // Chest contents row (story-campaign-commands WS3): the outdoor twin of
+    // the indoor chest dock entry — same GM-only gate (the `loot` row on a POI
+    // is GM-authored map content).
+    const showLootRow = isGmDoor(isLocalhost, onLootChestContents);
+    const { bindRowOffset, lootRowOffset, rowCount } = poiMenuMetrics(hasRoads, showBindRow, showLootRow);
     const baseMenuHeight = rowCount * 22 + 8; // 22px per row + padding
     const pickerLayout = getLinkPickerLayout(showLinkPicker, linkMaps);
     const menuHeight = baseMenuHeight + pickerLayout.extraHeight;
@@ -295,6 +305,27 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
                     </MenuOption>
                 )}
 
+                {/* Chest contents — the outdoor loot editor door (story-campaign-
+                    commands WS3): opens the modal hosting the SAME editor +
+                    Award lane the indoor chest dock uses, editing this POI's
+                    optional `loot` row. Slots right after Bind…; Delete and
+                    Remove Roads shift below it (lootRowOffset). */}
+                {showLootRow && (
+                    <MenuOption
+                        x={menuX + 8}
+                        y={menuY + 86 + bindRowOffset}
+                        fill="#d4a017"
+                        testId="poi-loot-control"
+                        onActivate={() => {
+                            onLootChestContents(selectedPoi.id);
+                            setShowLinkPicker(false);
+                            onClose();
+                        }}
+                    >
+                        Chest contents
+                    </MenuOption>
+                )}
+
                 {/* Link picker dropdown (option rows carry the same
                     menuitem/keyboard treatment as the named actions) */}
                 <LinkPicker
@@ -312,7 +343,7 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
                 {/* Delete */}
                 <MenuOption
                     x={menuX + 8}
-                    y={menuY + 86 + bindRowOffset + pickerLayout.offset}
+                    y={menuY + 86 + bindRowOffset + lootRowOffset + pickerLayout.offset}
                     fill="#ccc"
                     onActivate={() => {
                         // Delete stages through the shared requestDelete seam:
@@ -338,7 +369,7 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
                 {hasRoads && (
                     <MenuOption
                         x={menuX + 8}
-                        y={menuY + 108 + bindRowOffset + pickerLayout.offset}
+                        y={menuY + 108 + bindRowOffset + lootRowOffset + pickerLayout.offset}
                         fill="#e8a040"
                         onActivate={() => { onRemoveRoads(selectedPoi.id); onClose(); }}
                     >

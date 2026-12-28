@@ -1219,6 +1219,13 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // stamped token routes to the all-or-nothing set delete.
                     onStartEncounter={encounterTokenActions.requestStartEncounter}
                     onDeleteEncounterSet={encounterTokenActions.requestSetDelete}
+                    onChestLootClicked={() => {
+                        // Chest contents (story-campaign-commands WS3): hand the
+                        // selection to the CLICK chrome — the details dock (loot
+                        // editor + Award lane) opens; the svg menu unmounts on
+                        // its own once `via` flips to 'click'.
+                        if (menuSelection) setSelectedItem({ ...menuSelection, via: 'click' });
+                    }}
                     // Visible world rect = the svg's viewBox; the square
                     // .grid-svg (aspect-ratio: 1) maps it 1:1 onto the
                     // on-screen board. The menu clamps its origin into this

@@ -6,6 +6,21 @@ import usePoiStoryData from './usePoiStoryData.js';
 import { buildPoiStory, rowWithBindings } from '../../../services/maps/poiStory.js';
 import useDeleteRequest from '../../common/useDeleteRequest.js';
 
+// ── Outdoor loot door pure helpers (story-campaign-commands WS3) ───────────
+// Hoisted out of the hook body for its complexity ceiling: the armed POI row
+// for the loot door (null when the door is closed OR the POI row vanished),
+// and the ONE row merge — absence-is-unbound, an undefined loot DELETES the
+// key so the canonical empty chest is the only "empty" shape on disk.
+const lootPoiFor = (pois, lootPoiId) => (lootPoiId ? (pois.find((p) => p.id === lootPoiId) || null) : null);
+
+function poiRowWithLoot(row, poiId, loot) {
+    if (row.id !== poiId) return row;
+    const next = { ...row };
+    if (loot === undefined) delete next.loot;
+    else next.loot = loot;
+    return next;
+}
+
 /**
  * The map story-weave subsystem (map-campaign-weave plan) — the one hook that
  * owns every stateful piece of the weave: the four board lanes + the resolved
@@ -83,6 +98,20 @@ export default function usePoiWeave({
         setBindPoiId(null);
     }, [setPois]);
 
+    // ── Outdoor loot door (story-campaign-commands WS3) ────────────────────
+    // The POI menu's "Chest contents" row arms PoiLootModal for the chosen
+    // POI; the editor commits live through the ONE setPois merge (the
+    // bind-apply precedent above) and the hex autosave PUT carries the
+    // `loot` row. Absence-is-unbound: an undefined loot DELETES the key (the
+    // canonical empty chest — no second "empty" shape ever reaches disk).
+    const [lootPoiId, setLootPoiId] = useState(null);
+    const lootPoi = lootPoiFor(pois, lootPoiId);
+    const handleCloseLoot = useCallback(() => setLootPoiId(null), []);
+    const handleOpenLoot = useCallback((poiId) => setLootPoiId(poiId), []);
+    const handleApplyPoiLoot = useCallback((poiId, loot) => {
+        setPois((prev) => prev.map((p) => poiRowWithLoot(p, poiId, loot)));
+    }, [setPois]);
+
     // ── Big-picture mode ──
     const [bigPicture, setBigPicture] = useState(false);
     const handleToggleBigPicture = useCallback(() => {
@@ -128,6 +157,7 @@ export default function usePoiWeave({
         popoverPoi, popoverStory, popoverView, popoverEnterable,
         handlePoiActivate, closePopover,
         bindPoi, handleOpenBind, handleApplyBinding, closeBind,
+        lootPoi, handleOpenLoot, handleCloseLoot, handleApplyPoiLoot,
         bigPicture, handleToggleBigPicture,
         trailReset, journeyTrailSize, handleRequestTrailReset,
     };

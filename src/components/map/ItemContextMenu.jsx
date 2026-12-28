@@ -40,14 +40,20 @@ function menuHeightFor(flags) {
     else if (flags.isCreature) height = flags.isNpc ? (flags.showViewStats ? 160 : 142) : 116;
     else height = 76;
     if (flags.showStartEncounter) height += 22;
+    // The chest contents row joins the prop menu (story-campaign-commands WS3):
+    // one more 22px pitch, and Rotate (always last) shifts down with it.
+    if (flags.showChestLoot) height += 22;
     // Rotate is always the last row (22px pitch); drop its slot when hidden.
     return flags.showRotateOption ? height : height - 22;
 }
 
-function rotateOffsetFor(showViewStats, showRenameOption, isDoor) {
-    if (showViewStats) return 108;
-    if (showRenameOption || isDoor) return 86;
-    return 64;
+function rotateOffsetFor(showViewStats, showRenameOption, isDoor, showChestLoot) {
+    // The chest row inserts ABOVE Rotate for chests (the only rows a chest menu
+    // carries are Hide/Delete/Chest contents/Rotate), shifting Rotate one pitch.
+    const shift = showChestLoot ? 22 : 0;
+    if (showViewStats) return 108 + shift;
+    if (showRenameOption || isDoor) return 86 + shift;
+    return 64 + shift;
 }
 
 // Entry flags + panel height are needed BEFORE the origin is placed (the
@@ -69,12 +75,17 @@ function menuFlagsFor(item, monsterFound) {
         // and Delete routes to the set-delete confirm. ONE predicate
         // (isEncounterArmed) gates the row, the routing and the badge.
         showStartEncounter: isEncounterArmed(item),
+        // Chest contents row (story-campaign-commands WS3): a chest's right-click
+        // entry hands the selection to the CLICK chrome so the details dock —
+        // which hosts the loot editor + Award lane — opens. Chests are props, so
+        // this row is chest-only and never co-occurs with the creature/door rows.
+        showChestLoot: !!(item && item.type === 'chest'),
     };
     return { ...flags, height: menuHeightFor(flags) };
 }
 
 function menuEntriesFor(flags, item, menuY) {
-    const yRotate = rotateOffsetFor(flags.showViewStats, flags.showRenameOption, flags.isDoor);
+    const yRotate = rotateOffsetFor(flags.showViewStats, flags.showRenameOption, flags.isDoor, flags.showChestLoot);
     // The armed Start Encounter row leads the menu, so every row below shifts
     // one 22px pitch (startShift = 0 for every unstamped menu — byte-identical).
     // Rotate never co-occurs with the shift: isEncounterArmed gates on
@@ -96,6 +107,13 @@ function menuEntriesFor(flags, item, menuY) {
     if (flags.isCreature) {
         const setting = normalizeLightSetting(item?.light);
         entries.push({ id: 'light', y: menuY + 64 + startShift, label: `Light: ${setting}` });
+    }
+    // Chest contents (story-campaign-commands WS3): the chest's right-click
+    // entry point — hands the selection to the CLICK chrome so the details dock
+    // (loot editor + Award lane) opens. Chests are props: the +64 slot is free
+    // (no door/light/rename/stats row co-occurs), and Rotate shifts below it.
+    if (flags.showChestLoot) {
+        entries.push({ id: 'chestLoot', y: menuY + 64 + startShift, label: 'Chest contents' });
     }
     // Rename/View Stats are npc-only, and npc IS a creature — the old
     // `(isCreature ? 86 : 64)` / `(isCreature ? 108 : 86)` ternaries could
@@ -140,6 +158,9 @@ function ItemContextMenu({
     // is NO single-token delete for encounter tokens).
     onStartEncounter,
     onDeleteEncounterSet,
+    // Chest contents row (story-campaign-commands WS3) — Map.jsx hands the
+    // selection to the click chrome (details dock) when the row fires.
+    onChestLootClicked,
 }) {
     const menuRef = useRef(null);
     const item = selectedItem ? placedItems.find(i => i.id === selectedItem.id) : undefined;
@@ -208,6 +229,7 @@ function ItemContextMenu({
         rename: (e) => onRenameClicked(e, selectedItem, item?.name || 'NPC'),
         stats: () => handleViewStats(selectedItem.id),
         rotate: () => handleRotate(selectedItem.id),
+        chestLoot: () => onChestLootClicked(),
     };
 
     return (

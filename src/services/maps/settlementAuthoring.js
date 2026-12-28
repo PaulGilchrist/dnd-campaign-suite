@@ -25,7 +25,13 @@ import {
   DEFAULT_ROAD_SURFACE,
   DEFAULT_ROAD_WIDTH,
 } from '../../config/settlementConfig.js';
-import { isEqual } from 'lodash';
+// Default import + destructure (NOT a named import): lodash is CommonJS, and
+// Node's static ESM analysis cannot see named exports on it — the named form
+// works under Vite but throws at parse time in bare Node, which breaks the
+// settlement-generator.mjs CLI lane. Both runtimes accept this shape.
+import lodash from 'lodash';
+
+const { isEqual } = lodash;
 import {
   smoothRoads,
   autoFacingRotation,

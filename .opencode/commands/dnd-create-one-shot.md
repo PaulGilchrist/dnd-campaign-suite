@@ -1,65 +1,71 @@
 ---
-name: dnd-create-one-shot
-description: Create a single-session Dungeons & Dragons adventure and store all generated content inside an Obsidian folder (with optional subfolders).
+description: Create a single-session D&D adventure through the same top-down, story-woven pipeline as the campaign commands — outline, maps, NPCs, quests, encounters, treasure, one session entry. Players do not level during a one-shot.
 agent: dnd-campaign-writer
-permission:
-  skill:
-    "*": deny
-    "dnd-tools-browser": allow
 ---
 
 ## Arguments
-- **campaign_name** string
+- **campaign_name** (string, required): the campaign folder under `public/campaigns/`
 - **party_level** (number, required)
 - **party_size** (number, required)
 
 ## Behavior
-- Before writing, look at all the content from the other campaigns. Review their encounters, factions, NPCs, quests, and notes. Ensure the new one-shot has distinct elements (e.g., different location, different primary antagonist type, different core mystery) and is not too similar to what already exists.
-- Confirm a **campaign_name** was given or stop and ask the user to supply the **campaign_name** from the list of current campaign folders located at `public/campaigns`
-- Confirm **party_level** and **party_size** by looking at the characters in the campaign folder, at `public/campaigns/{campaign_name}` or if no characters exist, ask the user to list **party_size** and **party_level**.
-- Create a 4-hour adventure with:
-  - A clear goal
-  - Key NPCs with combat stats
-  - Main and side quests
-  - Level-appropriate encounters (combat, social, skill challenges)
-  - Treasure and magic items
-  - One or more indoor and/or outdoor maps used for quests or encounters using `dungeon-generator.mjs` for all indoor maps and `hex-terrain-generator.mjs` for outdoor maps.
-- Players do not level during the one-shot.
-- Save each adventure component in the appropriate json files in the campaign's folder using their schema definitions for guidance"
-- Write `public/campaigns/{campaign_name}/data/sessions.json` — a JSON array read by the in-app GM-only **Session Planner**. A one-shot is a single session, so create exactly one entry:
 
-```json
-{
-  "name": "Session 1: <adventure title>",
-  "date": "YYYY-MM-DD or empty",
-  "status": "planned",
-  "playedAt": null,
-  "summary": "<short DM storyline notes for the one-shot>",
-  "links": { "maps": [], "encounters": [], "npcs": [], "quests": [], "settlements": [], "notes": [] },
-  "contingencies": [
-    { "id": "ctg-<unique>", "ifText": "<if the players…>", "thenText": "<then…>", "branch": "negotiate | alternate | failure" }
-  ],
-  "checklist": [
-    { "id": "<unique>", "label": "<prep step>", "done": false, "auto": true }
-  ]
-}
-```
+### 1. Confirm inputs
+- Confirm **campaign_name** (list `public/campaigns/` folders; stop and ask if missing).
+  Write ONLY to the named folder.
+- Confirm **party_level** / **party_size** from the character files in the campaign folder;
+  if none exist, ask the user.
+- Read existing campaign content so the one-shot is DISTINCT from what's there (different
+  location, different antagonist shape, different core mystery) and so it can optionally
+  echo the campaign's world (a one-shot set in the same region may reference real places —
+  but never contradict canon).
 
-- Link every map, encounter, NPC, quest, and settlement you created for the one-shot (by exact `name`; notes by `id`). Reference existing objects only — never invent names or re-enter content.
-- Auto-generated checklist: for each linked map add `"{name} set as active map"` and `"Fog of war reset"`; each encounter `"{name} encounter saved and ready"`; each quest `"{name} quest brief ready to share"`; each settlement `"{name} ready to roleplay"`; each NPC `"{name} notes on hand"`; plus `"Player characters up to date"` and `"Initiative and dice ready"`. Use ids `auto-map-<slug>`, `auto-map-<slug>-fog`, `auto-enc-<slug>`, `auto-quest-<slug>`, `auto-settle-<slug>`, `auto-npc-<slug>`, `auto-baseline-chars`, `auto-baseline-init` (slug = name lowercased, non-alphanumeric runs → `-`), `auto: true`; DM custom items use `auto: false`, `custom-<unique>` id.
-- Contingencies use the structured If → then format, one row per branch, color-coded by `branch`: green = `negotiate`, blue = `alternate`, amber = `failure`. Include at least 2-3 covering the main decision points.
-- Leave `status: "planned"` and `playedAt: null` (the DM marks it played in the app after running it).
+### 2. Story bible lite
+- A `notes.json` row (`isPrivate: true`) carrying the one-shot's spine: premise, the
+  single big reveal, the emotional beat it lands on, and the hooks that make it personal
+  to the party. One session = one arc: a clear goal, a rising middle, a satisfying end.
+- Do NOT overwrite `design-notes.json` `storySummary` — that file belongs to the
+  campaign's main arc; a one-shot's spine lives in its note row.
 
-## Session Planner
-- The Session Planner is the GM's at-a-glance run sheet — this `sessions.json` is what surfaces the right content at the table.
+### 3. Build the adventure (the agent's top-down build order, compressed)
+One self-contained location-beat, no leveling:
+1. A focused outdoor map (or skip it for a fully indoor story — the app supports both; an
+   outdoor map earns its place when travel itself is part of the story)
+2. One settlement (or a single large site — a temple, a keep, a cut-off farmstead) with
+   `settlements.json` row + optional `settlement-generator.mjs` town board
+3. The cast: 3–6 custom NPCs in `npcs.json` (roleplay depth for the people the party meets;
+   full stat blocks only for the ones that fight)
+4. The quest line: 1 main quest + 1–2 side quests (`quests.json`), each step pointing at
+   places/NPCs that exist
+5. Quest-tied POIs on the map (bindings: `questIds`, `settlementId`, `npcIds`)
+6. The dungeon/complex: generator geometry → authored story layer, `dungeons.json` row with
+   anchored `rooms[]` (this is where the reveal lands)
+7. Encounters (`encounters.json` — real bestiary rows, XP-budgeted so the climax is a
+   real fight, not a wipe) + bindings (`dungeonId`/`roomId`; an outdoor ambush pin if the
+   approach should hurt)
+8. Treasure: chest `loot` objects at the party's tier — one centerpiece item the players
+   will remember, chosen for the story's ending; quest `rewards` name it
+9. The session: exactly ONE `sessions.json` entry — links by exact name, 2–3 contingencies
+   covering the main decision points, the complete auto-checklist, `status: "planned"`,
+   `playedAt: null`
+
+### 4. Report
+Summarize the adventure: the spine, the beats, the centerpiece treasure, and the single
+session entry the GM runs.
+
+## Goals
+- The @dnd-campaign-writer agent file is the authority for canonical shapes, binding laws,
+  generator CLIs, data sources, and story craft — follow it exactly.
+- A one-shot is a STORY first: the app's printable handouts, session planner, and chest
+  award lane all hang off the same woven data — build it like the campaign commands do.
+- Players do not level during the one-shot: budget treasure and encounters for a fixed
+  level (the tier band table still applies).
 
 ## Assumptions
-- Unless the user states otherwise, the story will take place in the world of Toril on the continent of Faerun.
-  - Use actual city, towns, and other landmarks from this area whenever possible
-- Unless the user states otherwise, the theme will be classic D&D fantasy with a focus on exploration and encounters over role playing
+- Unless the user states otherwise: Toril/Faerûn, classic high fantasy, exploration and
+  encounters over role playing.
 
-## Agent
-- @dnd-campaign-writer
-
-## Skills
-- dnd-tools-browser
+## Style
+- High fantasy tone. Player-centric storytelling. Rich sensory detail. A complete arc in
+  one sitting: hook, escalation, reveal, resolution — and an epilogue line the GM can read
+  aloud.

@@ -590,6 +590,7 @@ Tactical grid-based dungeon maps with a full suite of editing tools:
 - **Door open/close toggle** in context menu (closed doors block line-of-sight)
 - **Item visibility toggle** — Hidden items invisible to non-host players
 - **Rename** NPCs placed from the items panel; **View Stats** if name matches a monster in the database
+- **Structured chest contents + Award to Party** — chests carry a real `loot` row (items drawn from the magic-item/equipment catalogues, plus coin). The GM opens it from the chest's details dock (left-click) or right-click → **Chest contents**; the same editor and award lane hangs off outdoor POIs (right-click a POI → **Chest contents**). Awarding lands items in the shared party inventory and coin in the treasury, writes the audit-log rows, and empties the chest — a discovered chest can never pay out twice
 
 **Fog of War:**
 - **Line-of-sight system** using Bresenham's ray-casting algorithm

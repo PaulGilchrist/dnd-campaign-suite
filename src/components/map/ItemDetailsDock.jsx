@@ -19,6 +19,7 @@
 // returned campaign-relative `imagePath` (map JSON never stores bytes).
 import React from 'react';
 import { placedItemLabel } from './hooks/usePlacedItems.js';
+import ChestLootControls from './ChestLootControls.jsx';
 import './ItemDetailsDock.css';
 
 // Curated quick-pick set for placeholder NPCs — one line, readable grid.
@@ -101,13 +102,16 @@ function TokenArtControls({ item, campaignName, onPatchItem }) {
 }
 
 // GM story notes (dungeons-lane plan Phase 2) — the staged-draft textarea for
-// an item's `notes` field (trap mechanics, chest contents, lore). Commits on
-// BLUR (the modal-family staged-draft idiom — one patch per edit, not per
-// keystroke); the parent keys it by item.id so it re-initializes when the
-// selection moves. An empty value commits as `undefined` — useMapLoader's
-// jsonSafeEntry strips it, returning the row to its canonical minimal shape
-// (the token-art "Remove art" law). GM-only: the dock itself is gated on
-// isLocalhost upstream, so these notes never reach a player face.
+// an item's `notes` field (trap mechanics, lore). Chest CONTENTS are no longer
+// documented here: a chest's awardable contents live in the structured `loot`
+// field edited by ChestLootControls below (story-campaign-commands WS3), so
+// this textarea keeps the freeform kinds only. Commits on BLUR (the
+// modal-family staged-draft idiom — one patch per edit, not per keystroke);
+// the parent keys it by item.id so it re-initializes when the selection moves.
+// An empty value commits as `undefined` — useMapLoader's jsonSafeEntry strips
+// it, returning the row to its canonical minimal shape (the token-art "Remove
+// art" law). GM-only: the dock itself is gated on isLocalhost upstream, so
+// these notes never reach a player face.
 function ItemNotes({ item, onPatchItem }) {
     const [value, setValue] = React.useState(item.notes || '');
     return (
@@ -124,7 +128,7 @@ function ItemNotes({ item, onPatchItem }) {
                     const current = item.notes || '';
                     if (value !== current) onPatchItem(item.id, { notes: value || undefined });
                 }}
-                placeholder="Trap mechanics, chest contents, lore…"
+                placeholder="Trap mechanics, lore, story hooks…"
                 rows={3}
             />
         </div>
@@ -166,12 +170,21 @@ function ItemDetailsDock({ item, handleDeleteItem, onDismiss, campaignName, onPa
             {isCreature && campaignName && onPatchItem && (
                 <TokenArtControls item={item} campaignName={campaignName} onPatchItem={onPatchItem} />
             )}
+            {/* Structured chest contents + the award-to-party lane
+                (story-campaign-commands WS3) — chests only; the dock itself is
+                GM-only (selectionChromeFor gates on isLocalhost), so the loot
+                editor and the award button never reach a player face. Keyed by
+                item.id so the staged draft re-initializes when the selection
+                moves to another chest. */}
+            {item.type === 'chest' && campaignName && onPatchItem && (
+                <ChestLootControls key={`chest-loot-${item.id}`} item={item} campaignName={campaignName} onPatchItem={onPatchItem} />
+            )}
             {/* GM story notes (dungeons-lane plan Phase 2) — the dock itself is
                 GM-only (selectionChromeFor gates on isLocalhost), so these
                 notes never reach a player face. Keyed by item.id so the staged
                 draft re-initializes when the selection moves to another item. */}
             {onPatchItem && (
-                <ItemNotes key={item.id} item={item} onPatchItem={onPatchItem} />
+                <ItemNotes key={`notes-${item.id}`} item={item} onPatchItem={onPatchItem} />
             )}
         </div>
     );

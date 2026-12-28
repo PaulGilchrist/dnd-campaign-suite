@@ -69,6 +69,10 @@ const createMocks = () => ({
     // byte-identical pin that unstamped tokens never touch them.
     onStartEncounter: vi.fn(),
     onDeleteEncounterSet: vi.fn(),
+    // Chest contents row (story-campaign-commands WS3): present in EVERY
+    // dispatch assertion — the "nothing else fires" legs double as the pin
+    // that non-chest menus never grow the row.
+    onChestLootClicked: vi.fn(),
 });
 
 const placedItem = (overrides = {}) => ({
@@ -127,6 +131,9 @@ describe('no selection', () => {
 describe('menu content census', () => {
     it.each([
         ['registered prop visible', { placedItems: [placedItem({ type: 'barrel', visible: true })] }, ['Hide', 'Delete', 'Rotate', '✕'], 76],
+        // Chest grows the contents row (story-campaign-commands WS3): Hide /
+        // Delete / Chest contents / Rotate, one extra 22px pitch for the clamp.
+        ['chest (contents row joins the prop menu)', { placedItems: [placedItem({ type: 'chest', visible: true })] }, ['Hide', 'Delete', 'Chest contents', 'Rotate', '✕'], 98],
         ['registered prop hidden', { placedItems: [placedItem({ type: 'barrel', visible: false })] }, ['Show', 'Delete', 'Rotate', '✕'], 76],
         ['npc monster not found', { placedItems: [placedItem({ type: 'npc' })] }, ['Hide', 'Delete', 'Light: bright', 'Rename', '✕'], 120],
         ['npc monster found', { placedItems: [placedItem({ type: 'npc' })], monsterFound: true }, ['Hide', 'Delete', 'Light: bright', 'Rename', 'View Stats', '✕'], 138],
@@ -159,6 +166,7 @@ describe('action dispatch', () => {
         ['Rotate', 'handleRotate', ['item-1'], {}],
         ['Open Door', 'handleToggleDoor', ['item-1'], { placedItems: [placedItem({ type: 'door', open: false })] }],
         ['Light: bright', 'handleCycleItemLight', ['item-1'], { placedItems: [placedItem({ type: 'npc' })] }],
+        ['Chest contents', 'onChestLootClicked', [], { placedItems: [placedItem({ type: 'chest' })] }],
         ['View Stats', 'handleViewStats', ['item-1'], { placedItems: [placedItem({ type: 'npc' })], monsterFound: true }],
         // Anchor byte: grid (0,0) → center (20,20) + offset 10 → onClose(30, 30).
         ['✕', 'onClose', [30, 30], {}],

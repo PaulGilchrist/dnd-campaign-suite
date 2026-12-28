@@ -26,9 +26,12 @@ const output = get('--output') || get('-o');
 const count = parseInt(get('--count') || get('-c') || '1', 10);
 const displayName = get('--name') || get('-n');
 const toKebabCase = (s) => s.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+// Sanitize ONLY the basename — the directory part of --output must survive
+// verbatim (kebab-casing a full path collapses every `/` into `-`).
 const sanitizeFilename = (s) => {
-  const base = s.replace(/\.json$/, '');
-  return toKebabCase(base) + '.json';
+  const dir = s.slice(0, s.lastIndexOf('/') + 1);
+  const base = s.slice(s.lastIndexOf('/') + 1).replace(/\.json$/, '');
+  return dir + toKebabCase(base) + '.json';
 };
 
 for (let i = 0; i < count; i++) {

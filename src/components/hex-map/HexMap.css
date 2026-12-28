@@ -2957,6 +2957,21 @@
     flex: 1 1 auto;
 }
 
+/* PoiLootModal (story-campaign-commands WS3) — the outdoor loot door rides the
+   bind modal's dialog chrome with a GOLD accent (the chest dock's award color)
+   instead of the bind teal; the body keeps the shared scroll law. */
+.poi-loot-modal {
+    border-color: #d4a017;
+}
+
+.poi-loot-modal .poi-bind-header {
+    border-left-color: #d4a017;
+}
+
+.poi-loot-modal .poi-bind-body {
+    padding: 14px 16px;
+}
+
 .poi-bind-loading {
     color: #999;
     font-size: 12px;
