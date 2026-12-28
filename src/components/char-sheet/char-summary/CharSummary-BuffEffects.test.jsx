@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26
+// @maintained-by-ai 2026-12-27 21:02:40
 //
 // Coverage ownership (per family delegation): AC buff ATTRIBUTION BADGES —
 // the text, .aura-source marker, and tooltip of each buff-driven indicator in

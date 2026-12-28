@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24 — CLA-071: Cutting Words reaction-latch lane over
+// @maintained-by-ai 2026-12-27 21:02:40
 // reactionDebuffHandler.js (default/bardic route: handleBardicRoll →
 // bardicRangeRefusal → gateBardicReaction / bardicAttackIdentity /
 // buildBardicStampPatch → §39 bake-before-dispatch (skipSync=true) +

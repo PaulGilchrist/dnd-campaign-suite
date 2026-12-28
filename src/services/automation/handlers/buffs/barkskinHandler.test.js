@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // barkskinHandler contract: selection popup shape + the Class A range guard
 // (a missing range REFUSES with zero writes — the retired Touch default is
 // DELETED) and the LOUD-null duration leg; the RULESET-AWARE AC-floor gate —

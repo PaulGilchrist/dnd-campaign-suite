@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24 — DEFAULT-ROUTE detail lane over
+// @maintained-by-ai 2026-12-27 21:02:40
 // reactionDebuffHandler.js (handle → DEFAULT_EFFECT_ROUTE → handleBardicRoll →
 // handleAttackRollDebuff; automation/index.js `reaction_debuff` → handle,
 // auto.effect '' → default route). This file owns, in three $-titled families:

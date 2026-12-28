@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5 — the
 // save-attack family) modal-lane contract for SetConditionModal: for
 // saveAttackHandler-produced payloads (the action+playerStats spend transport —

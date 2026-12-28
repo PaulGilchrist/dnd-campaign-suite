@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // autoRerollHandler — misc-paths lane: handleAbilityCheck / handleSaveRoll popup
 // composition, consumeResourceCost gating (refusals + max fallbacks),
 // findAllyMissedAttack internals, bardic not-fresh refusal.

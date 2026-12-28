@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // THEME 3 (owner ruling 2026-12-21 — Symbol build, "scope as its own wave")
 // — symbolHandler pins. Disk rows QUOTED (both carry NO automation block —
 // the GZ leg synthesizes the token; the glyph tables were cross-checked

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 02:26:14
+// @maintained-by-ai 2026-12-27 21:02:40
 // Lane: the Settlements "no map yet" deep link (settlement-maps plan §4 item
 // 5.3, Phase-6 landing) — a create intent opens the GENERATOR modal pre-filled
 // (settlementId + the record's size class) ONCE on mount, then the consumer

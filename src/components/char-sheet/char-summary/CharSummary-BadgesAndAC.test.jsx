@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26
+// @maintained-by-ai 2026-12-27 21:02:40
 //
 // Coverage ownership (per family delegation): AC totals and the acPenalty badge lane.
 //   - The displayed Armor Class NUMBER (computeArmorClassValue lives ONLY in

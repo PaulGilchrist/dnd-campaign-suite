@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 21:02:40
 /**
  * CharSpells rendering tests: how a spell row READS — effect labels, level,
  * duration/time/notes formatting, the prepared cell's text face, the

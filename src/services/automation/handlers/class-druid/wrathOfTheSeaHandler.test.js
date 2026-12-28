@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // Deterministic unit tests for the Wrath of the Sea automation handler: pure control
 // flow over fully-mocked runtime/log/combat/dice boundaries. rangeToFeet and
 // sweepClassForRounds are REAL — the 5-ft Emanation / 15-ft push defaults and the

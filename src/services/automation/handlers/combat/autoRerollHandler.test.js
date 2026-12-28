@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // autoRerollHandler — main lane: handle() router dispatch, Guarded Mind, save-reroll
 // resource-cost decrements (success side), bardic die lane, generic psionic_energy_die
 // lane (incl. zero-pool + _trackedResources-default ordering BEFORE the homing

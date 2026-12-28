@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 21:02:40
 // attackRiderHandler core lane: handle() routing (choice-modal full payload,
 // single-option auto-apply with oncePerTurn latch burn via the Cunning-Strike
 // alias usedKey + the commit-face logRiderUse row — the skip/modal/ready faces

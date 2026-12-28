@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 19:32:54
+// @maintained-by-ai 2026-12-27 21:02:40
 // Dungeons planner tests (dungeons-lane plan Phase 1) — mirrors the
 // Settlements.*.test.jsx mock pattern (useEntityManagement store + service
 // mocks + PreviewToggle textarea stub). Covers the list/empty faces, the

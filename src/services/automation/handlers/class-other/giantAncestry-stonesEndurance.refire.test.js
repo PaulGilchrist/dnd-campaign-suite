@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // CLA-335 regression: same-hit refire round latch + honest cap text
 // + the corrupt-latch FAIL-CLOSED guard (fixpass#860 round-latch ADDENDUM —
 // the #854 cross-fence finding; the landed Batch A-D canonical shape).

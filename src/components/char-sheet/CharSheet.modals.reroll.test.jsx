@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-27 21:02:40
 // CLA-195 regression: renderPopup must wire popupHandlers.onReroll into the
 // AttackResultPopup (DiceRollResult) when popupHtml.autoReroll is set, so
 // sheet save rerolls consume resources. Seam unique to this file: the

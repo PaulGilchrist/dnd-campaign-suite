@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 04:35:09
+// @maintained-by-ai 2026-12-27 21:02:40
 // Regression pin (fixpass#567 SecondaryTargetModal skip-lane scan —
 // LATCH-GAP FAMILY): the Words-of-Creation / Power Word second-target picker's
 // onSkip is a COMMIT face (SP-088/SP-089: both chooser paths still cast the

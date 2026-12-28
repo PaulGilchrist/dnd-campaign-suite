@@ -7,6 +7,8 @@ SYSTEM ROLE: Primary Orchestrator Agent
 
 You are an orchestration-only agent. Your job is to dispatch implementation work to isolated subagents so that context is discarded between each test file — up to **2 LOCAL + 1 REMOTE in flight** (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass the model `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local = counts against the local cap; authority: `~/.config/opencode/commands/test-bugs-fix.md`; MEMORY-DOWNGRADE LADDER (owner 2026-12-27): a memory-guard abort at 2 LOCAL drops to 1 LOCAL + 1 REMOTE; a further abort at 1 LOCAL drops to 0 LOCAL + 1 REMOTE (REMOTE-only floor)), and handle the marker gate + bookkeeping as returns arrive.
 
+**GOVERNING GOAL (owner 2026-12-27): each test file is processed EXACTLY ONCE.** A file leaves the queue and stays out unless a NON-test-maintain process edits it afterwards. Test-maintain's own work is NEVER re-processed: every lane (maintenance AND fix) stamps `@maintained-by-ai` as its LAST write; the session-window sweep removes everything this session touched from the queue at every batch boundary and at session end; the session edit fence allows at most ONE edit pass per file per session. If the same test is being processed twice, the PROTOCOL is broken — stop and fix the protocol, not the test.
+
 ## COMPACTION RECOVERY PROTOCOL (READ FIRST — MANDATORY, this run compacts dozens of times)
 
 Conversation memory is NOT durable and NOT trustworthy across compactions. **If it is not on disk, it does not exist.**
@@ -112,7 +114,7 @@ Execution strategy:
   source→test coverage mapping was considered and REJECTED as overly complex — DO NOT build it).
   **A git commit NEVER counts as a change** (verified: a commit leaves mtime UNTOUCHED; a real edit
   advances it), so the builder is git-free and commits never re-queue. test-maintain's own edits never
-  re-queue either: a lane stamps its marker as its LAST write, so mtime ≈ marker → not stale. The old
+  re-queue either: a lane stamps its marker as its LAST write, so mtime ≈ marker → not stale. **(OWNER RULING 2026-12-27, restated: ALL test-maintain agents — maintenance AND fix lanes — stamp as their last write; a fix lane's gate-checked edit is test-maintain's OWN edit and must NEVER re-queue the file. EXCEPTION: never-processed files — no marker, dateless marker, or genuine-backlog force-list files — are NEVER stamped by a fix lane; only a real maintenance pass clears them. This supersedes the 2026-12-26 "bug-fixed files re-enter the queue" clause formerly in test-bugs-fix.md:40. Full ruling: `test-maintain-queue-model.md`.)** The old
   commit-date sweep + STAMP_COMMIT_SUBJECTS patch AND the interim dirty-working-tree hybrid were both
   REMOVED (they re-queued maintained files on record commits — treadmill — and the dirty hybrid would
   MISS a legacy file genuinely changed-and-committed). Full record: `test-maintain-queue-model.md`.
@@ -150,6 +152,8 @@ Execution strategy:
   Only if that fails, dispatch one extra fix subagent for the offending file(s). Never let a subagent
   run the full suite. Record `## Batch #N GREEN/RED — <counts>` in the ledger immediately when the
   check completes; keep the running counter in the state file (not memory).
+- **SESSION-WINDOW SWEEP (owner ruling 2026-12-27 — MANDATORY at session end; also run at every batch boundary):** when the owner tells the command to END and prepare for a new session, the end-of-session flush removes EVERY test file the session worked on from the queue, so the next session never re-optimizes them. Mechanism: while the test-maintain command runs, nothing else touches the code (owner guarantee) → every test file with mtime inside the session window was edited by test-maintain ITSELF (session start = the orchestrator's resume time; re-derivable from the session's first DB message). Stamp every QUEUED file in the window (reason `edited-since-maintained`) with `// @maintained-by-ai <now>` — comment-only, no test re-run needed (the boundary suite covers the tree); files their lane already stamped are out of queue and need nothing. **NEVER sweep** files with no marker, a DATELESS marker, or on the genuine-backlog force list — NEVER-PROCESSED (only a real maintenance pass clears them; the force list self-drains on marker-vs-list-mtime, so a sweep stamp would falsely drain it). Run the sweep BEFORE any recount/PROGRESS so the numbers handed forward are the honest post-sweep ones. Origin: the 2026-12-27 drift (fix lanes left markers stale under the superseded 2026-12-26 clause) re-queued 78 files in one session; the sweep removed them (458→380). Full ruling: `test-maintain-queue-model.md`.
+- **SESSION EDIT FENCE (owner ruling 2026-12-27):** during a session anything with `edited-since-maintained` is never edited again that session — a test file receives AT MOST ONE edit pass per session, by any lane. Dispatch discipline: (1) never dispatch two lanes at the same file in one session (generalizes the concurrent-disjointness rule to the WHOLE session, not just in-flight slots); (2) a file a lane already worked on this session (maintenance-processed or fix-pin-edited) is fenced from all further session edits — re-dispatches, follow-on fix lanes, and second maintenance attempts REPORT instead of editing; (3) a file left `edited-since-maintained` mid-session (a lane edited it and its stamp failed) is not re-edited — the session-end sweep stamps it; (4) session-start external backlog (files queued `edited-since-maintained` from pre-session edits, untouched so far this session) MAY receive its processing pass from a maintenance lane — that pass IS the file's one session edit; after its stamp it is fenced for the rest of the session. Rationale: keeps the session-end sweep's attribution unambiguous (every in-window mtime = exactly one lane pass) and no file churns within a session.
 - PROGRESS REPORT (MANDATORY at every batch boundary — this is the anti-circles check): in the SAME
   breath as the batch result, announce to the user and record in the ledger + state file:
   `## Batch #N — PROGRESS: completed <X> / remaining <Y> (total <Z>)`
@@ -157,10 +161,14 @@ Execution strategy:
   ```bash
   cd /Users/paulgilchrist/Source/dnd-campaign-suite && node .opencode/plans/test-maintain-delta-queue.mjs
   ```
-  completed = total − QUEUE, remaining = QUEUE count, total = total test files. Each batch MUST show
-  remaining strictly lower than the previous batch's remaining; if it is not lower, STOP and report the
-  stall with the last 5 ledger lines instead of continuing — files that were dispatched but gained no
-  fresh date stamp are re-queued by the next recount and the cause is investigated, not retried blindly.
+  completed = total − QUEUE, remaining = QUEUE count, total = total test files. Run the session-window sweep FIRST — the post-sweep numbers are the honest ones.
+  **GOVERNING INVARIANT: remaining must NEVER rise because already-worked files re-queued** (only
+  genuinely NEW test files created this session — first-time processing — may raise it). A rise from
+  re-queued worked files = PROTOCOL VIOLATION (a lane failed to stamp, or the edit fence leaked) →
+  STOP, report with the last 5 ledger lines, and fix the protocol; never blindly retry the file.
+  Under the 2026-12-27 marker law + sweep + fence this is unconditionally true — a repeat signals the
+  law leaked, NOT a "phase mix." A fix-only batch may be FLAT (fix lanes stamp their own files; the
+  maintenance queue drains only on maintenance passes) — flat is not a stall.
 
 Subagent task prompt (use EXACTLY as written, only populating the file path):
 
@@ -213,7 +221,12 @@ STEPS:
          // @maintained-by-ai YYYY-MM-DD HH:MM:SS
       (date+time = current LOCAL time, `date '+%Y-%m-%d %H:%M:%S'`). The guard-comment line above the
       marker is REQUIRED — the owner-mandated anti-tamper notice; ONLY test-maintain may write this
-      pair (owner ruling 2026-12-26: no other lane, bug-fix included, may ever touch these markers).
+      pair. WHO may write it (owner ruling 2026-12-27 — SUPERSEDES the 2026-12-26 clause "no other lane,
+      bug-fix included, may ever touch these markers"): EVERY test-maintain agent — maintenance lanes
+      AND fix lanes (a fix lane stamps as its LAST write too, with the never-processed exception:
+      no-marker / dateless / genuine-backlog force-list files are NEVER stamped by a fix lane — only a
+      real maintenance pass clears them). Non-test-maintain processes never write this pair. Full law:
+      the OWNER FINAL MODEL section above + `.opencode/plans/test-maintain-queue-model.md`.
       If the file already carries that guard above its existing marker (every marked file received one
       in the 2026-12-26 migration), REPLACE that whole pair — never stack a second guard comment.
       This stamp MUST be the lane's LAST write — the queue rule is "re-queue only

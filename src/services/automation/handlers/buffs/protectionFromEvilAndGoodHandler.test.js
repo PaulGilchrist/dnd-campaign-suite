@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 07:10:22
+// @maintained-by-ai 2026-12-27 21:02:40
 // Handler lane for Protection from Evil and Good (SP-094): deterministic contract
 // tests over mocked collaborators. Pins the popup payload, the single merged
 // store writes (activeBuffs + warded types), targetEffects stale-row replacement

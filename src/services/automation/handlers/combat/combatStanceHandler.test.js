@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // combatStanceHandler sextet — lane: MAIN (per the seam map in
 // combatStanceHandler.activation.test.js). Owns: handle() deactivation
 // (wasActive) — the full popup envelope + '${action.name} ended' template

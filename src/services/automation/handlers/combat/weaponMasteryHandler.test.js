@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 21:02:40
 // MAIN lane — weaponMasteryHandler quint closer. Owns: handle() modal routing
 // (registered in automation/index.js as the mastery_rider handler), the
 // applyMasteryEffect dispatch table (unknown-name null; every MASTERY_EFFECTS

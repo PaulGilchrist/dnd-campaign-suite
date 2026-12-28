@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-27 21:02:40
 // CLA-239: Necrotic Shroud regression — CHA DC ability + non-CD features skip Channel Divinity gate.
 // Unit-side contract of conditionHandler.handle for the automation shape dispatched by
 // celestialRevelationHandler (its dispatcher-side half lives in celestialRevelationHandler.test.js,

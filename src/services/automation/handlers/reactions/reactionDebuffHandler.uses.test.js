@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24 — uses/budget-accounting lane over reactionDebuffHandler.js
+// @maintained-by-ai 2026-12-27 21:02:40
 // (default/bardic route: resolveUsesBudget → currentUsesFor → buildBardicStampPatch
 // spend keys; automation/index.js:338 `reaction_debuff` → handle →
 // DEFAULT_EFFECT_ROUTE; live from classes.json Cutting Words, feats.json,

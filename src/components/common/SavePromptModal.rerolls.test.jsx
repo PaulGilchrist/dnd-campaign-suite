@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 03:06:21
+// @maintained-by-ai 2026-12-27 21:02:40
 // SavePromptModal — class-feature reroll lanes at the save-prompt seam:
 // Fanatical Focus (Barbarian, +rage-damage reroll), Disciplined Survivor
 // (spends 1 focus point, no bonus), Living Legend (free reroll, spends

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25 — FRONT-DOOR GUARD lane over reactionDebuffHandler.js:
+// @maintained-by-ai 2026-12-27 21:02:40
 // the generic handle() early returns BEFORE EFFECT_ROUTES dispatch (automation/index.js
 // `reaction_debuff` → handle). This file owns, in guard order:
 //   1. requiresShield gate + hasShield/parseMagicItemName front-door entry:

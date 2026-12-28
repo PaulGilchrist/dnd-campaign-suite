@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 02:29:05
+// @maintained-by-ai 2026-12-27 21:02:40
 // The settlement→map deep-link lane (settlement-maps plan §4 item 5.3):
 // the row chip advertises ONLY when both navigation handlers ride in, and
 // the click resolves settlement name → settlement maps from the maps list

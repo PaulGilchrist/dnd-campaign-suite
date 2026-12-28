@@ -102,3 +102,60 @@ migration must target only mtime==Nov-26 artifacts.
 ## Ephemeral analysis scripts (in /tmp, re-creatable)
 - /tmp/legacy-analysis.mjs — pure-mtime queue size + backfill-vs-genuine breakdown.
 - /tmp/crossref.mjs — cross-reference of the pure queue vs last-3-days commits.
+
+## OWNER RULING 2026-12-27 — the goal restated; the fix-lane re-queue clause SUPERSEDED
+
+Owner (verbatim, 2026-12-27): **"The goal is we only process each file once then never again unless some
+other manual or AI process modified the test file, but NEVER if it is test-maintain itself that modified
+the test file."**
+
+- The pure-mtime rule is correct AS BUILT (builder unchanged, git-free, commits never re-queue). The DRIFT
+  was in the LANE PROTOCOL: test-bugs-fix.md:40 (owner ruling 2026-12-26) had fix lanes leave markers
+  STALE ("bug-fixed files are EXPECTED to re-enter the test-maintain queue later"), so every fix-lane test
+  edit advanced mtime past the marker → re-queued. That clause contradicted THIS model's own mechanism
+  ("test-maintain's own edits never re-queue — the lane stamps the marker as its LAST write") and the
+  owner's qualifying words at the 2026-12-26 ruling ("through any method OTHER THAN test-maintain"). Fix
+  lanes ARE test-maintain agents → their edits must be invisible to the queue.
+- THE LAW NOW (2026-12-27): every test-maintain lane — maintenance OR fix — stamps `@maintained-by-ai`
+  date+time as its LAST write after green. Stamp meaning per the Option B precedent above: "test-maintain
+  touched/baselined this as of T; only later NON-test-maintain changes re-queue it."
+- NEVER-PROCESSED EXCEPTION: a fix lane NEVER stamps a file with no marker, a DATELESS marker
+  (queue-bait), or a genuine-backlog FORCE-list file — those have never been processed; only a real
+  maintenance pass clears them (the force list self-drains on marker-vs-list-mtime, so a fix stamp would
+  falsely drain it).
+- COST OF THE DRIFT (recorded): batches #473–#479 (2026-12-27) ran fix-heavy under the superseded clause —
+  78 files re-queued by in-session fix-lane edits this model says must NOT re-queue (queue 440→458 despite
+  63 maintenance stamps that day).
+- REMEDIATION (EXECUTED 2026-12-27 post-#479, owner-directed): the owner scoped it — "any test file that
+  was modified between when this session started and ended … while this opencode command is running,
+  nothing else will be touching the code." Session window 13:12:20→21:02: 140 test files touched, ALL
+  test-maintain; 78 were queued (all reason `edited-since-maintained`; ZERO force-listed) →
+  orchestrator self-stamped (date+time, comment-only) → **QUEUE 458 → 380** (genuine-backlog 326 +
+  edited-since-maintained 54); completed 3514 / total 3894; timed markers 1529 → 1580. The 20:31 boundary
+  suite (GREEN, 4120 files / 38282 tests) covers the tree.
+- STANDING SESSION-WINDOW SWEEP (owner ruling 2026-12-27, restated by the owner): when the owner tells the
+  command to END and prepare for a new session, the end-of-session flush removes EVERY test file the
+  session worked on from the queue, so the next session never re-optimizes them — MANDATORY at session
+  end, and also run at every batch boundary for honest mid-session PROGRESS numbers. The exclusivity
+  guarantee ("while this opencode command is running, nothing else will be touching the code") makes the
+  session window a sound attribution window. Protocol + never-processed filter: `test-maintain.md`
+  boundary section.
+- SESSION EDIT FENCE (owner ruling 2026-12-27, same directive): during a session anything with
+  `edited-since-maintained` is never edited again that session — AT MOST ONE edit pass per test file
+  per session, by any lane. Two lanes never share a file within a session (generalizes the
+  concurrent-disjointness rule to the whole session); a file already worked on is fenced from further
+  session edits (re-dispatch / follow-on lanes REPORT instead of editing); a file left
+  `edited-since-maintained` mid-session (stamp failure) is swept at session end, not re-edited;
+  session-start external backlog may receive its one processing pass (then fenced). Every in-window
+  mtime stays attributable to exactly one lane pass — the session-end sweep is unambiguous.
+- COMMAND AUDIT (2026-12-27 — the "something in the command" the owner flagged): the repeat-processing
+  cause was located + fixed in `test-maintain.md`: (1) the prompt template's marker-law parenthetical
+  ("owner ruling 2026-12-26: no other lane, bug-fix included, may ever touch these markers") contradicted
+  the stamp-last-write mechanism lines below it and MANDATED the fix-lane stale-marker law → superseded
+  to the 2026-12-27 law; (2) the PROGRESS strict-drop rule narrated re-queue churn as investigable
+  (five straight "NOT a stall" batches) → replaced with the no-rise invariant (new files exempt; a flat
+  fix-only batch ≠ stall); (3) the GOVERNING GOAL statement now opens the command (process each file
+  exactly once; a repeat = broken protocol → fix the protocol, not the test).
+- CONVERGENCE under the ruling: the queue shrinks by exactly the genuine (non-test-maintain) edit rate;
+  test-maintain's own work no longer churns it. "Process each file once, then never again unless someone
+  else touches it" is now mechanically true, not aspirational.

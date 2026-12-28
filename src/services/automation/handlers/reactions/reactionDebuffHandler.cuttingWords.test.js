@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-27 21:02:40
 // CLA-071: Cutting Words — debuff CONTENT & WORDING lane (non-latch sibling).
 //
 // reactionDebuffHandler octet — lane: CUTTING WORDS content (default route →

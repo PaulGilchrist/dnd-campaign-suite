@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24 — deterministic: all dependencies mocked at module boundaries (bare vi.fn()
+// @maintained-by-ai 2026-12-27 21:02:40
 // factories — default impls installed in beforeEach, never factory-baked),
 // full-shape result/log pins for this handler's own composition, exact-string
 // popup pins, no timers/DOM; no churn required when the app changes.

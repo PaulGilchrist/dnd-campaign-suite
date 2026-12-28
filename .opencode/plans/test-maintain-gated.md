@@ -106,3 +106,97 @@ When the gated clusters are presented for adjudication: (1) **per cluster/group:
 ### OWNER — TRUE no-precedent forks (book-silent design questions; the ONLY items reaching the owner)
 30. `contextBuilder-map vs contextBuilder-sync` aura semantics DIVERGE (bugs:995) — sync lane first-match-wins (wolf before lion → advantage with BOTH auras); map lane count-and-cancel (1-1 tie → no mode). Same two auras, different results by lane. BOOK-SILENT on aura-stacking precedence; two divergent landed implementations; no single precedent settles which is canonical. The two lanes MUST agree (parity), but the owner picks the canonical precedence. RECOMMENDATION: owner rules which lane's precedence is canonical, then unify the other to it.
 31. concentration DC formula DROPS the spellcasting-ability modifier, ~10 siblings (bugs:1679 crownOfMadnessHandler.js:126 + areaSpellUtils.js:28, hypnoticPatternHandler.js:25, antimagicFieldHandler.js:39, etc.; some siblings ADD it — holdMonsterHandler.js:87; the `|| 2` proficiency tail is a silent default) → **TRUE FORK** per the B2-6 DC-formula precedent (book-silent formula = a genuine fork, charter hard-gate-1 exemplar). RECOMMENDATION: if these handlers compute SPELL save DCs, the book defines them (8 + PB + spellcasting-ability mod) → unify the family to that (book-true); the `|| 2` proficiency tail is a Class A silent default regardless. The family-level formula design is the owner's call → then a family-wide fix lane.
+
+---
+
+## SHORT-LIST RE-ADJUDICATION (2026-12-27, owner-directed — "adjudicate the short-list following your guidance")
+
+> The BINDING TRIAGE-DOCTRINE CORRECTION (line 19) applied to EVERY stands item: book-true clear →
+> SELF-ADJUDICATE + dispatch; "feature-scale" / "semantics question" / "looks like a fork" / "blast
+> radius" are NOT routing reasons. **Result: 18 items ADJUDICATED → dispatch lanes · 5 CLOSED
+> as-by-design/with-record · 1 owner-residual (narrowed, census-gated).** Items 30/31 above are
+> SUPERSEDED by this section. The next session DISPATCHES — it does not re-triage.
+
+### ADJUDICATED → DISPATCH (each lane carries verify-first where noted; fix lanes stamp per the 2026-12-27 marker law)
+
+1. **Aura semantics (old item 30)** — count-and-cancel is APP-INVENTED (the book has no aura-cancel
+   concept; auras apply their stated effects; same-type effects don't double-apply). The sync lane
+   (effects apply) is book-true; the map lane's tie-cancel deviates. → verify-first parity lane:
+   confirm both lanes' actual behavior, unify the map lane to apply-model.
+2. **Spell/concentration DC formula family (old item 31)** — the book DEFINES spell save DCs
+   (8 + PB + spellcasting-ability mod); B2-6's "book-silent" label does not reach spell DCs (this
+   item's own recommendation says so). → family lane: per-handler verify (spell DC vs class-feature DC —
+   each follows its book formula), unify to book-true, strike the `|| 2` proficiency tail (Class A).
+3. **saveAttackHandler getEmanationRange 30/10** — a universal default is app-invented; the book
+   specifies ranges PER SPELL. → census lane (consumers + book ranges + current data authoring) →
+   author per-spell ranges (DATA PRE-AUTHORIZED) + loud-gate the fallback (Class A).
+4. **barkskin badge-label CharSummary.jsx:258** — the :99-101 landed fix + its documented
+   "(AC 16) beside a 19" contradiction IS the code-pattern precedent; the chip label is the same
+   contradiction class. → Class C: apply the :101 shape ("Barkskin (floor {floor})") to the :258 chip.
+5. **cast-confirm retired-claim guard coverage** — CharBonusActions + TargetSpellPopups render the same
+   strings without per-lane guards. → Class C extension of the landed book-true wording family.
+6. **Shield Bash divergent latch (shieldBash.js:336)** — markOncePerTurn IS the fleet standard (reuse /
+   existing-standards rule); the direct setRuntimeValue is the last divergent mechanism. → verify-first
+   conversion (existing pins shieldBash.test.js:528/:565/:617 = regression baseline; confirm re-arm
+   lifecycle before converting).
+7. **resolveFiendishLegacy export / 3-lane duplication** — Fiendish Legacy is TIEFLING-ONLY (book) → the
+   Tiefling gate is book-true; the 3 inline lanes (spellCalc2024.js:196, spellPreparationService.js:238,
+   race-rules/2024.js:30) omitting it are book-deviant. → Class C unification onto the gated resolver
+   (verify-first: non-Tiefling behavior) + drop the redundant export.
+8. **favored_enemy A/B + automationExpressions.js:262** — the gate must be DATA-SCHEMA-AWARE: 2024
+   authors favored_enemy on all 20 Ranger rows (absence = corrupt → loud); 5e authors zero rows
+   legitimately (absence = rule-true → silent). Derivable from data + no-fallback doctrine. →
+   verify-first census (both rulesets + consumption at :373) → schema-aware gate at :262 +
+   CharClassFeatures.jsx:660.
+9. **automationExpressions eager-builder faces** (`ps.level || 1`, `prof || 0`, `slotLevel || 1`,
+   resolveUses `|| 1`) — per-face absence-carrier vs fabrication census per the S207 family discipline
+   (corrupt absence → loud; rule-true carriers e.g. cantrip slotLevel → keep-with-evidence).
+10. **weapon_mastery STRING-vs-NUMBER (CharClassFeatures.jsx:21/:483)** — BOOK > DATA: census first
+    (book definition vs disk numbers 3-6 vs fixture strings 'Guard'/'Piercing') → Class B data fix
+    (pre-authorized) or fixture correction per the book cite.
+11. **index-read core-calc find-hardening (5 SKIP sites)** — "blast radius" is engineering caution, not
+    semantics. → Class A/C conversion, STAGED per file (spellCalc / spellCalc2024 / attackCalc), scoped
+    re-verification + boundary suite each step.
+12. **object-leak census (tree-wide `name ||` / `c?.name || c`)** — Class C family-extension census,
+    proven shape (3 files closed). → tree-wide census lane; identical convert, divergent return w/ evidence.
+13. **guardedMindHandler (:38-39) + trackedResources computeEnergyDiceMax (:331-332)** — the charter
+    Class A law already answers the filed question: loud console.error + honest refusal (not either/or).
+    → Class A/C fix lanes (verify-first on service-file idiom; shared-helper extraction if cleanest).
+14. **healingHandler focus_points shadow (:414)** — the direct read shadows the loud gate = a surviving
+    Class A silent fallback. → fix lane (Class C extension of the #11 proven shape).
+15. **5e twin census (classRules.js getDruid*)** — verify-first census, same method as the 2024 family
+    sweep (per-tail corrupt-only vs rule-defined-absent; 5e data authored differently).
+16. **massFear latent validation gap (:31-34/:67)** — a fully non-numeric range → NaN radius → silent
+    "No targets" = Class A silent fabrication; the #1115 corrupt-range refusal is the pinned shape one
+    step further. → fix lane (parse → NaN → loud refuse).
+17. **attackRiderHandler veil-wiring coverage gap (:911/:1007)** — live endPsychicVeil call sites, zero
+    veil pins, stale sibling-header claim. → pin the wiring (savePath.psychic-veil kept test = model
+    shape) or correct the stale comment.
+18. **elfish cantrip-swap dormant seam — OWNER RULED (A) 2026-12-27, PARITY — BUILD, spec-first** — owner: "we do not want players that are elves to be disadvantaged versus other players because they are missing a feature they should have. Also extend to the gnomish sibling for the same reason." → COMPLETE the feature (elfish wizard-cantrip swap), and **extend to the GNOMISH sibling** (Class C family extension — if gnomish's read side is equally unwired, complete it on the same parity rationale). BUILD lane, spec-first: (1) census the existing feature code for BOTH lineages (handler, seed, write lane, KEY strings, any UI entry point); (2) census how the app grants/sets cantrips elsewhere (the High-Elf cantrip model? an established race/lineage cantrip pattern to REUSE per the reuse rule); (3) produce a concrete spec (what the swap does · eligible cantrips · set/read points · UI) — the records preserve the code state but NOT the design intent, so the spec is the lane's FIRST deliverable; (4) self-adjudicate the details under book-true + parity + reuse and IMPLEMENT; only if a genuinely ambiguous design choice remains, return the concrete spec for owner approval rather than guessing.
+
+### CLOSED as by-design / with record (no owner action, no lane)
+
+- **floor-number sourcing DRY** — the lane-local ternaries are DELIBERATE per the B5-7 comments
+  (coverService module-load side effect); a shared helper would couple components to that side effect.
+  Landed ruling stands; revisit only if coverService's side effect is ever removed.
+- **counterSpell not-awaited fire-and-forget race** — already correctly dispositioned NOT-A-BUG (the
+  in-invocation refusal read precedes the write; the residual window mirrors the fleet-wide Server-First
+  fire-and-forget pattern). Closing a same-tick race would be a shared-write-lane semantics CHANGE — a
+  feature request, not bug convergence.
+- **counterSpell sibling belt-and-suspenders** — the seam map delegates the latch lifecycle to
+  spellBreaker (full pin set); per-file duplication adds no coverage. The filing itself said
+  "acceptable as-is."
+- **massFear period family (punctuation)** — cosmetic convention split (20+ range-refusal handlers
+  period-less vs general refusals with periods); both byte-pinned; NO parity/honesty impact (Class D
+  covers stamps/claims, not punctuation); a 20+ file byte migration for zero behavior change is not
+  convergence work. A cosmetic unification remains available as a future low-priority tidy batch.
+- **massFear stale cross-references (test headers)** — already correctly routed: refresh at each
+  sibling's own maintenance turn.
+
+### RESIDUAL OWNER — RESOLVED 2026-12-27 (the short-list is now EMPTY)
+
+- **elfish cantrip-swap dormant seam — OWNER RULED Option A (parity), extended to gnomish** — see item
+  18. The parity principle is the ruling's WHY: elf/gnome players must not be disadvantaged versus other
+  players by missing a feature they should have. This was the ONLY item surviving the re-audit; with it
+  resolved, **no owner-residual stands**. The spec-first BUILD lane (elfish + gnomish) dispatches in the
+  next session alongside adjudicated lanes 1–17.

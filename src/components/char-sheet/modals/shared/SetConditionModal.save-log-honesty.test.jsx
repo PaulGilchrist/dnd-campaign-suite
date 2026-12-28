@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 21:53:40
+// @maintained-by-ai 2026-12-27 21:02:40
 // Regression lock for bug-setconditionmodal-saves-logged-as-caster-damage-rolls:
 // a condition-only SetConditionModal save (Celestial Revelation → Necrotic
 // Shroud, Abjure Foes, Nature's Wrath …) rolls NO damage, yet every resolution

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 21:02:40
 // reactionBonusHandler.js main lane: handleBendFate gates + modal payload derivation
 // (describeBendFateEvent), applyBendFateChoice → applyD20Modifier (outcome shifts,
 // condition add/remove writes, ordered commit census set→roll→damage→spend→log,

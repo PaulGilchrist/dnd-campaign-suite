@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 21:02:40
 // Regression ledger for bug-stroke-of-luck-natural-20-no-crit-damage:
 // a 2024 Stroke of Luck press turns the d20 FACE into a 20 — on an attack
 // roll that is a natural 20, so the popup must show the crit banner (not the

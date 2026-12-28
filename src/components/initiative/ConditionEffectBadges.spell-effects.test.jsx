@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 21:02:40
 // Spell-effect badge lane for ConditionEffectBadges: the te-driven spell
 // badges this file owns (taunting_step, compelled_duel, sanctuary, silenced,
 // bane_penalty, ray_of_enfeeble_debuff, ray_of_enfeeble_half_damage

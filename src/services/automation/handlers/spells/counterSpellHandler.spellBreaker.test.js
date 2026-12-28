@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-27 21:02:40
 // ── QUAD seam map — counterSpellHandler.js ─────────────────────────────
 // Subject is LIVE: automation/index.js imports `handle` (l.201) and registers
 // it as `reaction_counterspell` in the dispatch table (l.525).
