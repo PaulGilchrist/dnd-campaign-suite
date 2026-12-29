@@ -30,7 +30,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { sanitizeHtml, renderMarkdown, renderMarkdownInline } from './sanitize.js';
+import { sanitizeHtml, renderMarkdown, renderMarkdownInline, htmlToPlainText } from './sanitize.js';
 
 // Config bytes mirrored verbatim from sanitize.js. The "faithful config" row
 // below fails the moment the module's config drifts from these bytes.
@@ -318,5 +318,40 @@ describe('renderMarkdownInline', () => {
     expect(renderMarkdownInline('**bold text** and *italic* and `code`')).toBe('<strong>bold text</strong> and <em>italic</em> and <code>code</code>');
     expect(renderMarkdownInline('[x](javascript:alert(1))')).toBe('<a>x</a>');
     expect(renderMarkdownInline('<b>bo<b>ld</b></b>')).toBe('<b>bo<b>ld</b></b>');
+  });
+});
+
+// htmlToPlainText (catalog-picker lane): flattens magic-items.json's HTML
+// descriptions to plain text for free-text fields. Additive suite — the
+// sanitizeHtml vector matrix above is untouched.
+describe('htmlToPlainText', () => {
+  it('returns empty string for falsy or non-string input', () => {
+    expect(htmlToPlainText(null)).toBe('');
+    expect(htmlToPlainText(undefined)).toBe('');
+    expect(htmlToPlainText('')).toBe('');
+    expect(htmlToPlainText(123)).toBe('');
+    expect(htmlToPlainText({})).toBe('');
+  });
+
+  it('flattens paragraph markup to blank-line-separated plain text (verbatim magic-items.json shape)', () => {
+    const html = '<p>Generic variant, uncommon</p><p>This suit of armor is reinforced with adamantine, one of the hardest substances in existence. While you\'re wearing it, any Critical Hit against you becomes a normal hit.</p>';
+    expect(htmlToPlainText(html)).toBe(
+      'Generic variant, uncommon\n\nThis suit of armor is reinforced with adamantine, one of the hardest substances in existence. While you\'re wearing it, any Critical Hit against you becomes a normal hit.'
+    );
+  });
+
+  it('converts <br> to newlines and collapses runs of 3+ newlines', () => {
+    expect(htmlToPlainText('line one<br>line two<br/><br/><br/>line three')).toBe('line one\nline two\n\nline three');
+  });
+
+  it('decodes HTML entities instead of storing the literal entity (RETURN_DOM contract)', () => {
+    // The string form of DOMPurify re-escapes (`&amp;` stays `&amp;`) — the
+    // module must use textContent so the STORED text is the decoded one.
+    expect(htmlToPlainText('<p>5 &amp; 6 &lt; 7 &quot;quoted&quot;</p>')).toBe('5 & 6 < 7 "quoted"');
+  });
+
+  it('strips every tag including attack vectors — plain text can never carry markup', () => {
+    expect(htmlToPlainText('<script>alert(1)</script><p>safe <b>text</b></p><img src=x onerror=alert(1)>')).toBe('safe text');
+    expect(htmlToPlainText('<svg><animate onbegin="alert(1)" attributeName="x"></animate></svg>')).toBe('');
   });
 });

@@ -1,0 +1,253 @@
+/* CatalogItemPickerModal — shared search-and-select door over the equipment
+   + magic-item catalogs (chest-loot editor, party-inventory item editor).
+   Token mirror of the .ct-modal / AiInstructionModal chrome (same CSS
+   variables, radius, shadow) so it reads as the same modal family on every
+   host face — inside PartyInventory's .ct-container, the hex board's
+   PoiLootModal, or the indoor ItemDetailsDock. Un-scoped from .ct-container
+   on purpose: the picker portals to document.body (z-index 1100, the
+   sanctioned modal-over-modal tier), so container-scoped kit rules would
+   never match. Class prefix `catalog-picker-` is the component's scope —
+   no global bleed. */
+
+.catalog-picker-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.6);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    /* Host modals sit at 100–1000 — this opens ON TOP of them by design
+       (AiInstructionModal precedent for the sanctioned modal-over-modal tier). */
+    z-index: 1100;
+    padding: 12px;
+}
+
+.catalog-picker-modal {
+    background: var(--background-color-card);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    width: 560px;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.7);
+    overflow: hidden;
+}
+
+.catalog-picker-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+
+.catalog-picker-header h3 {
+    margin: 0;
+    font-size: 1.05rem;
+}
+
+.catalog-picker-close {
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    color: var(--color-text-muted);
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    transition: color 0.2s;
+}
+
+.catalog-picker-close:hover {
+    color: var(--color-text);
+}
+
+.catalog-picker-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 18px 18px;
+    min-height: 0;
+}
+
+.catalog-picker-search {
+    background: var(--background-color-input);
+    color: var(--color-text);
+    border: 1px solid var(--border-color-input);
+    border-radius: 4px;
+    padding: 8px 12px;
+    font-size: 0.9rem;
+    font-family: inherit;
+    flex-shrink: 0;
+}
+
+.catalog-picker-search:focus {
+    outline: none;
+    border-color: var(--color-primary);
+}
+
+.catalog-picker-filters {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.catalog-picker-sources {
+    display: inline-flex;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.catalog-picker-source-btn {
+    background: var(--background-color-button-secondary);
+    color: var(--color-text);
+    border: none;
+    padding: 5px 12px;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.catalog-picker-source-btn + .catalog-picker-source-btn {
+    border-left: 1px solid var(--border-color);
+}
+
+.catalog-picker-source-btn:hover {
+    background: var(--background-color-button-secondary-hover);
+}
+
+.catalog-picker-source-btn.active {
+    background: var(--color-primary);
+    color: var(--color-text-inverse);
+}
+
+.catalog-picker-category {
+    background: var(--background-color-input);
+    color: var(--color-text);
+    border: 1px solid var(--border-color-input);
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+    font-family: inherit;
+    max-width: 220px;
+}
+
+.catalog-picker-category:focus {
+    outline: none;
+    border-color: var(--color-primary);
+}
+
+.catalog-picker-results {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow-y: auto;
+    min-height: 120px;
+    max-height: 44vh;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    padding: 6px;
+}
+
+.catalog-picker-result {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    color: var(--color-text);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 7px 9px;
+    font-size: 0.85rem;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.catalog-picker-result:hover {
+    background: var(--background-color-button-secondary-hover);
+    border-color: var(--color-primary);
+}
+
+.catalog-picker-result-name {
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.catalog-picker-result-source {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--color-text-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    padding: 1px 5px;
+    flex-shrink: 0;
+}
+
+.catalog-picker-result-chips {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+}
+
+.catalog-picker-chip {
+    font-size: 0.72rem;
+    color: var(--color-text-secondary);
+}
+
+.catalog-picker-note {
+    margin: 0;
+    padding: 10px 6px;
+    font-size: 0.8rem;
+    color: var(--color-text-secondary);
+    text-align: center;
+}
+
+.catalog-picker-custom {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    align-self: flex-start;
+    background: var(--background-color-button-secondary);
+    color: var(--color-text);
+    border: 1px dashed var(--border-color);
+    border-radius: 4px;
+    padding: 8px 14px;
+    font-size: 0.82rem;
+    font-family: inherit;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+.catalog-picker-custom:hover {
+    border-color: var(--color-primary);
+    background: var(--background-color-button-secondary-hover);
+}
+
+/* Phone legibility: the chip cluster wraps under the name instead of
+   squeezing it (the results rows are the touch targets here). */
+@media (max-width: 480px) {
+    .catalog-picker-result {
+        flex-wrap: wrap;
+    }
+    .catalog-picker-result-chips {
+        margin-left: 0;
+        width: 100%;
+        justify-content: flex-start;
+    }
+}

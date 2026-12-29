@@ -31,6 +31,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 vi.mock('../../services/ui/dataLoader.js', () => ({
   loadEquipment: vi.fn().mockResolvedValue([]),
+  loadMagicItems: vi.fn().mockResolvedValue([]),
 }));
 
 const baseProps = {

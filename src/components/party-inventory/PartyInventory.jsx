@@ -2,11 +2,13 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import utils from '../../services/ui/utils.js';
 import { addEntry } from '../../services/ui/logService.js';
-import { loadEquipment } from '../../services/ui/dataLoader.js';
+import { loadEquipment, loadMagicItems } from '../../services/ui/dataLoader.js';
 import { loadInventory, applyItemIntent, adjustCurrency, transferInventory, normalizeInventory } from '../../services/campaign/inventoryService.js';
 import { characterCurrency } from '../../services/campaign/characterCurrency.js';
+import { equipmentDescriptionText, findMagicItemByName, magicItemDescriptionText } from '../../services/items/catalogItems.js';
 import Popup from '../common/Popup.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
+import CatalogItemPickerModal from '../common/CatalogItemPickerModal.jsx';
 import useDeleteRequest from '../common/useDeleteRequest.js';
 import { useModalDismiss } from '../../hooks/ui/useModalDismiss.js';
 import './PartyInventory.css';
@@ -149,16 +151,28 @@ function playerItemDescription(character, name) {
   return (meta && meta.description) || '';
 }
 
-function EquipmentNameInput({ value, onChange, equipmentData, id }) {
+// Typeahead over BOTH catalogs (owner ask 2026-12-28): equipment rows and
+// magic-item rows share one suggestion list, each tagged with its source so a
+// GM can tell "Longsword" (Equipment) from "Longsword +1" (Magic item) at a
+// glance. Picking a suggestion only fills the NAME — the description autofill
+// stays the single lane it always was (handleNameChange, below), which now
+// also resolves magic-item names through findMagicItemByName.
+function EquipmentNameInput({ value, onChange, equipmentData, magicItemData, id }) {
   const [showSuggestions, setShowSuggestions] = useState(false);
 
   const suggestions = useMemo(() => {
     const query = value.trim().toLowerCase();
     if (!query) return [];
-    return equipmentData
+    const equipment = equipmentData
       .filter(eq => eq.name.toLowerCase().includes(query) && eq.name.toLowerCase() !== query)
-      .slice(0, 8);
-  }, [value, equipmentData]);
+      .slice(0, 6)
+      .map(eq => ({ key: `equipment:${eq.index || eq.name}`, name: eq.name, source: 'Equipment' }));
+    const magic = (magicItemData || [])
+      .filter(mi => mi.name.toLowerCase().includes(query) && mi.name.toLowerCase() !== query)
+      .slice(0, 6)
+      .map(mi => ({ key: `magic:${mi.index || mi.name}`, name: mi.name, source: 'Magic item' }));
+    return [...equipment, ...magic].slice(0, 8);
+  }, [value, equipmentData, magicItemData]);
 
   return (
     <div className="pi-name-input-wrap">
@@ -176,17 +190,18 @@ function EquipmentNameInput({ value, onChange, equipmentData, id }) {
       />
       {showSuggestions && suggestions.length > 0 && (
         <ul className="pi-suggestions">
-          {suggestions.map(eq => (
-            <li key={eq.index || eq.name}>
+          {suggestions.map(s => (
+            <li key={s.key}>
               <button
                 type="button"
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  onChange(eq.name);
+                  onChange(s.name);
                   setShowSuggestions(false);
                 }}
               >
-                {eq.name}
+                {s.name}
+                <span className="pi-suggestion-source">{s.source}</span>
               </button>
             </li>
           ))}
@@ -460,13 +475,24 @@ function MoveCurrencyToPartyModal({ characters, moveState, onChange, onClose, on
   );
 }
 
-function ItemEditModal({ form, equipmentData, isNew, saving, error, onChange, onClose, onSave }) {
+function ItemEditModal({ form, equipmentData, magicItemData, isNew, saving, error, onChange, onClose, onSave }) {
   const { handleKeyDown, handleOverlayMouseDown, handleOverlayClick } =
     useModalDismiss(onClose, { disabled: saving, panelSelector: '.pi-modal' });
   // One gate for both required fields (blank name, non-whole/non-positive qty):
   // the button's disabled state IS the feedback, mirroring the currency chips'
   // honest disable rather than rewriting what the user typed.
   const canSave = Boolean(form.name.trim()) && isWholeQuantity(form.quantity);
+  // The catalog picker door (owner ask 2026-12-28): search the equipment +
+  // magic-item catalogs instead of spelling names by hand. A pick ONLY sets
+  // the name — the description autofill stays the ONE lane it always was
+  // (handleNameChange in the parent, extended with the magic fallback), so a
+  // picked magic item flattens its HTML description exactly like a typed one
+  // does, and the existing-item-with-description rule is untouched.
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const handleCatalogPick = (pick) => {
+    onChange({ ...form, name: pick.name });
+    setPickerOpen(false);
+  };
   return (
     <div
       className="pi-modal-overlay"
@@ -489,12 +515,24 @@ function ItemEditModal({ form, equipmentData, isNew, saving, error, onChange, on
           {error && (
             <div className="pi-form-error" role="alert">{error}</div>
           )}
-          <label className="ct-label" htmlFor="pi-item-name">Name <span className="ct-required">*</span></label>
+          <div className="pi-name-label-row">
+            <label className="ct-label" htmlFor="pi-item-name">Name <span className="ct-required">*</span></label>
+            <button
+              type="button"
+              className="ct-btn ct-btn-sm pi-browse-btn"
+              onClick={() => setPickerOpen(true)}
+              data-testid="pi-browse-catalog"
+              title="Search the equipment and magic-item catalogs, or add a custom item"
+            >
+              <i className="fa-solid fa-magnifying-glass" aria-hidden="true" /> Browse catalog…
+            </button>
+          </div>
           <EquipmentNameInput
             id="pi-item-name"
             value={form.name}
             onChange={(name) => onChange({ ...form, name })}
             equipmentData={equipmentData}
+            magicItemData={magicItemData}
           />
           <label className="ct-label" htmlFor="pi-item-qty">Quantity</label>
           <input
@@ -528,6 +566,13 @@ function ItemEditModal({ form, equipmentData, isNew, saving, error, onChange, on
           </div>
         </div>
       </div>
+      {pickerOpen && (
+        <CatalogItemPickerModal
+          title="Browse Item Catalog"
+          onClose={() => setPickerOpen(false)}
+          onPick={handleCatalogPick}
+        />
+      )}
     </div>
   );
 }
@@ -776,6 +821,10 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
   const [moveQuantity, setMoveQuantity] = useState(1);
   const [movePlayer, setMovePlayer] = useState('');
   const [equipmentData, setEquipmentData] = useState([]);
+  // Magic-item catalog (owner ask 2026-12-28): feeds the typeahead's magic
+  // suggestions and the handleNameChange magic autofill fallback. Same
+  // module-cached loader the picker uses, so the catalogs load once per app.
+  const [magicItemData, setMagicItemData] = useState([]);
   const [popupHtml, setPopupHtml] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   // Give-transfer modal state, lifted from CurrencyCard (improve 2026-11-16) so ONE
@@ -852,6 +901,7 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
 
   useEffect(() => {
     loadEquipment().then(setEquipmentData).catch(err => console.error('[PartyInventory] equipment load failed:', err));
+    loadMagicItems().then(setMagicItemData).catch(err => console.error('[PartyInventory] magic item load failed:', err));
   }, []);
 
   useEffect(() => {
@@ -1173,11 +1223,20 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
 
   const handleAddItem = () => openEditForm({ ...EMPTY_FORM });
 
+  // The ONE autofill lane (owner ask 2026-12-28 extension): an equipment
+  // match joins its description array as before; when NOTHING matches, a
+  // magic-item exact name (findMagicItemByName — trimmed, case-insensitive,
+  // whole-name only, the conservative no-substring law) flattens its HTML
+  // description. The guard is unchanged: autofill only for a new row (id '')
+  // or an empty description — an authored description is never clobbered.
   const handleNameChange = (form, name) => {
     const match = findEquipmentByName(equipmentData, name);
     let description = form.description;
     if (match && (form.id === '' || !description)) {
-      description = Array.isArray(match.description) ? match.description.join('\n\n') : (match.description || '');
+      description = equipmentDescriptionText(match.description);
+    } else if (!match && (form.id === '' || !description)) {
+      const magic = findMagicItemByName(magicItemData, name);
+      if (magic) description = magicItemDescriptionText(magic);
     }
     return { ...form, name, description };
   };
@@ -1527,6 +1586,7 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
           form={editForm}
           isNew={!editForm.id}
           equipmentData={equipmentData}
+          magicItemData={magicItemData}
           saving={saving}
           error={editConflict}
           onChange={(form) => setEditForm(handleNameChange(form, form.name))}

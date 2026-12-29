@@ -32,6 +32,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 vi.mock('../../services/ui/dataLoader.js', () => ({
   loadEquipment: vi.fn(async () => []),
+  loadMagicItems: vi.fn(async () => []),
 }));
 
 import * as dataLoader from '../../services/ui/dataLoader.js';

@@ -19,6 +19,28 @@ vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// Minimal picker stub — this lane owns ONLY the modal chrome + the commit
+// hand-off contract; the picker's behavior is owned by its own test file
+// (WizardStepInventory.test.jsx stub precedent).
+vi.mock('../common/CatalogItemPickerModal.jsx', () => ({
+    default: function CatalogItemPickerStub({ onClose, onPick }) {
+        return (
+            <div data-testid="picker-stub">
+                <button
+                    type="button"
+                    data-testid="picker-pick"
+                    onClick={() => onPick({ name: 'Cloak of the Brave', description: '', source: 'custom' })}
+                >
+                    stub-pick
+                </button>
+                <button type="button" data-testid="picker-close" onClick={onClose}>
+                    stub-close
+                </button>
+            </div>
+        );
+    },
+}));
+
 const POI = {
     id: 'poi-ruins',
     type: 'ruins',
@@ -82,9 +104,9 @@ describe('PoiLootModal — chrome', () => {
 describe('PoiLootModal — commit hand-off', () => {
     it('an editor commit forwards (poiId, loot) to onApplyLoot', () => {
         const { onApplyLoot } = renderModal();
+        // The POI ships with one stored row; the picker adds the second.
         fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
-        fireEvent.change(screen.getByLabelText('Item 2 name'), { target: { value: 'Cloak of the Brave' } });
-        fireEvent.blur(screen.getByLabelText('Item 2 name'));
+        fireEvent.click(screen.getByTestId('picker-pick'));
         expect(onApplyLoot).toHaveBeenCalledTimes(1);
         const [poiId, loot] = onApplyLoot.mock.calls[0];
         expect(poiId).toBe('poi-ruins');

@@ -19,6 +19,37 @@ vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// Minimal stub of the catalog picker covering ONLY the parent-wiring seam this
+// editor drives: the Add-item button opens it, a pick commits a named row
+// through the normalizeChestLoot lane, and closing writes nothing. The
+// picker's own search/scope/custom-item behavior is owned by
+// CatalogItemPickerModal.test.jsx (WizardStepInventory.test.jsx precedent).
+vi.mock('../common/CatalogItemPickerModal.jsx', () => ({
+    default: function CatalogItemPickerStub({ onClose, onPick }) {
+        return (
+            <div data-testid="picker-stub">
+                <button
+                    type="button"
+                    data-testid="picker-pick"
+                    onClick={() => onPick({ name: 'Ring of Protection', description: 'Attunes; +1 AC.', source: 'magic' })}
+                >
+                    stub-pick
+                </button>
+                <button
+                    type="button"
+                    data-testid="picker-pick-custom"
+                    onClick={() => onPick({ name: 'Goblin Idol', description: '', source: 'custom' })}
+                >
+                    stub-pick-custom
+                </button>
+                <button type="button" data-testid="picker-close" onClick={onClose}>
+                    stub-close
+                </button>
+            </div>
+        );
+    },
+}));
+
 const CHEST = { id: 'chest-1', type: 'chest', gridX: 2, gridY: 3, visible: true };
 
 const withLoot = (loot) => ({ ...CHEST, loot });
@@ -73,9 +104,73 @@ describe('ChestLootControls — rendering', () => {
 });
 
 describe('ChestLootControls — editing', () => {
-    it('typing a name + blur commits the normalized loot through onPatchItem', () => {
+    // ADD-ITEM LAW (owner ruling 2026-12-28): the button opens the catalog
+    // picker; picked/custom rows arrive NAMED and commit at once through the
+    // normalizeChestLoot lane. The blank-row draft path is retired.
+    it('Add item opens the catalog picker without writing', () => {
         const { onPatchItem } = renderDock(CHEST);
         fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
+        expect(screen.getByTestId('picker-stub')).toBeTruthy();
+        expect(onPatchItem).not.toHaveBeenCalled();
+    });
+
+    it('a picker pick commits a named row through onPatchItem', () => {
+        const { onPatchItem } = renderDock(CHEST);
+        fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
+        fireEvent.click(screen.getByTestId('picker-pick'));
+        expect(onPatchItem).toHaveBeenCalledWith('chest-1', {
+            loot: {
+                items: [{ name: 'Ring of Protection', quantity: 1, description: 'Attunes; +1 AC.' }],
+                currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
+            },
+        });
+        // The picker closes itself after a pick (its documented contract).
+        expect(screen.queryByTestId('picker-stub')).toBeNull();
+    });
+
+    it('a custom pick commits the typed name with an empty description', () => {
+        const { onPatchItem } = renderDock(CHEST);
+        fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
+        fireEvent.click(screen.getByTestId('picker-pick-custom'));
+        expect(onPatchItem).toHaveBeenCalledWith('chest-1', {
+            loot: {
+                items: [{ name: 'Goblin Idol', quantity: 1, description: '' }],
+                currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
+            },
+        });
+    });
+
+    it('a pick appends to existing rows, preserving them in order', () => {
+        const { onPatchItem } = renderDock(withLoot({
+            items: [{ name: 'Old Coin Hoard', quantity: 3, description: '' }],
+            currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
+        }));
+        fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
+        fireEvent.click(screen.getByTestId('picker-pick'));
+        expect(onPatchItem).toHaveBeenCalledWith('chest-1', {
+            loot: {
+                items: [
+                    { name: 'Old Coin Hoard', quantity: 3, description: '' },
+                    { name: 'Ring of Protection', quantity: 1, description: 'Attunes; +1 AC.' },
+                ],
+                currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
+            },
+        });
+    });
+
+    it('closing the picker writes nothing', () => {
+        const { onPatchItem } = renderDock(CHEST);
+        fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
+        fireEvent.click(screen.getByTestId('picker-close'));
+        expect(screen.queryByTestId('picker-stub')).toBeNull();
+        expect(onPatchItem).not.toHaveBeenCalled();
+    });
+
+    it('editing a stored row name + blur still commits the normalized loot', () => {
+        const { onPatchItem } = renderDock(withLoot({
+            items: [{ name: 'Old Hoard', quantity: 1, description: '' }],
+            currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
+        }));
         fireEvent.change(screen.getByLabelText('Item 1 name'), { target: { value: 'Ring of Protection' } });
         fireEvent.blur(screen.getByLabelText('Item 1 name'));
         expect(onPatchItem).toHaveBeenCalledWith('chest-1', {
@@ -83,9 +178,11 @@ describe('ChestLootControls — editing', () => {
         });
     });
 
-    it('an unnamed row never commits (draft-only, never silently dropped)', () => {
-        const { onPatchItem } = renderDock(CHEST);
-        fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
+    it('a name cleared to whitespace on an existing row never commits (draft-only guard survives the picker era)', () => {
+        const { onPatchItem } = renderDock(withLoot({
+            items: [{ name: 'Old Hoard', quantity: 1, description: '' }],
+            currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
+        }));
         fireEvent.change(screen.getByLabelText('Item 1 name'), { target: { value: '   ' } });
         fireEvent.blur(screen.getByLabelText('Item 1 name'));
         expect(onPatchItem).not.toHaveBeenCalled();

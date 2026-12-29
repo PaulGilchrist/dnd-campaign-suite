@@ -167,6 +167,39 @@
   background: rgba(128, 128, 128, 0.25);
 }
 
+/* Source tag on typeahead suggestions (owner ask 2026-12-28): equipment rows
+   and magic-item rows share one list, so each name carries a small muted tag
+   telling the GM which catalog it came from. */
+.pi-suggestion-source {
+  float: right;
+  margin-left: 8px;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-secondary);
+  border: 1px solid var(--ct-border, rgba(128, 128, 128, 0.4));
+  border-radius: 3px;
+  padding: 0 5px;
+}
+
+/* Name-label row: the label and the "Browse catalog…" door share one line so
+   the picker is discoverable exactly where hand-typing happens. */
+.pi-name-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pi-name-label-row .ct-label {
+  margin-bottom: 6px;
+}
+
+.pi-browse-btn {
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+
 .pi-desc-textarea {
   width: 100%;
   box-sizing: border-box;

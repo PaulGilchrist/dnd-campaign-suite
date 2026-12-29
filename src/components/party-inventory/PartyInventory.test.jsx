@@ -41,6 +41,7 @@ vi.mock('../../services/ui/dataLoader.js', () => ({
     { index: 'rope-hempen', name: 'Rope, Hempen', equipment_category: 'Adventuring Gear', description: ['50 feet of hempen rope.'] },
     { index: 'torch', name: 'Torch', equipment_category: 'Adventuring Gear', description: ['Burns for 1 hour.'] },
   ]),
+  loadMagicItems: vi.fn().mockResolvedValue([]),
 }));
 
 const defaultProps = {

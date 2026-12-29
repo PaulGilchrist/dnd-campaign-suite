@@ -23,9 +23,18 @@
 // the coin in the chest after the items landed, and every failure is a loud
 // banner + console.error — never a silent partial. On full success the chest
 // is EMPTIED (a discovered chest cannot be awarded twice).
+//
+// ADD-ITEM LAW (owner ruling 2026-12-28): the "Add item" button opens the
+// shared CatalogItemPickerModal (search over equipment.json + magic-items.json,
+// with the built-in custom-item path for homebrew) instead of appending a
+// blank row — picked rows arrive NAMED and commit through the same
+// normalizeChestLoot lane as typed rows. The picker portals to document.body
+// (z-1100), which also escapes the dock's `translateX(-50%)` — a transformed
+// ancestor would otherwise trap a fixed-position overlay.
 import React from 'react';
 import { applyItemIntent, adjustCurrency } from '../../services/campaign/inventoryService.js';
 import * as logService from '../../services/ui/logService.js';
+import CatalogItemPickerModal from '../common/CatalogItemPickerModal.jsx';
 import {
     CHEST_LOOT_CURRENCY_KEYS,
     emptyChestLoot,
@@ -54,6 +63,9 @@ export default function ChestLootControls({ item, campaignName, onPatchItem }) {
     const [error, setError] = React.useState(null);
     const [confirmingAward, setConfirmingAward] = React.useState(false);
     const [awarding, setAwarding] = React.useState(false);
+    // The catalog picker door (ADD-ITEM LAW above) — mount-gated so the
+    // catalogs load only while the picker is actually open.
+    const [pickerOpen, setPickerOpen] = React.useState(false);
 
     // Persist the draft (canonical-normalized) — an empty draft removes the
     // `loot` key entirely (absence is the empty chest).
@@ -96,9 +108,27 @@ export default function ChestLootControls({ item, campaignName, onPatchItem }) {
         commit({ ...draft, items: draft.items.map((r, i) => (i === index ? { ...r, quantity } : r)) });
     };
 
+    // ADD-ITEM LAW: the button opens the catalog picker — no more blank rows.
+    // A picked (or custom-named) row arrives NAMED, so it commits at once
+    // through the same normalizeChestLoot lane as typed rows; an unnamed draft
+    // row can no longer exist, and handleTextBlur's unnamed guard stays as the
+    // backstop for a name later cleared by hand.
     const handleAddRow = () => {
         setError(null);
-        setDraft((d) => ({ ...d, items: [...d.items, { name: '', quantity: 1, description: '' }] }));
+        setPickerOpen(true);
+    };
+
+    const handleCatalogPick = (pick) => {
+        setPickerOpen(false);
+        try {
+            commit({
+                ...draft,
+                items: [...draft.items, { name: pick.name, quantity: 1, description: pick.description }],
+            });
+        } catch (err) {
+            console.error('[chest-loot] commit failed:', err);
+            setError(err.message);
+        }
     };
 
     const handleRemoveRow = (index) => {
@@ -304,7 +334,12 @@ export default function ChestLootControls({ item, campaignName, onPatchItem }) {
             </div>
 
             <div className="chest-loot-actions">
-                <button type="button" className="chest-loot-btn" onClick={handleAddRow}>
+                <button
+                    type="button"
+                    className="chest-loot-btn"
+                    onClick={handleAddRow}
+                    title="Search the equipment and magic-item catalogs, or add a custom item"
+                >
                     <i className="fa-solid fa-plus" aria-hidden="true" /> Add item
                 </button>
                 {!confirmingAward ? (
@@ -343,6 +378,14 @@ export default function ChestLootControls({ item, campaignName, onPatchItem }) {
                 <span className="chest-loot-empty-hint">
                     Empty chest — add items or coin, or leave it for the players to discover.
                 </span>
+            )}
+
+            {pickerOpen && (
+                <CatalogItemPickerModal
+                    title="Add Item to Chest"
+                    onClose={() => setPickerOpen(false)}
+                    onPick={handleCatalogPick}
+                />
             )}
         </div>
     );
