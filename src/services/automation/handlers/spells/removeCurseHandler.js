@@ -2,7 +2,6 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // Class A #1110 (S35 — the #1092 range-guard fleet twin, auto-block shape):
 // the validated range face (null = corrupt/missing — the caller refuses loudly,
@@ -22,18 +21,16 @@ function resolveRemoveCurseRange(auto) {
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-// (applyRemoveCurse does NOT consume range — the curse-strip work is target-
-// owned — so the range face lives on handle()/the picker only.)
-function refuseMissingRemoveCurseRange(action, playerStats, campaignName) {
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. (applyRemoveCurse does NOT
+// consume range — the curse-strip work is target-owned — so the range face
+// lives on handle()/the picker only.) Class C W13-A alignment (owner ruling
+// 2026-12-29): a corrupt automation range is a developer data-hole —
+// refusalLog law W13-A keeps developer-only data-hole guards console-only;
+// the logFeatureRefusal row is retired with its 'range_missing' machine token
+// (the rule-blocked faces keep their rows).
+function refuseMissingRemoveCurseRange(action) {
     console.error('[removeCurseHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):', action.automation);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name || 'Remove Curse',
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the automation block's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -48,10 +45,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // here (loud + popup, zero writes), never laundered onto the
     // picker as a fabricated 'Touch'.
     const range = resolveRemoveCurseRange(auto);
-    if (!range) return refuseMissingRemoveCurseRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingRemoveCurseRange(action);
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {

@@ -1,7 +1,6 @@
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc } from '../../common/savePrompt.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
@@ -95,12 +94,15 @@ export async function handle(action, playerStats, campaignName) {
     // '120_ft' (2024/classes.json:8725 — the Fey Wanderer reaction_save row),
     // so 120 is that row's own authorship, not a universal default, and
     // absence is corrupt-only. Validate-first (the #16 template): loud
-    // console.error + W13=A 'range_missing' refusal row + honest popup, ZERO
-    // writes, before the combat-context read. LATENT does not defer.
+    // console.error + honest popup, ZERO writes, before the combat-context
+    // read. LATENT does not defer. Class C W13-A alignment (owner ruling
+    // 2026-12-29): a corrupt automation range is a developer data-hole —
+    // refusalLog law W13-A keeps developer-only data-hole guards console-only;
+    // the logFeatureRefusal row is retired with its 'range_missing' machine
+    // token (the rule-blocked faces keep their rows).
     const rangeFt = resolveRangeFeet(auto);
     if (rangeFt == null) {
         console.error('[beguilingTwistHandler] Refusing ' + featureName + ' — automation block carries no usable range; corrupt row, zero writes (never fabricate):', auto);
-        logFeatureRefusal(campaignName, { featureName, characterName: playerStats.name, reason: 'range_missing', why: 'the automation block carries no usable range.' });
         return {
             type: 'popup',
             payload: {

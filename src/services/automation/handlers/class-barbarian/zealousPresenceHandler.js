@@ -35,19 +35,17 @@ function resolveZealousPresenceRange(auto) {
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-// handle() gates ONLY (W10(a) zero-write picker-open leg), so the refusal
-// costs nothing — the picker never opens and the confirm spend is never
-// reached.
-function refuseMissingZealousPresenceRange(action, playerStats, campaignName) {
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. handle() gates ONLY (W10(a)
+// zero-write picker-open leg), so the refusal costs nothing — the picker never
+// opens and the confirm spend is never reached. Class C W13-A alignment (owner
+// ruling 2026-12-29): a corrupt automation range is a developer data-hole —
+// refusalLog law W13-A keeps developer-only data-hole guards console-only;
+// the logFeatureRefusal row is retired with its 'range_missing' machine token
+// (the rule-blocked faces — no_uses_remaining / no_uses_remaining_no_rage_points
+// — keep their rows).
+function refuseMissingZealousPresenceRange(action) {
     console.error('[zealousPresenceHandler] Automation block carries no range — refusing the chooser with zero writes (never fabricate):', action.automation);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the automation block's range could not be resolved",
-    });
     return infoPopup(action, action.automation, `${action.name} refused: the automation block's range could not be resolved. Nothing spent.`);
 }
 
@@ -159,10 +157,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // range-gated to "within 60 feet" (CLA-378 recipe — gridless resolves
     // lenient, but the gate is consulted).
     // Class A #1115 (S43): validate-first — a corrupt/missing range refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto
-    // the target-collection gate as a fabricated '60_ft'.
+    // here (loud + popup, zero writes), never laundered onto the
+    // target-collection gate as a fabricated '60_ft'.
     const range = resolveZealousPresenceRange(auto);
-    if (!range) return refuseMissingZealousPresenceRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingZealousPresenceRange(action);
 
     const combatSummary = await getCombatContext(campaignName);
     const rangeFt = rangeToFeet(range);

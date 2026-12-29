@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 11:59:53
 /**
  * removeCurseService lane — FORWARDER CONTRACT (thin wrapper, 33 lines).
  *
@@ -155,8 +155,10 @@ describe('removeCurseService', () => {
 
         // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
         // `|| 'Touch'` fold is DELETED — a falsy/missing range REFUSES loudly
-        // (console.error + refusal row + refusal popup in the handler's envelope
-        // shape); executeHandler is NEVER called and zero writes land (the row
+        // (console.error + refusal popup in the handler's envelope shape, NO
+        // row — Class C W13-A alignment, owner ruling 2026-12-29;
+        // refusalLog.js:7-8 keeps developer data-hole guards console-only);
+        // executeHandler is NEVER called and zero writes land (the row
         // is the sole author — owner lineage #1092 S16: a book-true default is
         // still a fabrication).
         it.each([
@@ -178,10 +180,9 @@ describe('removeCurseService', () => {
                 '[removeCurseService] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
                 spell,
             );
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                automationType: 'remove_curse_refused',
-                reason: 'range_missing',
-            }));
+            // W13-A: console-only — NO remove_curse_refused row (the
+            // 'range_missing' machine token retired with the row).
+            expect(addEntry).not.toHaveBeenCalled();
         });
 
         it('executeHandler rejection: identical Error + exact prefix logged, null returned', async () => {

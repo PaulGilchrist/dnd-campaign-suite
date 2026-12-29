@@ -5,7 +5,6 @@ import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 async function collectFearTargets(cs, casterName, primaryTargetName, primaryTarget, range) {
     const targets = [];
@@ -40,17 +39,15 @@ function resolveMassFearRange(option) {
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-function refuseMissingMassFearRange(option, playerStats, campaignName) {
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. Class C W13-A alignment
+// (owner ruling 2026-12-29): a corrupt option range is a developer data-hole —
+// refusalLog law W13-A keeps developer-only data-hole guards console-only;
+// the logFeatureRefusal row is retired with its 'range_missing' machine token
+// (the rule-blocked faces keep their rows).
+function refuseMissingMassFearRange(option) {
     const abilityName = option?.name || 'Mass Fear';
     console.error('[massFearHandler] Option range missing or non-numeric — refusing with zero writes (never fabricate):', option);
-    logFeatureRefusal(campaignName, {
-        featureName: abilityName,
-        characterName: playerStats?.name,
-        reason: 'range_missing',
-        why: "the option's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -101,12 +98,12 @@ function applyFearCondition(campaignName, casterName, targetName, condition) {
 
 export async function resolveMassFear({ campaignName, casterName, primaryTargetName, option, playerStats, characters }) {
     // Class A #1115 (S43) + gated item 16: validate-first — a
-    // corrupt/missing/non-numeric option range refuses here (loud + refusal
-    // row + popup, zero writes), never laundered into the fear-target
-    // collection as a fabricated '10_ft' radius or a NaN radius that would
-    // silently answer "No targets in range".
+    // corrupt/missing/non-numeric option range refuses here (loud + popup,
+    // zero writes), never laundered into the fear-target collection as a
+    // fabricated '10_ft' radius or a NaN radius that would silently answer
+    // "No targets in range".
     const rangeFeet = resolveMassFearRange(option);
-    if (rangeFeet === null) return refuseMissingMassFearRange(option, playerStats, campaignName);
+    if (rangeFeet === null) return refuseMissingMassFearRange(option);
 
     const { saveType, dc, range, condition, conditionLabel, abilityName } = buildMassFearConfig(option, playerStats, rangeFeet);
 

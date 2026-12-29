@@ -1,11 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 10:22:17
+// @maintained-by-ai 2026-12-29 12:35:40
 // ── contextBuilder MAP lane: buildAttackContext with a mapName ─────────
 // Owns the whole map lane of contextBuilder-map.js: sync delegation,
 // map/NPC loading, target-position resolution, range + improved-illusion
 // effective range, melee proximity, aura accumulation, and the FULL cover
-// lane (computeCover → Sharpshooter ignore → half-cover grants → Defensive
-// Duelist → bait-and-switch → finalizeCover).
+// lane (computeCover → Sharpshooter ignore → half-cover grants →
+// finalizeCover). Defensive Duelist + bait-and-switch NEVER ride the cover
+// lane — both are independent AC bonuses that ride the sync lane's field
+// channel (defensiveDuelistBonus/baitAndSwitchBonus) into
+// computeEffectiveAc exactly once (the retired cover-channel max-merge
+// DOUBLE-COUNTED both on every placed-map attack).
 //
 // (Historical: absorbed the bait-and-switch tests from the retired
 // contextBuilder-cover.test.js; assertion-identical pairs ride it.each
@@ -238,6 +242,62 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       expect(result.forcedMode).toBe('disadvantage');
       expect(result.rangeReason).toBe('Long range');
     });
+
+    // Owner ruling 2026-12-29 ("unplaced creature should be in range"): a token
+    // present but WITHOUT finite coordinates is unplaced — the REAL getDistanceFeet
+    // yields NaN for it (rangeValidation.js:17-20 nulls only on a MISSING position
+    // object) and the REAL computeRangeEffect's `<=` comparisons turn NaN into a
+    // bogus 'miss'/auto-miss (NaN <= x is false) = a fail-CLOSED attack rejection.
+    // applyRangeEffect fails OPEN: distance is never measured and no range effect
+    // applies (mirrors the universal isWithinRange rule pinned in
+    // rangeCheck.theater-of-the-mind-rule.test.js and the identical measurable()
+    // guard in damageRoll.js applyRangeDistanceCheck, pinned in
+    // common/buildAttackContext-map.test.js). A placed↔placed pair genuinely
+    // beyond range stays the one legitimate miss (the rows above).
+    it('fails open on an unplaced attacker or target token — distance never measured, no auto-miss', async () => {
+      const cases = [
+        // Unplaced TARGET: coordinate-less map player → resolveTargetPosition
+        // returns {gridX: undefined, gridY: undefined} (truthy) into applyRangeEffect.
+        ['unplaced target token', () => {
+          loadMapData.mockResolvedValue(makeMapData([
+            { name: 'Fighter1', gridX: 1, gridY: 1 },
+            { name: 'Orc' },
+          ]));
+          getCombatContext.mockResolvedValue(makeCombatContext('Fighter1', 'Orc'));
+          getTargetFromAttacker.mockReturnValue({ name: 'Orc' });
+        }],
+        // Unplaced ATTACKER: coordinate-less attacker token passes the
+        // attacker-found gate (:43); the placed NPC target resolves via
+        // nearest-item, so applyRangeEffect runs with an unmeasurable attacker.
+        ['unplaced attacker token', () => {
+          loadMapData.mockResolvedValue(makeMapData(
+            [{ name: 'Fighter1' }],
+            [{ type: 'npc', name: 'Orc', gridX: 10, gridY: 10 }],
+          ));
+          getCombatContext.mockResolvedValue(makeCombatContext('Fighter1', 'Orc'));
+          getTargetFromAttacker.mockReturnValue({ name: 'Orc' });
+          getNearestPlacedItem.mockReturnValue({ name: 'Orc', gridX: 10, gridY: 10 });
+        }],
+      ];
+
+      for (const [why, arrange] of cases) {
+        arrange();
+        // Reproduce the real NaN pair: getDistanceFeet → NaN for the present-but-
+        // coordinate-less token, computeRangeEffect → 'miss' on NaN distance. The
+        // guard must short-circuit BEFORE either runs.
+        getDistanceFeet.mockReturnValue(NaN);
+        computeRangeEffect.mockReturnValue({ mode: 'miss', reason: 'Out of range (NaN ft > 150 ft)' });
+
+        const result = await buildAttack();
+
+        expect(result.isAutoMiss, why).toBeUndefined();
+        expect(result.rangeReason, why).toBeUndefined();
+        expect(result.forcedMode, why).toBeUndefined();
+      }
+      // Neither case reaches any distance math (both faces short-circuit at the guard).
+      expect(getDistanceFeet).not.toHaveBeenCalled();
+      expect(computeRangeEffect).not.toHaveBeenCalled();
+    });
   });
 
   describe('effective range fed to computeRangeEffect', () => {
@@ -392,34 +452,50 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       expect(result.coverReason).toBe('Barrel');
     });
 
-    it('keeps the furniture source label when bait-and-switch raises the AC bonus', async () => {
+    // The cover channel stays COVER-ONLY: bait-and-switch is an independent AC
+    // bonus (not a cover source) and rides context.baitAndSwitchBonus — the
+    // sync lane's field channel, the single channel computeEffectiveAc folds
+    // (hitResolution.js). The retired cover-channel max-merge DOUBLE-COUNTED
+    // it on every placed-map attack (hit→miss verdict flip) and mislabeled it
+    // "Cover" in the popup chip. This row is the re-introduction regression:
+    // coverAcBonus keeps the physical cover, the field carries the bonus —
+    // each exactly once.
+    it('keeps the cover channel physical-only when bait-and-switch is active (the bonus rides its own field — never the cover channel)', async () => {
       setupTargetOnMap();
       computeCover.mockReturnValue({ level: 'half', acBonus: 2, sourceLabel: 'Barrel' });
       mockRuntimeKeys({ 'Orc:baitAndSwitchActive': true, 'Orc:baitAndSwitchBonus': 5 });
       const result = await buildAttack();
-      expect(result.coverAcBonus).toBe(5);
+      expect(result.coverAcBonus).toBe(2);
+      expect(result.coverLevel).toBe('half');
       expect(result.coverReason).toBe('Barrel');
+      expect(result.baitAndSwitchBonus).toBe(5);
     });
 
-    // ── Defensive Duelist (2024): the DEFENDER's guarded acBonus floor ──
-    // (owner ruling 2026-12-29, test-maintain-bugs.md item 1): the consumed
-    // bonus is the reaction lane's STORED acBonus (the defender's validated
-    // PB — reactionBonusHandler.js handleAcBonus :528-555), NOT a recompute
-    // from the attacker's playerStats.proficiency (the builder carries only
-    // the ATTACKER's stats). The fixture's acBonus (4) deliberately DIFFERS
-    // from the attacker's proficiency (mockStats = 2), so a recompute
-    // regresses as a wrong number, not a passing coincidence.
+    // ── Defensive Duelist (2024): the DEFENDER's guarded acBonus rides the
+    // FIELD channel exactly once — never the cover channel ──
+    // (owner ruling 2026-12-29, test-maintain-bugs.md item 1 — the ROUTING
+    // fix stands: the consumed bonus is the reaction lane's STORED acBonus
+    // (the defender's validated PB — reactionBonusHandler.js handleAcBonus
+    // :528-555), NOT a recompute from the attacker's playerStats.proficiency
+    // (the builder carries only the ATTACKER's stats); the fixture's acBonus
+    // (4) deliberately DIFFERS from the attacker's proficiency (mockStats =
+    // 2), so a recompute regresses as a wrong number, not a passing
+    // coincidence). The SECOND fold — the retired cover-channel max-merge —
+    // DOUBLE-COUNTED the bonus on every placed-map attack (the sync lane's
+    // defensiveDuelistBonus field already reaches computeEffectiveAc); the
+    // cover channel stays cover-only.
 
     it.each([
-      [{ level: 'none', acBonus: 0 }, 4, 'none'],
+      [{ level: 'none', acBonus: 0 }, undefined, undefined],
       [{ level: 'threeQuarter', acBonus: 5 }, 5, 'threeQuarter'],
-    ])('Defensive Duelist raises to the defender\'s guarded acBonus floor but never lowers computed cover', async (cover, expectedBonus, expectedLevel) => {
+    ])('Defensive Duelist rides the field channel once and leaves %s cover untouched', async (cover, expectedCoverAcBonus, expectedCoverLevel) => {
       setupTargetOnMap();
       computeCover.mockReturnValue(cover);
       mockRuntimeKeys({ 'Orc:activeBuffs': [{ effect: 'defensive_duelist', acBonus: 4 }] });
       const result = await buildAttack();
-      expect(result.coverAcBonus).toBe(expectedBonus);
-      expect(result.coverLevel).toBe(expectedLevel);
+      expect(result.defensiveDuelistBonus).toBe(4);
+      expect(result.coverAcBonus).toBe(expectedCoverAcBonus);
+      expect(result.coverLevel).toBe(expectedCoverLevel);
     });
 
     it('adds no DD bonus for a corrupt buff with no acBonus — the rules-true absent face, never a PB recompute', async () => {
@@ -429,22 +505,27 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       const result = await buildAttack();
       expect(result.coverAcBonus).toBeUndefined();
       expect(result.coverLevel).toBeUndefined();
+      expect(result.defensiveDuelistBonus).toBe(0);
     });
 
-    // ── Bait and Switch (2024): raises AC bonus, never lowers it ──
-    // (consolidated from the retired contextBuilder-cover.test.js)
+    // ── Bait and Switch (2024): rides the FIELD channel exactly once — the
+    // cover channel keeps the physical cover tier (consolidated from the
+    // retired contextBuilder-cover.test.js; the cover-channel max-merge was
+    // retired as a DOUBLE-COUNT — the sync lane's baitAndSwitchBonus field
+    // already reaches computeEffectiveAc) ──
 
     it.each([
-      ['half', { level: 'half', acBonus: 2 }, 5, 5, 'half'],
+      ['half', { level: 'half', acBonus: 2 }, 5, 2, 'half'],
       ['threeQuarter', { level: 'threeQuarter', acBonus: 5 }, 2, 5, 'threeQuarter'],
-      ['none', { level: 'none', acBonus: 0 }, 5, 5, 'none'],
-    ])('bait-and-switch raises AC bonus over %s cover (never lowers)', async (_level, cover, storedBonus, expectedBonus, expectedLevel) => {
+      ['none', { level: 'none', acBonus: 0 }, 5, undefined, undefined],
+    ])('bait-and-switch rides the field channel once over %s cover (cover channel untouched)', async (_level, cover, storedBonus, expectedCoverAcBonus, expectedCoverLevel) => {
       setupTargetOnMap();
       computeCover.mockReturnValue(cover);
       mockRuntimeKeys({ 'Orc:baitAndSwitchActive': true, 'Orc:baitAndSwitchBonus': storedBonus });
       const result = await buildAttack();
-      expect(result.coverAcBonus).toBe(expectedBonus);
-      expect(result.coverLevel).toBe(expectedLevel);
+      expect(result.baitAndSwitchBonus).toBe(storedBonus);
+      expect(result.coverAcBonus).toBe(expectedCoverAcBonus);
+      expect(result.coverLevel).toBe(expectedCoverLevel);
       // Furniture-less bonus faces carry no coverReason.
       expect(result.coverReason).toBeUndefined();
     });

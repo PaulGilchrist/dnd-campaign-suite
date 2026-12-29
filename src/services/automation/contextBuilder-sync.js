@@ -414,8 +414,9 @@ async function resolvePreciseHunter(playerName, targetName, playerStats, campaig
 // forcedMode is set — so with an active positioned map every aura axis went
 // unmeasured on the PC roller lane. Read the '__map__' pointer exactly like
 // rangeCheck.isWithinRange does: when a map is active the utils measure via
-// isWithinRange, which is itself lenient for token-less grids and refuses
-// unplaced creatures (no phantom adjacency). Bearers the combat-summary census
+// isWithinRange, which is itself lenient for token-less grids and treats
+// unplaced creatures as IN RANGE under the 2026-12-29 fail-open law (the only
+// false is a genuinely-placed pair beyond range). Bearers the combat-summary census
 // misses are still resolved by the map lane (forcedMode stays undefined →
 // accumulateAuraCounts runs with mapData).
 function auraSkipRangeCheck() {

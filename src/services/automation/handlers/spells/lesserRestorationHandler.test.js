@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:59:53
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -133,8 +133,10 @@ describe('lesserRestorationHandler.handle', () => {
     expect(resultWithRange.payload.range).toBe('30 ft');
 
     // The corrupt face: a block without a range refuses loudly (popup +
-    // refusal row + console.error) — the row is the sole author (owner
-    // lineage #1092 S16; a book-true default is still a fabrication).
+    // console.error, NO row — Class C W13-A alignment, owner ruling
+    // 2026-12-29; refusalLog.js:7-8 keeps developer data-hole guards
+    // console-only) — the row is the sole author (owner lineage #1092 S16;
+    // a book-true default is still a fabrication).
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const refused = await handle({ name: 'Lesser Restoration', automation: { type: 'lesser_restoration' } }, playerStats, campaignName, null);
     expect(refused).toEqual({
@@ -149,10 +151,11 @@ describe('lesserRestorationHandler.handle', () => {
       expect.stringContaining('[lesserRestorationHandler]'),
       { type: 'lesser_restoration' },
     );
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      automationType: 'lesser_restoration_refused',
-      reason: 'range_missing',
-    }));
+    // W13-A (refusalLog.js:7-8): a corrupt automation range is NOT a rules
+    // refusal row — console-only, NO lesser_restoration_refused row (owner
+    // ruling 2026-12-29; the 'range_missing' machine token retired with the
+    // row).
+    expect(addEntry).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     errSpy.mockRestore();
   });

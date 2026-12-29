@@ -9,7 +9,6 @@ import { checkAnyArmor } from '../../services/rules/core/speedUtils.js';
 import { deriveMagicMissileDarts } from '../../services/rules/core/spellDamageUtils.js';
 import { loadEquipment } from '../../services/ui/dataLoader.js';
 import { addEntry } from '../../services/ui/logService.js';
-import { logFeatureRefusal } from '../../services/automation/common/refusalLog.js';
 
 // ── Spell gate handlers ──────────────────────────────────────────────────────
 // All gates take a single options object:
@@ -32,23 +31,27 @@ function resolveGateRange(spell) {
 
 // §45-hoist (the refuseNoHumanoidTarget shared-refusal precedent in this file):
 // the missing-range refusal shared by every gated range face (validate-first
-// guard + loud console.error + logFeatureRefusal + popup, ZERO writes) — the
-// #1092 refuseMissingDeathWardRange twin, gate-lane wiring: the SP-080/SP-125
-// refuse-honestly-unpaid family (gateRevivify/gateAnimalFriendship — popup +
-// one <slug>_refused audit row, refuse-must-log law). Returns true (handled):
+// guard + loud console.error + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin, gate-lane wiring. Returns true (handled):
 // the cast STOPS before every payment lane — the slot is only spent at picker
 // confirm, which never opens. (The gate-map fall-through `return false` is the
 // NO-TARGET face only — a corrupt row never falls through to the slot-spending
-// generic lane.)
+// generic lane.) Class C W13-A alignment (owner ruling 2026-12-29): a corrupt
+// row range is a developer data-hole — refusalLog law W13-A keeps
+// developer-only data-hole guards console-only; the logFeatureRefusal row is
+// retired with its 'range_missing' machine token for EVERY gate that consumes
+// this shared refusal (the disk census at :18-27 makes the face corrupt-only
+// for all of them — the rule-blocked gate faces keep their own rows:
+// no_humanoid / no_beast / no_corpse / no_party / the armor prerequisite).
+// The chooser gates' damage_types_missing face is the SAME data-hole class
+// (every canonical chooser row authors damageTypes — census at the
+// refuseMissingGateChooserDamageTypes comment) and was converted with it:
+// console-only, 'damage_types_missing' token retired with the row.
+// playerStats/campaignName stay in the signature
+// (positional call convention; the row was their only consumer).
 function refuseMissingGateRange(spell, playerStats, campaignName, setPopupHtml) {
   const spellName = spell?.name || 'Unknown spell';
   console.error(`[spellGates] ${spellName}: refusing the cast — the spell row carries no range; corrupt row, zero writes (never fabricate):`, spell);
-  logFeatureRefusal(campaignName, {
-    featureName: spellName,
-    characterName: playerStats?.name,
-    reason: 'range_missing',
-    why: "the spell row's range could not be resolved",
-  });
   if (setPopupHtml) {
     setPopupHtml({
       type: 'automation_info',
@@ -789,23 +792,21 @@ function resolveGateChooserDamageTypes(spell) {
 
 // §45-hoist (the refuseMissingGateRange twin above): the missing-damageTypes
 // refusal SHARED BY BOTH chooser gates (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — PRE-SPEND picker
-// lane (the gate runs before pending arms; SP-093 spends the slot at
-// type-select confirm, which never opens), so the W13=A refusal row is true.
+// console.error + popup, ZERO writes). Class C W13-A alignment (owner ruling
+// 2026-12-29): a corrupt row damageTypes is a developer data-hole — every
+// canonical chooser row authors the face (the disk census at :770-786: 5e +
+// 2024 Protection from Energy + the 2024 Resistance), so the refusal row is
+// retired with its 'damage_types_missing' machine token (refusalLog.js:7-8;
+// the logFeatureRefusal import went dead with this last consumer — Class E).
 // Returns true (handled): the cast STOPS before cfSetPending — the same
 // no-fallthrough law as the corrupt-range face (a corrupt row never falls
 // through to the slot-spending generic lane). fallbackName is POPUP COPY ONLY
 // — the display name for a corrupt row that carries no name of its own (never
-// menu data; the row is the author).
+// menu data; the row is the author). playerStats/campaignName stay in the
+// signature (positional call convention; the row was their only consumer).
 function refuseMissingGateChooserDamageTypes(spell, playerStats, campaignName, setPopupHtml, fallbackName) {
   const spellName = spell?.name || fallbackName;
   console.error(`[spellGates] ${spellName}: refusing the cast — the spell row's automation carries no usable damageTypes; corrupt row, zero writes (never fabricate the chooser menu):`, spell);
-  logFeatureRefusal(campaignName, {
-    featureName: spellName,
-    characterName: playerStats?.name,
-    reason: 'damage_types_missing',
-    why: "the spell row's damageTypes could not be resolved",
-  });
   if (setPopupHtml) {
     setPopupHtml({
       type: 'automation_info',

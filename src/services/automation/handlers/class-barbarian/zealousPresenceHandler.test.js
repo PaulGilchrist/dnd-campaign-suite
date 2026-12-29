@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:59:53
 // Handler-only lane for zealousPresenceHandler.js (producer seam): handle() gating
 // (already-active refusal, uses/rage resource management, 60-ft range-gated chooser
 // modal) and confirmZealousPresence() (activation marker, toggleBuff producer shape,
@@ -434,8 +434,11 @@ describe('zealousPresenceHandler.handle', () => {
 
     // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
     // retired `auto.range || '60_ft'` tail is DELETED — a missing/blank range
-    // refuses LOUD with the refusal popup + refusal row (the 2024 disk row
-    // authors '60 ft', so this face only ever fired on corrupt rows). The
+    // refuses LOUD with the refusal popup, NO row (Class C W13-A alignment,
+    // owner ruling 2026-12-29 — refusalLog.js:7-8 keeps developer data-hole
+    // guards console-only; the 'range_missing' machine token retired with the
+    // row; the rule-blocked no_uses faces keep theirs). The 2024 disk row
+    // authors '60 ft', so this face only ever fired on corrupt rows. The
     // healthy control is the CLA-394 pin above (disk row range '60 ft' →
     // byte-identical chooser gate). handle() gates ONLY (W10(a) zero-write
     // picker-open leg) — the refusal costs nothing.
@@ -461,10 +464,12 @@ describe('zealousPresenceHandler.handle', () => {
             '[zealousPresenceHandler] Automation block carries no range — refusing the chooser with zero writes (never fabricate):',
             makeAction(overrides).automation,
         );
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            automationType: 'zealous_presence_refused',
-            reason: 'range_missing',
-        }));
+        // W13-A (refusalLog.js:7-8): a corrupt automation range is NOT a
+        // rules refusal row — console-only, NO zealous_presence_refused row
+        // (owner ruling 2026-12-29; the 'range_missing' machine token retired
+        // with the row). The addEntry mock stays so the zero-row pin is a
+        // real falsifier.
+        expect(addEntry).not.toHaveBeenCalled();
         // Zero writes + the chooser never opens: no spend, no combat read, no range gate.
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(getCombatContext).not.toHaveBeenCalled();

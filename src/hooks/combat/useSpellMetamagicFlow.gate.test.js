@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 12:20:18
 // gateMetamagic registry BREADTH seam: every spell in the gateRegistry table must
 // flip its pending<Key> with the right shape/targets when routed through the hook.
 // Table rows share one execution path, so each table is asserted as ONE aggregated
@@ -396,18 +396,27 @@ describe('useSpellMetamagicFlow — damage-type payloads', () => {
     expect(pending?.damageTypes).toEqual(['Psychic']);
   });
 
-  // Class A #1131 (S46 — the #1125 gate-lane twin): the retired 5-type default
-  // list FABRICATED the chooser menu onto a corrupt row. A row without a
-  // usable automation.damageTypes now REFUSES unpaid — no pending, one W13=A
-  // refusal row (the gate lane is PRE-SPEND: SP-093 spends the slot at
-  // type-select confirm, which never opens).
-  it('Class A #1131: a corrupt row (no automation damageTypes) REFUSES unpaid — no pending, damage_types_missing refusal row', () => {
-    const api = gate({ name: 'Protection from Energy', level: 3, automation: null });
-    expect(api.pendingProtectionFromEnergy).toBeFalsy();
-    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
-      automationType: 'protection_from_energy_refused',
-      reason: 'damage_types_missing',
-    }));
+  // Class A #1131 (S46 — the #1125 gate-lane twin) + W13-A class-C alignment
+  // (owner ruling 2026-12-29): the retired 5-type default list FABRICATED the
+  // chooser menu onto a corrupt row. A row without a usable automation.damageTypes
+  // REFUSES unpaid — no pending, loud console.error, honest refusal popup, NO
+  // campaign-log row: every canonical chooser row authors the face (the disk
+  // census at spellGates.js:770-786), so the refusal is a developer data-hole
+  // guard — console-only per refusalLog.js:7-8; the 'damage_types_missing'
+  // machine token retired with the row (the lane-68 range_missing shape).
+  it('Class A #1131 + W13-A: a corrupt row (no automation damageTypes) REFUSES unpaid — no pending, NO row, loud console (data-hole → console-only)', () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const api = gate({ name: 'Protection from Energy', level: 3, automation: null });
+      expect(api.pendingProtectionFromEnergy).toBeFalsy();
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('[spellGates]'),
+        expect.objectContaining({ name: 'Protection from Energy' }),
+      );
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 });
 
@@ -423,9 +432,11 @@ describe('useSpellMetamagicFlow — damage-type payloads', () => {
 // now READS the disk row's authored damageTypes (the 2024 Resistance row
 // authors the book-true 11-type menu — PHB'24 p.312, #1176 S59[b]); the retired
 // spellGates.js:832 hardcoded constant is GONE. Validate-first per B5-13 (the
-// #1131 PfE twin): a 2024 row lacking the authored face REFUSES unpaid — no
-// pending, one W13=A refusal row. The 5e lane reads no menu (B1-3 — no
-// chooser; the #56 disk-token pin keeps its row trigger-free).
+// #1131 PfE twin) + W13-A class-C alignment (owner ruling 2026-12-29): a 2024
+// row lacking the authored face REFUSES unpaid — no pending, NO row, loud
+// console (data-hole → console-only; the 'damage_types_missing' token retired
+// with the row). The 5e lane reads no menu (B1-3 — no chooser; the #56
+// disk-token pin keeps its row trigger-free).
 describe('useSpellMetamagicFlow — Resistance ruleset-aware gate (B1-3 + S116 disk-menu wiring)', () => {
   // B1-3 + S116 in ONE pin: the 2024 chooser arms effectMode 'damage_reduction'
   // AND the pending menu IS the row's own array — a menu that differs from the
@@ -443,13 +454,19 @@ describe('useSpellMetamagicFlow — Resistance ruleset-aware gate (B1-3 + S116 d
     expect(pending?.damageTypes).toEqual(['Fire', 'Cold']);
   });
 
-  it('S116 B5-13: a 2024 row lacking the authored damageTypes face REFUSES unpaid — no pending, damage_types_missing refusal row', () => {
-    const api = gate({ name: 'Resistance', level: 0 }, null, { rules: '2024' });
-    expect(api.pendingResistance).toBeFalsy();
-    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
-      automationType: 'resistance_refused',
-      reason: 'damage_types_missing',
-    }));
+  it('S116 B5-13 + W13-A: a 2024 row lacking the authored damageTypes face REFUSES unpaid — no pending, NO row, loud console (data-hole → console-only)', () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const api = gate({ name: 'Resistance', level: 0 }, null, { rules: '2024' });
+      expect(api.pendingResistance).toBeFalsy();
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('[spellGates]'),
+        expect.objectContaining({ name: 'Resistance' }),
+      );
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleSpy.mockRestore();
+    }
   });
 
   // The rules-ABSENT caster is the app-wide default (rules-helpers.js:8

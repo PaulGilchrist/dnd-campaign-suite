@@ -6,7 +6,6 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const PROTECTION_FROM_ENERGY_KEY = 'protectionFromEnergyDamageType';
 
@@ -41,23 +40,19 @@ function resolveProtectionFromEnergyDamageTypes(auto) {
     return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
 }
 
-// §45-hoist: the missing-damageTypes refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — shares the #1062
-// refusal idiom with refuseMissingProtectionFromEnergyDuration but is NOT its
-// twin (S64 note, fixpass#1175: #1157 re-shaped that duration guard to the
-// POST-SPEND doctrine — console-only, no W13=A row, "— zero writes." tail;
-// see its own #1153/#1119 contrast note below). This guard stays the
-// PRE-SPEND W13=A shape — picker lane (handle() is the target-selection stage
-// — nothing is spent here), so the W13=A refusal row is true. Returns the
-// refusal popup for the caller.
-function refuseMissingProtectionFromEnergyDamageTypes(action, playerStats, campaignName) {
+// W13-A data-hole shape (owner ruling 2026-12-29 — class-C fleet alignment):
+// the disk Protection from Energy rows (BOTH rulesets — census above) author
+// the face, so a corrupt row is a DEVELOPER data-hole, not a rules refusal —
+// console-only: loud console.error + honest popup, NO campaign-log row, zero
+// writes (refusalLog.js:7-8; the 'damage_types_missing' machine token retired
+// with the row, and the logFeatureRefusal import went dead with this last
+// consumer — Class E). This brings the guard to the SAME doctrine as
+// refuseMissingProtectionFromEnergyDuration below (#1157): data-hole guards
+// are console-only regardless of pre-/post-spend — the old PRE-SPEND W13=A
+// row split is retired. playerStats/campaignName were the row's only
+// consumers — dropped with it. Returns the refusal popup for the caller.
+function refuseMissingProtectionFromEnergyDamageTypes(action) {
     console.error('[protectionFromEnergyHandler] Spell row carries no usable damageTypes — refusing the picker with zero writes (never fabricate a choice):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'damage_types_missing',
-        why: "the spell row's damageTypes could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -76,9 +71,10 @@ function refuseMissingProtectionFromEnergyDamageTypes(action, playerStats, campa
 // invocation order), so the W13=A refusal row (logFeatureRefusal — its
 // "Nothing spent." tail at refusalLog.js:44 is TRUE only BEFORE a spend) would
 // be a FALSE claim here. Loud console.error + honest popup carrying NO spend
-// claim + ZERO writes — the #1153 post-spend reference shape. (Contrast: the
-// handle() picker lane's damageTypes guard above stays the PRE-SPEND W13=A
-// shape — handle() is the target-selection stage and spends nothing.)
+// claim + ZERO writes — the #1153 post-spend reference shape. (The handle()
+// picker lane's damageTypes guard above is now the SAME doctrine — W13-A
+// class-C alignment, owner ruling 2026-12-29: data-hole guards are
+// console-only regardless of pre-/post-spend.)
 function refuseMissingProtectionFromEnergyDuration(action) {
     console.error('[protectionFromEnergyHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):', action);
     return {
@@ -94,12 +90,13 @@ function refuseMissingProtectionFromEnergyDuration(action) {
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
 
-    // Class A #1125 (S53): validate-first — a corrupt/missing damageTypes face
-    // refuses here (loud + refusal row + popup, zero writes), so the retired
+    // Class A #1125 (S53) + W13-A class-C alignment (owner ruling 2026-12-29):
+    // validate-first — a corrupt/missing damageTypes face refuses here (loud +
+    // console-only popup, ZERO writes, NO refusal row), so the retired
     // five-type literal never launders onto the target-selection payload as a
     // fabricated chooser menu (the #1089 duration-face idiom).
     const damageTypes = resolveProtectionFromEnergyDamageTypes(auto);
-    if (!damageTypes) return refuseMissingProtectionFromEnergyDamageTypes(action, playerStats, campaignName);
+    if (!damageTypes) return refuseMissingProtectionFromEnergyDamageTypes(action);
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {

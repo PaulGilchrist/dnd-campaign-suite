@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 10:46:07
+// @maintained-by-ai 2026-12-29 12:23:58
 // LANE — Dark One's Blessing damage-trigger CONSUMER seam: applyDamage.js reaches
 // checkDarkOnesBlessing (darkOnesBlessingService.js) after HP lands. This lane owns
 // the kill-trigger gating, the THP grant tuples, and the log bytes. The rider NEVER
@@ -31,8 +31,9 @@
 // ANY kill. Per-row ruleset: charStats.rules ('2024' vs default '5e' — rulesFactory
 // .js:27/41 idiom; roster rows carry the character JSON's top-level rules, App.jsx
 // :963). Distance seam: isWithinRange (rangeCheck.js — the app's single distance
-// law) with CLA-337 semantics: strict on a mapped rig (unplaced faces cannot
-// satisfy), lenient-true when gridless/unpositioned. attackerName null (the lane
+// law) with the 2026-12-29 FAIL-OPEN law: unplaced/unmeasurable faces resolve
+// TRUE (Theater of the Mind); only a genuinely-placed pair beyond 10 ft returns
+// false (pinned by rangeCheck.theater-of-the-mind-rule.test.js). attackerName null (the lane
 // default) = no attributable killer → whole loop no-ops. The victim's
 // player-vs-NPC type is NOT consulted (the call site's isPlayer param was dead and
 // is dropped): hostility is the per-warlock ally list inside grantDarkOnesBlessing

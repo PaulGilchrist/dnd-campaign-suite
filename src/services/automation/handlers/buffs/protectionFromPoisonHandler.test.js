@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 12:08:37
 // Unit tests for protectionFromPoisonHandler.js — deterministic contract:
 // handle() picker payloads + guards, applyProtectionFromPoison() store writes
 // (exact payloads), expiration registration, campaign log, and the
@@ -173,7 +173,7 @@ describe('protectionFromPoisonHandler', () => {
             expect(result.payload.range).toBe('30 feet');
         });
 
-        it('REFUSES with zero writes when the action carries no automation object (Class A #1110 — the retired Touch default is DELETED)', async () => {
+        it('REFUSES console-only with zero writes when the action carries no automation object — NO campaign-log row (Class A #1110 range guard; W13-A data-hole alignment: the retired Touch default AND the range_missing refusal row are both DELETED)', async () => {
             combatData.getCombatSummary.mockReturnValue({
                 creatures: [{ name: 'Ally1' }],
             });
@@ -189,6 +189,13 @@ describe('protectionFromPoisonHandler', () => {
                 '[protectionFromPoisonHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):',
                 undefined,
             );
+            // W13-A (refusalLog.js:7-8): a corrupt row range is a developer
+            // data-hole — BOTH rulesets' disk Protection from Poison rows author
+            // range 'Touch' on the protection_from_poison automation block (the
+            // row is the sole author, #1092 S16) — NOT a rules refusal row. The
+            // guard is console-only (lane 70, owner ruling 2026-12-29; the
+            // 'range_missing' machine token retired with the row).
+            expect(logService.addEntry).not.toHaveBeenCalled();
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(expirations.addExpiration).not.toHaveBeenCalled();
             errSpy.mockRestore();

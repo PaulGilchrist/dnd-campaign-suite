@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:59:53
 // baneHandler lane contract — Bane popup-builder (automation registry 'bane:' @ index.js:606).
 // Live dispatch: spellCastService/execution/index.js:290 → triggerSpells.handleBane →
 // baneService.triggerBaneSpell → executeHandler → handle(). Live side effects: one
@@ -131,9 +131,9 @@ describe('baneHandler', () => {
     expect(spellResult.payload.rangeFt).toBe(45);
 
     // The retired `|| '30 feet'` fabrication tail is GONE: a chain with
-    // neither leg refuses loudly (popup + refusal row + console.error, zero
-    // writes) — the row is the sole author (#1092 S16 lineage: a book-true
-    // default is still a fabrication).
+    // neither leg refuses loudly (popup + console.error, zero writes) — the
+    // row is the sole author (#1092 S16 lineage: a book-true default is
+    // still a fabrication).
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const corruptResult = await handle(
       makeAction({ spell: { level: 1 } }),
@@ -151,10 +151,10 @@ describe('baneHandler', () => {
     });
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy.mock.calls[0][0]).toContain('baneHandler');
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      automationType: 'bane_refused',
-      reason: 'range_missing',
-    }));
+    // W13-A (refusalLog.js:7-8): a corrupt range chain is NOT a rules
+    // refusal row — console-only, NO bane_refused row (owner ruling
+    // 2026-12-29; the 'range_missing' machine token retired with the row).
+    expect(addEntry).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 

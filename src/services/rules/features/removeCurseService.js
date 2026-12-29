@@ -1,5 +1,4 @@
 import { executeHandler, applyRemoveCurseEffect } from '../../automation/index.js';
-import { logFeatureRefusal } from '../../automation/common/refusalLog.js';
 
 // Class A #1110 (S35 — the #1092 range-guard fleet twin, service-synth shape):
 // the validated range face (null = corrupt/missing — the service refuses loudly,
@@ -20,20 +19,18 @@ export async function triggerRemoveCurse(spell, metaCtx, playerStats, campaignNa
     if (!isRemoveCurse) return null;
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
-    // here (loud console.error + logFeatureRefusal + refusal popup in the
-    // handler's own envelope shape, ZERO writes), never laundered into the
-    // synthesized automation block as a fabricated 'Touch'. The popup envelope
+    // here (loud console.error + refusal popup in the handler's own envelope
+    // shape, ZERO writes), never laundered into the synthesized automation
+    // block as a fabricated 'Touch'. Class C W13-A alignment (owner ruling
+    // 2026-12-29): a corrupt spell range is a developer data-hole —
+    // refusalLog law W13-A keeps developer-only data-hole guards console-only;
+    // the logFeatureRefusal row is retired with its 'range_missing' machine
+    // token (the rule-blocked faces keep their rows). The popup envelope
     // matches removeCurseHandler's return shape (the caller propagates it as
     // automationPopup verbatim — the triggerSpells fix#353 zero-swallow law).
     const range = resolveRemoveCurseRange(spell);
     if (!range) {
         console.error('[removeCurseService] Spell row carries no range — refusing the cast with zero writes (never fabricate):', spell);
-        logFeatureRefusal(campaignName, {
-            featureName: 'Remove Curse',
-            characterName: playerStats.name,
-            reason: 'range_missing',
-            why: "the spell row's range could not be resolved",
-        });
         return {
             type: 'popup',
             payload: {

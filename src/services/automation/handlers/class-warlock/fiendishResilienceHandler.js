@@ -1,7 +1,6 @@
 import { setChosenRuntimeValue, getChosenRuntimeValue } from '../../common/choiceStorage.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // Class A #1168 (S68 — the chooser-menu fabrication tail, the #1125[d]/#1131-face-1
 // family): the validated chooser option set (null = corrupt/missing — the caller
@@ -19,17 +18,16 @@ function resolveFiendishResilienceDamageTypes(auto) {
     return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
 }
 
-// #1125 handle()-lane refusal shape: PRE-SPEND picker lane (handle() opens the
-// chooser and spends nothing — no slot, no dust; the rest-latch is written by
-// applyTypeChoice only AFTER a valid choice), so the W13=A refusal row is true.
-function refuseMissingFiendishResilienceDamageTypes(action, playerStats, campaignName) {
+// W13-A data-hole shape (owner ruling 2026-12-29 — class-C fleet alignment):
+// the disk rows author the full 12-type list in BOTH editions (census above),
+// so a corrupt row is a DEVELOPER data-hole, not a rules refusal —
+// console-only: loud console.error + honest popup, NO campaign-log row, zero
+// writes (refusalLog.js:7-8; the 'damage_types_missing' machine token retired
+// with the row, and the logFeatureRefusal import went dead with this last
+// consumer — Class E). playerStats/campaignName were the row's only consumers
+// — dropped with it.
+function refuseMissingFiendishResilienceDamageTypes(action) {
     console.error('[fiendishResilienceHandler] Feature row carries no usable damageTypes — refusing the chooser with zero writes (never fabricate a choice):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'damage_types_missing',
-        why: "the feature row's damageTypes could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -44,13 +42,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const name = action.name;
 
-    // Class A #1168 (S68): validate-first — a corrupt/missing damageTypes face
-    // refuses here (loud + refusal row + popup, zero writes) BEFORE the rest-latch
-    // and the chosenType branch: a row that cannot offer a chooser must not report
-    // a stored choice or a rest state for it (the chosenType ability_use row is a
-    // write the refusal precedes).
+    // Class A #1168 (S68) + W13-A class-C alignment (owner ruling 2026-12-29):
+    // validate-first — a corrupt/missing damageTypes face refuses here (loud +
+    // console-only popup, ZERO writes, NO refusal row) BEFORE the rest-latch
+    // and the chosenType branch: a row that cannot offer a chooser must not
+    // report a stored choice or a rest state for it (the chosenType ability_use
+    // row is a write the refusal precedes).
     const damageTypes = resolveFiendishResilienceDamageTypes(auto);
-    if (!damageTypes) return refuseMissingFiendishResilienceDamageTypes(action, playerStats, campaignName);
+    if (!damageTypes) return refuseMissingFiendishResilienceDamageTypes(action);
 
     const chosenType = getChosenRuntimeValue(playerStats, name, 'chosenType', campaignName);
     const hasUsedThisRest = getRuntimeValue(playerStats.name, '_fiendishResilienceUsed');

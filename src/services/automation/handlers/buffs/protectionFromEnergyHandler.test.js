@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 00:24:44
+// @maintained-by-ai 2026-12-29 12:20:18
 // Owner of the protection_from_energy automation handler contract: popup payload
 // shapes, activeBuffs/protectionFromEnergyDamageType runtime writes, expiry,
 // concentration registration (SP-093), and logging. Two-stage UI flow gating lives in
@@ -148,17 +148,19 @@ describe('protectionFromEnergyHandler', () => {
       });
     });
 
-    it('refuses a row without a usable damageTypes face: loud console.error + refusal row + popup, zero writes, no combat context consulted (Class A #1125 — the fabricated five-type tail is DELETED)', async () => {
+    it('refuses a row without a usable damageTypes face: loud console.error + popup, NO row (W13-A console-only), zero writes, no combat context consulted (Class A #1125 — the fabricated five-type tail is DELETED)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(makeCombatContext([TARGET_NAME]));
 
-      // Class A #1125 (S53 — the #1089 duration-guard twin on the chooser face):
-      // the retired `|| ['Acid','Cold','Fire','Lightning','Thunder']` tail
-      // FABRICATED the chooser's option set for a row without damageTypes — the
-      // disk rows (BOTH rulesets) author the five types, so the face is
-      // corrupt-only. PRE-SPEND picker lane → the #1089 refusal shape (loud
-      // console.error + logFeatureRefusal + popup, zero writes, no combat
-      // context consulted). The fabricated-default pin is FLIPPED (never
-      // delete-to-pass).
+      // Class A #1125 (S53 — the #1089 duration-guard twin on the chooser face)
+      // + W13-A class-C alignment (owner ruling 2026-12-29): the retired
+      // `|| ['Acid','Cold','Fire','Lightning','Thunder']` tail FABRICATED the
+      // chooser's option set for a row without damageTypes — the disk rows
+      // (BOTH rulesets) author the five types, so the face is corrupt-only → a
+      // DEVELOPER data-hole: console-only refusal — loud console.error + honest
+      // popup, NO campaign-log row, zero writes, no combat context consulted
+      // (refusalLog.js:7-8; the 'damage_types_missing' token retired with the
+      // row — the same doctrine the #1157 duration guard below already follows).
+      // The fabricated-default pin is FLIPPED (never delete-to-pass).
       const corruptFaces = [
         ['automation absent', undefined],
         ['damageTypes empty array', { damageTypes: [] }],
@@ -179,14 +181,10 @@ describe('protectionFromEnergyHandler', () => {
           '[protectionFromEnergyHandler] Spell row carries no usable damageTypes — refusing the picker with zero writes (never fabricate a choice):',
           { name: 'Protection from Energy', automation },
         );
-        expect(logService.addEntry, label).toHaveBeenCalledWith(
-          CAMPAIGN_NAME,
-          expect.objectContaining({
-            type: 'automation',
-            automationType: 'protection_from_energy_refused',
-            reason: 'damage_types_missing',
-          })
-        );
+        // W13-A (refusalLog.js:7-8; owner ruling 2026-12-29): a corrupt row
+        // damageTypes is a developer data-hole — console-only, NO
+        // campaign-log row. Strongest form: zero rows on this face.
+        expect(logService.addEntry, label).not.toHaveBeenCalled();
         expect(damageUtils.getCombatContext, label).not.toHaveBeenCalled();
         errSpy.mockRestore();
       }

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:59:53
 // Spells lane: Feign Death — touch, auto-success (no save). Modal target
 // selection + buff/condition latch that persists until an event seam
 // (initiative roll / short / long rest clears the expiration — never a clock).
@@ -138,10 +138,12 @@ describe('feignDeathHandler', () => {
 
     // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
     // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
-    // range refuses LOUD with the refusal popup + refusal row (the 2024 disk
-    // row authors 'Touch', so this face only ever fired on corrupt rows).
-    // Healthy control: the disk-row modal test above pins the authored range
-    // riding verbatim.
+    // range refuses LOUD with the refusal popup, NO row (Class C W13-A
+    // alignment, owner ruling 2026-12-29 — refusalLog.js:7-8 keeps developer
+    // data-hole guards console-only; the 'range_missing' machine token retired
+    // with the row). The 2024 disk row authors 'Touch', so this face only
+    // ever fired on corrupt rows. Healthy control: the disk-row modal test
+    // above pins the authored range riding verbatim.
     it('refuses with zero writes when the spell row carries no range', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -160,10 +162,10 @@ describe('feignDeathHandler', () => {
         '[feignDeathHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
         action.spell,
       );
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        automationType: 'feign_death_refused',
-        reason: 'range_missing',
-      }));
+      // W13-A (refusalLog.js:7-8): a corrupt spell range is NOT a rules
+      // refusal row — console-only, NO feign_death_refused row (owner ruling
+      // 2026-12-29; the 'range_missing' machine token retired with the row).
+      expect(addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
 

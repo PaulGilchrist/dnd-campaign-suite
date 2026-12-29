@@ -372,8 +372,13 @@ describe('massFearHandler.resolveMassFear - corrupt-range refusal (Class A #1115
     // NaN radius never reaches isWithinRange ("No targets" fabrication).
     ['the option range is fully non-numeric', { range: 'abc' }],
     ['the option range is still NaN after the _ft strip', { range: 'feet_ft' }],
-  ])('%s: refuses with popup + refusal row, zero prompts and zero writes', async (_label, optionOverride) => {
-    // The guard is LOUD by contract (console.error + refusal row + popup).
+  ])('%s: refuses with popup (console-only, NO row), zero prompts and zero writes', async (_label, optionOverride) => {
+    // The guard is LOUD by contract (console.error + popup). Class C W13-A
+    // alignment (owner ruling 2026-12-29): a corrupt option range is a
+    // developer data-hole — refusalLog.js:7-8 keeps developer-only data-hole
+    // guards console-only; the logFeatureRefusal row is retired with its
+    // 'range_missing' machine token. The addEntry mock stays so the zero-row
+    // pin is a real falsifier.
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const result = await resolve(optionOverride);
@@ -386,19 +391,9 @@ describe('massFearHandler.resolveMassFear - corrupt-range refusal (Class A #1115
         description: "Mass Fear refused: the option's range could not be resolved. Nothing spent.",
       },
     });
-    // Refusal row via logFeatureRefusal: `${featureName} refused: ${why}
-    // Nothing spent.` — the #1092 range-refusal family's `why` carries NO
-    // trailing period (family-wide convention: the popup text has it, the log
-    // row does not — pinned as-is, reported to the orchestrator).
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'automation',
-      automationType: 'mass_fear_refused',
-      reason: 'range_missing',
-      characterName: 'TestCaster',
-      abilityName: 'Mass Fear',
-      description: "Mass Fear refused: the option's range could not be resolved Nothing spent.",
-      timestamp: expect.any(Number),
-    });
+    // W13-A: console-only — NO mass_fear_refused row (owner ruling
+    // 2026-12-29; the 'range_missing' machine token retired with the row).
+    expect(logService.addEntry).not.toHaveBeenCalled();
     expect(errSpy).toHaveBeenCalled();
     // All-or-nothing: no prompt, no condition write, no clock — and the
     // combat context is never even fetched (the refusal precedes it).

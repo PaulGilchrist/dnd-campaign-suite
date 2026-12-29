@@ -802,9 +802,12 @@ export async function applyBonusActionCommand(action, playerStats, campaignName,
     // NAME — `Primal Companion (<type>)`, the exact name the summon lane
     // gives the combatSummary creature (:328/:416) and the 'summoned' te
     // target. The pre-#32 bare-type stamp ("Beast of the Land") matched no
-    // board creature, so the Guardian disjunct's isWithinRange resolved the
-    // unplaced name FALSE on tokened maps (the Guardian never fired on a
-    // companion Disengage) / TRUE gridless (fired regardless of proximity).
+    // board creature, so the Guardian disjunct's isWithinRange saw the name as
+    // unplaced — under the retired refuse-unplaced law that resolved FALSE on
+    // tokened maps (the Guardian never fired on a companion Disengage) / TRUE
+    // gridless; the current fail-open law (2026-12-29: unplaced → in range,
+    // pinned by rangeCheck.theater-of-the-mind-rule.test.js) resolves an
+    // unmatched name TRUE everywhere.
     // Owner-rider B4-7b trace verdict (2026-12-20, Charter Class-C AUTO-WAVE
     // follow-on #2): the no_opportunity_attacks te is deliberately NOT written
     // here — the companion exists only as a combatSummary creature (never a map

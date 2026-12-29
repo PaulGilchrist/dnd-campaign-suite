@@ -119,7 +119,7 @@ describe('Stoneskin gate-key routing — both rulesets, one canonical key', () =
     }
   });
 
-  it('a corrupt row (no range) refuses loudly at the gate — no pending, refusal popup + range_missing audit row', () => {
+  it('a corrupt row (no range) refuses loudly at the gate — no pending, refusal popup only, NO row (W13-A console-only)', () => {
     const corrupt = { ...STONESKIN_5E };
     delete corrupt.range;
     const { handled, pendingKey, setPopupHtml } = gate('Stoneskin', corrupt);
@@ -131,10 +131,11 @@ describe('Stoneskin gate-key routing — both rulesets, one canonical key', () =
     expect(setPopupHtml).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'automation_info' })
     );
-    expect(addEntry).toHaveBeenCalledWith(
-      CAMPAIGN,
-      expect.objectContaining({ reason: 'range_missing' })
-    );
+    // W13-A (refusalLog.js:7-8): a corrupt row range is NOT a rules refusal
+    // row — the shared refuseMissingGateRange is console-only for EVERY gate
+    // (owner ruling 2026-12-29; the 'range_missing' machine token retired
+    // with the row).
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('an empty board declines honestly (handled:false — the fall-through shape is unchanged)', () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:59:53
 // inspiringSmiteHandler unit lane: the Divine Smite gate refusals, the temp-HP
 // failure popup, target building (map lane — range filtering, self-append, cap
 // at 10, the modal payload contract; selectedAllies override; missing-map and
@@ -340,8 +340,11 @@ describe('inspiringSmiteHandler.handle', () => {
   // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
   // retired `auto.range || '30 ft'` tail is DELETED — a missing/blank range
   // refuses LOUD at the TOP of the lane (before the cast-token write, the 2d8
-  // roll and the modal dispatch): loud console.error + logFeatureRefusal row +
-  // popup, ZERO writes. The 2024 disk row authors '30 ft', so this face only
+  // roll and the modal dispatch): loud console.error + popup, NO row (Class C
+  // W13-A alignment, owner ruling 2026-12-29 — refusalLog.js:7-8 keeps
+  // developer data-hole guards console-only; the 'range_missing' machine token
+  // retired with the row; the rule-blocked no_channel_divinity_charges face
+  // keeps its row). The 2024 disk row authors '30 ft', so this face only
   // ever fired on corrupt rows. Healthy control: the row-authored-range pin
   // above (disk range → byte-identical gate).
   describe('corrupt automation range guard (Class A #1115)', () => {
@@ -369,10 +372,12 @@ describe('inspiringSmiteHandler.handle', () => {
           '[inspiringSmiteHandler] Refusing Inspiring Smite — automation block carries no range; corrupt row, zero writes (never fabricate):',
           action.automation,
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-          automationType: 'inspiring_smite_refused',
-          reason: 'range_missing',
-        }));
+        // W13-A (refusalLog.js:7-8): a corrupt automation range is NOT a
+        // rules refusal row — console-only, NO inspiring_smite_refused row
+        // (owner ruling 2026-12-29; the 'range_missing' machine token retired
+        // with the row). The addEntry mock stays so the zero-row pin is a
+        // real falsifier.
+        expect(logService.addEntry).not.toHaveBeenCalled();
         // Zero writes: the guard sits BEFORE the castToken latch write too.
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         // No modal event dispatched.

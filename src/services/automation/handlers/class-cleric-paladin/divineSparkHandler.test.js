@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 10:02:12: 2026-12-25
+// @maintained-by-ai 2026-12-29 12:20:18
 // Deterministic contract test for divineSparkHandler: all seams (runtime store,
 // target resolver, log service) are mocked and Date.now is frozen. The handler
 // is READ-ONLY (pay-at-CONFIRM move, 2026-11-05): it never writes charges and
@@ -8,8 +8,8 @@
 // (zero spend), full modal payload schema, WIS/damage-type derivation.
 // Class A #1098 (the #1098 automation-row Radiant family): the damageTypes
 // validate-first guard is pinned in the derivation suite below — a typeless/
-// empty/blank-element pair refuses loudly (refusal row + popup, no modal, no
-// spend); makeAction's default automation DECLARES the disk pair so the
+// empty/blank-element pair refuses loudly (popup only, NO row — W13-A
+// console-only; no modal, no spend); makeAction's default automation DECLARES the disk pair so the
 // gate-order tests exercise their OWN face on a healthy row.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -466,19 +466,24 @@ describe('divineSparkHandler.handle', () => {
     });
 
     // Class A #1098 (the #1098 automation-row Radiant family, the
-    // searingVengeanceHandler data-hole twin): a typeless / empty /
-    // blank-element damageTypes pair is corrupt-only (the sole disk row —
-    // 2024/classes.json Divine Spark — declares ["Necrotic", "Radiant"]).
-    // The retired `|| ['Necrotic', 'Radiant']` tail fabricated the pair —
+    // searingVengeanceHandler data-hole twin) + W13-A class-C alignment (owner
+    // ruling 2026-12-29): a typeless / empty / blank-element damageTypes pair
+    // is corrupt-only (the sole disk row — 2024/classes.json Divine Spark —
+    // declares ["Necrotic", "Radiant"]; the 5e classes.json hit is only a name
+    // inside the Channel Divinity resource_pool effects list — not an authored
+    // row). The retired `|| ['Necrotic', 'Radiant']` tail fabricated the pair —
     // and the modal's own `damageTypes[0] || 'Radiant'` (DivineSparkModal.
     // jsx:63) would fabricate the choice face on top. The guard refuses
     // LOUDLY before any read/fetch, ZERO fabricated writes (no modal, no
-    // spend — the refusal row is the only commit).
+    // spend) — and corrupt-only → a DEVELOPER data-hole: console-only, NO
+    // campaign-log row (the 'damage_types_missing' token retired with the row;
+    // refusalLog.js:7-8). The RULE-BLOCKED faces (no charges, no target,
+    // self-target) KEEP their rows.
     it.each([
       ['null', null],
       ['an empty array', []],
       ['a blank element', ['Necrotic', '']],
-    ])('refuses the press when damageTypes is %s — refusal row + popup, no modal, no spend', async (_label, damageTypes) => {
+    ])('refuses the press when damageTypes is %s — popup only with NO row, no modal, no spend', async (_label, damageTypes) => {
       useRuntimeState.getRuntimeValue.mockReturnValue(2);
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -496,10 +501,10 @@ describe('divineSparkHandler.handle', () => {
             automation: action.automation,
           },
         });
-        // Zero fabricated writes: the refusal row is the only commit
-        // (divineSparkRefusal shape); the target seam and the charge bucket
-        // are never consulted (the guard precedes them).
-        expect(logService.addEntry.mock.calls).toEqual([refusalRow('damage_types_missing')]);
+        // Zero fabricated writes AND zero log rows: the W13-A console-only
+        // data-hole shape commits NOTHING (the target seam and the charge
+        // bucket are never consulted — the guard precedes them).
+        expect(logService.addEntry.mock.calls).toEqual([]);
         expect(targetResolver.resolveTarget.mock.calls).toEqual([]);
         expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([]);
         expect(errSpy).toHaveBeenCalledTimes(1);

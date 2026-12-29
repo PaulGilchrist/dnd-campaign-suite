@@ -81,14 +81,6 @@ export function buildPreRollBreakdown(abilityLabel, saveBonus, aura, buffParts =
   // there and no board membership — co-presence is assumed by the
   // gridless-lenient doctrine. Display-honesty only; bonus values unchanged.
   const assumedCaveat = aura?.assumedCoPresent ? ' — assumed co-present (no token)' : '';
-  // Tokened-bearer drop note (backlog 2026-11-06): computeAuraBonus flags
-  // targetUnpositionedBearer when the aura was dropped SOLELY because the
-  // target has no positioned token on an active positioned map. The bonus is
-  // NOT applied (total stays honest) — the note only explains the absence,
-  // mirroring the phantom caveat above.
-  const unmeasuredNote = aura?.targetUnpositionedBearer
-    ? `Aura of Protection from ${aura.targetUnpositionedBearer} — target not positioned, unmeasured`
-    : null;
   const buffTotal = buffParts.reduce((sum, part) => sum + part.value, 0);
   return {
     promptId: null,
@@ -97,7 +89,6 @@ export function buildPreRollBreakdown(abilityLabel, saveBonus, aura, buffParts =
     auraTooltip: auraBonus > 0 && aura.sourceName
       ? `Aura of Protection from ${aura.sourceName}${assumedCaveat}`
       : 'Aura of Protection',
-    auraUnmeasuredNote: unmeasuredNote,
     buffChips: buffParts,
     totalLabel: `= ${signedBonus(saveBonus + auraBonus + buffTotal)}`,
   };

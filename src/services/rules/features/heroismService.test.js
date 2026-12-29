@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 00:33:37
+// @maintained-by-ai 2026-12-29 11:59:53
 /**
  * heroismService lane — PRODUCER of the cast-time stamps for 'Heroism'
  * (Concentration, up to 1 minute); per-turn grant, expiry dispatch and
@@ -228,10 +228,13 @@ describe('heroismService', () => {
 
         // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
         // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
-        // range refuses LOUD with the refusal popup + refusal row (the disk rows
-        // author 'Touch' on BOTH rulesets, so this face only ever fired on
-        // corrupt rows). Healthy control: the picker test above pins the authored
-        // range riding verbatim.
+        // range refuses LOUD with the refusal popup, NO row (Class C W13-A
+        // alignment, owner ruling 2026-12-29 — refusalLog.js:7-8 keeps
+        // developer data-hole guards console-only; the 'range_missing' machine
+        // token retired with the row). The disk rows author 'Touch' on BOTH
+        // rulesets, so this face only ever fired on corrupt rows. Healthy
+        // control: the picker test above pins the authored range riding
+        // verbatim.
         it('handle: Class A #1110 — a row with duration but no range REFUSES before any work, zero writes', () => {
             const corrupt = action();
             delete corrupt.spell.range;
@@ -246,7 +249,11 @@ describe('heroismService', () => {
             expect(getRuntimeValue.mock.calls).toEqual([]);
             expect(setRuntimeValue.mock.calls).toEqual([]);
             expect(addExpiration.mock.calls).toEqual([]);
-            expect(addEntry).toHaveBeenCalledWith(CAM, expect.objectContaining({ reason: 'range_missing' }));
+            // W13-A: console-only — NO heroism_refused row (owner ruling
+            // 2026-12-29; the 'range_missing' machine token retired with the
+            // row). The addEntry mock stays so the zero-row pin is a real
+            // falsifier.
+            expect(addEntry).not.toHaveBeenCalled();
         });
     });
 

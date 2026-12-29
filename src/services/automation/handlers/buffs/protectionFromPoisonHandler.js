@@ -5,7 +5,7 @@ import { sweepClassEarlyEndCopy } from '../../../rules/effects/durationLadder.js
 import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
-import { logFeatureRefusal } from '../../common/refusalLog.js';
+
 function conditionMatches(c, targetCondition) {
     return (typeof c === 'string' ? c.toLowerCase() : '').trim() === (typeof targetCondition === 'string' ? targetCondition.toLowerCase() : '').trim();
 }
@@ -34,9 +34,9 @@ function resolveProtectionFromPoisonDuration(auto) {
 // so the W13=A refusal row (logFeatureRefusal — its "Nothing spent." tail at
 // refusalLog.js:44 is TRUE only BEFORE a spend) would be a FALSE claim here.
 // Loud console.error + honest popup carrying NO spend claim + ZERO writes —
-// the #1153 post-spend reference shape. (Contrast: the range guard below stays
-// the W13=A shape — it lives on the handle()/picker lane, a separate face this
-// re-shape does not touch.)
+// the #1153 post-spend reference shape. (Contrast: the range guard below lives
+// on the handle()/picker lane — a separate face this re-shape does not touch;
+// lane 70 aligned it console-only under the developer data-hole law.)
 function refuseMissingProtectionFromPoisonDuration(action) {
     console.error('[protectionFromPoisonHandler] Spell row carries no duration — refusing the apply with zero writes (never fabricate):', action);
     return {
@@ -104,19 +104,22 @@ function resolveProtectionFromPoisonRange(auto) {
     return typeof range === 'string' && range.trim() !== '' ? range : null;
 }
 
-// §45-hoist: the missing-range refusal shared by handle() (validate-first guard
-// + loud console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-// (applyProtectionFromPoison does NOT consume range — the buff/te rows carry no
-// range field — so the range face lives on handle()/the picker only.)
-function refuseMissingProtectionFromPoisonRange(action, playerStats, campaignName) {
+// §45-hoist → W13-A data-hole alignment (lane 70, owner ruling 2026-12-29):
+// the missing-range refusal shared by handle() (validate-first guard + loud
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Class C W13-A: a corrupt row range is a developer data-hole — BOTH
+// rulesets' disk Protection from Poison rows author range 'Touch' on the
+// protection_from_poison automation block (the row is the sole author, #1092
+// S16) — so refusalLog law W13-A keeps this guard console-only; the
+// logFeatureRefusal row is retired with its 'range_missing' machine token.
+// Signature trimmed to (action): the row was the only consumer of
+// playerStats/campaignName and trailing unused params trip no-unused-vars
+// (after-used); the single call site in handle() is the only caller.
+// Returns the refusal popup for the caller. (applyProtectionFromPoison does
+// NOT consume range — the buff/te rows carry no range field — so the range
+// face lives on handle()/the picker only.)
+function refuseMissingProtectionFromPoisonRange(action) {
     console.error('[protectionFromPoisonHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):', action.automation);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name || SPELL_NAME,
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the automation block's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -131,19 +134,20 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
 
     // Class A #1110 (S35 — the #1092 range-guard fleet twin, auto-block shape):
-    // validate-first — a corrupt/missing range refuses here (loud + refusal row
-    // + popup, zero writes), never laundered onto the picker as a fabricated
-    // 'Touch'. The disk Protection from Poison rows (BOTH rulesets) author
-    // range 'Touch' on the protection_from_poison automation block, and every
-    // dispatch lane threads a proven range (the generic lane passes the disk
-    // block; the confirm lane's synth stamps the gate's row-sourced
+    // validate-first — a corrupt/missing range refuses here (loud console.error
+    // + popup, zero writes — W13-A console-only, the range_missing row retired
+    // with lane 70's data-hole alignment), never laundered onto the picker as a
+    // fabricated 'Touch'. The disk Protection from Poison rows (BOTH rulesets)
+    // author range 'Touch' on the protection_from_poison automation block, and
+    // every dispatch lane threads a proven range (the generic lane passes the
+    // disk block; the confirm lane's synth stamps the gate's row-sourced
     // pending.range), so a block without one is corrupt. Owner adjudication
     // lineage (#1092 S16, 2026-12-22): the row is the sole author — the handler
     // must never author ANY range (a book-true default is still a fabrication;
     // the corrupt-only face refuses). The retired `auto.range || 'Touch'` tail
     // is DELETED.
     const range = resolveProtectionFromPoisonRange(auto);
-    if (!range) return refuseMissingProtectionFromPoisonRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingProtectionFromPoisonRange(action);
 
     const combatSummary = getCombatSummary(campaignName);
     if (!combatSummary) {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:59:53
 // SP-074 gateMageArmor — RAW "You touch a willing creature who isn't wearing
 // armor": the picker offers only unarmored targets, decided by the CLA-225
 // armor-category predicate (speedUtils.checkAnyArmor catalog lookup against the
@@ -99,7 +99,7 @@ describe('SP-074 gateMageArmor — armor prerequisite gate', () => {
     expect(refusals).toHaveLength(0);
   });
 
-  it('Class A #1110: a corrupt row (no range) REFUSES unpaid — refusal popup + mage_armor_refused/range_missing row, no pending, no picker (the retired gate default is DELETED)', async () => {
+  it('Class A #1110 + W13-A: a corrupt row (no range) REFUSES unpaid — refusal popup only, NO row (console-only), no pending, no picker (the retired gate default is DELETED)', async () => {
     const { handled, pending, setPopupHtml, refusals } = await gate({ spell: { ...MAGE_ARMOR_2024, range: undefined } });
 
     expect(handled).toBe(true);
@@ -109,9 +109,13 @@ describe('SP-074 gateMageArmor — armor prerequisite gate', () => {
       name: 'Mage Armor',
       description: "Mage Armor refused: the spell row's range could not be resolved. Nothing spent.",
     }));
-    expect(refusals).toHaveLength(1);
-    expect(refusals[0][1].reason).toBe('range_missing');
-    expect(refusals[0][1].characterName).toBe(CASTER);
+    // W13-A (refusalLog.js:7-8): a corrupt row range is NOT a rules refusal
+    // row — the shared refuseMissingGateRange is console-only for EVERY gate
+    // (owner ruling 2026-12-29; the 'range_missing' machine token retired
+    // with the row). The armor-prerequisite refusals below KEEP their
+    // mage_armor_refused rows (rule-blocked face — a target wearing armor).
+    expect(refusals).toHaveLength(0);
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
   // CLA-225 eligibility matrix, decided by the equipment.json catalog lookup

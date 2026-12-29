@@ -2,7 +2,6 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 function conditionMatches(c, targetCondition) {
     return (typeof c === 'string' ? c.toLowerCase() : '').trim() === (typeof targetCondition === 'string' ? targetCondition.toLowerCase() : '').trim();
@@ -25,19 +24,17 @@ function resolveGreaterRestorationRange(auto) {
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-// (applyGreaterRestoration does NOT consume range — the exhaustion/condition/
-// curse-strip work is target/selection-owned — so the range face lives on
-// handle()/the picker only.)
-function refuseMissingGreaterRestorationRange(action, playerStats, campaignName) {
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. (applyGreaterRestoration does
+// NOT consume range — the exhaustion/condition/curse-strip work is
+// target/selection-owned — so the range face lives on handle()/the picker
+// only.) Class C W13-A alignment (owner ruling 2026-12-29): a corrupt
+// automation range is a developer data-hole — refusalLog law W13-A keeps
+// developer-only data-hole guards console-only; the logFeatureRefusal row is
+// retired with its 'range_missing' machine token (the rule-blocked faces keep
+// their rows).
+function refuseMissingGreaterRestorationRange(action) {
     console.error('[greaterRestorationHandler] Automation block carries no range — refusing the picker with zero writes (never fabricate):', action.automation);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name || 'Greater Restoration',
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the automation block's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -52,10 +49,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto the
+    // here (loud + popup, zero writes), never laundered onto the
     // picker as a fabricated 'Touch'.
     const range = resolveGreaterRestorationRange(auto);
-    if (!range) return refuseMissingGreaterRestorationRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingGreaterRestorationRange(action);
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {

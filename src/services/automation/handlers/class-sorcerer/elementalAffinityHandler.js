@@ -1,6 +1,5 @@
 import { setChosenRuntimeValue, getChosenRuntimeValue } from '../../common/choiceStorage.js';
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { handle as handleFiendishResilience, applyTypeChoice as applyFiendishResilience } from '../class-warlock/fiendishResilienceHandler.js';
 
 // Class A #1168 (S68 — the chooser-menu fabrication tail, the #1125[d]/#1131-face-1
@@ -25,17 +24,16 @@ function resolveElementalAffinityDamageTypes(action) {
     return damageTypes.every(t => typeof t === 'string' && t.trim() !== '') ? damageTypes : null;
 }
 
-// #1125 handle()-lane refusal shape: PRE-SPEND picker lane (handle() opens the
-// chooser and spends nothing — the chosenType write happens in applyTypeChoice
-// only AFTER a valid choice), so the W13=A refusal row is true.
-function refuseMissingElementalAffinityDamageTypes(action, playerStats, campaignName) {
+// W13-A data-hole shape (owner ruling 2026-12-29 — class-C fleet alignment):
+// the disk rows author the face in BOTH editions (+ the 2024 Elemental Adept
+// feat row — census above), so a corrupt row is a DEVELOPER data-hole, not a
+// rules refusal — console-only: loud console.error + honest popup, NO
+// campaign-log row, zero writes (refusalLog.js:7-8; the 'damage_types_missing'
+// machine token retired with the row, and the logFeatureRefusal import went
+// dead with this last consumer — Class E). playerStats/campaignName were the
+// row's only consumers — dropped with it.
+function refuseMissingElementalAffinityDamageTypes(action) {
     console.error('[elementalAffinityHandler] Feature row carries no usable damageTypes — refusing the chooser with zero writes (never fabricate a choice):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name,
-        characterName: playerStats.name,
-        reason: 'damage_types_missing',
-        why: "the feature row's damageTypes could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -54,12 +52,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return handleFiendishResilience(action, playerStats, campaignName, _mapName);
     }
 
-    // Class A #1168 (S68): validate-first — a corrupt/missing damageTypes face
-    // refuses here (loud + refusal row + popup, zero writes), before the
-    // chosenType read/log: a row that cannot offer a chooser must not report a
-    // stored choice for it.
+    // Class A #1168 (S68) + W13-A class-C alignment (owner ruling 2026-12-29):
+    // validate-first — a corrupt/missing damageTypes face refuses here (loud +
+    // console-only popup, ZERO writes, NO refusal row), before the chosenType
+    // read/log: a row that cannot offer a chooser must not report a stored
+    // choice for it.
     const damageTypes = resolveElementalAffinityDamageTypes(action);
-    if (!damageTypes) return refuseMissingElementalAffinityDamageTypes(action, playerStats, campaignName);
+    if (!damageTypes) return refuseMissingElementalAffinityDamageTypes(action);
 
     // Check if a damage type has already been chosen
     const chosenType = getChosenRuntimeValue(playerStats, name, 'chosenType', campaignName);

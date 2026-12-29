@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 12:20:18
 // Handler-only lane for Elemental Affinity (2024 Draconic Sorcery): the damage-type
 // choice modal payload, the valid-type guard, chosenType store + "set to"/"changed to"
 // log copy, and the Fiendish Resilience DELEGATION pins (fiendishResilienceHandler.test.js
@@ -183,18 +183,21 @@ describe('elementalAffinityHandler', () => {
         });
     });
 
-    // Class A #1168 (S68 — the chooser-menu fabrication family): the retired
-    // `|| DAMAGE_TYPES` five-type tail is dead; a row without a usable face
-    // refuses loud with zero writes instead. Census: the disk rows author the
-    // list in both editions (+ the 2024 Elemental Adept feat row) → corrupt-only.
-    describe('corrupt-row refusals (Class A #1168 / S68)', () => {
+    // Class A #1168 (S68 — chooser-menu fabrication family) + W13-A class-C
+    // alignment (owner ruling 2026-12-29): the retired `|| DAMAGE_TYPES`
+    // five-type tail is dead; a row without a usable face refuses loud with
+    // zero writes. Census: the disk rows author the list in both editions
+    // (+ the 2024 Elemental Adept feat row) → corrupt-only → a DEVELOPER
+    // data-hole: console-only refusal, NO campaign-log row (the
+    // 'damage_types_missing' token retired with the row; refusalLog.js:7-8).
+    describe('corrupt-row refusals (Class A #1168 / S68 + W13-A console-only)', () => {
         const corruptAction = {
             name: 'Elemental Affinity',
             type: 'elemental_affinity',
             automation: { type: 'elemental_affinity' },
         };
 
-        it('handle() refuses with the pre-spend W13=A popup and zero writes — never the fabricated five-type menu', async () => {
+        it('handle() refuses with the W13-A console-only popup and zero writes — NO row, never the fabricated five-type menu', async () => {
             getChosenRuntimeValue.mockReturnValue(undefined);
             const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -206,12 +209,11 @@ describe('elementalAffinityHandler', () => {
             expect(result.payload.description).toContain('refused');
             expect(result.payload.description).toContain('damageTypes');
             expect(result.payload.description).toContain('Nothing spent.');
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'automation',
-                automationType: 'elemental_affinity_refused',
-                reason: 'damage_types_missing',
-                characterName: 'SorcererBoy',
-            }));
+            // W13-A (refusalLog.js:7-8; owner ruling 2026-12-29): a corrupt row
+            // damageTypes is a developer data-hole — console-only, NO
+            // campaign-log row (the 'damage_types_missing' token retired with
+            // the row). Strongest form: zero rows on this face.
+            expect(addEntry).not.toHaveBeenCalled();
             expect(setChosenRuntimeValue).not.toHaveBeenCalled();
             expect(errorSpy).toHaveBeenCalledWith(
                 expect.stringContaining('[elementalAffinityHandler]'),
@@ -224,7 +226,7 @@ describe('elementalAffinityHandler', () => {
             { label: 'empty damageTypes array (the retired || never caught [] — truthy)', automation: { damageTypes: [] } },
             { label: 'empty-string entry', automation: { damageTypes: ['Fire', ''] } },
             { label: 'non-string entry', automation: { damageTypes: ['Fire', 42] } },
-        ])('handle() refuses the corrupt face (%s) with the same W13=A shape', async ({ automation }) => {
+        ])('handle() refuses the corrupt face (%s) with the same W13-A console-only shape', async ({ automation }) => {
             getChosenRuntimeValue.mockReturnValue(undefined);
             const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -237,6 +239,7 @@ describe('elementalAffinityHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('refused');
+            expect(addEntry).not.toHaveBeenCalled();
             expect(setChosenRuntimeValue).not.toHaveBeenCalled();
             expect(errorSpy).toHaveBeenCalled();
             errorSpy.mockRestore();

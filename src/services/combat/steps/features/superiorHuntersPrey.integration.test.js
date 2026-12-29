@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 12:46:59
 /**
  * Integration lane — superiorHuntersPrey.js spread-damage wiring with REAL collaborators.
  *
@@ -162,11 +162,15 @@ describe('superiorHuntersPrey — integration', () => {
     expect(posts()).toHaveLength(0); // an offer burns nothing
   });
 
-  it('active map: REAL grid math spreads from the MARKED target — exactly 30ft stays, beyond-30 and unplaced fall, nobody in range returns prevData with no modal', async () => {
+  it('active map: REAL grid math spreads from the MARKED target — exactly 30ft stays, placed-beyond-30 falls, UNPLACED stays in range (Theater-of-the-Mind ruling), nobody-in-range (no unplaced creatures) returns prevData with no modal', async () => {
     // Hand-derived once (FEET_PER_CELL=5, Euclidean): Orc1(0,0)→Goblin1(6,0)
     // = 30ft ≤ 30 IN; Skeleton1(7,0) = 35ft OUT — yet it is only 15ft from
     // Ranger1(10,0), so its exclusion proves the center is the MARKED target,
-    // not the attacker; Troll1 unplaced cannot satisfy a positioned-map check.
+    // not the attacker. Troll1 is UNPLACED (listed in placedItems with no
+    // gridX/gridY): under the owner's Theater-of-the-Mind ruling (2026-12-29)
+    // an unplaced creature is IN RANGE — isWithinRange fails open whenever
+    // distance cannot be measured (rangeCheck.js:41) — so Troll1 STAYS in the
+    // spread; the ONE legitimate out-of-range is a placed pair beyond range.
     network.cs = {
       round: 1,
       creatures: [
@@ -174,7 +178,7 @@ describe('superiorHuntersPrey — integration', () => {
         { name: 'Orc1' },
         { name: 'Goblin1', currentHp: 7, maxHp: 20 },
         { name: 'Skeleton1' },
-        { name: 'Troll1' },
+        { name: 'Troll1', currentHp: 84, maxHp: 84 }, // bestiary troll HP — well-formed offered target
       ],
     };
     network.map = {
@@ -192,10 +196,18 @@ describe('superiorHuntersPrey — integration', () => {
 
     const { setSecondaryTargetModal } = await open(mapCtx);
     expect(fetchRouter).toHaveBeenCalledWith('/api/campaigns/test-campaign/maps/dungeon1', expect.objectContaining({ method: 'GET' }));
-    expect(setSecondaryTargetModal.mock.calls[0][0].targets).toEqual([{ name: 'Goblin1', currentHp: 7, maxHp: 20 }]);
+    expect(setSecondaryTargetModal.mock.calls[0][0].targets).toEqual([
+      { name: 'Goblin1', currentHp: 7, maxHp: 20 },
+      { name: 'Troll1', currentHp: 84, maxHp: 84 },
+    ]);
 
-    // Leg 2: push Goblin past the threshold — nothing remains in range.
-    network.map.players[1].gridX = 7; // 35ft
+    // Leg 2: nobody in range → prevData, no modal. Under the ruling an
+    // unplaced candidate is ALWAYS in range, so the empty-target path is
+    // reachable only when NO unplaced creature remains: drop Troll1 from the
+    // board and the creatures, then push Goblin past the threshold (35ft).
+    network.cs.creatures = network.cs.creatures.filter((c) => c.name !== 'Troll1');
+    network.map.placedItems = [];
+    network.map.players[1].gridX = 7; // Goblin1 → 35ft, beyond the 30ft spread
     const off = await open(mapCtx);
     expect(off.result).toEqual({ data: PREV });
     expect(off.setSecondaryTargetModal).not.toHaveBeenCalled();

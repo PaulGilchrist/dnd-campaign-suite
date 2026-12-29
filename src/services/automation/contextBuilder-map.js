@@ -178,11 +178,6 @@ async function hasSmiteOfProtectionCover(playerStats, mapData, targetName, campa
     return await checkInAuraOfProtection(auraSource, targetName, playerStats);
 }
 
-function getBaitAndSwitchBonus(targetName, campaignName) {
-    if (!getRuntimeValue(targetName, 'baitAndSwitchActive', campaignName)) return 0;
-    return Number(getRuntimeValue(targetName, 'baitAndSwitchBonus', campaignName) || 0);
-}
-
 function resolveTargetPosition(mapData, cs, attackerName, attackerPlayer) {
     if (!cs) return null;
     const target = getTargetFromAttacker(cs, attackerName);
@@ -266,6 +261,17 @@ async function applyMapAuraMode(base, playerStats, campaignName, mapData, target
 }
 
 function applyRangeEffect({ base, attack, attackerPlayer, targetPos, isRanged, effectiveRangeBonus, feats }) {
+    // Owner ruling 2026-12-29 ("unplaced creature should be in range"): a token
+    // present but WITHOUT finite coordinates is unplaced — getDistanceFeet yields
+    // NaN for it (rangeValidation.js:17-20 nulls only on a MISSING position object),
+    // and computeRangeEffect's `<=` comparisons turn NaN into a bogus 'miss'/auto-
+    // miss (NaN <= x is false) = a fail-CLOSED attack rejection. Fail-open: skip
+    // the range effect entirely, mirroring the universal isWithinRange rule
+    // (rangeCheck.js) and the identical measurable() guard in damageRoll.js
+    // applyRangeDistanceCheck. Only a placed↔placed pair genuinely beyond range
+    // is rejected (the one legitimate miss).
+    const measurable = p => Number.isFinite(p?.gridX) && Number.isFinite(p?.gridY);
+    if (!measurable(attackerPlayer) || !measurable(targetPos)) return;
     const numericRange = rangeToFeet(attack.range) || 0;
     const effectiveRange = isRanged ? numericRange + effectiveRangeBonus : attack.range;
     const distanceFt = getDistanceFeet(
@@ -347,25 +353,15 @@ async function applyCoverModifiers({ base, attack, attackerPlayer, targetPos, ma
     // Half-cover grants: Nature's Sanctuary, Bulwark of Force, Smite of Protection
     coverResult = await applyHalfCoverGrants(base, coverResult, mapData, playerStats, campaignName);
 
-    // Check Defensive Duelist AC bonus (2024 rules) — CONSUME the reaction
-    // lane's guarded acBonus (owner ruling 2026-12-29, test-maintain-bugs.md
-    // item 1): the defender's validated PB stamped by handleAcBonus
-    // (handlers/reactions/reactionBonusHandler.js:528-555). NEVER re-derive
-    // from playerStats.proficiency — this builder carries only the ATTACKER's
-    // stats, and Defensive Duelist is the DEFENDER's reaction. An
-    // absent/corrupt buff yields 0 (no raise) — the rules-true absent face.
-    const ddActiveBuffs = getRuntimeValue(base.targetName, 'activeBuffs', campaignName) || [];
-    const ddBuff2 = ddActiveBuffs.find(b => b.effect === 'defensive_duelist');
-    const ddAcBonus = Number.isFinite(ddBuff2?.acBonus) ? ddBuff2.acBonus : 0;
-    if (ddAcBonus > coverResult.acBonus) {
-        coverResult.acBonus = ddAcBonus;
-    }
-
-    // Check Bait and Switch AC bonus (2024 rules)
-    const baitAndSwitchBonus = getBaitAndSwitchBonus(base.targetName, campaignName);
-    if (baitAndSwitchBonus > coverResult.acBonus) {
-        coverResult.acBonus = baitAndSwitchBonus;
-    }
+    // Defensive Duelist + Bait-and-Switch NEVER ride the cover channel: both
+    // are independent AC bonuses (not cover sources), and the sync lane —
+    // whose context IS this base — already stamps them onto
+    // context.defensiveDuelistBonus / context.baitAndSwitchBonus, the single
+    // channel computeEffectiveAc folds (hitResolution.js). The retired
+    // cover-channel max-merge DOUBLE-COUNTED both on every placed-map attack
+    // (hit→miss verdict flip) and mislabeled them "Cover" in the popup chip.
+    // The cover channel stays cover-only (furniture + grants + the §8.3
+    // stamp) per the RAW no-stacking law (targetAcComputation.js).
 
     finalizeCover(base, coverResult);
 }

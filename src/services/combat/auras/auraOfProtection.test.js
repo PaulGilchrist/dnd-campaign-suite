@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-27 sweep: same-branch ally-refusal row + redundant phantom zero-face dropped; placedItems[] token leg pinned on both display probes.
+// @maintained-by-ai 2026-12-29 12:15:37
 // auraOfProtection primitives lane — canonical home (folder lane map in
 // auraComboEffects.test.js) for the saving-throw aura primitives and constants.
 // auraComboEffects re-runs hasAuraOfProtection/hasCannotActCondition/getAuraRangeFromStats
@@ -364,88 +364,22 @@ describe('computeAuraBonus — assumed-co-present caveat (phantom bearer)', () =
   });
 
   // (No zero-envelope face here: a dropped bearer never reaches the winner-side
-  // probe — the note lane below owns the drop path, and the main zero tables
-  // already pin the flag-free { bonus: 0, sourceName: null } shape.)
+  // probe, and the main zero tables already pin the flag-free
+  // { bonus: 0, sourceName: null } shape.)
 });
 
-// Backlog 2026-11-06 (DB): tokened-bearer vs UNPOSITIONED-target display lane.
-// Once the active map tracks token positions, isWithinRange's either-unplaced
-// leg drops the aura entirely for a bearer WITH a token against a target with
-// no token. computeAuraBonus keeps the bonus at 0 (mechanics untouched) but
-// names the dropped bearer via targetUnpositionedBearer so the save-prompt
-// breakdown can explain the missing chip. Every other face keeps the exact
-// historical { bonus, sourceName } zero envelope.
-describe('computeAuraBonus — target-unpositioned drop note (tokened bearer)', () => {
-  const paladin = (name = 'ElderPaladin', cha = 5) => [bearer(name, ['Aura of Protection'], [{ name: 'Charisma', bonus: cha }])];
-  const bearerTokenMap = { players: [{ name: 'ElderPaladin', gridX: 3, gridY: 4 }] };
-  const tokenedTargetMap = { players: [{ name: 'ElderPaladin', gridX: 3, gridY: 4 }, { name: 'Cleric', gridX: 9, gridY: 9 }] };
-
-  beforeEach(() => {
-    isWithinRange.mockResolvedValue(false);
-    loadMapData.mockResolvedValue(bearerTokenMap);
-  });
-
-  it.each([
-    ['bearer token in players[]', bearerTokenMap],
-    ['bearer token in placedItems[]', { placedItems: [{ name: 'ElderPaladin', gridX: 3, gridY: 4 }] }],
-  ])('names the bearer when a positioned map, placed bearer (%s), and unplaced target drop the aura', async (_case, mapData) => {
-    loadMapData.mockResolvedValue(mapData);
-    const result = await compute(paladin(), 'Cleric');
-    expect(result).toEqual({ bonus: 0, sourceName: null, targetUnpositionedBearer: 'ElderPaladin' });
-    expect(loadMapData).toHaveBeenCalledWith('test-campaign', 'Map');
-  });
-
-  it('does NOT flag when the target has a positioned token (genuine out-of-range drop)', async () => {
-    loadMapData.mockResolvedValue(tokenedTargetMap);
-    expect(await compute(paladin(), 'Cleric')).toEqual({ bonus: 0, sourceName: null });
-  });
-
-  it('does NOT flag when the bearer is also unplaced (either-unplaced leg, not the target\'s fault)', async () => {
-    loadMapData.mockResolvedValue({ players: [{ name: 'ElderPaladin' }, { name: 'Cleric', gridX: 2, gridY: 2 }] });
-    expect(await compute(paladin(), 'Cleric')).toEqual({ bonus: 0, sourceName: null });
-  });
-
-  it('does NOT flag on a zero-positioned-token map (gridless fallback — nothing was dropped)', async () => {
-    loadMapData.mockResolvedValue({ players: [{ name: 'ElderPaladin' }], placedItems: [{ name: 'Decor' }] });
-    expect(await compute(paladin(), 'Cleric')).toEqual({ bonus: 0, sourceName: null });
-  });
-
-  it('gridless campaign (no active map): never flags, never loads a map', async () => {
-    getRuntimeValue.mockImplementation((entity, key) =>
-      (entity === '__map__' && key === 'activeMapName' ? null : [])
-    );
-    const result = await computeAuraBonus({
-      targetName: 'Cleric',
-      characters: paladin(),
-      campaignName: 'test-campaign',
-      activeMapName: null,
-    });
-    expect(result).toEqual({ bonus: 0, sourceName: null });
-    expect(loadMapData).not.toHaveBeenCalled();
-  });
-
-  it('names the STRONGEST dropped bearer when several auras fall to the same unplaced target', async () => {
-    const characters = [...paladin('SirLow', 2), ...paladin('ElderPaladin', 5)];
-    loadMapData.mockResolvedValue({ players: [{ name: 'SirLow', gridX: 1, gridY: 1 }, { name: 'ElderPaladin', gridX: 2, gridY: 2 }] });
-    expect(await compute(characters, 'Cleric'))
-      .toEqual({ bonus: 0, sourceName: null, targetUnpositionedBearer: 'ElderPaladin' });
-  });
-
-  it('never flags when another bearer wins — the chip is present, nothing vanished', async () => {
-    isWithinRange.mockImplementation(src => src === 'Aldric');
-    loadMapData.mockResolvedValue({ players: [{ name: 'ElderPaladin', gridX: 3, gridY: 4 }] });
-    const characters = [...paladin('Aldric', 2), ...paladin('ElderPaladin', 5)];
-    const result = await compute(characters, 'Cleric');
-    expect(result.bonus).toBe(2);
-    expect(result.sourceName).toBe('Aldric');
-    expect(result.targetUnpositionedBearer).toBeUndefined();
-  });
-
-  it.each([
-    ['the map document fails to load', () => loadMapData.mockRejectedValue(new Error('fetch down'))],
-    ['the map document is absent (null)', () => loadMapData.mockResolvedValue(null)],
-  ])('fails OPEN (no note) when %s', async (_case, setup) => {
-    setup();
-    expect(await compute(paladin(), 'Cleric')).toEqual({ bonus: 0, sourceName: null });
-  });
-});
+// RETIRED — Class E dead-code deletion (verify-trace 2026-12-29): the
+// "target-unpositioned drop note" lane (isTargetUnpositionedOnActiveMap /
+// noteDroppedAura / targetUnpositionedBearer + its savePromptBreakdown note) was
+// removed as runtime-UNREACHABLE. The note fired ONLY when isWithinRange
+// returned false for an UNPLACED target; the owner's 2026-12-29 Theater-of-the-
+// Mind ruling (rangeCheck.js FAIL-OPEN) made that impossible — isWithinRange
+// now returns TRUE for any unplaced bearer/target, so the `!inRange` drop branch
+// is never reached for an unpositioned target (and a placed-but-out-of-range
+// bearer never produced a note: isTargetUnpositionedOnActiveMap required an
+// UNPLACED target). These tests mocked isWithinRange→false against an
+// unplaced/unpositioned target — a combination production can no longer reach —
+// so they exercised removed behavior. The one legitimate isWithinRange→false
+// face (placed bearer beyond the aura radius → { bonus: 0, sourceName: null })
+// is already pinned by the 'the bearer is out of range' row of the zero table
+// above.

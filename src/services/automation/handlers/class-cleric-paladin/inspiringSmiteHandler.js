@@ -82,16 +82,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // Class A #1115 (S43): validate-first at the top of the lane — before the
     // cast-token write, the 2d8 roll and the modal dispatch: loud
-    // console.error + logFeatureRefusal + popup, ZERO writes.
+    // console.error + popup, ZERO writes. Class C W13-A alignment (owner
+    // ruling 2026-12-29): a corrupt automation range is a developer data-hole
+    // — refusalLog law W13-A keeps developer-only data-hole guards
+    // console-only; the logFeatureRefusal row is retired with its
+    // 'range_missing' machine token (the rule-blocked faces — e.g.
+    // no_channel_divinity_charges — keep their rows).
     const range = resolveInspiringSmiteRange(auto);
     if (!range) {
         console.error('[inspiringSmiteHandler] Refusing ' + action.name + ' — automation block carries no range; corrupt row, zero writes (never fabricate):', auto);
-        logFeatureRefusal(campaignName, {
-            featureName: action.name,
-            characterName: playerName,
-            reason: 'range_missing',
-            why: "the automation block's range could not be resolved",
-        });
         return {
             type: 'popup',
             payload: {

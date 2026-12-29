@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 12:20:18
 // Canonical internals home for Fiendish Resilience (2024 Warlock Fiend Patron):
 // handle() modal payload (fresh vs existing-type log copy), the corrupt-row
 // damageTypes refusal (Class A #1168 / S68 — chooser-menu fabrication family:
@@ -129,14 +129,18 @@ describe('fiendishResilienceHandler', () => {
         // arm asserted `handle()` fell back to the 12-type DAMAGE_TYPES menu for a
         // row without automation.damageTypes; the disk rows author the list in
         // BOTH editions, so that face was corrupt-only and the chooser refuses
-        // loud instead — the #1125 pre-spend W13=A shape, zero writes, and the
-        // guard precedes the latch/choice reads. The empty-array case is the
-        // validator branch the retired `||` never caught ([] is truthy).)
+        // loud instead — zero writes, and the guard precedes the latch/choice
+        // reads) + W13-A class-C alignment (owner ruling 2026-12-29): corrupt-only
+        // → a DEVELOPER data-hole, so the refusal is console-only — NO
+        // campaign-log row (the 'damage_types_missing' token retired with the
+        // row; refusalLog.js:7-8). The empty-array case is the validator branch
+        // the retired `||` never caught ([] is truthy). The once-per-rest latch
+        // refusal above is a RULE-BLOCKED face and KEEPS its row.)
         it.each([
             { label: 'missing damageTypes, no stored type', automation: {}, chosenType: null },
             { label: 'missing damageTypes, stored type present (guard order)', automation: {}, chosenType: 'Fire' },
             { label: 'empty damageTypes array', automation: { damageTypes: [] }, chosenType: 'Fire' },
-        ])('refuses a corrupt row (%s) with the W13=A popup, loud console.error and zero writes', async ({ automation, chosenType }) => {
+        ])('refuses a corrupt row (%s) with the W13-A console-only popup, loud console.error and zero writes', async ({ automation, chosenType }) => {
             getChosenRuntimeValue.mockReturnValue(chosenType);
             getRuntimeValue.mockReturnValue(null);
             const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -149,12 +153,10 @@ describe('fiendishResilienceHandler', () => {
             expect(result.payload.description).toContain('refused');
             expect(result.payload.description).toContain('damageTypes');
             expect(result.payload.description).toContain('Nothing spent.');
-            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-                type: 'automation',
-                automationType: 'fiendish_resilience_refused',
-                reason: 'damage_types_missing',
-                characterName: 'TestCharacter',
-            }));
+            // W13-A (refusalLog.js:7-8; owner ruling 2026-12-29): a corrupt row
+            // damageTypes is a developer data-hole — console-only, NO
+            // campaign-log row. Strongest form: zero rows on this face.
+            expect(addEntry).not.toHaveBeenCalled();
             // Zero store writes; the 'Fire' cases also prove the guard precedes the
             // chosenType/latch reads (no ability_use log, no modal).
             expect(setChosenRuntimeValue).not.toHaveBeenCalled();

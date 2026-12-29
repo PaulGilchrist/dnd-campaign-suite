@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:59:53
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyGreaterRestoration } from './greaterRestorationHandler.js';
@@ -85,9 +85,10 @@ describe('greaterRestorationHandler.handle', () => {
     expect(withRange.payload.range).toBe('30 ft');
 
     // The corrupt faces: a block without a range, and no automation block at
-    // all, both refuse loudly (popup + refusal row + console.error) — the row
-    // is the sole author (owner lineage #1092 S16; a book-true default is
-    // still a fabrication).
+    // all, both refuse loudly (popup + console.error, NO row — Class C W13-A
+    // alignment, owner ruling 2026-12-29; refusalLog.js:7-8 keeps developer
+    // data-hole guards console-only) — the row is the sole author (owner
+    // lineage #1092 S16; a book-true default is still a fabrication).
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const defaultRange = await handle({ name: 'Greater Restoration', automation: { type: 'greater_restoration' } }, makePlayerStats(), campaignName, null);
@@ -105,10 +106,11 @@ describe('greaterRestorationHandler.handle', () => {
     expect(noAutomation.payload.type).toBe('automation_info');
     expect(noAutomation.payload.description).toContain('range could not be resolved');
     expect(errSpy).toHaveBeenCalledTimes(2);
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      automationType: 'greater_restoration_refused',
-      reason: 'range_missing',
-    }));
+    // W13-A (refusalLog.js:7-8): a corrupt automation range is NOT a rules
+    // refusal row — console-only, NO greater_restoration_refused row (owner
+    // ruling 2026-12-29; the 'range_missing' machine token retired with the
+    // row). Both corrupt faces above stamp NOTHING.
+    expect(addEntry).not.toHaveBeenCalled();
     errSpy.mockRestore();
   });
 });

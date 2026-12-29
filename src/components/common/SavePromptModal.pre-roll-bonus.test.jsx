@@ -1,12 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-29 12:15:37
 // SavePromptModal — pre-roll save-bonus breakdown display honesty.
 // Locks what the pre-Roll chip lane must NOT get wrong beyond the face text
 // (owned by .live-breakdown / .replay-header-hydration): the aura chip's
 // bearer tooltip, the shared computeAuraBonus seam the pad reads through,
-// the phantom-bearer ("assumed co-present") caveat, the unmeasured-bearer
-// note that explains a dropped aura without paying it (pre- AND post-Roll),
-// and staleness eviction across prompt swaps.
+// the phantom-bearer ("assumed co-present") caveat, and staleness eviction
+// across prompt swaps.
 // Roll math, mid-prompt buff reactivity, rerolls, and dismissal live in the
 // sibling lanes — not re-tested here.
 
@@ -145,7 +144,7 @@ describe('SavePromptModal — pre-roll save-bonus breakdown', () => {
   });
   afterEach(cleanupDefaults);
 
-  it('shows the base-only face when no aura applies — no aura chip, no unmeasured note', async () => {
+  it('shows the base-only face when no aura applies — no aura chip', async () => {
     computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null });
     renderModal();
 
@@ -153,9 +152,6 @@ describe('SavePromptModal — pre-roll save-bonus breakdown', () => {
     expect(within(breakdown).getByText('DEX +2')).toBeInTheDocument();
     expect(within(breakdown).getByText('= +2')).toBeInTheDocument();
     expect(within(breakdown).queryByText(/Aura of Protection/)).not.toBeInTheDocument();
-    // The unmeasured note is a SIBLING of the chip row, so the scoped query
-    // above cannot see it — check the note lane directly.
-    expect(screen.queryByTestId('sp-aura-unmeasured')).not.toBeInTheDocument();
   });
 
   it('names the aura bearer in the chip tooltip and reads the pad through the shared computeAuraBonus seam', async () => {
@@ -190,37 +186,15 @@ describe('SavePromptModal — pre-roll save-bonus breakdown', () => {
     expect(chip).toHaveAttribute('title', 'Aura of Protection from ElderPaladin — assumed co-present (no token)');
   });
 
-  // Backlog 2026-11-06 (DB): tokened-bearer vs unpositioned-target display
-  // lane. The aura bonus is NOT applied (total identical to the no-aura face)
-  // — the breakdown gains an explicit note naming the bearer/aura so the
-  // dropped chip is explained instead of silently vanishing, before AND after
-  // the Roll commits the bonus.
-  it('explains an unmeasured aura with a note instead of a chip — pre-roll and post-Roll alike', async () => {
-    computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null, targetUnpositionedBearer: 'ElderPaladin' });
-    rollD20.mockReturnValue(15);
-    renderModal();
-
-    const modal = await openPrompt('trigger-aura-target');
-    await waitFor(() => {
-      expect(screen.getByTestId('sp-preroll-bonus')).toBeInTheDocument();
-    });
-
-    // Pre-roll: base-only total — the note explains the dropped chip, never pays it.
-    const breakdown = screen.getByTestId('sp-preroll-bonus');
-    expect(within(breakdown).getByText('= +2')).toBeInTheDocument();
-    expect(within(breakdown).queryByTestId('creature-badge')).not.toBeInTheDocument();
-    expect(screen.getByTestId('sp-aura-unmeasured')).toHaveTextContent(
-      'Aura of Protection from ElderPaladin — target not positioned, unmeasured'
-    );
-
-    // Post-Roll: the committed bonus is still base-only, and the note stays visible.
-    fireEvent.click(screen.getByRole('button', { name: /Roll Save/ }));
-    await waitFor(() => {
-      expect(modal.getByText(/SAVE (SUCCESS|FAILURE)/)).toBeInTheDocument();
-    });
-    expect(modal.getByText('d20 (15) + 2')).toBeInTheDocument();
-    expect(screen.getByTestId('sp-aura-unmeasured')).toBeInTheDocument();
-  });
+  // RETIRED — Class E dead-code deletion (verify-trace 2026-12-29): the
+  // unmeasured-bearer drop note (computeAuraBonus.targetUnpositionedBearer →
+  // buildPreRollBreakdown.auraUnmeasuredNote → the sp-aura-unmeasured note) was
+  // removed as runtime-UNREACHABLE. The note fired ONLY when isWithinRange
+  // returned false for an UNPLACED target; the owner's 2026-12-29 Theater-of-
+  // the-Mind ruling (rangeCheck.js FAIL-OPEN) made that impossible, so
+  // computeAuraBonus no longer emits targetUnpositionedBearer. This test mocked
+  // that removed field and asserted the removed note — removed behavior. The
+  // base-only face (no aura → no chip) is still pinned by the test above.
 
   it('evicts a pending aura pad that resolves after the prompt was replaced (never stale)', async () => {
     let resolveAura;

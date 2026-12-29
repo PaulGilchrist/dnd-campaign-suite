@@ -22,7 +22,24 @@ function resolveSparkCharges(playerStats) {
 
 // Refusal shape mirrors bewitchingMagicHandler.bewitchingRefusal (automation +
 // divine_spark_refused + reason token, zero spend) with the infoPopup payload
-// convention used by the no-charges branch below.
+// convention used by the no-charges branch below. ONE popup shape serves both
+// commit doctrines: the RULE-BLOCKED faces (no charges / no target /
+// self-target) keep their campaign-log row via divineSparkRefusal, while the
+// W13-A console-only data-hole guard below reuses the popup helper WITHOUT a
+// row (owner ruling 2026-12-29 — refusalLog.js:7-8).
+function divineSparkRefusalPopup(action, message) {
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            automationType: action.automation?.type || 'divine_spark',
+            description: message,
+            automation: action.automation,
+        },
+    };
+}
+
 function divineSparkRefusal(action, playerStats, campaignName, reason, message) {
     addEntry(campaignName, {
         type: 'automation',
@@ -34,16 +51,7 @@ function divineSparkRefusal(action, playerStats, campaignName, reason, message) 
         description: `${action.name} refused — ${reason}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[divineSparkHandler:refusal-log-error]', e); });
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: action.name,
-            automationType: action.automation?.type || 'divine_spark',
-            description: message,
-            automation: action.automation,
-        },
-    };
+    return divineSparkRefusalPopup(action, message);
 }
 
 // No-fallback law (charter Class A — the #1098 automation-row Radiant family,
@@ -65,12 +73,19 @@ function resolveSparkDamageTypes(auto) {
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
 
-    // Validate-first: a corrupt damageTypes pair refuses LOUDLY before any
-    // read/fetch, ZERO fabricated writes (no modal, no spend).
+    // Validate-first + W13-A data-hole shape (owner ruling 2026-12-29): the
+    // sole disk row (2024/classes.json Divine Spark) declares the pair (the
+    // 5e classes.json hit is only a name inside the Channel Divinity
+    // resource_pool effects list — not an authored row), so a corrupt pair is
+    // a DEVELOPER data-hole — console-only: loud console.error + honest popup,
+    // NO campaign-log row, ZERO fabricated writes (no modal, no spend; the
+    // 'damage_types_missing' machine token retired with the row —
+    // refusalLog.js:7-8). The RULE-BLOCKED faces below (no charges, no target,
+    // self-target) KEEP their rows.
     const damageTypes = resolveSparkDamageTypes(auto);
     if (!damageTypes) {
         console.error('[divineSparkHandler] Refusing press — automation row carries no usable damageTypes (never fabricate):', action.name);
-        return divineSparkRefusal(action, playerStats, campaignName, 'damage_types_missing',
+        return divineSparkRefusalPopup(action,
             'Divine Spark refused — the automation row\'s damage types could not be resolved. Nothing spent.');
     }
 

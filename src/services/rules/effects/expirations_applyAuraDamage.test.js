@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:53:15
 // Barrel-facing lane for expirations.js re-exports (verifies the barrel wires
 // consumers to the real services). Owns: applyAuraDamage early-return gates
 // (null summary, non-array creatures, damageValue 0/NaN/negative/undefined),
@@ -356,6 +356,9 @@ describe('applyTurnStartEffects — runtime turnStartEffects merging', () => {
   beforeEach(resetMocks);
 
   it('merges runtime effects with computed ones, deduping by type', async () => {
+    // Class A refusal pin: spy BEFORE the dispatch — the fixture has no Wisdom
+    // ability, so the flurry_healing_harm entry must refuse LOUDLY.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // Runtime carries a duplicate heroic_inspiration plus a runtime-only
     // flurry entry; computed carries heroic plus a computed-only living_legend.
     getRuntimeValue.mockImplementation((_name, prop) => {
@@ -378,8 +381,13 @@ describe('applyTurnStartEffects — runtime turnStartEffects merging', () => {
     expect(writesFor('hasInspiration')).toEqual([['TestCharacter', 'hasInspiration', true, 'TestCampaign']]);
     // Computed-only effect processed.
     expect(writesFor('unerringStrikeUsed')).toEqual([['TestCharacter', 'unerringStrikeUsed', false, 'TestCampaign']]);
-    // Runtime-only effect processed (no Wisdom ability → floor of 1 use).
-    expect(writesFor('flurryHealingHarmUses')).toEqual([['TestCharacter', 'flurryHealingHarmUses', 1, 'TestCampaign']]);
+    // Runtime-only effect REFUSED, not seeded: the fixture carries no Wisdom
+    // ability, so applyFlurryHealingHarmTurnStart validates the WIS modifier,
+    // finds it non-finite and logs the loud refusal with ZERO writes (Class A
+    // no-fallback — the old `|| 0` tail fabricated a pool here).
+    expect(writesFor('flurryHealingHarmUses')).toEqual([]);
+    expect(errSpy.mock.calls.some((c) => String(c[0]).includes('Flurry of Healing and Harm'))).toBe(true);
+    errSpy.mockRestore();
   });
 });
 

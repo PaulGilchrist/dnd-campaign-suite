@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 22:38:03
+// @maintained-by-ai 2026-12-29 13:05:03
 // Campaign-authoring residual item 2 — the AI Dress row affordance: instruction
 // → validated op PREVIEW (nothing saved), GM Apply → the pre-validated merged
 // document goes through the normal map save lane and logs the applied dressing.
@@ -172,7 +172,14 @@ describe('AiDressButton', () => {
             <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={onProposalChange} />
         );
         await askForProposal();
-        expect(onProposalChange).toHaveBeenLastCalledWith(PROPOSAL.ops);
+        // The ops mirror is pushed from a passive effect (useEffect), which React
+        // flushes AFTER the commit that paints the preview — and RTL runs waitFor
+        // with IS_REACT_ACT_ENVIRONMENT off, so askForProposal's DOM wait does not
+        // guarantee that effect has run. Under full-suite load the effect's flush
+        // macrotask can land after this assertion reads the mock, leaving the
+        // pre-proposal null as the "last" call (sweep-#5's face). Wait for the
+        // mirror call itself instead of trusting the DOM sync point.
+        await waitFor(() => expect(onProposalChange).toHaveBeenLastCalledWith(PROPOSAL.ops));
     });
 
     it('close and unmount both wipe the ops mirror and POST nothing (disk byte-clean)', async () => {

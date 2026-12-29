@@ -1,7 +1,6 @@
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2,
 // TWO-SOURCE chain shape; the #1877 bless/bane mirror seam — byte-identical
@@ -24,18 +23,15 @@ function resolveBaneRange(auto, spell) {
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-// Fires before any write (the target-selection payload is the lane's only
-// output).
-function refuseMissingBaneRange(action, playerStats, campaignName) {
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. Fires before any write (the
+// target-selection payload is the lane's only output). Class C W13-A alignment
+// (owner ruling 2026-12-29): a corrupt range chain is a developer data-hole —
+// refusalLog law W13-A keeps developer-only data-hole guards console-only;
+// the logFeatureRefusal row is retired with its 'range_missing' machine token
+// (the rule-blocked faces keep their rows).
+function refuseMissingBaneRange(action) {
     console.error('[baneHandler] Range chain (automation.range, spell.range) carries no range — refusing the cast with zero writes (never fabricate):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name || 'Bane',
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the range could not be resolved from the automation block or the spell row",
-    });
     return {
         type: 'popup',
         payload: {
@@ -64,10 +60,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const slotLevel = action.spellSlotLevel || spell.level;
 
     // Class A #1115 (S43): validate-first — a corrupt range chain refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto
-    // the target-selection payload as a fabricated '30 feet'.
+    // here (loud + popup, zero writes), never laundered onto the
+    // target-selection payload as a fabricated '30 feet'.
     const range = resolveBaneRange(auto, spell);
-    if (!range) return refuseMissingBaneRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingBaneRange(action);
 
     const rangeFt = rangeToFeet(range);
     const maxTargets = Math.max(3, 3 + (slotLevel - 1));

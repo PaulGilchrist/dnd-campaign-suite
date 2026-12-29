@@ -63,10 +63,11 @@ function hasTokenPosition(token) {
 // through the universal checker (isWithinRange); pairs that cannot be
 // measured (no active map, gridless tokens, creature with no placed token)
 // stay consulted-and-passes lenient — phantom/tokenless targets CANNOT be
-// gated (house law §44). This is intentionally more lenient than
-// isWithinRange's "unplaced → false" rule: that law gates a real ranged
-// attack; an aura must not fabricate a refusal against an unpositioned
-// creature.
+// gated (house law §44). This now MATCHES isWithinRange's fail-open law (owner
+// ruling 2026-12-29, Theater of the Mind): isWithinRange returns true for any
+// pair it cannot measure, so neither lane fabricates a refusal against an
+// unpositioned creature. (Pre-ruling isWithinRange was "unplaced → false" and
+// this aura guard was intentionally MORE lenient than that old law.)
 async function coronaBearerReaches(bearerName, targetName, rangeFt, mapData, campaignName) {
     let data = mapData;
     if (!data) {

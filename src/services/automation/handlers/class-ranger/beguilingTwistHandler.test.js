@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 11:59:53
 // CLA-034 Beguiling Twist (ranger reaction, routed via automation/index.js `reaction_save`).
 // Deterministic seam pins: getCombatContext / getRuntimeValue('campaign','lastAttack') /
 // isWithinRange are mocked; buildSaveDc + rangeToFeet run REAL (wiring only — internals
@@ -247,9 +247,11 @@ describe('beguilingTwistHandler.handle', () => {
     // Class A #16 family (Class C extension, charter B4-1): the retired
     // `|| DEFAULT_RANGE_FT` tail is DELETED. Disk authors '120_ft'
     // (2024/classes.json:8725), so an absent/unparseable/zero face is
-    // corrupt-only: loud console.error + the W13=A 'range_missing' refusal row
-    // + popup, ZERO writes, validate-first (before the combat-context read —
-    // a fabricated 120 would have let target filtering + the modal run).
+    // corrupt-only: loud console.error + popup, ZERO rows (Class C W13-A
+    // alignment, owner ruling 2026-12-29 — the 'range_missing' refusal row is
+    // retired; refusalLog.js:7-8 keeps developer data-hole guards console-only),
+    // validate-first (before the combat-context read — a fabricated 120 would
+    // have let target filtering + the modal run).
     // rangeToFeet runs REAL here (file idiom): 'somewhere' → null, '0ft' → 0;
     // the no-range face refuses in the resolver before rangeToFeet is called.
     it.each([
@@ -271,17 +273,13 @@ describe('beguilingTwistHandler.handle', () => {
           '[beguilingTwistHandler] Refusing Beguiling Twist — automation block carries no usable range; corrupt row, zero writes (never fabricate):',
           action.automation,
         );
-        // The refusal row (fleet refusalLog seam) fires and NOTHING else — no
-        // target filtering, no state writes.
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-          type: 'automation',
-          automationType: 'beguiling_twist_refused',
-          reason: 'range_missing',
-          characterName: playerName,
-          abilityName: 'Beguiling Twist',
-          description: RANGE_MISSING_DESC,
-        }));
+        // W13-A (refusalLog.js:7-8): a corrupt automation range is NOT a
+        // rules refusal row — console-only, NO beguiling_twist_refused row
+        // (owner ruling 2026-12-29; the 'range_missing' machine token retired
+        // with the row). The addEntry mock stays so the zero-row pin is a
+        // real falsifier: NOTHING fires — no row, no target filtering, no
+        // state writes.
+        expect(addEntry).not.toHaveBeenCalled();
         // Validate-first placement: the guard fires before the combat-context
         // read (a fabricated 120 would have let the modal path run).
         expect(getCombatContext).not.toHaveBeenCalled();
@@ -303,8 +301,9 @@ describe('beguilingTwistHandler.handle', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe(RANGE_MISSING_DESC);
         expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ reason: 'range_missing' }));
+        // W13-A console-only — NO row (owner ruling 2026-12-29; the
+        // 'range_missing' machine token retired with the row).
+        expect(addEntry).not.toHaveBeenCalled();
         expect(isWithinRange).not.toHaveBeenCalled();
       } finally {
         consoleErrorSpy.mockRestore();
