@@ -15,8 +15,7 @@ import {
 } from './conditionDisplay.js';
 
 describe('resolveEffectTone', () => {
-  it('folds the four alias cls values onto their semantic tone', () => {
-    expect(resolveEffectTone('effect-stealth-attack')).toBe('effect-neutral');
+  it('folds the three alias cls values onto their semantic tone', () => {
     expect(resolveEffectTone('effect-speed-zero')).toBe('effect-debuff');
     expect(resolveEffectTone('effect-target-disadv')).toBe('effect-buff');
     expect(resolveEffectTone('effect-cannot-act')).toBe('effect-debuff');
@@ -25,7 +24,10 @@ describe('resolveEffectTone', () => {
   it('passes every other value through untouched — including undefined (no fabricated tone)', () => {
     // CreatureBadge.css styles the alias classes directly, so an unmapped
     // cls must survive untouched rather than fold to a semantic tone.
-    for (const cls of ['effect-buff', 'effect-debuff', 'effect-neutral', 'effect-condition',
+    // 'effect-stealth-attack' is one of them: the fold entry was DEAD (no
+    // producer anywhere — the Stealth Attack badge builder hardcodes
+    // cls: 'effect-neutral' directly) and was deleted; it must NOT fold.
+    for (const cls of ['effect-stealth-attack', 'effect-buff', 'effect-debuff', 'effect-neutral', 'effect-condition',
       'effect-disadvantage', 'effect-target-adv', 'effect-bless', 'effect-auto-crit',
       'effect-summoned', 'effect-charm']) {
       expect(resolveEffectTone(cls)).toBe(cls);

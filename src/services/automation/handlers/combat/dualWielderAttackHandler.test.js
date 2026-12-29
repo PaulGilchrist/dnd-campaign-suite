@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 10:21:13: 2026-12-24
 // FT-104: Dual Wielder dedicated bonus-attack lane — single off-hand attack,
 // own-turn gate, once-per-turn latch, refusal logs, no Flurry multi-fire.
 // Deterministic contract suite: mocks the four seams (runtime store, damageUtils,
@@ -187,14 +187,18 @@ describe('dualWielderAttackHandler (FT-104)', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('refuses loudly when the dual-wielder row carries no damageType — zero writes (no latch, no ability_use row), refusal row + popup', async () => {
+    it('refuses loudly when the dual-wielder row carries no damageType — zero writes, no refusal row (W13-A console-only), no fabricated damage type', async () => {
         // Class A corrupt-face refusal pin (#1098 attack-lane family, the
         // bonusActionAttackHandler weapon-row guard's twin): every attack row
         // the builders author carries damageType (equipment.json census), so a
         // typeless DW row is corrupt-only. The retired `|| 'Slashing'` payload
         // tail would have fabricated a type into the attack payload; the
         // validate-first gate refuses BEFORE the once-per-turn latch stamp and
-        // the ability_use row (zero fabricated writes).
+        // the ability_use row (zero fabricated writes). W13-A
+        // (refusalLog.js:7-8): a corrupt row is NOT a feature-refusal row —
+        // console-only, no dual_wielder_refused row (owner ruling 2026-12-29
+        // aligned this data-hole face off the lane's row channel; the
+        // rule-blocked refusals above and below keep their rows).
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const stats = makePlayerStats({
             attacks: [
@@ -206,14 +210,45 @@ describe('dualWielderAttackHandler (FT-104)', () => {
         const result = await handle(makeAction(), stats, CAMPAIGN_NAME);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toMatch(/no damage type/);
-        const refusal = vi.mocked(addEntry).mock.calls.map(c => c[1]).find(e => e.automationType === 'dual_wielder_refused');
-        expect(refusal).toBeTruthy();
+        expect(result.payload.description).toBe('Enhanced Dual Wielding could not be used — its Dual Wielder attack row carries no damage type. Nothing was spent.');
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        const abilityUse = vi.mocked(addEntry).mock.calls.map(c => c[1]).find(e => e.type === 'ability_use');
-        expect(abilityUse).toBeFalsy();
+        const entries = vi.mocked(addEntry).mock.calls.map(c => c[1]);
+        expect(entries.find(e => e.type === 'ability_use')).toBeFalsy();
+        expect(entries.find(e => e.automationType === 'dual_wielder_refused')).toBeFalsy();
         expect(errSpy).toHaveBeenCalledTimes(1);
         expect(String(errSpy.mock.calls[0][0])).toContain('no damageType');
+        errSpy.mockRestore();
+    });
+
+    it('refuses loudly when the dual-wielder row carries no hitBonus — zero writes, no refusal row (W13-A console-only), no fabricated to-hit', async () => {
+        // Class A corrupt-face refusal pin — the bonusActionAttackHandler
+        // weapon-row guard's twin (fixpass#1052 sibling faces):
+        // buildDualWielderAttack always stamps hitBonus (ability modifier +
+        // proficiency + magic bonus), so a DW row missing it is corrupt-only.
+        // The retired `?? (playerStats.proficiency || 0)` tail would have
+        // fabricated a PB-only to-hit (proficiency 3 here — the real row
+        // carries 6) into the attack_roll verdict; the validate-first gate
+        // refuses BEFORE the latch stamp + ability_use row (zero writes).
+        // W13-A (refusalLog.js:7-8): a corrupt row is NOT a
+        // feature-refusal row — console-only, no dual_wielder_refused row.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const stats = makePlayerStats({
+            attacks: [
+                { name: 'Scimitar', type: 'Action', weaponType: 'melee', hitBonus: 9, damage: '1d6+6', damageType: 'Slashing', range: 5, properties: ['Light', 'Finesse'] },
+                { name: 'Dual Wielder Extra Attack', type: 'Bonus Action', weaponType: 'melee', weaponName: 'Shortsword', damage: '1d6', damageType: 'Piercing', range: 5, properties: ['Light', 'Finesse'] },
+            ],
+        });
+
+        const result = await handle(makeAction(), stats, CAMPAIGN_NAME);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toMatch(/no usable hit bonus/);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        const entries = vi.mocked(addEntry).mock.calls.map(c => c[1]);
+        expect(entries.find(e => e.type === 'ability_use')).toBeFalsy();
+        expect(entries.find(e => e.automationType === 'dual_wielder_refused')).toBeFalsy();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(String(errSpy.mock.calls[0][0])).toContain('hitBonus');
         errSpy.mockRestore();
     });
 

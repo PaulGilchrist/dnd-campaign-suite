@@ -21,6 +21,29 @@ function refuseCorruptPendingSpellLevel(pending, seam) {
   return false;
 }
 
+// Charter Class A (B5-13 no-fallback law — creatureTargets sibling-tail census,
+// Batch #482): the retired `pending.creatureTargets || []` tails laundered a
+// pending with NO (or an empty) roster into a fabricated chronicle row
+// (targets: [], targetName: null), and `targetName: targets[0] || null`
+// launders an empty-string first target to null. Census: the sole production
+// arm site REFUSES empty rosters — handleMultiTargetGate (useSpellMetamagicGates.js)
+// returns false on creatureTargets.length === 0, never arming such a pending —
+// and stamps string name rosters from getCreatureTargets, so a missing/empty/
+// non-name-entry roster reaching these handlers is the same un-armable
+// corrupt-shape belt gap as #1218. Validate-first (mirrors the arm site's
+// refusal), loud console.error naming the defect + the corrupt pending, honest
+// refusal (true — the handler returns BEFORE the clear + the row: no pending
+// dismissal, zero writes).
+function refuseCorruptPendingTargetRoster(pending, seam) {
+  const roster = pending.creatureTargets
+  const hasBadEntry = Array.isArray(roster) && roster.some((t) => typeof t !== 'string' || t === '')
+  if (!Array.isArray(roster) || roster.length === 0 || hasBadEntry) {
+    console.error(`[useMultiTargetHandler] ${seam}: refusing for "${pending.spellName}" — pending.creatureTargets is missing, empty, or holds a non-name entry; corrupt pending. No cast row, no execute, no write.`);
+    return true;
+  }
+  return false;
+}
+
 export function useMultiTargetHandler(playerStats, campaignName, cfClearPending, getPending, onExecute) {
   const handleConfirm = (result) => {
     const pending = getPending('multiTarget')
@@ -28,13 +51,15 @@ export function useMultiTargetHandler(playerStats, campaignName, cfClearPending,
 
     if (refuseCorruptPendingSpellLevel(pending, 'handleConfirm')) return
 
+    if (refuseCorruptPendingTargetRoster(pending, 'handleConfirm')) return
+
     cfClearPending('multiTarget')
 
-    const targets = pending.creatureTargets || []
+    const targets = pending.creatureTargets
     addEntry(campaignName, {
       type: 'spell',
       characterName: playerStats.name,
-      targetName: targets[0] || null,
+      targetName: targets[0],
       targets: targets,
       spellName: pending.spellName,
       spellLevel: pending.spellLevel,
@@ -56,13 +81,15 @@ export function useMultiTargetHandler(playerStats, campaignName, cfClearPending,
 
     if (refuseCorruptPendingSpellLevel(pending, 'handleSkip')) return
 
+    if (refuseCorruptPendingTargetRoster(pending, 'handleSkip')) return
+
     cfClearPending('multiTarget')
 
-    const targets = pending.creatureTargets || []
+    const targets = pending.creatureTargets
     addEntry(campaignName, {
       type: 'spell',
       characterName: playerStats.name,
-      targetName: targets[0] || null,
+      targetName: targets[0],
       targets: targets,
       spellName: pending.spellName,
       spellLevel: pending.spellLevel,

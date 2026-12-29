@@ -255,7 +255,14 @@ function isWithinAreaFeet(mapData, attackerPos, targetName, rangeFeet) {
     if (!mapData || !attackerPos) return true;
     const targetPos = mapData.players?.find(p => p.name === targetName)
         || mapData.placedItems?.find(i => i.name === targetName);
-    if (!targetPos) return true;
+    // Owner ruling 2026-12-29 ("unplaced creature should be in range"): a token
+    // present but WITHOUT finite coordinates is unplaced — distance is
+    // UNMEASURABLE (getDistanceFeet yields NaN, which no `<=` comparison accepts
+    // and isDistanceInRange would then reject). Attacker and target therefore
+    // stay area-ELIGIBLE (fail-open), mirroring the universal isWithinRange
+    // rule; only a placed↔placed pair genuinely beyond rangeFeet is excluded.
+    const hasPosition = t => !!t && Number.isFinite(t.gridX) && Number.isFinite(t.gridY);
+    if (!hasPosition(attackerPos) || !hasPosition(targetPos)) return true;
     return isDistanceInRange(getDistanceFeet(attackerPos, { gridX: targetPos.gridX, gridY: targetPos.gridY }), rangeFeet);
 }
 

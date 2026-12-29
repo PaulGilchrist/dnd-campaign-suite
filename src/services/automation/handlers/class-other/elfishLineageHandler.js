@@ -201,9 +201,13 @@ export async function getWizardCantripOptions(playerStats) {
 // the swappable slot. The seed (_elfishLineageWizardCantrip) is the REPLACEMENT
 // record; when unstamped the known cantrip is the disk baseline (option.cantrips
 // [0] — the book: "You know the prestidigitation cantrip"), so the slot resolves
-// seed-else-baseline. Null = no swap slot (no elfish lineage, an unmatched
-// lineage name, or a lineage without wizardCantripSwap) or a corrupt baseline
-// face — honest absence, never fabricated. Validate-at-READ (the
+// seed-else-baseline. A corrupt seed (present but not a usable string) is LOUD
+// and keeps the disk baseline — never a fabricated value, and never silent:
+// the grant leg (spellCalc2024 resolveWizardCantripSwapFace) logs the same
+// condition identically, so the read leg is as loud as the grant leg. Null =
+// no swap slot (no elfish lineage, an unmatched lineage name, or a lineage
+// without wizardCantripSwap) or a corrupt baseline face — honest absence,
+// never fabricated. Validate-at-READ (the
 // stampElfishLineageRuntime doctrine): the resolved lineage is matched against
 // the disk options here, so a stale or changed selection grants nothing.
 export function getElfisLineageWizardCantrip(playerStats, campaignName) {
@@ -213,6 +217,12 @@ export function getElfisLineageWizardCantrip(playerStats, campaignName) {
     if (!option || !option.wizardCantripSwap) return null;
     const seed = getRuntimeValue(playerStats.name, LINEAGE_WIZARD_CANTRIP_KEY, campaignName);
     if (typeof seed === 'string' && seed.trim()) return seed;
+    if (seed != null) {
+        // No-fallback loudness parity with the grant leg: a present-but-corrupt
+        // seed must never be indistinguishable from an unstamped one — log
+        // LOUDLY, then keep the disk baseline (the sibling's fall-through).
+        console.error(`[elfishLineageHandler] corrupt wizard-cantrip swap seed for ${playerStats.name}: ${JSON.stringify(seed)} — the disk baseline cantrip stands instead`);
+    }
     const cantrips = option.cantrips;
     if (Array.isArray(cantrips) && typeof cantrips[0] === 'string' && cantrips[0].trim()) {
         return cantrips[0];

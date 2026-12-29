@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24 — warding-flare RANGE-GATE + IMPROVED WARDING
+// @maintained-by-ai 2026-12-29 10:33:32: 2026-12-24 — warding-flare RANGE-GATE + IMPROVED WARDING
 // FLARE tempHp TAIL lane over reactionDebuffHandler.js (effect
 // 'disadvantage_on_attack_roll' → EFFECT_ROUTES → wardingFlareRangeGate inside
 // handleWardingFlare + logWardingFlareTail → applyImprovedWardingFlare;
@@ -15,11 +15,12 @@
 //    zero-side-effect economy (full-array zero-commit/dice/heal/expiration
 //    censuses), and the gate-ORDER zero-read pin (the refusal short-circuits
 //    BEFORE the latch and targetEffects reads).
-//  - corrupt-range refusal (Class A #1122): missing/blank range → lane-entry
-//    refusal BEFORE the gate with the machine reason 'range_missing' + popup +
-//    loud console.error, ZERO writes, rangeToFeet never called (the fabricated
-//    30_ft tail is DELETED — this face only ever fires on corrupt rows now
-//    that the disk row authors '30 ft').
+//  - corrupt-range refusal (Class A #1122, W13-A-aligned): missing/blank range
+//    → lane-entry refusal BEFORE the gate — popup + loud console.error, ZERO
+//    writes, NO warding_flare_refused row (owner ruling 2026-12-29: data-hole
+//    faces are console-only; the rule-blocked faces keep their rows),
+//    rangeToFeet never called (the fabricated 30_ft tail is DELETED — this
+//    face only ever fires on corrupt rows now that the disk row authors '30 ft').
 //  - applyImprovedWardingFlare tail: feature found in characterAdvancement OR
 //    specialActions (it.each; amount ARG-DERIVED as 2×WF_FACE + WIS over the
 //    canonical rollDie 2d6 lane) writes ['Ally_Paladin','tempHp',N,campaignName]
@@ -400,19 +401,12 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
       '[reactionDebuffHandler] Refusing Warding Flare — automation block carries no range; corrupt row, zero writes (never fabricate):',
       corruptAuto,
     );
-    // The lane's refusal row fires with the machine reason 'range_missing'
-    // (NOT the out_of_range face above — that row stays purely the gate's).
-    expect(logService.addEntry.mock.calls).toEqual([
-      [campaignName, {
-        type: 'automation',
-        characterName: PLAYER,
-        automationType: 'warding_flare_refused',
-        name: 'Warding Flare',
-        description: 'Warding Flare could not be used — its automation block carries no range. Nothing was spent.',
-        reason: 'range_missing',
-        timestamp: FROZEN_NOW,
-      }],
-    ]);
+    // W13-A (refusalLog.js:7-8): a corrupt automation block is NOT a rules
+    // refusal row — console-only, NO warding_flare_refused row (owner ruling
+    // 2026-12-29 aligned this data-hole face off the refuse() row channel;
+    // the rule-blocked faces keep their rows — the out_of_range face's pin
+    // above stays purely the gate's).
+    expect(logService.addEntry).not.toHaveBeenCalled();
     // Zero writes: no range gate (rangeToFeet never called — the fabricated
     // input is gone), no positions lookup, no te, no latch, no spend, no
     // expiration, no dice, no heal.
@@ -515,6 +509,44 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
     // owned by .wardingFlare) and NOTHING else; the discarded grant emits no
     // temp_hp row at the seam.
     expect(logService.addEntry.mock.calls).toHaveLength(2);
+  });
+
+  // Class A modifier-laundering census (validate-first guard on the
+  // applyImprovedWardingFlare tail): the retired `wis?.bonus ?? 0` tail
+  // laundared a missing/corrupt Wisdom row to a finite +0, fabricating the
+  // 2d6+0 temp-HP grant — and a corrupt non-numeric bonus rode through
+  // VERBATIM ('abc' string-concatenated past the `<= 0` gate into the
+  // tempHp write). DIRECT-ROW inspection now refuses BEFORE the dice: loud
+  // console.error + NO grant. The flare's own commits (te → latch → spend —
+  // handleWardingFlare) are a SEPARATE face and stay; only the temp-HP
+  // sub-grant refuses — zero dice, zero tempHp writes, zero temp_hp rows,
+  // zero tail copy, and NO refusal-log row (W13-A data-hole guard —
+  // console-only).
+  it.each([
+    { label: 'the Wisdom row is missing', abilities: [{ name: 'Charisma', bonus: 3 }] },
+    { label: 'the Wisdom bonus is undefined', abilities: [{ name: 'Wisdom', bonus: undefined }] },
+    { label: 'the Wisdom bonus is a non-numeric string', abilities: [{ name: 'Wisdom', bonus: 'abc' }] },
+  ])('refuses the Improved WF temp-HP grant with zero grant writes when $label', async ({ abilities }) => {
+    const ps = makeCleric({ abilities, characterAdvancement: [IMPROVED_WF] });
+    setupAttack();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await handle(makeWardingFlareAction(), ps, campaignName, mapName);
+
+    // The flare commits its own three writes (separate face) with NO temp-HP
+    // tail copy — full-shape applied popup minus the tail.
+    expect(result).toEqual(flarePopup(FLARE_CORE));
+    // Validate-first: NO dice consumed on the refused grant.
+    expect(diceRoller.rollDie.mock.calls).toEqual([]);
+    expect(diceRoller.rollD20.mock.calls).toEqual([]);
+    // Exactly the three standard commits — the 4th tempHp write is absent.
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual(SPEND_WRITES);
+    // The grant's temp_hp row is absent; the two spend-tail rows stay (bytes
+    // owned by .wardingFlare).
+    expect(logService.addEntry.mock.calls).toHaveLength(2);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(String(errSpy.mock.calls[0][0])).toContain('Wisdom');
+    errSpy.mockRestore();
   });
 
   it('never runs the WF tempHp tail on the default (bardic) route even when the feature is present', async () => {

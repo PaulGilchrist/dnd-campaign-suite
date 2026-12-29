@@ -38,6 +38,29 @@ describe('DeleteConfirmModal', () => {
         expect(screen.getByRole('button', { name: 'Yes, Delete' })).toBeInTheDocument();
     });
 
+    // Style-bleed guard (batch #494 COVERAGE GAP — the shared shell owns it for
+    // the WHOLE family at once, strictly stronger than per-consumer copies):
+    // the modal-shell chrome was copied VERBATIM from MapsManager's
+    // `.maps-manager-modal*` CSS, but the neutral shell must NEVER re-adopt a
+    // maps-manager class name. Every consumer of this dialog (maps delete,
+    // campaign delete, NPC join, friendly fire, upload notices) inherits this
+    // absence pin — which is what makes FriendlyFireConfirmModal.test.jsx's
+    // header claim ("the maps-manager style-bleed guard … owned by the shared
+    // shell at common/DeleteConfirmModal.test.jsx") honest.
+    it('renders the neutral shared modal-shell chrome — no maps-manager-* class anywhere in the subtree', () => {
+        renderModal();
+        const overlay = document.querySelector('.modal-shell-overlay');
+        const panel = document.querySelector('.modal-shell');
+        expect(overlay).toBeInTheDocument();
+        expect(panel).toBeInTheDocument();
+        expect(overlay).toContainElement(panel);
+        expect(panel.querySelector('.modal-shell-actions')).toBeInTheDocument();
+        const offenders = [overlay, ...overlay.querySelectorAll('*')]
+            .flatMap(el => [...el.classList])
+            .filter(cls => cls.startsWith('maps-manager'));
+        expect(offenders).toEqual([]);
+    });
+
     it('moves focus into the dialog on open and traps Tab at both ends', () => {
         renderModal();
         const cancel = screen.getByRole('button', { name: 'Cancel' });

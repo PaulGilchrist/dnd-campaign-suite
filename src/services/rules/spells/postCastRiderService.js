@@ -275,7 +275,20 @@ export function getEmpoweredEvocationFeatures(playerStats) {
 
 export function getEmpoweredEvocationIntModifier(playerStats) {
     const intAbility = playerStats.abilities.find(a => a.name === 'Intelligence');
-    return intAbility?.bonus || 0;
+    // Class A (no-fallback law) + family direct-row shape: every production caller gates on
+    // hasEmpoweredEvoc BEFORE this call (damageCalculation.js:71, attackPostProcessing.js:525,
+    // spellCastHandler.js:436, useAttackDamageResolution.js:670), so a non-finite here can
+    // ONLY be a corrupt/missing Intelligence row — never a never-earned passive. Validate-first:
+    // non-finite → loud console.error + honest refusal (return 0: the EE bake gate `!== 0` and
+    // savePath's carrier gate both skip the fold — adder forfeited, base formula rides,
+    // fix#126 law), zero writes. Rules-true 0/negative INT is finite and ships signed
+    // unchanged (fix#1468(a)).
+    const intMod = Number(intAbility?.bonus);
+    if (!Number.isFinite(intMod)) {
+        console.error(`[postCastRiderService] getEmpoweredEvocationIntModifier: Intelligence modifier is missing or corrupt on player "${playerStats.name}"; EE adder forfeited.`);
+        return 0;
+    }
+    return intMod;
 }
 
 export async function triggerSpellThief(_spell, _metaCtx, _playerStats, _campaignName, _mapName) {

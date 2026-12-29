@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:34:11
+// @maintained-by-ai 2026-12-29 00:51:05
 // Canonical lane for src/services/rules/trackedResources.js — the seed-registry
 // face of the resource system. Registry shape: key -> { current, max }, seeded
 // once per character load (App.jsx -> applyServerOverride ->
@@ -303,6 +303,60 @@ describe('computeTrackedResources', () => {
     }));
     expect(result.focusPoints).toEqual({ current: 4, max: 4 });
     expect(result.kiPoints).toEqual({ current: 4, max: 4 });
+  });
+
+  // fixpass#480 twin family (CLASS C — the healingHandler
+  // gateMonkHealCommit spend-chokepoint finiteness idiom mirrored at this
+  // lane's seed write seam; the in-file resolvePsionicEnergyMax seed-gate
+  // twin shape): a corrupt-TRUTHY focus_points face must not launder into
+  // the pools — the `maxFP > 0` seed gate COERCES '5'/true/[5] TRUE (a raw
+  // corrupt value would seed) and skips 'abc' SILENTLY. Validate-first:
+  // non-finite authored face → loud console.error + seeds NOTHING from
+  // itself; the independently-guarded features rung speaks as it does for
+  // an ABSENT face. Absence stays SILENT (class-agnostic lane — a non-Monk
+  // row authors no focus_points by rule).
+  it('corrupt focus_points face refuses loudly and seeds nothing from itself; absent face stays silent', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rowWithFP = (focus_points) => basePlayerStats({
+      class: wizardClass({ class_levels: [{ level: 5, focus_points }] }),
+    });
+
+    // Corrupt face + funded features rung: loud refusal naming the defect;
+    // the corrupt face seeds nothing — the features rung funds (never the
+    // raw corrupt value).
+    getClassFeatures.mockReturnValue({ maxFocusPoints: 4 });
+    const corrupt = computeTrackedResources(rowWithFP('abc'));
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('authors a non-finite focus_points'),
+      'Wizard', 'level:', 5, 'raw:', 'abc', ')'
+    );
+    expect(corrupt.focusPoints).toEqual({ current: 4, max: 4 });
+    expect(corrupt.kiPoints).toEqual({ current: 4, max: 4 });
+
+    // Corrupt face + unfunded features rung: ABSENT (never a 0-ghost, never
+    // the raw corrupt value).
+    getClassFeatures.mockReturnValue({ maxFocusPoints: 0 });
+    const corruptUnfunded = computeTrackedResources(rowWithFP('abc'));
+    expect(corruptUnfunded).not.toHaveProperty('focusPoints');
+    expect(corruptUnfunded).not.toHaveProperty('kiPoints');
+
+    // Absent face stays SILENT; the features rung funds.
+    errorSpy.mockClear();
+    getClassFeatures.mockReturnValue({ maxFocusPoints: 4 });
+    const absent = computeTrackedResources(basePlayerStats({
+      class: wizardClass({ class_levels: [{ level: 5 }] }),
+    }));
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(absent.focusPoints).toEqual({ current: 4, max: 4 });
+
+    // Legal numeric face honored silently (the ladder is byte-identical).
+    errorSpy.mockClear();
+    const legal = computeTrackedResources(rowWithFP(2));
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(legal.focusPoints).toEqual({ current: 2, max: 2 });
+    expect(legal.kiPoints).toEqual({ current: 2, max: 2 });
+
+    errorSpy.mockRestore();
   });
 
   // Second Wind is NOT re-pinned here: trackedResources.secondWind.test.js

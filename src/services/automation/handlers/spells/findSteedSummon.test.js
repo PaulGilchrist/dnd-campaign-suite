@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:45:05
 // CLA-130 defect(b) lane — Find Steed cast must produce a combatant tracker card +
 // a `summons` log row + a `Summoned (source)` te — never a silent log-only cast.
 // Lane mechanics are owned by siblings (read-only here): summonSpiritHandler.test.js
@@ -107,7 +107,14 @@ function paladinStats() {
         name: 'ElderPaladin',
         level: 20,
         proficiency: 6,
-        abilities: [{ name: 'Charisma', bonus: 4 }],
+        // No-legacy fixture migration (modifier-laundering family): the retired
+        // `|| 0` tail fabricated a 0 on the ABSENT Wisdom row — the sibling
+        // WIS-face conversion's validate-first gate now refuses the summon, so
+        // the fixture carries the rule-true row. The steed's disk rows author
+        // NO "WIS modifier" token, so the value is unobservable in this lane
+        // (the pre-conversion laundering produced 0 — the rule-true 0 is
+        // byte-identical).
+        abilities: [{ name: 'Charisma', bonus: 4 }, { name: 'Wisdom', bonus: 0 }],
         spellAbilities: { toHit: 11, saveDc: 19, modifier: 5 },
     };
 }

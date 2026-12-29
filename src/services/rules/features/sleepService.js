@@ -467,14 +467,16 @@ export async function triggerSleep({ spell, metaCtx, playerStats, campaignName, 
     let spellSaveDc;
     if (metaCtx?.spellSaveDc == null) {
         if (playerStats.spellAbilities?.saveDc == null) {
-            if (playerStats.proficiency == null) {
-                console.error('[sleepService] triggerSleep: playerStats.proficiency is missing');
-                throw new Error('playerStats.proficiency is required for sleep spell');
-            }
-            spellSaveDc = 8 + playerStats.proficiency;
-        } else {
-            spellSaveDc = playerStats.spellAbilities.saveDc;
+            // Class A (gated item 2 — spell-save-DC formula family): the retired
+            // `8 + proficiency` fallback DROPPED the spellcasting-ability modifier —
+            // a fabricated lower DC on a corrupt row (the builder caches
+            // spellAbilities.saveDc for EVERY spellcaster — absence is corrupt-only;
+            // charmMonsterService.resolveCharmMonsterSaveDc sibling). Validate-first,
+            // loud refusal, never a fabricated DC.
+            console.error('[sleepService] triggerSleep: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+            throw new Error('spell save DC is required for sleep spell');
         }
+        spellSaveDc = playerStats.spellAbilities.saveDc;
     } else {
         spellSaveDc = metaCtx.spellSaveDc;
     }

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 09:10:46
 // Deterministic: every external dependency (combat context, dice, damage, log,
 // runtime store) is mocked, so this suite pins the handler's contract —
 // validate-first die refusal, early-return popups, hit/miss/N-A resolution,
@@ -322,14 +322,67 @@ describe('agileStrikeHandler.handle', () => {
       );
     });
 
-    it('uses 0 proficiency when proficiency is missing', async () => {
-      // hit bonus = DEX(3) + 0 = 3; d20(12) + 3 = 15 vs AC 15 = HIT
+    // Class A — no-fallback law (B5-13, the PB-tail family): the retired
+    // `proficiency || 0` tail FABRICATED a hit bonus from a missing PB —
+    // d20(12) + DEX(3) + 0 = 15 vs AC 15 landed a HIT + a damage write on a
+    // corrupt character row. The face is now a validate-first refusal
+    // (resolveAgileStrikeHitBonus): loud console.error + defect-naming popup,
+    // ZERO writes (no roll, no damage, no log). Mutant-discriminating — revert
+    // the handler to `|| 0` and this census goes RED.
+    it('refuses a missing proficiency bonus — zero writes, no fabricated hit bonus', async () => {
       mockAttack({ target: makeTarget({ ac: 15 }), d20: 12 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction(), makePlayerStats({ proficiency: undefined }), campaignName);
 
-      const result = await handle(makeAction(), makePlayerStats({ proficiency: undefined }), campaignName);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Agile Strikes',
+            description: 'Agile Strikes: your Dexterity modifier or proficiency bonus is missing or invalid — the strike could not be made. Nothing changed.',
+            automation: expect.objectContaining({ type: 'agile_strike' }),
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[agileStrikeHandler] Refusing Agile Strikes — Dexterity modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate the hit bonus):',
+          'Bard',
+          { dexterityBonus: 3, proficiency: undefined },
+        );
+        expect(diceRoller.rollD20).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
 
-      expect(result.payload.description).toContain('+ 3 = 15 vs AC 15');
-      expect(applyDamage.applyDamageToTarget).toHaveBeenCalled();
+    // The corrupt-input family: every face the resolveAgileStrikeHitBonus
+    // guard refuses (PB derives from level — never 0, absent, fractional, or
+    // non-numeric; a DEX modifier is FINITE — negative and 0 are legal, but a
+    // corrupt bonus rides through resolveAbilityBonus VERBATIM). Healthy rows
+    // stay byte-identical (the hit/miss pins above).
+    it.each([
+      ['a non-numeric proficiency', { proficiency: 'abc' }],
+      ['a zero proficiency', { proficiency: 0 }],
+      ['a fractional proficiency', { proficiency: 3.5 }],
+      ['a null proficiency', { proficiency: null }],
+      ['a corrupt DEX modifier', { abilities: [{ name: 'Dexterity', bonus: 'abc' }] }],
+    ])('refuses %s — zero writes, no fabricated hit bonus', async (_label, overrides) => {
+      mockAttack({ target: makeTarget({ ac: 15 }), d20: 12 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction(), makePlayerStats(overrides), campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('the strike could not be made. Nothing changed.');
+        expect(consoleErrorSpy).toHaveBeenCalled();
+        expect(diceRoller.rollD20).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('treats a null damage roll as 0 when adding DEX modifier', async () => {

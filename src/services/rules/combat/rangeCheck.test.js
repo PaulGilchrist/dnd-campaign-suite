@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-29 11:22:41
 import { isWithinRange, isDistanceInRange, isWithinRangeOf } from './rangeCheck.js';
 import * as mapsService from '../../maps/mapsService.js';
 
@@ -86,16 +86,20 @@ describe('rangeCheck', () => {
       expect(mapsService.loadMapData).toHaveBeenCalledWith('test-campaign', 'test-map');
     });
 
-    // Map tracks at least one positioned token, so the strict guard applies:
-    // a missing or unplaced endpoint cannot satisfy range (no phantom adjacency).
+    // Owner ruling 2026-12-29 ("unplaced creature should be in range"): maps
+    // are OPTIONAL (Theater of the Mind) — an endpoint missing from the map or
+    // present but unplaced makes distance UNMEASURABLE, so the check is IN
+    // RANGE. This was the lone fail-closed face ("no phantom adjacency") until
+    // the ruling; the guard table now lives in
+    // rangeCheck.theater-of-the-mind-rule.test.js.
     it.each([
       ['source missing from a tracked map', mapWith([], [{ name: 'Bob', gridX: 1, gridY: 1 }])],
       ['target missing from a tracked map', mapWith([{ name: 'Alice', gridX: 1, gridY: 1 }], [])],
       ['source exists but is unplaced', mapWith([{ name: 'Alice' }], [{ name: 'Bob', gridX: 1, gridY: 1 }])],
       ['target exists but is unplaced', mapWith([{ name: 'Alice', gridX: 1, gridY: 1 }], [{ name: 'Bob' }])],
-    ])('returns false when %s', async (_label, data) => {
+    ])('returns true when %s (Theater of the Mind — unplaced is in range)', async (_label, data) => {
       mapsService.loadMapData.mockResolvedValue(data);
-      expect(await isWithinRange('Alice', 'Bob', 30)).toBe(false);
+      expect(await isWithinRange('Alice', 'Bob', 30)).toBe(true);
     });
 
     it('finds tokens across players and placedItems in either argument order', async () => {

@@ -80,6 +80,9 @@ const TARGET_NAME = 'Ally1';
 const SPELL_NAME = 'Protection from Evil and Good';
 const WARDED_TYPES = ['Aberration', 'Celestial', 'Elemental', 'Fey', 'Fiend', 'Undead'];
 const DEFAULT_DURATION = 'Concentration, up to 10 minutes';
+// #481 FIX #5: the caster's spell-save DC (the cached builder value the
+// sibling concentration lanes read — protectionFromEnergyHandler SP-103).
+const SPELL_SAVE_DC = 15;
 
 const PFEG_BUFF = { name: SPELL_NAME, effect: 'protection_from_evil_and_good' };
 
@@ -95,7 +98,9 @@ const PENDING_OTHER_BUFF_ENTRY = { target: TARGET_NAME, effects: [{ type: 'remov
 const PENDING_OTHER_TARGET_ENTRY = { target: 'OtherTarget', effects: [{ type: 'remove_active_buff', buffName: SPELL_NAME }] };
 
 function makePlayerStats(overrides = {}) {
-  return { name: PLAYER_NAME, ...overrides };
+  // #481 FIX #5: the honest caster row carries spellAbilities.saveDc — the
+  // concentration stamp reads it (SP-103 sibling shape), never a fabricated 0.
+  return { name: PLAYER_NAME, spellAbilities: { saveDc: SPELL_SAVE_DC }, ...overrides };
 }
 
 function makeAction(automation = {}) {
@@ -315,12 +320,18 @@ describe('protectionFromEvilAndGoodHandler', () => {
         CAMPAIGN_NAME
       );
 
+      // #481 FIX #5 (SP-103 sibling shape): the concentration stamps the
+      // caster's spell-save DC — the retired literal `0` fabricated an
+      // invincible concentration (every break check compares `total >= dc`;
+      // DC-0 can never fail). Strongest form: the stamped dc IS the sheet
+      // face, and is explicitly NOT 0.
       expect(concentrationService.addConcentration).toHaveBeenCalledWith(
         combatSummary,
         PLAYER_NAME,
         SPELL_NAME,
-        0
+        SPELL_SAVE_DC
       );
+      expect(concentrationService.addConcentration.mock.calls[0][3]).not.toBe(0);
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
         'combatSummary',
@@ -531,6 +542,52 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(expirations.addExpiration).toHaveBeenCalled();
       expect(logService.addEntry).toHaveBeenCalled();
       expect(result.payload.description).toContain(`cast on ${TARGET_NAME}`);
+    });
+
+    // #481 FIX #5 (SP-103 sibling guard shape, protectionFromEnergyHandler): a
+    // corrupt caster row (no spellAbilities.saveDc) refuses the concentration
+    // STAMP loudly — zero concentration writes (no addConcentration, no
+    // combatSummary write, no event) — while the ward/buff/clock/log legs are
+    // unaffected (the ward still lands; only the break-DC registration is
+    // refused rather than fabricated).
+    it('refuses the concentration stamp with zero concentration writes when the caster row carries no spell save DC', async () => {
+      const combatSummary = { creatures: [{ name: PLAYER_NAME, type: 'player' }] };
+      combatData.getCombatSummary.mockReturnValue(combatSummary);
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+
+      const result = await applyProtectionFromEvilAndGood(
+        makeAction(),
+        makePlayerStats({ spellAbilities: undefined }),
+        CAMPAIGN_NAME,
+        null,
+        TARGET_NAME
+      );
+
+      expect(errSpy).toHaveBeenCalledWith(
+        '[protectionFromEvilAndGoodHandler] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):',
+        PLAYER_NAME
+      );
+      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+        'campaign',
+        'combatSummary',
+        expect.anything(),
+        CAMPAIGN_NAME
+      );
+      expect(dispatchSpy).not.toHaveBeenCalled();
+      // The non-concentration legs still land: ward write, ward clock, log.
+      expect(runtimeState.setRuntimeObject).toHaveBeenCalledWith(
+        TARGET_NAME,
+        expect.objectContaining({
+          protectionFromEvilAndGoodWardedTypes: WARDED_TYPES,
+        }),
+        CAMPAIGN_NAME
+      );
+      expect(expirations.addExpiration).toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalled();
+      expect(result.payload.description).toContain(`cast on ${TARGET_NAME}`);
+      errSpy.mockRestore();
     });
 
     // Class A #1078 → S98/#1163 (the #1062 duration sibling): the apply face

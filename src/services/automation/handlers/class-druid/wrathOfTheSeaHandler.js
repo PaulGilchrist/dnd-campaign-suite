@@ -256,8 +256,29 @@ function resolveWrathWisdomAndDc(isAllyAttack, playerName, playerStats, campaign
         }
         return { wisMod, saveDc };
     }
-    const wisBonus = playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0;
-    return { wisMod: wisBonus || 1, saveDc: 8 + wisBonus + (playerStats.proficiency || 0) };
+    // No-fallback law (charter Class A — gated.md item 2 / #2-lane DC-face
+    // family): the caster branch's retired `wisBonus || 1` / `proficiency || 0`
+    // tails FABRICATED on a corrupt caster row — `|| 1` invented a WIS mod for
+    // a +0/missing-Wisdom row (the real mod spans −1…+5; 1 is not rules-true)
+    // and `|| 0` invented a DC-0-PB term on a corrupt/absent proficiency
+    // (derived from level, +2..+6 — never 0 or absent; the SAME census as the
+    // ally branch above (#710) and resolveCharacterProficiency in
+    // automationExpressions.js). A caster sheet missing WIS/PB is corrupt-only
+    // (a Druid always authors Wisdom; PB is always derived from level) — there
+    // is NO rules-true fallback → validate-first, loud console.error + null,
+    // the SAME shape as the ally branch. The call site (:402) turns null into
+    // the defect-naming refusal popup BEFORE the damage roll, the latch stamp
+    // or any save prompt. ZERO writes, NO refusal-log row (a corrupt row is NOT
+    // a feature-refusal row — this file's law). Finiteness for the WIS mod (0
+    // and negative are rules-true); the +2..+6 integer census for PB.
+    const wisdomAbility = playerStats.abilities?.find(a => a.name === 'Wisdom');
+    const wisBonus = Number(wisdomAbility?.bonus);
+    const prof = Number(playerStats.proficiency);
+    if (!Number.isFinite(wisBonus) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[wrathOfTheSeaHandler] Refusing caster Wrath of the Sea — Wisdom bonus or proficiency missing/corrupt (corrupt character row; never fabricate):', playerName, { wisdomBonus: wisdomAbility?.bonus, proficiency: playerStats.proficiency });
+        return null;
+    }
+    return { wisMod: wisBonus, saveDc: 8 + wisBonus + prof };
 }
 
 // CLA-393 gate 1 — once-per-turn latch: the attack choice happens only once
@@ -314,10 +335,52 @@ async function resolveWrathActivation({ isAllyAttack, action, auto, playerStats,
     return undefined;
 }
 
+// Aquatic Affinity wiring (PHB 2024, Circle of the Sea level 6 —
+// 2024/classes.json:4272 "The size of the Emanation created by your Wrath of
+// the Sea increases to 10 feet"): the granted `aquaticAffinityEmanationRange`
+// runtime key — CharSheet.jsx applyMovementPassives writes it (10) ONLY while
+// the character's automation.passives carry the `aquatic_affinity` passive,
+// and classRules2024.getFeatures level-gates that feature at level 6 — is the
+// FIRST authority for this gate's radius and REPLACES the row's authored 5_ft
+// base. The key's presence IS the level gate: an absent key (level 3-5
+// druid) falls through to the authored 5-foot Emanation. PHB 2024 scopes the
+// key to THIS lane only (the saveAttackHandler/warpingImplosion leak-reads
+// were killed 2026-12-28). A PRESENT-but-corrupt bucket (non-finite /
+// non-positive) fails CLOSED — loud console.error + honest refusal, zero
+// writes, never a silent 5 (this file's NaN-GATE idiom: the wildShapeUses /
+// round-latch guards above). Finiteness, not typeof (the '10'
+// numeric-string face coerces through).
+function resolveEmanationRangeFt(auto, playerName, campaignName) {
+    const stored = getRuntimeValue(playerName, 'aquaticAffinityEmanationRange', campaignName);
+    if (stored != null) {
+        const granted = Number(stored);
+        if (!Number.isFinite(granted) || granted <= 0) {
+            console.error('[wrathOfTheSeaHandler] Refusing Emanation containment — stored aquaticAffinityEmanationRange is not a positive finite number:', playerName, { stored });
+            return null;
+        }
+        return granted;
+    }
+    return rangeToFeet(auto?.range) ?? DEFAULT_EMANATION_RANGE_FT;
+}
+
 // CLA-393 gate 3 — emanation containment: the target must be within the
 // Emanation radius of you (gridless combat resolves lenient, CLA-317).
 async function resolveEmanationContainment(action, auto, playerName, target, campaignName) {
-    const emanationRangeFt = rangeToFeet(auto?.range) ?? DEFAULT_EMANATION_RANGE_FT;
+    const emanationRangeFt = resolveEmanationRangeFt(auto, playerName, campaignName);
+    // Corrupt granted-key face (NaN-GATE idiom): defect-naming popup, ZERO
+    // writes, NO refusal-log row — a corrupt store is NOT an out_of_range row.
+    if (emanationRangeFt == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: action.automation?.type,
+                description: `${action.name}: the granted Aquatic Affinity emanation range is invalid — the attack could not be made. Nothing spent.`,
+                automation: action.automation,
+            },
+        };
+    }
     const inRange = await isWithinRange(playerName, target.name, emanationRangeFt);
     if (!inRange) {
         return refusal(action, playerName, campaignName, 'out_of_range', `${target.name} is outside the ${emanationRangeFt}-foot Emanation.`);

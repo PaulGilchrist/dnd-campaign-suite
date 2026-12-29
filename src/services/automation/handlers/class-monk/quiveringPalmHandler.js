@@ -92,6 +92,31 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const maxResource = monkFocusPointMax(playerStats);
     const currentResource = Number(getRuntimeValue(playerName, resource, campaignName) ?? maxResource);
 
+    // Validate-first guard (fixpass⚠#480 twin-family census — CLASS C extension
+    // of the healingHandler gateMonkHealCommit spend-chokepoint finiteness idiom,
+    // the reactionDamageHandler consumeResourceCost / elementalBurstHandler #360
+    // twin shape): a corrupt focus face reaches here non-finite — the stored
+    // bucket via Number() (NaN) or a corrupt-TRUTHY class face via
+    // monkFocusPointMax's `||` ladder ('abc' → NaN) — and `NaN < cost` is FALSE:
+    // the insufficient gate FAILS OPEN and the spend below would write NaN−cost
+    // into the resource bucket. Refuse loudly naming the defect, ZERO writes —
+    // NOT via the refusal() helper below: a corrupt store is NOT an exhaustion
+    // face (family law PP143), so no "Not enough" refusal-log row rides this path.
+    // Finiteness, not typeof.
+    if (!Number.isFinite(currentResource)) {
+        console.error('[quiveringPalmHandler] Refusing Quivering Palm — resolved ' + resource + ' is not a finite number:', playerName, currentResource);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} could not be used — its ${resourceLabel.toLowerCase()} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (currentResource < cost) {
         return refusal({
         action,

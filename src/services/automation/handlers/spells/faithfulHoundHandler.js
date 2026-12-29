@@ -86,6 +86,28 @@ function resolveHoundDurationText(spell) {
     return typeof duration === 'string' && duration.trim() !== '' ? duration : null;
 }
 
+// Class A — no-fallback law (B5-13 / charter Class A — the PB-tail family,
+// the #1055/#1057 cast-face siblings): the retired
+// `spellAbilities?.modifier || 0` + `proficiency || 0` tails LAUNDERED a
+// corrupt/missing sheet into a FABRICATED bite attack bonus stored in the
+// force record — the bite lane's isValidHoundForce proves FINITENESS only,
+// so a fabricated finite total (missing PB → modifier-only bonus) passes
+// the stored-record gate and resolves through buildHoundAttack's
+// toHit/hitBonus. PB derives from level (+2..+6 — never 0 or absent); the
+// spellcasting modifier is FINITE (negative and 0 are LEGAL — do NOT require
+// > 0). No rules-true fallback → FAIL CLOSED: loud console.error + null;
+// the caller refuses (post-spend doctrine — NO spend claim, S98/#1169) with
+// ZERO writes (no buff row, no clock, no summons log). Out-of-line for the
+// eslint complexity budget (§45 hoist precedent — resolveHoundDurationText /
+// isValidHoundForce siblings); attackRiderHandler resolveShieldBashSaveDc
+// resolver-null shape.
+function resolveHoundAttackBonus(playerStats) {
+    const spellMod = playerStats.spellAbilities?.modifier;
+    const prof = Number(playerStats.proficiency);
+    if (!Number.isFinite(spellMod) || !(Number.isInteger(prof) && prof > 0)) return null;
+    return spellMod + prof;
+}
+
 // Class A #1057 (the #1055 cast-face sibling — the BITE-lane read faces):
 // the force-record validity gate, §45-hoisted to keep resolveFaithfulHoundBite
 // inside the eslint complexity budget (the resolveHoundDamageType precedent).
@@ -267,7 +289,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // Written text: "attack bonus is equal to your spellcasting ability
     // modifier + your proficiency bonus" — the player's spell-attack identity.
-    const attackBonus = (playerStats.spellAbilities?.modifier || 0) + (playerStats.proficiency || 0);
+    // Class A PB-tail guard — see resolveHoundAttackBonus (census + refusal
+    // shape at the helper). NO refusal-log row (W13-A/PP143: a corrupt
+    // character row is NOT a feature-refusal row).
+    const attackBonus = resolveHoundAttackBonus(playerStats);
+    if (attackBonus === null) {
+        console.error('[faithfulHoundHandler] Refusing cast — spellcasting ability modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate the bite attack bonus):', playerStats.name, { spellcastingModifier: playerStats.spellAbilities?.modifier, proficiency: playerStats.proficiency });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${HOUND_BUFF_NAME} refused: your spellcasting ability modifier or proficiency bonus is invalid — zero writes.`,
+            },
+        };
+    }
     const markerName = `${HOUND_BUFF_NAME} (${playerStats.name})`;
 
     const stored = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName);

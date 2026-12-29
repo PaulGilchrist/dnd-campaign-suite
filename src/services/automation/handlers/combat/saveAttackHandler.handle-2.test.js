@@ -1,7 +1,8 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25 — deterministic unit contract for handle()'s
+// @maintained-by-ai 2026-12-28 — deterministic unit contract for handle()'s
 // routing lanes: tracked-uses cost (incl. the long_rest_or_expend_rage rage
-// fallback reading the runtime store AND its _trackedResources mirror),
+// fallback reading the runtime store AND its _trackedResources mirror, and the
+// Batch-#480 uses-budget corrupt-face loud gate),
 // heal/condition modal routing, effect-only and condition popups, pushEffect
 // normalization, and buildSaveAttackRollResult payload + notes composition
 // (darkness-dispelled note only reachable when condition+damage bypasses the
@@ -278,6 +279,61 @@ describe('saveAttackHandler - handle (part 2)', () => {
         expect(consoleErrorSpy).toHaveBeenCalledWith(errorPrefix, ...errorArgs);
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         // A corrupt store is NOT a W13=A exhaustion row — no refusal-log row.
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // Batch #480 (Class A B5-13): the retired `?? playerStats.level` tail
+    // FABRICATED uses = level whenever resolveUses honestly refused — DEAD
+    // before the item-9 census (resolveUses never returned null), REACHABLE
+    // now that resolveUses refuses loudly on a corrupt level/proficiency face.
+    // The loud gate refuses instead: BOTH honest-refusal faces of resolveUses
+    // (corrupt proficiency_bonus face → null; class-matched _level spec on an
+    // absent level → undefined). Falsifier: restoring the tail fabricates
+    // level 5 — face 1 decrements the seeded bucket and proceeds, face 2
+    // no-ops the declared budget silently — and neither refuses. The real
+    // resolveUses runs here (automationExpressions intentionally unmocked);
+    // its OWN loud refusal errors also fire and are legitimate.
+    it.each([
+      {
+        title: 'corrupt proficiency face (uses: proficiency_bonus, no proficiency)',
+        automation: { uses: 'proficiency_bonus', damage: '1d6' },
+        ps: {},
+      },
+      {
+        title: 'absent level face (class-matched _level spec, no level)',
+        automation: { uses: 'barbarian_level', damage: '1d6' },
+        ps: { class: { name: 'Barbarian' }, level: undefined },
+      },
+    ])('refuses loudly with zero writes when resolveUses refuses ($title)', async ({ automation, ps }) => {
+      seedUses(3);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction(automation);
+
+        const result = await handle(action, makePlayerStats(ps), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Breath Weapon',
+            description: 'Breath Weapon refused: its automation block authors no usable uses budget. Nothing spent.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining('[saveAttackHandler] Refusing tracked-uses spend'),
+          'TestCaster',
+          automation.uses,
+        );
+        // Zero writes AND zero bucket reads — the gate precedes the bucket
+        // (the seeded value was available but never consulted).
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(runtimeState.getRuntimeValue.mock.calls.some(([, key]) => key === 'breathWeaponUses')).toBe(false);
+        // A corrupt budget face is NOT a W13=A exhaustion row — no refusal row.
         expect(addEntry).not.toHaveBeenCalled();
       } finally {
         consoleErrorSpy.mockRestore();

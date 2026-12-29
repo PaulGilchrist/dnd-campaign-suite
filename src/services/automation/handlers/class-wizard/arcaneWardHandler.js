@@ -283,7 +283,16 @@ async function projectWardAbsorption({ action, auto, playerName, campaignName })
 
 export async function onAbjurationSpellCast(action, playerStats, spellName, spellSlotLevel, campaignName) {
     const playerName = playerStats.name;
-    const intMod = playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus || 0;
+    // Class A (no-fallback law) + family direct-row shape (the trackedResources.js
+    // resolveArcaneWardMax twin — the SAME ward-max INT face at load time): the `|| 0`
+    // tail FABRICATED a 0 INT term into the ward-pool seed (maxHp = level*2 + intMod →
+    // the active/max/hp writes below). Non-finite can ONLY be a corrupt/missing
+    // Intelligence row. The guard sits at the CREATE branch's consumption point — the
+    // restore leg never consumes intMod (no over-refusal there). Zero writes on the
+    // corrupt face (no active/max/hp seed, no log rows, NO refusal-log row — a corrupt
+    // row is not an exhaustion face). Rules-true 0/negative INT is finite and folds
+    // unchanged.
+    const intMod = Number(playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus);
     const wizardLevel = playerStats.level;
 
     const spellSlotLevelNum = Number(spellSlotLevel) || 1;
@@ -293,6 +302,19 @@ export async function onAbjurationSpellCast(action, playerStats, spellName, spel
     let isActive = getRuntimeValue(playerName, ARCAN_WARD_ACTIVE_KEY, campaignName);
 
     if (!isActive) {
+        // Validate-first guard — see the intMod header (corrupt face).
+        if (!Number.isFinite(intMod)) {
+            console.error('[arcaneWardHandler] Refusing ward creation — the Intelligence modifier is missing or corrupt:', playerName, playerStats.abilities);
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Arcane Ward',
+                    description: 'Arcane Ward could not be created — its Intelligence modifier is invalid. No ward was created.',
+                    automation: action.automation,
+                },
+            };
+        }
         // Create new ward
         const maxHp = wizardLevel * 2 + intMod;
         await setRuntimeValue(playerName, ARCAN_WARD_ACTIVE_KEY, true, campaignName);

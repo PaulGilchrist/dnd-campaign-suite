@@ -8,7 +8,6 @@ import { evaluateAutoExpression } from '../../../combat/automation/automationSer
 import { MELEE_REACH_FEET } from '../../../combat/baseCombatActions.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget, computeDamageAfterSave } from '../../../rules/combat/applyDamage.js';
-import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { isPolearmWeapon } from '../../common/polearmUtils.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
@@ -1647,6 +1646,31 @@ async function handleThoughtShield(action, playerStats, campaignName) {
     };
 }
 
+// Validate-first guard (charter Class A no-fallback law — the PB-tail
+// class-feature-DC family; landed precedent wrathOfTheSeaHandler.js caster
+// branch): the retired `proficiency || 0` tail FABRICATED a LOWER save DC
+// on a corrupt/absent proficiency (PB derives from level, +2..+6 — never 0
+// or absent), and getAbilityModifier's `?? 0` tail launders a
+// missing/corrupt CON row to a fabricated +0 (it NEVER returns NaN or
+// undefined — the missing-row face is the laundered finite 0). Direct row
+// inspection catches BOTH corrupt faces: a missing/absent row coerces
+// Number(undefined) → NaN, a corrupt bonus is non-finite. FAILS CLOSED:
+// loud console.error + null (the call site turns null into this file's
+// popup-refusal shape BEFORE the modal/save lane). ZERO writes, NO
+// refusal-log row (a corrupt row is NOT a feature-refusal row —
+// console-only, refusalLog.js data-hole-guard law). Finiteness for the CON
+// mod (0/negative are rules-true); the integer >0 census for PB.
+function resolveEnergyRedirectionSaveDc(playerName, playerStats) {
+    const conAbility = playerStats.abilities?.find(a => a.name === 'Constitution');
+    const conBonus = Number(conAbility?.bonus);
+    const prof = Number(playerStats.proficiency);
+    if (!Number.isFinite(conBonus) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[reactionDamageHandler] Refusing Energy Redirection — Constitution bonus or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', playerName, { constitutionBonus: conAbility?.bonus, proficiency: playerStats.proficiency });
+        return null;
+    }
+    return 8 + conBonus + prof;
+}
+
 async function handleEnergyRedirection(action, playerStats, campaignName) {
     const playerName = playerStats.name;
     const auto = action.automation;
@@ -1780,9 +1804,23 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
         };
     }
 
-    const conBonus = getAbilityModifier(playerStats.abilities, 'CON');
-    const prof = playerStats.proficiency || 0;
-    const saveDc = 8 + conBonus + prof;
+    // Resolver contract (the helper above — the wrathOfTheSeaHandler #710
+    // idiom): a corrupt CON row or a corrupt/absent proficiency refuses the
+    // redirect HERE — before the modal opens, the save prompt or any write.
+    // Defect-naming popup, ZERO writes, NO refusal-log row (a corrupt row is
+    // NOT a feature-refusal row — the file's law).
+    const saveDc = resolveEnergyRedirectionSaveDc(playerName, playerStats);
+    if (saveDc === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — the character's Constitution bonus or proficiency bonus is missing or corrupt. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
     const saveType = auto.saveType || 'DEX';
 
     return {

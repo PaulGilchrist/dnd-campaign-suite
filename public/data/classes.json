@@ -2785,6 +2785,7 @@
                   "saveType": "CON",
                   "saveAbility": "WIS",
                   "shape": "emanation_30ft",
+                  "range": "30_ft",
                   "resourceCost": "channel_divinity",
                   "casting_time": "1 action"
                 }

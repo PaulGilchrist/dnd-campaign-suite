@@ -70,15 +70,13 @@ export function applyCameraStep(controls, camera, input) {
         panOnGround(target, off, input, r * PAN_RATE * input.dt);
     } else if (input.forward || input.strafe) {
         next = orbitOffset(off, r, input);
-    } else if (input.zoom) {
+    } else {
+        // Zoom-only dolly: the zero-axes guard above already returned, so zoom
+        // is guaranteed truthy here — the chain is exhaustive.
         const s = r / oldR;
         next = { x: off.x * s, y: off.y * s, z: off.z * s };
-    } else {
-        return false;
     }
     pos.set(target.x + next.x, target.y + next.y, target.z + next.z);
     controls.update();
     return true;
 }
-
-export default applyCameraStep;

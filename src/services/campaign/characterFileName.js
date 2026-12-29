@@ -22,5 +22,3 @@ export function normalizeCharacterName(name) {
 export function characterFileName(name) {
     return `${String(name).replace(/[^a-zA-Z0-9]/g, '_')}.json`;
 }
-
-export default characterFileName;

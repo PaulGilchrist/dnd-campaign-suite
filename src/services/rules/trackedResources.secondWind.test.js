@@ -34,7 +34,8 @@ import classes5e from '../../../public/data/classes.json';
 // null for every Fighter fixture here — the mock changes nothing for the
 // lane under test. The Ranger leg below would otherwise trip the real
 // getFavoredEnemy corrupt-row console.error on empty class_levels (noise
-// unrelated to secondWind). No spy assertions live in this file.
+// unrelated to secondWind). The corrupt-row leg below owns this file's one
+// console.error spy (the twin's paired-pin shape; restored in `finally`).
 vi.mock('../character/classFeatures.js', () => ({
   getClassFeatures: () => ({}),
 }));
@@ -69,12 +70,23 @@ describe('computeSecondWindMax', () => {
     }
   });
 
-  it('2024 without a matching level row resolves to 0 (honest pin of the current silent fold)', () => {
-    // NOTE: the classRules2024.getSecondWind twin gates this corrupt-row
-    // shape LOUD (console.error + honest zero); computeSecondWindMax folds
-    // silently via `|| 0`. Pinned as-is — silent-fold inconsistency is a
-    // Class A candidate, reported to the orchestrator, not fixed here.
-    expect(computeSecondWindMax(fighter(5, '2024', []))).toBe(0);
+  it('2024 corrupt rows (absent second_wind face) → loud console.error + honest zero, never a silent fold', () => {
+    // fixpass#18 family twin shape paired pin (classRules2024.test.js
+    // getSecondWind): the 2024 disk authors second_wind on EVERY Fighter row
+    // (20/20, starting at 2 — never 0), so an absent face — no matching level
+    // row, or a row missing the face — is a CORRUPT row: loud console.error +
+    // honest zero, never the old silent `|| 0` fold.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(computeSecondWindMax(fighter(5, '2024', []))).toBe(0);
+      expect(computeSecondWindMax(fighter(5, '2024', [{ level: 5 }]))).toBe(0);
+      expect(errSpy).toHaveBeenCalledTimes(2);
+      for (const [first] of errSpy.mock.calls) {
+        expect(first).toContain('[trackedResources] computeSecondWindMax: refusing to fabricate');
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('non-Fighters and missing shapes resolve to 0 (the class-name gate is rules-independent)', () => {

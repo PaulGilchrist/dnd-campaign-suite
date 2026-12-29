@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-29 08:48:23
 // Deterministic contract tests for auraOfLifeHandler: all external boundaries
 // (runtime store, target-effect registry, expirations, log, combat data,
 // concentration) are mocked at module level, so these tests do not churn when
@@ -260,6 +260,32 @@ describe('auraOfLifeHandler', () => {
             await applyAuraOfLife(makeAction(), makePlayerStats({ concentrationBonus: undefined }), campaignName, null, ['Ally1']);
             expect(vi.mocked(concentrationService.addConcentration))
                 .toHaveBeenCalledWith(cs, 'Cleric', 'Aura of Life', 10);
+        });
+
+        it('skips the concentration stamp with a loud console.error on a null combat summary — no TypeError crash, zero concentration writes (#481 null-guard)', async () => {
+            // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+            // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+            // pre-load). The guard skips the stamp; the per-target merged writes/te/clock +
+            // log legs still complete (POST-SPEND: loud refusal + skip the stamp, nothing
+            // fabricated).
+            for (const summary of [null, undefined]) {
+                combatData.getCombatSummary.mockReturnValue(summary);
+                vi.mocked(useRuntimeState.getRuntimeValue).mockReturnValue(null);
+                const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await applyAuraOfLife(makeAction(), makePlayerStats(), campaignName, null, ['Ally1']);
+
+                    expect(result.type, String(summary)).toBe('popup');
+                    expect(expirations.addExpiration, String(summary)).toHaveBeenCalled();
+                    expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+                        '[auraOfLife] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+                        'Cleric'
+                    );
+                    expect(concentrationService.addConcentration, String(summary)).not.toHaveBeenCalled();
+                } finally {
+                    errorSpy.mockRestore();
+                }
+            }
         });
     });
 

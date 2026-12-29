@@ -347,12 +347,18 @@ async function applyCoverModifiers({ base, attack, attackerPlayer, targetPos, ma
     // Half-cover grants: Nature's Sanctuary, Bulwark of Force, Smite of Protection
     coverResult = await applyHalfCoverGrants(base, coverResult, mapData, playerStats, campaignName);
 
-    // Check Defensive Duelist AC bonus (2024 rules)
+    // Check Defensive Duelist AC bonus (2024 rules) — CONSUME the reaction
+    // lane's guarded acBonus (owner ruling 2026-12-29, test-maintain-bugs.md
+    // item 1): the defender's validated PB stamped by handleAcBonus
+    // (handlers/reactions/reactionBonusHandler.js:528-555). NEVER re-derive
+    // from playerStats.proficiency — this builder carries only the ATTACKER's
+    // stats, and Defensive Duelist is the DEFENDER's reaction. An
+    // absent/corrupt buff yields 0 (no raise) — the rules-true absent face.
     const ddActiveBuffs = getRuntimeValue(base.targetName, 'activeBuffs', campaignName) || [];
     const ddBuff2 = ddActiveBuffs.find(b => b.effect === 'defensive_duelist');
-    const coverProf = playerStats.proficiency || 0;
-    if (ddBuff2 && coverProf > coverResult.acBonus) {
-        coverResult.acBonus = coverProf;
+    const ddAcBonus = Number.isFinite(ddBuff2?.acBonus) ? ddBuff2.acBonus : 0;
+    if (ddAcBonus > coverResult.acBonus) {
+        coverResult.acBonus = ddAcBonus;
     }
 
     // Check Bait and Switch AC bonus (2024 rules)

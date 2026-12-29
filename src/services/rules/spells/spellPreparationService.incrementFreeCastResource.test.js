@@ -236,6 +236,37 @@ describe('incrementFreeCastResource — restore lane (rollback twin of the deple
     errSpy.mockRestore();
   });
 
+  // gated.md item 8 twin (favored_enemy schema-aware gate): the restore cap read
+  // was ruleset-BLIND (`?.favored_enemy || 0`). 2024 absence = corrupt row → loud
+  // refusal + ZERO writes (the write-lane twin of the token engine's null refusal
+  // + this lane's own NaN-ledger loud arm); 5e absence = rule-true → silent min-1
+  // floor (KEEP-WITH-EVIDENCE — do NOT convert this face loud).
+  it('Favored Enemy restore schema-aware gate: 2024 absent refuses loud + zero writes; 5e absent rides the silent min-1 floor', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // 2024 Ranger, favored_enemy ABSENT = CORRUPT row (the disk authors 2-6 on
+      // EVERY row): loud refusal + ZERO writes — a refund against an unknown grant
+      // fabricates uses the disk never granted.
+      const corrupt2024 = makePlayerStats({ rules: '2024', class: { name: 'Ranger', class_levels: [{ level: 1 }] }, level: 1 });
+      vi.clearAllMocks(); seed({ favoredEnemyUses: 0 });
+      incrementFreeCastResource(PLAYER, 'Hunter\'s Mark', 1, corrupt2024, CAMPAIGN);
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      const refused = errSpy.mock.calls.filter(c => String(c[0]).includes('Favored Enemy restore refused'));
+      expect(refused.length).toBe(1); // exact-of-1, never silent
+
+      // 5e Ranger, favored_enemy ABSENT = RULE-TRUE (the 2014 feature grants no
+      // use-count): the honest min-1 floor rides SILENTLY — spent-0 refunds to
+      // exactly 1, zero console.error.
+      const fivee = makePlayerStats({ rules: '5e', class: { name: 'Ranger', class_levels: [{ level: 1 }] }, level: 1 });
+      vi.clearAllMocks(); seed({ favoredEnemyUses: 0 });
+      incrementFreeCastResource(PLAYER, 'Hunter\'s Mark', 1, fivee, CAMPAIGN);
+      expect(setRuntimeValue.mock.calls).toEqual([[PLAYER, 'favoredEnemyUses', 1, CAMPAIGN]]);
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it('Natural Recovery re-arm: exact two-write tuple (explicit null + boolean false); miss/null/empty store inert', () => {
     const stats = makePlayerStats();
     seed({ naturalRecoveryFreeCast: ['Fireball'] });

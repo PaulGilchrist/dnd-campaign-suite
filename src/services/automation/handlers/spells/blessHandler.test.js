@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:02:56
 // blessHandler lane contract — Bless popup-builder (automation registry 'bless:' @ index.js:607).
 // Live dispatch: spellCastService/execution/index.js:291 → triggerSpells.handleBless →
 // blessService.triggerBlessSpell → executeHandler → handle(). Live side effects: one
@@ -59,9 +59,10 @@ vi.mock('../../../encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => null),
 }));
 
-// Class A #1115 (S43): the range-refusal leg writes ONE refusal row through
-// logFeatureRefusal → addEntry (the refuse-must-log law) — mocked per the
-// #1110 landed idiom (removeCurseHandler.test.js).
+// Class C W13-A alignment (owner ruling 2026-12-29): the range-refusal leg
+// is console-only — NO logFeatureRefusal row (developer data-hole guard;
+// refusalLog law W13-A keeps developer-only data-hole guards console-only).
+// The addEntry mock stays so the zero-row pin is a real falsifier.
 vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
@@ -169,9 +170,9 @@ describe('blessHandler', () => {
     expect(spellResult.payload.rangeFt).toBe(45);
 
     // The retired `|| '30 feet'` fabrication tail is GONE: a chain with
-    // neither leg refuses loudly (popup + refusal row + console.error, zero
-    // writes, no B4-6 stamp) — the row is the sole author (#1092 S16 lineage:
-    // a book-true default is still a fabrication).
+    // neither leg refuses loudly (popup + console.error, zero writes, no
+    // B4-6 stamp) — the row is the sole author (#1092 S16 lineage: a
+    // book-true default is still a fabrication).
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // Zero-write proof is for the CORRUPT leg: clear the two healthy legs'
     // stamps first, then prove the refusal stamps NOTHING (a blocked cast is
@@ -193,10 +194,10 @@ describe('blessHandler', () => {
     });
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy.mock.calls[0][0]).toContain('blessHandler');
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      automationType: 'bless_refused',
-      reason: 'range_missing',
-    }));
+    // W13-A (refusalLog.js:7-8): a corrupt range chain is NOT a rules
+    // refusal row — console-only, NO bless_refused row (owner ruling
+    // 2026-12-29; the 'range_missing' machine token retired with the row).
+    expect(addEntry).not.toHaveBeenCalled();
     // Zero writes: no B4-6 cast-event stamp (a blocked cast is not a cast).
     expect(setRuntimeValue).not.toHaveBeenCalled();
     errorSpy.mockRestore();

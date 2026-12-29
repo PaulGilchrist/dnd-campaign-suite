@@ -3,7 +3,6 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { applyInvisibilityToTargets } from './invisibilityShared.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const INVISIBILITY_BUFF_NAME = 'Invisibility';
 
@@ -60,18 +59,16 @@ function resolveInvisibilityRange(spell) {
 }
 
 // §45-hoist: the missing-range refusal shared by handle() (validate-first
-// guard + loud console.error + logFeatureRefusal + popup, ZERO writes) — the
-// #1092 refuseMissingDeathWardRange twin. Returns the refusal popup for the
-// caller. (applyInvisibility does NOT consume range — the shared-lane buff row
+// guard + loud console.error + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the
+// caller. Class C W13-A alignment (owner ruling 2026-12-29): a corrupt spell
+// row is a developer data-hole — refusalLog law W13-A keeps developer-only
+// data-hole guards console-only; the logFeatureRefusal row is retired with
+// its 'range_missing' machine token (the rule-blocked faces keep their rows).
+// (applyInvisibility does NOT consume range — the shared-lane buff row
 // carries no range field — so the range face lives on handle()/the picker only.)
-function refuseMissingInvisibilityRange(action, playerStats, campaignName) {
+function refuseMissingInvisibilityRange(action) {
     console.error('[invisibilityHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: INVISIBILITY_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the spell row's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -92,10 +89,10 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     if (!duration) return refuseMissingInvisibilityDuration(action);
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto the
-    // picker popup as a fabricated 'Touch'.
+    // here (loud + popup, zero writes), never laundered onto the picker popup
+    // as a fabricated 'Touch'.
     const range = resolveInvisibilityRange(spell);
-    if (!range) return refuseMissingInvisibilityRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingInvisibilityRange(action);
 
     const rangeFt = rangeToFeet(range);
 

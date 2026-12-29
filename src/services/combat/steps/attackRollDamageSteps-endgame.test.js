@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 09:23:31
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Lane: buildAttackRollDamageSteps() idx 16 + 17 ─────────────────────────
@@ -35,6 +35,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // the HP write; the row now claims 0 Poison — resisted, exact bytes +
 // zero-damage-write census; the unconditional condition leg still applies and
 // is still claimed honestly).
+// Added (family lane 2026-12-29): poison DC corrupt-row refusal battery
+// (Class A no-fallback — resolvePoisonSaveDc inspects BOTH ability rows + PB
+// directly; refusal fires before the prompt with zero writes and the
+// poisonedWeaponsActive latch STAYS armed).
 // Fold-cut map (2026-12-24 trim pass, old → new):
 //   fixpass#651 resolved-finalDamage row → folded into the CLA-244 table
 //                                         (per-row resolved engine value; the
@@ -1088,6 +1092,60 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       // untouched on this face, same adjudicated shape as the absent face.
       expect(ctx.autoDamageSecondaryName).toBe('Poison');
       expect(result).toEqual({ data: { _done: true } });
+    });
+
+    // ── Class A no-fallback law (PB-tail family, 2026-12-29): the poison DC's
+    // corrupt-row faces. The retired `proficiency || 0` tail + the `?.bonus ?? 0`
+    // tails FABRICATED a lower DC on a corrupt character row (a laundered 0 is
+    // indistinguishable from a rules-true +0 — and under Math.max(DEX, INT) a
+    // laundered face silently suppresses the true dominant ability when positive
+    // or raises the max when both true faces are negative, so BOTH ability rows
+    // must be real). resolvePoisonSaveDc inspects both ability rows + PB
+    // directly (Number(undefined) → NaN; PB integer > 0) and FAILS CLOSED
+    // before the prompt: loud console.error + ZERO writes — the
+    // poisonedWeaponsActive latch STAYS armed (the poison is never consumed on
+    // a data-error refusal), no save prompt, no rows, no dose roll; the
+    // adjudicated attack still hands off. The healthy face is pinned
+    // byte-identical by the DC-13 battery above (poisonStats: DEX 2 / INT 1 /
+    // prof 3). Mutant-discriminating: restore any `|| 0` / `?? 0` tail → the
+    // prompt arms with a fabricated DC (RED).
+    it.each([
+      { desc: 'PB 0', stats: { ...poisonStats, proficiency: 0 }, detail: { dexterityBonus: 2, intelligenceBonus: 1, proficiency: 0 } },
+      { desc: 'PB missing', stats: { ...poisonStats, proficiency: undefined }, detail: { dexterityBonus: 2, intelligenceBonus: 1, proficiency: undefined } },
+      { desc: "PB 'abc'", stats: { ...poisonStats, proficiency: 'abc' }, detail: { dexterityBonus: 2, intelligenceBonus: 1, proficiency: 'abc' } },
+      { desc: 'PB 2.5 (non-integer)', stats: { ...poisonStats, proficiency: 2.5 }, detail: { dexterityBonus: 2, intelligenceBonus: 1, proficiency: 2.5 } },
+      { desc: 'PB Infinity', stats: { ...poisonStats, proficiency: Infinity }, detail: { dexterityBonus: 2, intelligenceBonus: 1, proficiency: Infinity } },
+      { desc: 'Dexterity row ABSENT (the laundered-0 max face)', stats: { ...poisonStats, abilities: [{ name: 'Intelligence', bonus: 1 }] }, detail: { dexterityBonus: undefined, intelligenceBonus: 1, proficiency: 3 } },
+      { desc: 'Intelligence row ABSENT (the mirror max face)', stats: { ...poisonStats, abilities: [{ name: 'Dexterity', bonus: 2 }] }, detail: { dexterityBonus: 2, intelligenceBonus: undefined, proficiency: 3 } },
+      { desc: "Dexterity bonus corrupt ('abc')", stats: { ...poisonStats, abilities: [{ name: 'Dexterity', bonus: 'abc' }, { name: 'Intelligence', bonus: 1 }] }, detail: { dexterityBonus: 'abc', intelligenceBonus: 1, proficiency: 3 } },
+    ])('poison armed, hit, corrupt $desc → loud refusal BEFORE the prompt: zero writes, latch STAYS armed (poison not consumed), no dose roll, attack still hands off', async ({ stats, detail }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      armPoison({ saveSucceeds: false });
+      const setPopupHtml = vi.fn();
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: stats, setPopupHtml });
+
+      const result = await steps[17].handler(ctx);
+
+      // The loud refusal names the defect and dumps the RAW corrupt bytes (not
+      // the laundered values).
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith('[attackRollPostDamage] Refusing Poisoned Weapons save DC — Dexterity/Intelligence bonus or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', 'TestChar', detail);
+      // Zero-write census: no save prompt, no rows, no store writes — and the
+      // latch is NOT cleared (the poison is never consumed on a data-error
+      // refusal; it stays armed for a later attack).
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(runtimeStore.get('TestChar|poisonedWeaponsActive')).toBe(true);
+      // No fabricated dose: the 2d8 never rolls, no condition, no popup, no
+      // secondary-damage stamps.
+      expect(rollExpression).not.toHaveBeenCalled();
+      expect(addCondition).not.toHaveBeenCalled();
+      expect(setPopupHtml).not.toHaveBeenCalled();
+      // The attack itself is adjudicated upstream — it still hands off.
+      expect(ctx.proceedWithDamage).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ data: { _done: true } });
+      errSpy.mockRestore();
     });
   });
 });

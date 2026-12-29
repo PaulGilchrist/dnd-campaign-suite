@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-28 23:50:34
 // ---------------------------------------------------------------------------
 // spellPreparationService.test.js — BASE lane of the spellPreparationService
 // family: cantrip zero-payment dispatch + concentration management (the span
@@ -21,7 +21,9 @@
 //   • isConcentrationTargetDepleted — all four arms: the CLA-398/SP-068
 //     Hunter's Mark re-mark (absent/dead tracked target MOVES the mark;
 //     living target / null tracked target are inert).
-//   • applyNewConcentration — targetName carry (Hunter's Mark/Hex only) + saveDc.
+//   • applyNewConcentration — targetName carry (Hunter's Mark/Hex only) + the REAL
+//     saveDc stamp; a corrupt/missing/non-finite saveDc is a loud refusal, never a
+//     fabricated stamp (T3b).
 //   • trackConcentrationBuff — the HM/Hex buff channel + the dedup guard (a
 //     re-mark never re-stacks the buff row).
 //   • applyConcentrationTracking — the Eyebite buff stamp + the
@@ -214,18 +216,16 @@ describe('prepareSpellCast — concentration management (the oracle lane cedes t
     ]);
   });
 
-  it('T3: fresh-arm table — targetName carried for Hunter\'s Mark/Hex only, saveDc ?? 10 fallback, untracked spell writes no buff row, no break/cleanup on a fresh caster', async () => {
+  it('T3: fresh-arm table — targetName carried for Hunter\'s Mark/Hex only, the REAL saveDc stamped, untracked spell writes no buff row, no break/cleanup on a fresh caster (corrupt-row refusal: T3b)', async () => {
     const rows = [
-      { spell: DISK.hm, targetName: 'Goblin1', dropSaveDc: false, expectDc: 17, expectTarget: 'Goblin1', buffEffect: 'hunters_mark_concentration' },
-      { spell: DISK.hex, targetName: 'Goblin2', dropSaveDc: false, expectDc: 17, expectTarget: 'Goblin2', buffEffect: 'hex_concentration' },
-      { spell: DISK.sof, targetName: 'Goblin1', dropSaveDc: false, expectDc: 17, expectTarget: null, buffEffect: null },
-      { spell: DISK.hm, targetName: null, dropSaveDc: true, expectDc: 10, expectTarget: null, buffEffect: 'hunters_mark_concentration' },
+      { spell: DISK.hm, targetName: 'Goblin1', expectDc: 17, expectTarget: 'Goblin1', buffEffect: 'hunters_mark_concentration' },
+      { spell: DISK.hex, targetName: 'Goblin2', expectDc: 17, expectTarget: 'Goblin2', buffEffect: 'hex_concentration' },
+      { spell: DISK.sof, targetName: 'Goblin1', expectDc: 17, expectTarget: null, buffEffect: null },
     ];
     for (const row of rows) {
       resetLane();
       __mem.set('spell_slots_level_1', 1);
       const stats = wizardStats({ slots: { spell_slots_level_1: 1 } });
-      if (row.dropSaveDc) delete stats.spellAbilities.saveDc;
       const cs = csOf(casterRow({ targetName: row.targetName }));
       getCombatSummary.mockReturnValue(cs);
 
@@ -330,6 +330,53 @@ describe('prepareSpellCast — concentration management (the oracle lane cedes t
       expect(result.freeCastUsed).toBe(false); // armed oracle state in the store is NOT authoritative unless the caller passes freeCastAuthorized
       expect(result.slotConsumed).toBe(true); // the exception skips concentration handling, not payment
       expect(setRuntimeValue.mock.calls).toEqual([[CASTER, `spell_slots_level_${row.spell.level}`, row.seed - 1, CAMPAIGN]]);
+    }
+  });
+});
+
+describe('prepareSpellCast — applyNewConcentration corrupt-row refusal (Class A, no fabricated DC)', () => {
+  let errSpy;
+  beforeEach(() => {
+    resetLane();
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    errSpy.mockRestore();
+  });
+
+  it('T3b: missing / NaN / non-numeric saveDc — loud refusal naming spell + caster, NO fabricated concentration stamp (addConcentration and the summary persist both dark); the cast itself still proceeds (slot pay + Hunter\'s Mark buff row — trackConcentrationBuff is DC-free)', async () => {
+    const rows = [
+      { label: 'saveDc missing', corrupt: stats => { delete stats.spellAbilities.saveDc; } },
+      { label: 'saveDc NaN (non-finite)', corrupt: stats => { stats.spellAbilities.saveDc = NaN; } },
+      { label: 'saveDc non-numeric string', corrupt: stats => { stats.spellAbilities.saveDc = 'seventeen'; } },
+    ];
+    for (const row of rows) {
+      resetLane(); // clears errSpy's call ledger between rows (implementation kept)
+      __mem.set('spell_slots_level_1', 1);
+      const stats = wizardStats({ slots: { spell_slots_level_1: 1 } });
+      row.corrupt(stats);
+      const cs = csOf(casterRow());
+      getCombatSummary.mockReturnValue(cs);
+
+      const result = await cast(DISK.hm, stats);
+
+      // the decision layer is DC-blind — the refusal changes only the stamp lane
+      expect(result.metaCtx.shouldSetConcentration, row.label).toBe(true);
+      expect(result.metaCtx.oldConcentrationSpell, row.label).toBeNull();
+      // the stamp lane refuses: no fabricated DC-10 concentration, no summary persist
+      expect(addConcentration, row.label).not.toHaveBeenCalled();
+      expect(storageService.default.set, row.label).not.toHaveBeenCalled();
+      // loud refusal: names the spell, the defect, and the caster
+      expect(errSpy, row.label).toHaveBeenCalledTimes(1);
+      const [message, loggedName] = errSpy.mock.calls[0];
+      expect(message, row.label).toContain(DISK.hm.name);
+      expect(message, row.label).toContain('refusing to stamp a fabricated concentration DC');
+      expect(loggedName, row.label).toBe(CASTER);
+      // the cast still proceeds: slot pay + the DC-free Hunter's Mark buff row
+      expect(setRuntimeValue.mock.calls).toEqual([
+        [CASTER, 'spell_slots_level_1', 0, CAMPAIGN],
+        [CASTER, 'activeBuffs', [{ name: DISK.hm.name, effect: 'hunters_mark_concentration', duration: 'concentration' }], CAMPAIGN],
+      ]);
     }
   });
 });

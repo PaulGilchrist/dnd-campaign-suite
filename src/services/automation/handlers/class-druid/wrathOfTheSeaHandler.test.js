@@ -1,10 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 08:29:32
 // Deterministic unit tests for the Wrath of the Sea automation handler: pure control
 // flow over fully-mocked runtime/log/combat/dice boundaries. rangeToFeet and
 // sweepClassForRounds are REAL — the 5-ft Emanation / 15-ft push defaults and the
 // 'combat' sweep class resolve through the real ladders. Pins the exact server-first
-// runtime keys (wildShapeUses, wrathOfTheSeaActive, _Wrath_of_the_Sea_usedRound),
+// runtime keys (wildShapeUses, wrathOfTheSeaActive, _Wrath_of_the_Sea_usedRound,
+// aquaticAffinityEmanationRange — the Aquatic Affinity emanation grant),
 // refusal side-effect guards, popup/HTML strings (three-state success wording +
 // row-derived save-ability label, fixpass#408), player save-prompt shapes, and the
 // CLA-393 latch/push contract. The grant/write side of these keys lives in
@@ -515,13 +516,32 @@ describe('wrathOfTheSeaHandler', () => {
             }));
         });
 
-        it('falls back to WisMod of 1 and DC of 8 when Wisdom bonus and proficiency are missing', async () => {
+        // No-fallback law (charter Class A — gated.md item 2 / #2-lane DC-face
+        // family): the caster branch's retired `wisBonus || 1` / `proficiency || 0`
+        // tails FABRICATED a WIS mod + a lower DC on a corrupt caster row. The
+        // caster branch now validates-first (the ally branch's #710 shape) —
+        // loud console.error + null → the caller's defect-naming refusal popup,
+        // ZERO writes. Strongest form: loud refusal + no damage roll + no latch
+        // stamp + no save prompt + no damage applied (no fabricated DC anywhere).
+        it('refuses loudly with zero writes when the caster Wisdom bonus or proficiency is missing (never fabricates a DC)', async () => {
             setupWrathActivePath();
 
-            const result = await handle(mockNonAllyAttack(), { name: playerName }, campaignName);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(mockNonAllyAttack(), { name: playerName }, campaignName);
 
-            expect(rollExpression).toHaveBeenCalledWith('1d6');
-            expect(result.payload.description).toContain('DC 8');
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('could not be made');
+                expect(consoleErrorSpy).toHaveBeenCalled();
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(applyDamageToTarget).not.toHaveBeenCalled();
+                expect(sendSavePrompt).not.toHaveBeenCalled();
+                expect(registerPendingSavePrompt).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
 
         // fixpass#408 facet 1 (the #405 label-regression idiom, radianceOfDawn-
@@ -582,7 +602,12 @@ describe('wrathOfTheSeaHandler', () => {
         it('clamps negative wisdom mod to at least 1d6', async () => {
             setupWrathActivePath();
 
-            const negativeWisStats = { name: playerName, abilities: [{ name: 'Wisdom', bonus: -2 }] };
+            // Migration (no-fallback law, gated.md item 2): the caster branch now
+            // validates PB (+2..+6 census) — a sheet missing proficiency is a
+            // corrupt row (refused loudly), not a `|| 0` fallback case. This
+            // test's INTENT is the negative-WIS damage clamp, so it authors a
+            // healthy PB; the clamp leg (Math.max(1, wisMod)) is unchanged.
+            const negativeWisStats = { name: playerName, abilities: [{ name: 'Wisdom', bonus: -2 }], proficiency: 2 };
             await handle(mockNonAllyAttack(), negativeWisStats, campaignName);
 
             expect(rollExpression).toHaveBeenCalledWith('1d6');
@@ -808,6 +833,120 @@ describe('wrathOfTheSeaHandler', () => {
             await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
             expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Thug 1', 12, ['cold'], expect.objectContaining({ campaignName, ignoreResistance: false, attackerName: playerName, suppressHpLog: false }));
+        });
+    });
+
+    // Aquatic Affinity consumption lane (PHB 2024, Circle of the Sea level 6):
+    // the CharSheet-written `aquaticAffinityEmanationRange` grant (10) is the
+    // FIRST authority for the emanation containment radius and REPLACES the
+    // row's authored 5_ft base; the key's presence IS the level gate (written
+    // only while the level-gated aquatic_affinity passive is present). The
+    // leak-read twins in saveAttackHandler/warpingImplosion were killed
+    // 2026-12-28 — this handler is the grant's ONLY consumer.
+    describe('Aquatic Affinity emanation range (2024 level-6 grant)', () => {
+        const AQUATIC_KEY = 'aquaticAffinityEmanationRange';
+        const LATCH_KEY = '_Wrath_of_the_Sea_usedRound';
+
+        // Mirrors setupArmedAttack (the gated-attack leg above) but seeds the
+        // CharSheet-written grant bucket.
+        function setupArmedAttackWithAquaticGrant(stored) {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === playerName && key === 'wrathOfTheSeaActive') return true;
+                if (name === playerName && key === LATCH_KEY) return null;
+                if (name === playerName && key === AQUATIC_KEY) return stored;
+                return undefined;
+            });
+            getCombatContext.mockResolvedValue({ round: 1, activeCreatureName: playerName, creatures: [] });
+            isWithinRange.mockResolvedValue(true);
+            rollExpression.mockReturnValue({ total: 12, rolls: [6, 4, 2], modifier: 0 });
+            rollD20.mockReturnValue(1);
+            loadCombatSummary.mockResolvedValue({
+                round: 1,
+                activeCreatureName: playerName,
+                creatures: [{ name: playerName, targetName: 'Thug 1' }, { name: 'Thug 1', type: 'npc', saveBonuses: { con: 2 } }],
+            });
+            getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', type: 'npc', saveBonuses: { con: 2 } });
+            applyDamageToTarget.mockResolvedValue({ finalDamage: 12, newHp: 20 });
+        }
+
+        it('a level-6+ druid with the granted 10-ft key resolves the Emanation to 10 feet — the increase applies (book-true)', async () => {
+            setupArmedAttackWithAquaticGrant(10);
+
+            const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+
+            expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Thug 1', 10);
+            expect(result.type).toBe('popup');
+            expect(result.payload.results[0].damage).toBe(12);
+        });
+
+        it('the granted range gates the out_of_range copy: a target outside the 10-foot Emanation is refused at 10', async () => {
+            setupArmedAttackWithAquaticGrant(10);
+            isWithinRange.mockResolvedValue(false);
+
+            const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+
+            expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Thug 1', 10);
+            expect(result.payload.description).toContain('outside the 10-foot Emanation');
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'wrath_of_the_sea_refused',
+                reason: 'out_of_range',
+                description: 'Wrath of the Sea refused: Thug 1 is outside the 10-foot Emanation. Nothing spent.',
+            }));
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
+        });
+
+        it('finite coercion face: a numeric-string grant still resolves to 10 feet', async () => {
+            setupArmedAttackWithAquaticGrant('10');
+
+            await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+
+            expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Thug 1', 10);
+        });
+
+        // Corrupt granted bucket fails CLOSED (the file's NaN-GATE idiom): a
+        // silent fall-through to the 5-ft default would gate the emanation at
+        // the wrong radius off a corrupt store — loud console.error + honest
+        // refusal popup, ZERO writes, NO refusal-log row.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an infinite number', Infinity],
+            ['zero', 0],
+            ['a negative number', -5],
+        ])('a corrupt granted bucket (%s) refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+            setupArmedAttackWithAquaticGrant(stored);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('the granted Aquatic Affinity emanation range is invalid');
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[wrathOfTheSeaHandler] Refusing Emanation containment — stored aquaticAffinityEmanationRange is not a positive finite number:',
+                    playerName,
+                    { stored },
+                );
+                expect(isWithinRange).not.toHaveBeenCalled();
+                expect(rollD20).not.toHaveBeenCalled();
+                expect(applyDamageToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(sendSavePrompt).not.toHaveBeenCalled();
+                expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('no grant (level 3-5 druid): the row\'s authored 5_ft base resolves — the key is absent', async () => {
+            setupArmedAttackWithAquaticGrant(undefined);
+            const action = {
+                name: 'Wrath of the Sea',
+                automation: { type: 'wrath_of_the_sea', range: '5_ft' },
+            };
+
+            await handle(action, makePlayerStats(), campaignName);
+
+            expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Thug 1', 5);
         });
     });
 });

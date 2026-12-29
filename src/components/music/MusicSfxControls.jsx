@@ -1,4 +1,3 @@
-// @maintained-by-ai
 // Roadmap Item 10 (sensory cues): per-client "sound effects" ON/OFF + volume,
 // living in the Music view's control row — the app's one existing audio
 // settings affordance, reachable by GM and LAN visitors alike (the Music view

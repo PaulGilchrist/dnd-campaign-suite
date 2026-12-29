@@ -62,11 +62,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // 2024 Abjure Foes '60 ft', 2024 Nature's Wrath '15 ft',
     // celestialRevelationHandler '10 ft') — the fallback is corrupt-only.
     // Validate-first (resolveAttacksVsAllyRangeFeet #1141 template), loud
-    // refusal + W13=A 'range_missing' row, ZERO writes. LATENT does not defer.
+    // console-only refusal, ZERO writes. LATENT does not defer. Class C W13-A
+    // alignment (owner ruling 2026-12-29): a corrupt automation block is a
+    // developer data-hole — refusalLog law W13-A keeps developer-only
+    // data-hole guards console-only; the row is retired with its
+    // 'range_missing' machine token (the rule-blocked faces — e.g. the
+    // no_channel_divinity_charges exhaustion face below — keep their rows).
     const rangeFeet = resolveRangeFeet(auto);
     if (rangeFeet == null) {
         console.error('[conditionHandler] Refusing ' + action.name + ' — automation block carries no usable range; corrupt row, zero writes (never fabricate):', auto);
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'range_missing', why: 'the automation block carries no usable range.' });
         return {
             type: 'popup',
             payload: {

@@ -189,6 +189,16 @@ export async function applyProtectionFromEnergy(action, playerStats, campaignNam
     const combatSummary = getCombatSummary(campaignName);
     if (!spellSaveDc) {
         console.error('[protectionFromEnergy] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', playerStats.name);
+    } else if (!combatSummary) {
+        // #481 null-guard: addConcentration derefs combatSummary.creatures
+        // (concentrationService.js:99) — a null summary would TypeError. The
+        // summary is a CACHE read (combatData.js getCombatSummary → `?? null`),
+        // evicted by a cleared-board null echo (App.jsx syncCombatSummaryCache)
+        // and null pre-load — a mid-transition edge. Loud + skip the WHOLE
+        // stamp block (no addConcentration, no storage.set of a null summary,
+        // no event) — the saveDc-guard sibling's shape above; the buff/key/
+        // clock/log legs are unaffected.
+        console.error('[protectionFromEnergy] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):', playerStats.name);
     } else {
         // SP-093: addConcentration mutates the cached summary only — persist it (fearHandler
         // pattern) so the caster's concentration is durably registered (CLA-170 family).

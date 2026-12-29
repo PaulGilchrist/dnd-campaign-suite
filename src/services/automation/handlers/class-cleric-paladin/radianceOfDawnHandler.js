@@ -4,6 +4,7 @@ import { registerPendingSavePrompt } from '../../../combat/auras/pendingSaveRegi
 import { addEntry } from '../../../ui/logService.js';
 import { loadCombatSummary } from '../../../encounters/combatData.js';
 import { applyDamageToTarget, computeDamageAfterSave, normalizeSaveType } from '../../../rules/combat/applyDamage.js';
+import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { hasIgnoreResistance } from '../../../combat/automation/automationService.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
@@ -36,6 +37,35 @@ function resolveRadianceSaveDc(auto, playerStats) {
 function resolveRadianceDamageType(auto) {
     const damageType = auto?.damageType;
     return typeof damageType === 'string' && damageType.trim() !== '' ? damageType : null;
+}
+
+// Class A (B5-13 no-fallback; the ?30:10 family S3 lane — mirrors the landed
+// saveAttackHandler / warpingImplosionHandler getEmanationRange shape): ONE
+// resolution order — the row's AUTHORED range first (validated finite/>0),
+// then the feet the shape token itself carries. The retired universal
+// `emanation_30ft ? 30 : 10` tail FABRICATED a range the book never grants as
+// a universal default (every book emanation range is per-feature authored).
+// Both disk rows now AUTHOR the book's 30 feet ("within 30 feet of you" 5e /
+// "a 30-foot Emanation" 2024) as range '30_ft' — the Intimidating Presence
+// precedent. rangeToFeet resolves ONLY feet-parseable tokens — the shape token
+// 'emanation_30ft' itself is NOT one — so a rangeless row is a corrupt row,
+// not a default: loud console.error + null — handle() refuses honestly (zero
+// writes; the picker-open leg has only GATEd at this point), never a silent
+// 30/10. The corrupt-row face carries NO W13=A refusal row — this file's
+// NaN-GATE idiom: a corrupt row is not an in-game exhaustion face.
+// Out-of-line to keep handle() inside the eslint complexity budget (the
+// #1102 hoist precedent).
+function resolveRadianceRange(auto, playerName) {
+    if (auto.range) {
+        const authored = rangeToFeet(auto.range);
+        if (authored != null && Number.isFinite(authored) && authored > 0) return authored;
+        console.error('[radianceOfDawnHandler] Refusing emanation range — authored range is unparseable or non-positive (corrupt row, never fabricate, B5-13):', auto.range);
+        return null;
+    }
+    const baseRange = rangeToFeet(auto.shape);
+    if (baseRange && baseRange > 0) return baseRange;
+    console.error('[radianceOfDawnHandler] Refusing emanation range — automation block authors no usable range (no parseable feet on the shape; corrupt row, never fabricate, B5-13):', playerName, auto);
+    return null;
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -113,8 +143,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const combatSummary = await loadCombatSummary(campaignName);
     const creatures = combatSummary?.creatures || [];
 
-    // Calculate range
-    const rangeFeet = auto.shape?.includes('emanation_30ft') ? 30 : 10;
+    // The row's authored range is the first authority; the corrupt/absent
+    // face refuses HERE with zero writes (Class A B5-13 — the helper already
+    // logged loudly; the picker-open leg has only GATEd, the W10(a) spend
+    // lives at confirm). Never a silent 30/10.
+    const rangeFeet = resolveRadianceRange(auto, playerName);
+    if (rangeFeet == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} refused: its automation block carries no usable range. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     // Build creature targets list (exclude self)
     const creatureTargets = creatures.filter(c => c.name !== playerName);

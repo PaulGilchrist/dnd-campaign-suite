@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-29 10:27:56
 import { handle, activateBulwarkOfForce } from './bulwarkOfForceHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
@@ -91,10 +91,12 @@ describe('bulwarkOfForceHandler', () => {
             expect(result.payload.description).toBe('Bulwark of Force is already active.');
         });
 
-        // Floor of max(1, INT modifier): bonus 0 hits the `|| 0` fallback,
-        // negative bonus hits the Math.max floor. Identity path (INT > 1) is
-        // pinned by the modal test above (INT 3 -> maxTargets 3); a missing
-        // Intelligence ability resolves through `|| 0` identically to bonus 0.
+        // Floor of max(1, INT modifier): bonus 0 and negative bonus ride the Math.max floor
+        // (rules-true finite faces). Identity path (INT > 1) is pinned by the modal test
+        // above (INT 3 -> maxTargets 3). Class A flip (modifier-laundering family): the
+        // retired `|| 0` tail is GONE — a missing/corrupt Intelligence row no longer
+        // resolves "identically to bonus 0"; the validate-first gate refuses it LOUDLY (see
+        // the refusal it.each below).
         it.each([
             [0, 1],
             [-5, 1],
@@ -108,6 +110,27 @@ describe('bulwarkOfForceHandler', () => {
             const result = await handle(makeAction(), stats, campaignName, 'test-map');
 
             expect(result.payload.maxTargets).toBe(expectedMax);
+        });
+
+        // Class A (modifier-laundering family) regression: the retired `|| 0` tail laundered
+        // a corrupt/missing Intelligence row into a fabricated maxTargets of 1. The action
+        // firing IS the feature's presence proof, so a non-finite INT is CORRUPT —
+        // validate-first refuses LOUDLY (popup, no modal), zero writes.
+        it.each([
+            ['missing Intelligence row', []],
+            ['Intelligence row without bonus', [{ name: 'Intelligence' }]],
+            ['non-numeric Intelligence bonus', [{ name: 'Intelligence', bonus: 'abc' }]],
+        ])('handle refuses with %s: loud refusal popup, no modal', async (_label, abilities) => {
+            runtimeState.getRuntimeValue.mockReturnValue(false);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(makeAction(), makePlayerStats({ abilities }), campaignName, 'test-map');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('requires a valid Intelligence modifier');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            consoleErrorSpy.mockRestore();
         });
     });
 
@@ -201,6 +224,32 @@ describe('bulwarkOfForceHandler', () => {
                 [],
                 campaignName
             );
+        });
+
+        // Class A (modifier-laundering family) regression — WRITE-LEG twin: a corrupt/missing
+        // Intelligence row would launder into a fabricated maxTargets clamp on the written
+        // bulwarkOfForceTargets list (a resolving game-state write). Refuse LOUDLY BEFORE any
+        // write — zero setRuntimeValue/addExpiration/addEntry.
+        it.each([
+            ['missing Intelligence row', []],
+            ['non-numeric Intelligence bonus', [{ name: 'Intelligence', bonus: 'abc' }]],
+        ])('activateBulwarkOfForce refuses with %s: loud refusal popup, ZERO writes', async (_label, abilities) => {
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await activateBulwarkOfForce(
+                makeAction(),
+                makePlayerStats({ abilities }),
+                campaignName,
+                ['Ally Joe', 'Ally Sue']
+            );
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('requires a valid Intelligence modifier');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            consoleErrorSpy.mockRestore();
         });
     });
 });

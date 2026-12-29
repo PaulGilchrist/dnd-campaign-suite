@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 09:49:28
 // DivineSparkModal — dismiss-softlock regression (bug 2026-11-05). The Harm
 // branch parks the modal on the `save-result` window event; a GM Dismiss on
 // the un-rolled save prompt never dispatches one (dismiss doctrine — a
@@ -94,9 +94,11 @@ const baseProps = Object.freeze({
   damageExpression: '3d6',
   damageTypes: Object.freeze(['Radiant']),
   saveType: 'CON',
-  wisModifier: 3,
   channelDivinityCharges: 2,
-  playerStats: Object.freeze({ name: 'Paladin1', level: 3, proficiency: 2, hitPoints: 40 }),
+  // Corrupt-row guard migration (Class A no-fallback — PB-tail family): the
+  // DC resolver reads the Wisdom row DIRECTLY, so the fixture carries the
+  // real row (8 + WIS +3 + PB +2 = 13 — byte-identical to the prop face).
+  playerStats: Object.freeze({ name: 'Paladin1', level: 3, proficiency: 2, hitPoints: 40, abilities: Object.freeze([{ name: 'Wisdom', bonus: 3 }]) }),
 });
 
 function renderModal(overrides = {}) {

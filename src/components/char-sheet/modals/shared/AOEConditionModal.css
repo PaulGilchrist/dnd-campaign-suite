@@ -8,3 +8,25 @@
 .aoe-condition-resolved-note {
   margin-top: 8px;
 }
+
+/* TargetListRenderer Careful-Spell note — was inline
+   style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }} on the
+   sp-note (sp-* family token kept; no-inline-styles conversion). */
+.aoe-target-careful-note {
+  font-size: 0.85em;
+  color: #4ade80;
+  margin-left: 4px;
+}
+
+/* TargetListRenderer Heighten option — was inline
+   style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex',
+   alignItems: 'center', gap: '4px', marginLeft: '8px' }}
+   (no-inline-styles conversion). */
+.aoe-target-heighten {
+  font-size: 0.85em;
+  color: #60a5fa;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+}

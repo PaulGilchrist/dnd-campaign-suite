@@ -5,6 +5,13 @@
 // tail launders a pending with NO spellLevel into a fabricated level-0 cast row.
 // The belt (refuseCorruptPendingSpellLevel, `== null` so a legal level 0 —
 // Word of Radiance's cantrip pending — flows through) guards BOTH seams.
+// Batch #482 extends the belt to the sibling creatureTargets tails: the retired
+// `pending.creatureTargets || []` launders a missing/empty roster into a
+// fabricated targets: [] / targetName: null chronicle row, and
+// `targetName: targets[0] || null` launders an empty-string first target to
+// null — refuseCorruptPendingTargetRoster mirrors the arm site's refusal
+// (handleMultiTargetGate refuses empty rosters; string name rosters only) and
+// guards BOTH seams.
 //
 // SCOPE: the corrupt-pending belt is owned HERE because the host arms pendings
 // through the validate-first gate (handleMultiTargetGate, useSpellMetamagicGates.js
@@ -81,6 +88,49 @@ describe('useMultiTargetHandler — corrupt pending (missing spellLevel) — S19
 
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining(seam))
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('pending.spellLevel is missing'))
+      expect(addEntry).not.toHaveBeenCalled()
+      expect(onExecute).not.toHaveBeenCalled()
+      expect(wasCleared()).toBe(false)
+    } finally {
+      consoleSpy.mockRestore()
+    }
+  })
+})
+
+describe('useMultiTargetHandler — corrupt pending (invalid creatureTargets roster) — Batch #482 sibling-tail belt', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  // The sole production arm site (handleMultiTargetGate, useSpellMetamagicGates.js)
+  // REFUSES empty rosters (creatureTargets.length === 0 → no pending armed) and
+  // stamps string name rosters from getCreatureTargets — so every shape below is
+  // un-armable corruption. Each must be refused LOUDLY before the clear + the
+  // row: NO fabricated targets: [] / targetName: null chronicle row, no execute,
+  // pending stays armed, zero writes. The empty-string/non-name entry rows pin
+  // the retired `targetName: targets[0] || null` laundering face.
+  it.each([
+    ['handleConfirm', 'roster undefined (absent)', { creatureTargets: undefined }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
+    ['handleConfirm', 'roster null', { creatureTargets: null }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
+    ['handleConfirm', 'roster empty (arm-site refused shape)', { creatureTargets: [] }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
+    ['handleConfirm', 'roster non-array', { creatureTargets: 'Goblin A' }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
+    ['handleConfirm', 'empty-string first target (|| null face)', { creatureTargets: ['', TARGET_B] }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
+    ['handleConfirm', 'non-name entry', { creatureTargets: [42] }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
+    ['handleSkip', 'roster undefined (absent)', { creatureTargets: undefined }, (r) => r.handleSkip()],
+    ['handleSkip', 'roster null', { creatureTargets: null }, (r) => r.handleSkip()],
+    ['handleSkip', 'roster empty (arm-site refused shape)', { creatureTargets: [] }, (r) => r.handleSkip()],
+    ['handleSkip', 'roster non-array', { creatureTargets: 'Goblin A' }, (r) => r.handleSkip()],
+    ['handleSkip', 'empty-string first target (|| null face)', { creatureTargets: ['', TARGET_B] }, (r) => r.handleSkip()],
+    ['handleSkip', 'non-name entry', { creatureTargets: [42] }, (r) => r.handleSkip()],
+  ])('%s refuses a corrupt pending (%s) LOUDLY — no fabricated row, no execute, pending stays armed', (seam, shapeLabel, overrides, invoke) => {
+    const { result, onExecute, wasCleared } = renderMT(makePending(overrides))
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      invoke(result.current)
+
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining(seam))
+      expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('pending.creatureTargets'))
       expect(addEntry).not.toHaveBeenCalled()
       expect(onExecute).not.toHaveBeenCalled()
       expect(wasCleared()).toBe(false)

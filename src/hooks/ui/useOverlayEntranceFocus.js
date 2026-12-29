@@ -95,5 +95,3 @@ export function useOverlayEntranceFocus(overlayRef, ready = true) {
         };
     }, [overlayRef, ready]);
 }
-
-export default useOverlayEntranceFocus;

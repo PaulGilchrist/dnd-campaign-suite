@@ -46,6 +46,17 @@ function isWholeQuantity(value) {
   return Number.isInteger(qty) && qty >= 1;
 }
 
+// Move-modal draft stepping (Class C extension of the item-qty-gate family, owner
+// ruling B4-1): the move draft holds raw typed input — the field is never rewritten
+// (the CTA gate is the feedback) — so a ± click re-parses the draft and clamps into
+// [1, party stack]. A stepper click is an explicit numeric command, so normalizing
+// there is honest; a blank/non-numeric draft steps from 0.
+function stepMoveQuantity(draft, delta, stack) {
+  const parsed = Number(draft);
+  const base = Number.isFinite(parsed) ? Math.round(parsed) : 0;
+  return Math.max(1, Math.min(stack, base + delta));
+}
+
 // Row label for the 409 conflict alert — mirrors the server's itemConflict fallback
 // (trimmed name, row id when no name is known). setQty/delete intents carry `name`;
 // modal update intents carry the row under `item`.
@@ -230,13 +241,19 @@ function QuantityStepper({ quantity, itemLabel, onStep, onSet }) {
       >
         <i className="fa-solid fa-minus" />
       </button>
+      {/* Raw-emit contract: the input emits the RAW typed value — no parse/`|| 1`
+          rewrite lives in this shared component (the old one silently turned
+          blank/zero/non-numeric into 1). Each lane owns its quantity contract: the
+          ROW stepper parses→clamps in its own onSet (auto-save lane kept by the
+          2026-11-24 ruling); the move modal keeps the draft verbatim and gates its
+          CTA on isWholeQuantity within [1, stack] (the landed item-qty-gate shape). */}
       <input
         type="number"
         className="pi-qty-input"
         min="1"
         value={quantity}
         aria-label="Quantity"
-        onChange={(e) => onSet(parseInt(e.target.value, 10) || 1)}
+        onChange={(e) => onSet(e.target.value)}
       />
       <button
         type="button"
@@ -580,6 +597,11 @@ function ItemEditModal({ form, equipmentData, magicItemData, isNew, saving, erro
 function MoveToPlayerModal({ item, characters, quantity, onQuantityChange, player, onPlayerChange, saving, onClose, onConfirm }) {
   const { handleKeyDown, handleOverlayMouseDown, handleOverlayClick } =
     useModalDismiss(onClose, { disabled: saving, panelSelector: '.pi-modal' });
+  // Class C extension of the landed item-qty-gate shape (owner ruling B4-1): the draft
+  // keeps the typed value VERBATIM and the Move CTA stays disabled until the quantity is
+  // a whole number within [1, party stack] — the edit form's canSave idiom, so a
+  // blank/zero/non-numeric/over-stack draft can never silently become 1.
+  const canMove = isWholeQuantity(quantity) && Number(quantity) <= item.quantity;
   return (
     <div
       className="pi-modal-overlay"
@@ -607,8 +629,8 @@ function MoveToPlayerModal({ item, characters, quantity, onQuantityChange, playe
           <QuantityStepper
             itemLabel={item.name}
             quantity={quantity}
-            onStep={(delta) => onQuantityChange(Math.max(1, Math.min(item.quantity, quantity + delta)))}
-            onSet={(v) => onQuantityChange(Math.max(1, Math.min(item.quantity, v)))}
+            onStep={(delta) => onQuantityChange(stepMoveQuantity(quantity, delta, item.quantity))}
+            onSet={onQuantityChange}
           />
           <p className="pi-move-note">Item is added to {player || 'the player'}&rsquo;s backpack.</p>
         </div>
@@ -618,7 +640,7 @@ function MoveToPlayerModal({ item, characters, quantity, onQuantityChange, playe
             <button
               className="ct-btn ct-btn-primary"
               onClick={onConfirm}
-              disabled={saving || !player}
+              disabled={saving || !player || !canMove}
             >
               <i className="fa-solid fa-right-to-bracket" /> Move to Player
             </button>
@@ -1337,7 +1359,10 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
       direction: 'party-to-player',
       playerName: movePlayer,
       itemName: moveTarget.name,
-      quantity: moveQuantity,
+      // The modal's CTA gate (canMove) already refuses non-whole/out-of-range drafts,
+      // so this is a type coercion of a validated value (handleSaveItem idiom) — the
+      // typed draft may be a string ("2"); the wire payload is the number it validated.
+      quantity: Number(moveQuantity),
     })
       .then(result => {
         // Server-side audit on the accepted /transfer — the row reads
@@ -1502,7 +1527,9 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
                           itemLabel={item.name}
                           quantity={item.quantity}
                           onStep={(delta) => handleItemStep(item, delta)}
-                          onSet={(v) => setItemQuantity(item, Math.max(1, v))}
+                          // Row auto-save lane keeps its documented 2026-11-24 carve-out:
+                          // the raw typed value parses to a whole number HERE, before the clamp.
+                          onSet={(v) => setItemQuantity(item, Math.max(1, parseInt(v, 10) || 1))}
                         />
                       ) : (
                         <span>{item.quantity}</span>

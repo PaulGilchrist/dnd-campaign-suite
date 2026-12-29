@@ -62,13 +62,21 @@ describe('filterMonsters', () => {
 });
 
 describe('isBestiaryNarrowed', () => {
-  it('only a non-blank control value narrows — empty/whitespace do not, numeric-zero CR bounds do', () => {
+  it('only a non-blank control value narrows — empty/whitespace do not; numeric-zero CR bounds do not (0 is a no-bound, mirroring filterMonsters)', () => {
     expect(isBestiaryNarrowed()).toBe(false);
     expect(isBestiaryNarrowed({ searchQuery: '   ' })).toBe(false);
     expect(isBestiaryNarrowed({ crMin: '', crMax: '' })).toBe(false);
     expect(isBestiaryNarrowed({ searchQuery: 'goblin' })).toBe(true);
     expect(isBestiaryNarrowed({ type: 'beast' })).toBe(true);
-    expect(isBestiaryNarrowed({ crMin: 0 })).toBe(true);
+    // Numeric 0 is a NO-BOUND on BOTH faces: filterMonsters derives
+    // `!crMin ? null : parseFloat(crMin)` (numeric 0 → null), so
+    // isBestiaryNarrowed must not claim narrowed for it — otherwise a
+    // numeric 0 would bypass the render cap while claiming narrowed. The
+    // string '0' IS a real bound (filterMonsters keeps it — it excludes CR
+    // 'None' rows, pinned above) and stays narrowing.
+    expect(isBestiaryNarrowed({ crMin: 0 })).toBe(false);
+    expect(isBestiaryNarrowed({ crMax: 0 })).toBe(false);
+    expect(isBestiaryNarrowed({ crMin: '0' })).toBe(true);
   });
 });
 

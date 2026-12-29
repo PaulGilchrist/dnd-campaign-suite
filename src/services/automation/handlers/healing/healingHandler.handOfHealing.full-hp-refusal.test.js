@@ -30,6 +30,9 @@
 //     laundering target FUNDED so the face discriminates), 2024 absent/corrupt
 //     face loud (console.error) + zero-spend refusal, 5e rule-true absence
 //     silent (the ki ladder rung still honored)
+//   - commit-gate finiteness guard (fixpass⚠#480 NaN-spend family): a corrupt
+//     focus face — stored bucket NaN (:411) or corrupt-TRUTHY class face
+//     (:429) — → LOUD defect-naming refusal, ZERO writes, no NaN spend
 //
 // Lane map: the monster-row-at-max / no-cache-adopted gate faces are pinned in
 // healingHandler.handOfHealing.live-cs-hp-echo.test.js ("no cache adopted") —
@@ -350,6 +353,76 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
       expect(result.type).toBe('modal');
       expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 4, campaignName);
       expect(errSpy).not.toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+  });
+
+  // ── fixpass⚠#480 (NaN-GATE family, B5-13) — commit-gate finiteness guard:
+  // resolveMonkFocusPoints' every rung funnels into gateMonkHealCommit's single
+  // Focus spend. A corrupt face reaching the gate non-finite — the stored
+  // bucket via Number() (NaN, the :411 face) or a corrupt-TRUTHY class face
+  // via the `== null` gate (a non-numeric string, the :429 face) — made
+  // `currentFP <= 0` FALSE, the gate PASSED, and the spend wrote NaN−1. The
+  // validate-first guard refuses loudly (defect-naming popup, ZERO writes)
+  // before the exhaustion gate. ──
+  describe('commit-gate finiteness guard (fixpass⚠#480 NaN-spend family)', () => {
+    const openSelf = () => {
+      targetResolver.resolveTarget.mockResolvedValue(null);
+      damageUtils.getCombatContext.mockResolvedValue(null);
+    };
+
+    it('corrupt-TRUTHY stored focusPoints bucket → LOUD refusal, ZERO writes, zero roll/heal (the :411 stored-bucket face)', async () => {
+      openSelf();
+      // Bucket 'abc' → Number('abc') = NaN; `NaN <= 0` is FALSE — the retired
+      // gate PASSED and wrote NaN−1. The guard refuses before the spend.
+      getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 'abc' : null));
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(hohAction, monkStats, campaignName, null, []);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe('Hand of Healing could not be used — its focus counter is invalid. Nothing was spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[healingHandler] Refusing monk heal — resolved focusPoints is not a finite number:',
+        'Disciplined_Monk', NaN,
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+      errSpy.mockRestore();
+    });
+
+    it('corrupt-TRUTHY class focus_points → LOUD refusal, ZERO writes — no NaN spend, no `||` laundering to the funded rung (the :429 item-14 face)', async () => {
+      openSelf();
+      // Bucket unset on every key → the resolver falls to the class ladder.
+      getRuntimeValue.mockReturnValue(null);
+      // The laundering target is FUNDED (maxFocusPoints 5): a regressed `||`
+      // read would silently spend 4 from the next rung instead of refusing the
+      // corrupt 'abc' — the face only discriminates when the rung it must NOT
+      // fall through to can actually pay.
+      classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 12, maxFocusPoints: 5 });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // The level-matching row authors a corrupt-TRUTHY focus_points — the
+      // `== null` gate passed it through silently (raw), and the spend would
+      // have written 'abc' − 1 = NaN.
+      const ps = { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 'abc' }] } };
+
+      const result = await handle(hohAction, ps, campaignName, null, []);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe('Hand of Healing could not be used — its focus counter is invalid. Nothing was spent.');
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        '[healingHandler] Refusing monk heal — resolved focusPoints is not a finite number:',
+        'Disciplined_Monk', 'abc',
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
   });

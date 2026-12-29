@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 20:09:55
+// @maintained-by-ai 2026-12-28 23:26:42
 // catalogItems — the shared catalog shape behind CatalogItemPickerModal.
 // Fixtures mirror the REAL on-disk shapes: equipment.json rows carry
 // equipment_category/cost/weight and string-array descriptions (or no
@@ -120,6 +120,23 @@ describe('buildCatalogEntries', () => {
             errorSpy.mockRestore();
         }
     });
+
+    it('the magic lane refuses a present-but-non-array catalog loudly — the twin of the equipment guard', () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // Magic alone: the refusal renders the empty face — no `.map is not a function` crash.
+            expect(buildCatalogEntries([], { not: 'an array' })).toEqual([]);
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('not an array');
+
+            // Mixed: the valid equipment rows survive; only the magic lane empties.
+            expect(buildCatalogEntries(EQUIPMENT, { not: 'an array' }).map(e => e.name))
+                .toEqual(['Abacus', 'Hempen Rope']);
+            expect(errorSpy).toHaveBeenCalledTimes(2);
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
 });
 
 describe('filterCatalogEntries', () => {
@@ -179,5 +196,22 @@ describe('findMagicItemByName', () => {
         expect(findMagicItemByName(MAGIC, '')).toBeNull();
         expect(findMagicItemByName(MAGIC, undefined)).toBeNull();
         expect(findMagicItemByName(undefined, 'Bag of Holding')).toBeNull();
+    });
+
+    it('refuses a present-but-non-array catalog loudly — the sibling catalogArray guard, no crash', () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // The old bare `(catalog || [])` let a truthy non-array through to `.find`
+            // (`TypeError: .find is not a function`); now it refuses and returns null.
+            expect(findMagicItemByName({ not: 'an array' }, 'Bag of Holding')).toBeNull();
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('not an array');
+            // Absence stays silent — nothing-loaded-yet is not a fault (no error logged).
+            errorSpy.mockClear();
+            expect(findMagicItemByName(undefined, 'Bag of Holding')).toBeNull();
+            expect(errorSpy).not.toHaveBeenCalled();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 });

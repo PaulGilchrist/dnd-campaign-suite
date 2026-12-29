@@ -20,7 +20,11 @@ function getTargetEffects() {
 
 function getWisdomModifier(playerStats) {
     const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
-    return wis?.bonus || 0;
+    // Class A (no-fallback law) + family direct-row shape: return the raw SIGNED modifier
+    // (Number-normalized) — the `|| 0` tail FABRICATED a 0 on a corrupt/missing Wisdom row.
+    // The caller validates finiteness and refuses loudly (the level/proficiency guard shape
+    // in confirmPrimalCompanionSummon); rules-true 0/negative WIS passes through finite.
+    return Number(wis?.bonus);
 }
 
 function getSpellAttackModifier(playerStats) {
@@ -317,8 +321,43 @@ export async function confirmPrimalCompanionSummon(action, playerStats, campaign
         };
     }
 
-    const rangerLevel = playerStats.level || 3;
+    // Class A (Batch #481 🔴 — companion-scaling face, B5-13 no-fallback):
+    // the retired `|| 3` tail FABRICATED ranger level 3 on a corrupt/missing-
+    // level row, and the companion's HP (hpBase + hpPerLevel × ranger level)
+    // then scaled off the fabricated face. Validate-first (the proficiency
+    // gate below — sibling shape): integer-and-positive (isInteger subsumes
+    // isFinite), corrupt → loud console.error + refusal popup, ZERO creature
+    // writes — never a fabricated 3.
+    const rangerLevel = Number(playerStats.level);
+    if (!Number.isInteger(rangerLevel) || rangerLevel <= 0) {
+        console.error('[primalCompanion] playerStats.level is missing or corrupt — refusing to summon with a fabricated ranger level (companion HP scales hpBase + hpPerLevel × level):', playerStats.name, playerStats.level);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} requires a valid character level — the character row is corrupt. Summon refused.`,
+                automation: auto,
+            },
+        };
+    }
     const wisModifier = getWisdomModifier(playerStats);
+    // Class A (no-fallback law): the companion's AC (13 + WIS), grapple escape DC
+    // (8 + PB + WIS) and damage-dice folds all ride this validated face — a corrupt/missing
+    // Wisdom row must refuse loudly with ZERO creature writes, never a fabricated 0 (the
+    // level/proficiency guard shape directly below). Rules-true 0/negative WIS is finite.
+    if (!Number.isFinite(wisModifier)) {
+        console.error('[primalCompanion] Wisdom modifier is missing or corrupt — refusing to summon with a fabricated WIS modifier (companion AC 13+WIS, escape DC 8+PB+WIS and damage folds ride the validated face):', playerStats.name, playerStats.abilities);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} requires a valid Wisdom modifier — the character row is corrupt. Summon refused.`,
+                automation: auto,
+            },
+        };
+    }
     const spellAttackMod = getSpellAttackModifier(playerStats);
     // Class A (gated item 2 — DC-formula family): the retired `|| 2` tail
     // FABRICATED a proficiency bonus on a corrupt row (PB is derived from

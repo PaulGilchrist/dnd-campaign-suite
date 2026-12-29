@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:58:59
 // Behavioural contract suite for protectiveFieldHandler (Psi Warrior protective
 // field; canonical 2024 data shape: automation type 'damage_reduction' with
 // cost.resource 'psionicEnergy', which the dispatcher steers here): the
@@ -262,14 +262,43 @@ describe('protectiveFieldHandler', () => {
             errSpy.mockRestore();
         });
 
-        it('treats a missing Intelligence ability as 0', async () => {
-            const playerStats = makePlayerStats({ abilities: [] });
+        // Class A (modifier-laundering family) FLIP: this pin previously
+        // asserted the fabrication tail — a missing Intelligence row resolved
+        // "identically to bonus 0" (`|| 0`). The tail is GONE: the feature's
+        // activation IS the presence proof, so a non-finite INT is CORRUPT —
+        // validate-first refuses LOUDLY (defect-naming popup, the file's
+        // corrupt-face idiom), zero writes, no W13=A row (a corrupt character
+        // row is not an exhaustion face). Rules-true 0/negative INT is finite
+        // and folds signed unchanged (the zero-reduction skip-heal face below
+        // pins the negative leg; the 0 face pins the pass-through).
+        it.each([
+            ['missing Intelligence row', []],
+            ['Intelligence row without bonus', [{ name: 'Intelligence' }]],
+            ['non-numeric Intelligence bonus', [{ name: 'Intelligence', bonus: 'abc' }]],
+        ])('refuses with %s: loud defect-naming popup, nothing spent', async (_label, abilities) => {
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(makeAction(), makePlayerStats({ abilities }), campaignName);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('its Intelligence modifier is invalid');
+            expect(result.payload.description).toContain('Nothing was spent');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            consoleErrorSpy.mockRestore();
+        });
+
+        it('folds a rules-true 0 Intelligence modifier unchanged — reduction = die roll, the spend proceeds', async () => {
+            const playerStats = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: 0 }] });
 
             const result = await handle(makeAction(), playerStats, campaignName);
 
-            // dieValue 4, intMod 0 => reduction 4 (never NaN)
+            // dieValue 4, intMod 0 => reduction 4 — byte-identical fold.
             expect(result.payload.description).toContain('<strong>4</strong>');
             expect(result.payload.description).toContain('+ INT 0');
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'psionicEnergy', 5, campaignName);
         });
     });
 

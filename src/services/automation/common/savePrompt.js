@@ -62,9 +62,15 @@ function resolveSpellSaveDcFace(playerStats, autoType) {
 }
 
 export function buildSaveDc(auto, playerStats) {
+    // No-fallback law (charter Class A — Batch #481, #2-lane DC-face family):
+    // the retired sentinel `return 10` baked a DC-10 no rule authorizes on a
+    // missing/corrupt playerStats face. Loud refusal + honest NULL — the caller
+    // receives the absence, never a fabricated number (sibling loud-gate idiom:
+    // spellPreparationService concentration gate / saveAttackHandler
+    // getEmanationRange).
     if (!playerStats) {
-        console.error('[buildSaveDc] playerStats is null/undefined');
-        return 10;
+        console.error('[buildSaveDc] Refusing to fabricate a save DC — playerStats is null/undefined (corrupt input; no rule authorizes a default DC):', auto?.type);
+        return null;
     }
     if (auto.saveDc === 'ability') {
         // No-fallback law (charter Class A — B5-13): the retired `|| 'CON'` tail
@@ -93,8 +99,14 @@ export function buildSaveDc(auto, playerStats) {
         return resolveSpellSaveDcFace(playerStats, auto.type);
     }
     if (typeof auto.saveDc === 'number') return auto.saveDc;
-    console.error(`[buildSaveDc] Spell "${auto.type || 'unknown'}" has no saveDc defined. Expected 'spell_save_dc', 'ability', or a number.`);
-    return 10;
+    // No-fallback law (charter Class A — Batch #481, #2-lane DC-face family):
+    // the retired sentinel `return 10` baked a DC-10 no rule authorizes on a
+    // no-saveDc/corrupt-saveDc row. Loud refusal + honest NULL — the caller
+    // receives the absence, never a fabricated number (sibling loud-gate idiom:
+    // spellPreparationService concentration gate / saveAttackHandler
+    // getEmanationRange).
+    console.error(`[buildSaveDc] Spell "${auto.type || 'unknown'}" has no saveDc defined — refusing to fabricate a DC (expected 'spell_save_dc', 'ability', or a number; no rule authorizes a default DC):`, auto.saveDc);
+    return null;
  }
 
 function buildPromptPayload(config) {

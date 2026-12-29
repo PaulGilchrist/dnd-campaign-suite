@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:27:56
 // FT-087 Spell Sniper base lane — damageCalculation.js module-direct face (owner split #1468).
 // Owned here: computeRange :15 (FT-087 clause (d) spellRangeBonus/cantripRangeBonus gating +
 // the >=10 ft gate in applyRangeBonus :11), computeBlessedStrikes :118, computeRadiantSoul :149,
@@ -219,7 +219,10 @@ describe('computeBlessedStrikes — Wisdom-on-cantrip fold (damageCalculation.js
       { label: 'choice is case-normalized', spell: PS24, ps: cleric(5), chosen: 'potent spellcasting', expect: '1d12 + 5 [Blessed Strikes]', reads: 1 },
       { label: 'chosen Divine Strike (the other disk option) skips', spell: PS24, ps: cleric(5), chosen: 'Divine Strike', expect: F, reads: 1 },
       { label: 'multi-option with no choice yet skips (:113)', spell: PS24, ps: cleric(5), chosen: undefined, expect: F, reads: 1 },
-      { label: 'Wisdom ability absent -> mod 0 skip', spell: PS24, ps: cleric(undefined), chosen: 'Potent Spellcasting', expect: F, reads: 1 },
+      // Class A flip (modifier-laundering family): the passive (BS_ACTION) is PRESENT, so an
+      // absent Wisdom row is a CORRUPT face, not a legit absent-passive 0 — the adder now
+      // refuses LOUDLY (errs 1) and forfeits (expect F unchanged — base formula rides).
+      { label: 'Wisdom ability absent (passive present) -> corrupt: loud refusal, adder forfeited', spell: PS24, ps: cleric(undefined), chosen: 'Potent Spellcasting', expect: F, reads: 1, errs: 1 },
       // Q13 signed fold (owner ruling 2026-12-19): "add your Wisdom modifier" is RAW-SIGNED —
       // no "minimum of 0" clause; the pre-fix Math.max(0,…) floor CLAMPED this to passthrough.
       { label: 'Q13: WIS -2 folds SIGNED " - 2" (never clamps)', spell: PS24, ps: cleric(-2), chosen: 'Potent Spellcasting', expect: '1d12 - 2 [Blessed Strikes]', reads: 1 },
@@ -295,7 +298,11 @@ describe('computeRadiantSoul — Radiant/Fire Charisma fold (damageCalculation.j
       // Math.max(0,…) floor + `> 0` gate CLAMPED this to passthrough. Bonus 0 and the absent
       // ability still ride the same NONZERO gate (next row).
       { label: 'Q13: CHA -1 folds SIGNED " - 1" (never clamps)', spell: GB24, formula: GB, cha: -1, onceUsed: false, expect: '4d6 - 1 [Radiant Soul]', reads: 1 },
-      { label: 'Charisma ability absent skips (optional chaining, no throw)', spell: GB24, formula: GB, cha: undefined, onceUsed: false, expect: GB, reads: 1 },
+      // Class A flip (modifier-laundering family): the radiant_soul passive is ARMED (holder
+      // default), so an absent Charisma row is a CORRUPT face — the adder now refuses LOUDLY
+      // (errs 1) and forfeits (expect GB unchanged — base formula rides; no '[Radiant Soul]'
+      // byte, so the consume-owner latch stays unburned).
+      { label: 'Charisma ability absent (passive armed) -> corrupt: loud refusal, adder forfeited', spell: GB24, formula: GB, cha: undefined, onceUsed: false, expect: GB, reads: 1, errs: 1 },
       { label: 'no radiant passive -> passthrough (key read still runs :154-155)', spell: GB24, formula: GB, cha: 4, onceUsed: false, passives: [], expect: GB, reads: 1 },
       // raw disk automation byte WITHOUT the core-handlers.js:454 hasAutomation stamp -> inert:
       // the gate (:156) requires the producer's stamp, so a collector that forgot it silently loses the feature.

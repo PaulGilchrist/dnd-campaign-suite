@@ -1,10 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 09:23:31
 // Lane: toppleMastery step ASSEMBLED via buildAttackRollDamageSteps()
 // (attackRollDamageSteps.js; topple step). Mechanics named from source
 // (buildToppleMasteryStep attackRollPostDamage.js:1110-1163): post-hit mastery resolution — on
 // lastAttack.hit with Topple anywhere in the base/extra/choice union (:1122-1124), prompts the last
-// target for a CON save (DC 8 + weapon ability mod + proficiency, computeToppleSaveDc :1076-1083),
+// target for a CON save (DC 8 + weapon ability mod + proficiency, resolveToppleSaveDc :1076-1083),
 // announces a save_result (success:null), and on a failed save applies prone via the REAL
 // addCondition + stamps activeConditionMeta (handleToppleFailure :1085-1108). Save-driven, not
 // auto-on-hit: a saved target stays untouched. Gate FIX #1037: the old base-only refusal made the
@@ -36,9 +36,10 @@
 // Coverage map: t1 condition arms; t2 four guard refusals (miss / no-mastery-data / no-Topple /
 // choice-with-latch, zero-effect pins); t3 union-gate prompt arms (extra-grant, choice-no-latch,
 // base-with-latch dedup-scope) with exact prompt+announce bytes — and the save-SUCCESS no-write
-// face (default stub resolves success:true); t4 the DEX branch of computeToppleSaveDc via the
+// face (default stub resolves success:true); t4 the DEX branch of resolveToppleSaveDc via the
 // lastAttack.attackName lookup (byte-source swap); t5 failed-save resolution: exact prone write +
-// meta stamp + full log ledger.
+// meta stamp + full log ledger; t6 corrupt-row refusal battery (Class A no-fallback, 2026-12-29 —
+// PB census + ability-row faces refuse loudly before ANY write, latch-free step lane).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -166,7 +167,7 @@ const HIT_ON_ORC = { hit: true, targetName: 'Orc', attackName: 'Greataxe' };
 const TOPPLE_BASE = { baseMastery: 'Topple', extraMasteries: [], choiceMasteries: [] };
 
 // Full-literal announce byte pin (STR 3 + prof 3 -> DC 14; no attacks[] entry,
-// Strength default computeToppleSaveDc :1078).
+// Strength default resolveToppleSaveDc :1078).
 const ANNOUNCE_ORC_14 = ['test-campaign', {
   type: 'save_result',
   characterName: 'TestChar',
@@ -319,7 +320,7 @@ describe('toppleMastery step (assembled)', () => {
   it('t4 CON save DC resolves the weapon ability from lastAttack.attackName (DEX Longbow -> DC 15, not the STR default)', async () => {
     const step = toppleStep(steps);
 
-    // computeToppleSaveDc (:1077-1078) looks the weapon up under lastAttack.attackName —
+    // resolveToppleSaveDc (:1077-1078) looks the weapon up under lastAttack.attackName —
     // ctx.attack.name 'Greataxe' (STR) must be ignored: 'Longbow' resolves to Dexterity 4,
     // prof 3 -> DC 15 (the STR default would give DC 13), and the announce names the
     // weapon ability. Every other byte on this path is already pinned in t2/t3.
@@ -394,5 +395,45 @@ describe('toppleMastery step (assembled)', () => {
       }],
     ]);
     expect(applyMasteryEffect).not.toHaveBeenCalled();
+  });
+
+  // Class A no-fallback law (PB-tail Topple family, 2026-12-29 — the step-lane
+  // mirror of the hook pair's adjudicated resolvers in useCharActionsCleave.js /
+  // useAttackDamageResolution.js): the retired `ability?.bonus || 0` /
+  // `proficiency || 0` tails FABRICATED a lower CON DC on a corrupt character
+  // row. resolveToppleSaveDc inspects the weapon-ability row + PB directly and
+  // FAILS CLOSED before ANY write on this lane (no save prompt, no announce
+  // row, no prone, no meta — the step degrades to { data: {} }; the attack
+  // itself is adjudicated upstream). The `|| 'Strength'` weapon-ability default
+  // is rules-true and stays — the corrupt faces below corrupt the ABILITY ROW /
+  // PB, not the default. Mutant-discriminating: restore either `|| 0` tail →
+  // the prompt arms with a fabricated DC (RED).
+  it('t6 corrupt character row → loud refusal BEFORE the prompt — zero prompts, rows, or writes (no prone, no meta)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const step = toppleStep(steps);
+    const baseStats = { name: 'TestChar', abilities: [{ name: 'Strength', bonus: 3 }], automation: { actions: [], passives: [] } };
+    const arms = [
+      ['PB 0', { ...baseStats, proficiency: 0 }, { abilityName: 'Strength', abilityBonus: 3, proficiency: 0 }],
+      ["PB 'abc'", { ...baseStats, proficiency: 'abc' }, { abilityName: 'Strength', abilityBonus: 3, proficiency: 'abc' }],
+      ['PB 2.5 (non-integer)', { ...baseStats, proficiency: 2.5 }, { abilityName: 'Strength', abilityBonus: 3, proficiency: 2.5 }],
+      ['no ability rows at all', { ...baseStats, abilities: [], proficiency: 3 }, { abilityName: 'Strength', abilityBonus: undefined, proficiency: 3 }],
+      ['weapon abilityName points at a missing row (Greataxe→Dexterity, no DEX row)', { ...baseStats, proficiency: 3, attacks: [{ name: 'Greataxe', abilityName: 'Dexterity' }] }, { abilityName: 'Dexterity', abilityBonus: undefined, proficiency: 3 }],
+    ];
+    for (const [label, playerStats, detail] of arms) {
+      clearEffects();
+      errSpy.mockClear();
+      stubRuntime(HIT_ON_ORC);
+      collectWeaponMastery.mockReturnValue(TOPPLE_BASE);
+      const ctx = makeCtx({ attack: { name: 'Greataxe' }, playerStats });
+      const res = await step.handler(ctx);
+      expect(res, label).toEqual({ data: {} });
+      expect(errSpy, label).toHaveBeenCalledTimes(1);
+      expect(errSpy.mock.calls[0], label).toEqual(['[attackRollPostDamage] Refusing Topple — weapon ability modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', 'TestChar', detail]);
+      expect(createSaveListener, label).not.toHaveBeenCalled();
+      expect(addEntry, label).not.toHaveBeenCalled();
+      expect(setRuntimeValue, label).not.toHaveBeenCalled();
+      expect(applyMasteryEffect, label).not.toHaveBeenCalled();
+    }
+    errSpy.mockRestore();
   });
 });

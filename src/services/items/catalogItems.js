@@ -1,4 +1,3 @@
-// @maintained-by-ai
 // Catalog items — the shared shape behind the CatalogItemPickerModal (the
 // search-and-pick door the chest-loot editor and the party-inventory item
 // editor both open). The two catalogs already exist as cached loaders in
@@ -90,7 +89,7 @@ export function buildCatalogEntries(equipmentData, magicItemData) {
         description: equipmentDescriptionText(item.description),
         chips: equipmentChips(item),
     }));
-    const magic = (magicItemData || []).map(item => ({
+    const magic = catalogArray(magicItemData, 'magic-item').map(item => ({
         key: `${CATALOG_SOURCE_MAGIC}:${item.index || item.name}`,
         source: CATALOG_SOURCE_MAGIC,
         name: item.name,
@@ -135,5 +134,5 @@ export function catalogCategoryOptions(entries, source = 'all') {
 export function findMagicItemByName(magicItemData, name) {
     const target = String(name || '').trim().toLowerCase();
     if (!target) return null;
-    return (magicItemData || []).find(item => String(item.name || '').trim().toLowerCase() === target) || null;
+    return catalogArray(magicItemData, 'magic-item').find(item => String(item.name || '').trim().toLowerCase() === target) || null;
 }

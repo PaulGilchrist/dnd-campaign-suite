@@ -1,6 +1,6 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-import { describe, it, expect, afterEach } from 'vitest';
+// @maintained-by-ai 2026-12-29 00:43:48
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   generateEncounterSuggestions,
   calculateXPThreshold,
@@ -18,6 +18,13 @@ import {
 // over-consumption throws. Output bytes are hand-derived once and never re-run as oracle (#815/#710).
 // Fixtures are verbatim-trimmed public/data/monsters.json rows (#993/#967): names, CR strings,
 // XP, environments and ally lists match the real bestiary data.
+// Validate-first CR gate pins (no-fallback-law conversion 2026-12-29, sibling monsterBestiarySearch
+// crToNumber shape): a corrupt/absent challenge_rating is a DATA HOLE — the pool gate refuses the
+// row loudly (console.error) and excludes it; the parser returns NaN, never a fabricated number
+// (the old `!cr → 0` / `parseFloat(cr) || 0` legs laundered holes into CR 0 — a level-0 party's
+// crMin-0 band admits them and the fallback sort reads them as "lowest CR"). All-corrupt pool →
+// honest [] with zero RNG; mixed pool → loud refusal + the valid row suggests byte-identical to
+// the flagship goblin leg.
 //
 // old → new map (25 → 8 definitions):
 //   4× calculateXPThreshold its          → it.each boundary table (exact near-miss at level 21, #943)
@@ -72,6 +79,7 @@ function controlRandom(sequence) {
 
 afterEach(() => {
   Math.random = realRandom;
+  vi.restoreAllMocks(); // the CR-gate pins spy on console.error (no-fallback conversion)
 });
 
 describe('calculateXPThreshold', () => {
@@ -209,5 +217,57 @@ describe('generateEncounterSuggestions', () => {
       { monsters: [{ ...ogre, qty: 1 }], totalXP: 450, monsterCount: 1, difficultyLabel: 'Deadly', anchorIndex: 'ogre' },
     ]);
     expect(rng.consumed).toBe(0);
+  });
+
+  it('refuses an all-corrupt-CR pool loudly and honestly returns [] with zero RNG — no fabricated CR enters any band', () => {
+    // Pre-conversion the parser legs laundered BOTH rows to CR 0 (`!cr → 0` for the
+    // missing field, `parseFloat('invalid') || 0` for the junk string): the fallback
+    // branch read them as "lowest CR" and BUILT fabricated suggestions. The
+    // validate-first gate refuses each row loudly; the pool empties before any
+    // band/sort/RNG (controlRandom([]) — any draw would throw).
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rng = controlRandom([]);
+    const result = generateEncounterSuggestions({
+      monsters: [
+        { index: 'ghost-junk', name: 'Ghost Junk', challenge_rating: 'invalid', xp: 100, environments: ['forest'] },
+        { index: 'ghost-missing', name: 'Ghost Missing', xp: 75, environments: ['forest'] },
+      ],
+      playerLevels: [1, 1, 1, 1],
+      difficulty: 1,
+      environments: ['forest'],
+    });
+    expect(result).toEqual([]);
+    expect(rng.consumed).toBe(0);
+    expect(errSpy).toHaveBeenCalledTimes(2);
+    const logged = errSpy.mock.calls.map(call => call.join(' ')).join('\n');
+    expect(logged).toContain('ghost-junk');
+    expect(logged).toContain('ghost-missing');
+  });
+
+  it('excludes a corrupt-CR row loudly while the valid row still suggests byte-exact (flagship goblin leg)', () => {
+    // Flagship party/pool shape with a corrupt-CR row standing in for the orc:
+    // the gate refuses the corrupt row (loud), the goblin band-includes (CR 0.25
+    // in [0.125, 1] for a level-1 party) and builds alone. RNG: the 1-element
+    // candidate shuffle and 1-element sort consume nothing; only goblin's 5-ally
+    // shuffle draws (4 calls — every ally is pool-absent, so the permutation is
+    // outcome-neutral). Qty fill re-derives the flagship goblin leg: threshold
+    // 300 (Hard, 4×75), safety cap 600, qty 4 → eff 300 → ratio 1.0 → Hard.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rng = controlRandom([0.05, 0.3, 0.9, 0.1]);
+    const result = generateEncounterSuggestions({
+      monsters: [
+        goblin,
+        { index: 'orc-corrupt', name: 'Corrupt Orc', challenge_rating: 'junk', xp: 100, environments: ['forest'] },
+      ],
+      playerLevels: [1, 1, 1, 1],
+      difficulty: 2,
+      environments: ['forest'],
+    });
+    expect(result).toEqual([
+      { monsters: [{ ...goblin, qty: 4 }], totalXP: 200, monsterCount: 4, difficultyLabel: 'Hard', anchorIndex: 'goblin' },
+    ]);
+    expect(rng.consumed).toBe(4);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0].join(' ')).toContain('orc-corrupt');
   });
 });

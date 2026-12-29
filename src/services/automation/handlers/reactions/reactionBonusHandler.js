@@ -512,7 +512,24 @@ async function handleAcBonus(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const buffName = action.name;
-    const prof = playerStats.proficiency || 0;
+    // No-fallback law (B5-13 / charter Class A — the PB-tail family): the
+    // retired `proficiency || 0` tail LAUNDERED a corrupt/missing PB into the
+    // Defensive Duelist's two game-state-reaching faces: the acBonus stored on
+    // the buff row (display-only consumers — the resolving AC lanes re-derive
+    // from playerStats.proficiency), and — load-bearing — the miss verdict
+    // (newAc = ac + prof → wouldMiss) that gates applyHealingToTarget's HP
+    // write + the outcome log in resolveAcBonusMissDescription. PB derives
+    // from level (+2..+6 — never 0 or absent), so a sheet missing it is
+    // corrupt-only. No rules-true fallback → FAIL CLOSED: loud console.error +
+    // defect-naming popup BEFORE any write (no toggleBuff, no expiration, no
+    // heal, no log row). ZERO writes, NO refusal-log row (W13-A/PP143: a
+    // corrupt character row is NOT a feature-refusal row). attackRiderHandler
+    // resolveShieldBashSaveDc twin (Number-normalized positive-integer PB).
+    const prof = Number(playerStats.proficiency);
+    if (!Number.isInteger(prof) || prof <= 0) {
+        console.error('[reactionBonusHandler] Refusing Defensive Duelist — proficiency bonus missing/corrupt (corrupt character row; never fabricate the AC bonus or the miss verdict):', playerName, playerStats.proficiency);
+        return infoPopup(buffName, `${buffName} could not be used — your proficiency bonus is missing or invalid. Nothing was spent.`, auto);
+    }
 
     // Check for Finesse weapon in equipped items
     if (!hasEquippedFinesseWeapon(playerStats)) {
@@ -769,11 +786,43 @@ async function handleVeer(action, playerStats, campaignName) {
     };
 }
 
+// No-fallback law (B5-13 / charter Class A — the PB-tail family): a
+// proficiency-dependent `uses_expression` evaluated against a corrupt/missing
+// proficiency bonus LAUNDERS the hole into a fabricated uses count. evaluateUses
+// substitutes `playerStats.proficiency || 0`, so a missing PB makes the max
+// compute from 0 — and that fabricated 0 then (a) fails the `usesMax > 0` entry
+// gate, dropping the lane into its UNLIMITED-uses mode (free movement — a
+// fabricated advantage), or (b) `dataMax || bardicMax` misroutes it into the
+// tracked Bardic-Inspiration bucket. PB derives from level (+2..+6 — never 0 or
+// absent), so a proficiency-bearing expression against a sheet missing it is
+// corrupt-only. True when a uses_expression references proficiency_bonus AND the
+// sheet's PB is missing/corrupt (Number-normalized positive-integer check — the
+// handleAcBonus Defensive-Duelist guard twin). File-local helper per the
+// resolveBardicInspirationDie extraction idiom — stays under the eslint
+// complexity ratchet.
+function hasCorruptProficiencyUses(auto, playerStats) {
+    if (!auto.uses_expression || !String(auto.uses_expression).includes('proficiency_bonus')) return false;
+    const prof = Number(playerStats.proficiency);
+    return !Number.isInteger(prof) || prof <= 0;
+}
+
 // 2024 College of Dance data carries `resourceCost:'bardic_inspiration'` with NO
 // uses/usesMax/uses_expression metadata, so fall back to the tracked Bardic
 // Inspiration pool (mirrors the verified reactionDebuffHandler pattern).
+// Corrupt-PB uses_expression face: refuse LOUDLY (console.error + null) BEFORE
+// any uses math — no fabricated usesMax, no unlimited-mode flip, no Bardic
+// misroute; the callers surface the honest feature-unavailable popup. ZERO
+// writes, NO refusal-log row (W13-A/PP143: a corrupt character row is NOT a
+// feature-refusal row). The legit unlimited path (NO uses_expression authored —
+// the disk Inspiring Movement row) is untouched: the guard sits inside the
+// uses_expression branch only. Returns null on the corrupt face; the
+// { usesMax, usesKey } otherwise.
 function resolveInspiringMovementUses(auto, playerStats) {
     const usesKey = auto.resourceKey || 'bardicInspirationUses';
+    if (hasCorruptProficiencyUses(auto, playerStats)) {
+        console.error('[reactionBonusHandler] Refusing Inspiring Movement uses resolution — uses_expression depends on proficiency_bonus but the proficiency bonus is missing/corrupt (corrupt character row; never fabricate a uses count or fall through to unlimited/Bardic-fallback):', playerStats.name, auto.uses_expression, playerStats.proficiency);
+        return null;
+    }
     const dataMax = auto.uses_expression
         ? evaluateUses(auto.uses_expression, playerStats)
         : (auto.usesMax ?? auto.uses ?? 0);
@@ -814,7 +863,23 @@ function readInspiringMovementUses(playerName, usesKey, usesMax, campaignName) {
 async function handleInspiringMovement(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
 
-    const { usesMax, usesKey } = resolveInspiringMovementUses(auto, playerStats);
+    // Validate-first guard — see resolveInspiringMovementUses (No-fallback law,
+    // the PB-tail family). Corrupt-PB uses_expression face: defect-naming
+    // popup, ZERO writes, no unlimited-mode flip, no Bardic misroute, no
+    // refusal-log row (the loud console.error already fired inside the resolver).
+    const resolvedUses = resolveInspiringMovementUses(auto, playerStats);
+    if (resolvedUses === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — your proficiency bonus is missing or invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+    const { usesMax, usesKey } = resolvedUses;
 
     if (usesMax > 0) {
         const currentUses = readInspiringMovementUses(playerStats.name, usesKey, usesMax, campaignName);
@@ -979,7 +1044,24 @@ async function appendAgileStrikes(description, playerStats, campaignName) {
 
 export async function applyInspiringMovement({ action, playerStats, campaignName, allyName, halfSpeed, noOAs }) {
     const auto = action.automation;
-    const { usesMax, usesKey } = resolveInspiringMovementUses(auto, playerStats);
+    // Validate-first guard — see resolveInspiringMovementUses (No-fallback law,
+    // the PB-tail family). Corrupt-PB uses_expression face refuses the WHOLE
+    // commit (fail-closed): defect-naming popup, ZERO writes (no movement
+    // stamps, no expirations, no spend, no log row — the loud console.error
+    // already fired inside the resolver).
+    const resolvedUses = resolveInspiringMovementUses(auto, playerStats);
+    if (resolvedUses === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — your proficiency bonus is missing or invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+    const { usesMax, usesKey } = resolvedUses;
 
     const expenditureNote = await consumeInspiringMovementUse(usesMax, usesKey, playerStats, campaignName);
 

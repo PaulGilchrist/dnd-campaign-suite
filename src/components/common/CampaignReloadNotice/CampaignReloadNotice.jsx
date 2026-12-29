@@ -1,4 +1,3 @@
-// @maintained-by-ai
 // Whole-campaign-replace banner (bug-admin-reload-broadcast-no-consumer).
 // reloadCampaign() on the server publishes a `reload-<campaign>` SSE frame
 // with null data after an Admin rollback, upload, or full-reset. The

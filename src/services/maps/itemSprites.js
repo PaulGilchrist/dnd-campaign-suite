@@ -16,6 +16,3 @@ const ART_TYPES = new Set([
 export function itemSpriteHref(typeId) {
     return ART_TYPES.has(typeId) ? `/images/items/${typeId}.png` : null;
 }
-
-/** Two-cell (72×36 SVG-units at rest) footprints; everything else is 36×36. */
-export const WIDE_SPRITE_TYPES = ['altar', 'bed', 'bookshelf', 'table'];

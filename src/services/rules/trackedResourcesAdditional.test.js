@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:27:56
 // ADDITIONAL-resource lane for src/services/rules/trackedResources.js.
 // The registry golden + two-way Venn + core/martial/divine ladders live in
 // trackedResources.test.js (base lane); subclass-keyed seeds (_Star_Map,
@@ -291,17 +291,26 @@ describe('computeTrackedResources — additional seed lanes', () => {
   // negative INT unclamped, no class gate (quirk pinned). Twin distinctness
   // (arcaneWardMax not === arcaneWardHp) is owned by the purity test's
   // identity-set census below, over this same arcane_ward fixture lane.
-  it('arcaneWardHp/arcaneWardMax: 2*level+INT, passive_rule alt arm, INT defaults/negative, class-ungated quirk', () => {
+  it('arcaneWardHp/arcaneWardMax: 2*level+INT, passive_rule alt arm, corrupt-INT seeds-nothing/negative, class-ungated quirk', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const rows = [
       ['passive arcane_ward lv6 INT+3 = 15', basePlayerStats({ class: { name: 'Wizard' }, abilities: [{ name: 'Intelligence', bonus: 3 }], automation: { passives: [{ type: 'arcane_ward' }] }, level: 6 }), { arcaneWardMax: { current: 15, max: 15 }, arcaneWardHp: { current: 15, max: 15 } }],
       ['passive_rule effect arcane_ward lv8 INT+4 = 20', basePlayerStats({ class: { name: 'Wizard' }, abilities: [{ name: 'Intelligence', bonus: 4 }], automation: { passives: [{ type: 'passive_rule', effect: 'arcane_ward' }] }, level: 8 }), { arcaneWardMax: { current: 20, max: 20 }, arcaneWardHp: { current: 20, max: 20 } }],
-      ['no Intelligence entry lv6 -> INT 0 = 12', basePlayerStats({ class: { name: 'Wizard' }, abilities: [{ name: 'Charisma', bonus: 2 }], automation: { passives: [{ type: 'arcane_ward' }] }, level: 6 }), { arcaneWardMax: { current: 12, max: 12 }, arcaneWardHp: { current: 12, max: 12 } }],
+      // Class A flip (modifier-laundering family): the arcane_ward passive IS the ownership,
+      // so a MISSING Intelligence row on a holder is a CORRUPT face — the retired `|| 0` tail
+      // FABRICATED a 0 INT term (wardMax 12). Validate-first now refuses LOUDLY and seeds
+      // NOTHING (ABSENT): the corrupt face never seeds a fabricated max.
+      ['no Intelligence entry on a holder -> CORRUPT: loud refusal, seeds NOTHING (never a fabricated 12)', basePlayerStats({ class: { name: 'Wizard' }, abilities: [{ name: 'Charisma', bonus: 2 }], automation: { passives: [{ type: 'arcane_ward' }] }, level: 6 }), ABSENT],
       ['INT -2 lv6 = 10 (negative not clamped)', basePlayerStats({ class: { name: 'Wizard' }, abilities: [{ name: 'Intelligence', bonus: -2 }], automation: { passives: [{ type: 'arcane_ward' }] }, level: 6 }), { arcaneWardMax: { current: 10, max: 10 }, arcaneWardHp: { current: 10, max: 10 } }],
       ['non-wizard WITH passive lv6 INT+3 = 15 (class-ungated quirk)', basePlayerStats({ class: { name: 'Cleric' }, abilities: [{ name: 'Intelligence', bonus: 3 }], automation: { passives: [{ type: 'arcane_ward' }] }, level: 6 }), { arcaneWardMax: { current: 15, max: 15 }, arcaneWardHp: { current: 15, max: 15 } }],
       ['other passive -> ABSENT (owned-only pass: the arcane_ward passive IS the ownership)', basePlayerStats({ abilities: [{ name: 'Intelligence', bonus: 5 }], automation: { passives: [{ type: 'other_passive' }] } }), ABSENT],
       ['passives missing -> ABSENT', basePlayerStats({ automation: {} }), ABSENT],
     ];
     for (const [label, stats, expected] of rows) expectPool(stats, ['arcaneWardMax', 'arcaneWardHp'], expected, label);
+    // Class A flip: the corrupt-INT row refuses LOUDLY (the finite rows + the
+    // ownership-ABSENT rows stay console-silent for the ward face).
+    expect(errSpy.mock.calls.some(c => String(c[0]).includes('resolveArcaneWardMax'))).toBe(true);
+    errSpy.mockRestore();
   });
 
   // PRESENCE half only (the absence-gate lives in the base lane's
@@ -367,6 +376,38 @@ describe('computeTrackedResources — additional seed lanes', () => {
       ['GATE ARM: Wizard with a favored_enemy-bearing row -> ABSENT', basePlayerStats({ class: { name: 'Wizard', class_levels: [{ level: 5, favored_enemy: 4 }], major: {}, subclass: {} } }), ABSENT],
     ];
     for (const [label, stats, expected] of rows) expectPool(stats, ['favoredEnemyUses'], expected, label);
+  });
+
+  // gated.md item 8 twin (favored_enemy schema-aware gate): the seed read was
+  // ruleset-BLIND (`?.favored_enemy || 0`). Mirrors the landed CharClassFeatures
+  // display gate for the SAME pool — 2024 absence = corrupt row → loud console.error
+  // + honest floor; 5e absence = rule-true → silent floor (KEEP-WITH-EVIDENCE, the
+  // 5e rows above are byte-identical to the pre-fix face — do NOT convert loud).
+  it('favoredEnemyUses: 2024 schema-aware gate — authored rides silent, absent refuses LOUD + honest floor, 5e stays silent', () => {
+    const ranger2024 = (classLevels) => basePlayerStats({ name: 'TestRanger', rules: '2024', class: { name: 'Ranger', class_levels: classLevels, major: {}, subclass: {} } });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // authored face rides SILENTLY — the pool is the column value.
+      expectPool(ranger2024([{ level: 5, favored_enemy: 3 }]), ['favoredEnemyUses'], { current: 3, max: 3 }, '2024 authored');
+      expect(errSpy.mock.calls.filter(c => String(c[0]).includes('favored_enemy'))).toEqual([]);
+
+      // absent face = CORRUPT row: honest floor {1,1} + ONE loud refusal naming
+      // the character identity (name, level) — never a silent fabricated 0.
+      expectPool(ranger2024([{ level: 5 }]), ['favoredEnemyUses'], { current: 1, max: 1 }, '2024 absent');
+      const loud = errSpy.mock.calls.filter(c => String(c[0]).includes('Ranger favored_enemy is missing'));
+      expect(loud.length).toBe(1);
+      expect(loud[0].slice(1)).toEqual(['TestRanger', 5]);
+
+      // 5e absence is RULE-TRUE (the 2014 Favored Enemy grants no use-count) —
+      // the honest floor rides SILENTLY (a future no-fallback sweep must NOT
+      // convert this face loud; the table above already pins the 5e bytes).
+      errSpy.mockClear();
+      const ranger5e = basePlayerStats({ name: 'TestRanger', class: { name: 'Ranger', class_levels: [{ level: 5 }], major: {}, subclass: {} } });
+      expectPool(ranger5e, ['favoredEnemyUses'], { current: 1, max: 1 }, '5e absent');
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   // moonlightStep + wisGatedPool — Moon circle (major OR subclass),

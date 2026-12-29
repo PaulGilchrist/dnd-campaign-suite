@@ -325,8 +325,21 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
         return stonesEnduranceRoundRefusal(campaignName, playerStats, optName, action.automation);
     }
 
+    // Class A (no-fallback law) + family direct-row shape: the `|| 0` tail
+    // LAUNDERED a missing/corrupt Constitution row into a finite 0 — the heal
+    // (1d12 + CON) folded the fabricated 0 into the use spend + latch stamp +
+    // applyHealingToTarget write. The uses/latch/damage gates above already
+    // refuse before any roll/write; this guard keeps the same zero-roll,
+    // zero-write placement (defect-naming popup, the corrupt-latch idiom
+    // above). Rules-true 0/negative CON is finite and folds signed unchanged.
+    const conRow = playerStats.abilities?.find(a => a.name === 'Constitution');
+    const conMod = Number(conRow?.bonus);
+    if (!Number.isFinite(conMod)) {
+        console.error(`[giantAncestryTraits] Refusing ${optName} — the Constitution bonus is missing or corrupt for ${playerStats.name} (corrupt character row; never fabricate). No heal, no use spent, no latch stamp. Zero writes.`);
+        return ancestryInfoPopup(optName, `${optName} could not be used — the character's Constitution bonus is missing or corrupt. Nothing was spent.`, action.automation);
+    }
+
     const enduranceRoll = rollExpression('1d12');
-    const conMod = playerStats.abilities?.find(a => a.name === 'Constitution')?.bonus || 0;
     const totalHeal = enduranceRoll.total + conMod;
     const rawHeal = Math.min(totalHeal, totalDamage);
 

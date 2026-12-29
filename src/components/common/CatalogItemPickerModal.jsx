@@ -1,4 +1,3 @@
-// @maintained-by-ai
 // CatalogItemPickerModal — the shared search-and-select door over the TWO
 // item catalogs (equipment.json + magic-items.json, both cached loaders in
 // dataLoader.js). Built for the faces that used to demand perfect spelling:

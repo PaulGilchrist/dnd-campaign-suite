@@ -33,16 +33,35 @@ function SleepModal({
     }, [combatSummary, playerStats.name]);
 
     const handleCreatureSelectionConfirm = useCallback(async (selectedNames) => {
+        // B5-13 no-fallback law (Class A, Batch #481): validate-first — a missing/
+        // corrupt spell prop refuses here (loud console.error + honest refusal, ZERO
+        // writes) instead of laundering the old fabricated { name: action.name,
+        // level: 1 } object into triggerSleep's slot-consumption lane (the
+        // shieldOfFaithHandler #1078 / classRules2024 refuse-to-fabricate shape;
+        // console-only per refusalLog.js — a data-hole guard, never a refusal-log
+        // row). Unreachable in production (the producer always sets spell: fullSpell
+        // — modalSpells.js handleSleep) — converted per the no-fallback law anyway.
+        // onClose is the honest exit — the picker's committed latch would otherwise
+        // strand a dishonest "Effects are being applied" note on a confirm that
+        // cast nothing.
+        if (!spell || typeof spell !== 'object') {
+            console.error('[SleepModal] refusing to fabricate — the spell prop is missing or corrupt; no fabricated level-1 spell object, no cast, zero writes:', spell);
+            onClose();
+            return;
+        }
+
         await addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerStats.name,
             abilityName: action.name,
-            description: `${action.name}: Selecting ${selectedNames.length} target(s) for WIS save (DC ${saveDc}).`,
+            // Class D log honesty (Batch #481): the row names the saveType the
+            // render honors below (`saveType || 'WIS'`), not a hardcoded "WIS".
+            description: `${action.name}: Selecting ${selectedNames.length} target(s) for ${saveType || 'WIS'} save (DC ${saveDc}).`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[SleepModal] Error logging feature use:', e); });
 
         await triggerSleep({
-            spell: spell || { name: action.name, level: 1 },
+            spell,
             metaCtx: { spellSaveDc: saveDc, selectedTargets: selectedNames, heightenTarget },
             playerStats,
             campaignName,
@@ -51,7 +70,7 @@ function SleepModal({
         });
 
         onClose();
-    }, [campaignName, playerStats, action.name, saveDc, spell, heightenTarget, characters, onClose]);
+    }, [campaignName, playerStats, action.name, saveDc, saveType, spell, heightenTarget, characters, onClose]);
 
     // S247 FACE 2 (owner ruling 2026-12-23) — the 5e HP-pool face's confirm:
     // resolveSleepHpPoolSpell rolls the 5d8 pool + resolves ascending-current-HP

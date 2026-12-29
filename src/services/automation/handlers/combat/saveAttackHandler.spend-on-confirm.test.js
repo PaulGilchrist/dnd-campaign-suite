@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-28
 // W10(a) SPEND ON CONFIRM split-lane contract (owner ruling 2026-12-19 BATCH
 // 5 item 5 — the save-attack family): the PICKER routes (saveAttackHeal /
 // setCondition / saveAttackAoe) GATE at handle() with ZERO writes — a
@@ -69,6 +69,7 @@ vi.mock('../../../ui/logService.js', () => ({
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle, confirmSaveAttackPickerSpend, hasSaveAttackPickerSpendLane } from './saveAttackHandler.js';
+import { resolveUses } from '../../../combat/automation/automationExpressions.js';
 import * as savePrompt from '../../common/savePrompt.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
@@ -135,6 +136,12 @@ const PICKER_FIXTURES = [
 describe('saveAttackHandler - W10(a) spend-on-confirm split lane', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    // The mocked resolver mirrors the REAL resolveUses contract for the spec
+    // shapes this file declares: a numeric `uses` rides as-is. The bare
+    // vi.fn() undefined previously rode the retired `?? playerStats.level`
+    // fabrication tail (Batch #480) — it is now a loud-gated refusal face,
+    // pinned against the REAL resolver in handle-2.test.js.
+    resolveUses.mockImplementation((_playerStats, usesSpec) => (typeof usesSpec === 'number' ? usesSpec : undefined));
     savePrompt.buildSaveDc.mockReturnValue(13);
     rangeValidation.rangeToFeet.mockReturnValue(30);
     damageUtils.getCombatContext.mockResolvedValue({});

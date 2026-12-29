@@ -33,7 +33,19 @@ export async function applyResistance(action, playerStats, campaignName, targetN
     setRuntimeValue(targetName, RESISTANCE_USED_KEY, false, campaignName);
 
     const combatSummary = getCombatSummary(campaignName);
-    addConcentration(combatSummary, playerStats.name, 'Resistance', 10);
+    if (!combatSummary) {
+        // #481 null-guard: addConcentration derefs combatSummary.creatures
+        // (concentrationService.js:99) — a null summary would TypeError. The
+        // summary is a CACHE read (combatData.js getCombatSummary → `?? null`),
+        // evicted by a cleared-board null echo (App.jsx syncCombatSummaryCache)
+        // and null pre-load — a mid-transition edge. Loud + skip the stamp
+        // (POST-SPEND: the te row + chooser keys already landed — the guard
+        // refuses the stamp, never fabricates, never rolls back); the
+        // clock/log legs are unaffected.
+        console.error('[resistanceHandler] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):', playerStats.name);
+    } else {
+        addConcentration(combatSummary, playerStats.name, 'Resistance', 10);
+    }
 
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: 'resistance_damage_reduction', source: playerStats.name }
@@ -101,7 +113,19 @@ export async function applyResistanceSaveBonus(action, playerStats, campaignName
     // fix comment above): concentration is the primary ender, the clause clock
     // the seam backstop, the d4 use the third ender.
     const combatSummary = getCombatSummary(campaignName);
-    addConcentration(combatSummary, playerStats.name, 'Resistance', 10);
+    if (!combatSummary) {
+        // #481 null-guard: addConcentration derefs combatSummary.creatures
+        // (concentrationService.js:99) — a null summary would TypeError. The
+        // summary is a CACHE read (combatData.js getCombatSummary → `?? null`),
+        // evicted by a cleared-board null echo (App.jsx syncCombatSummaryCache)
+        // and null pre-load — a mid-transition edge. Loud + skip the stamp
+        // (POST-SPEND: the armed te row already landed — the guard refuses the
+        // stamp, never fabricates, never rolls back); the clock/log legs are
+        // unaffected.
+        console.error('[resistanceHandler] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):', playerStats.name);
+    } else {
+        addConcentration(combatSummary, playerStats.name, 'Resistance', 10);
+    }
 
     addExpiration({ attackerName: playerStats.name, targetName, effects: [
         { type: 'remove_target_effect', effectKey: RESISTANCE_SAVE_BONUS_KEY, source: playerStats.name }

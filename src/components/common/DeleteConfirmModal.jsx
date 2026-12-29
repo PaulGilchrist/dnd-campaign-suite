@@ -1,4 +1,3 @@
-// @maintained-by-ai
 // The app's in-app named-delete confirm — a11y tier introduced for the MapsManager
 // "Delete Map" dialog (681199249), extracted VERBATIM from MapsManager.jsx so the
 // indoor map editor's token/prop/player removal lanes ride the SAME dialog instead

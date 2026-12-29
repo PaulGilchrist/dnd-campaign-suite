@@ -1,4 +1,3 @@
-// @maintained-by-ai
 /**
  * backToMapLabel — dynamic back-button label shared by BOTH board toolbars
  * (indoor map/MapToolbar.jsx, outdoor hex-map/HexMapToolbar.jsx).
@@ -16,7 +15,7 @@
  */
 import { formatMapName } from './mapsService.js';
 
-export const BACK_TO_MAPS = 'Back to maps';
+const BACK_TO_MAPS = 'Back to maps';
 
 export function backToMapLabel(backTarget) {
     if (!backTarget || !backTarget.mapName) return BACK_TO_MAPS;

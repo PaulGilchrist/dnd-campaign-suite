@@ -137,7 +137,17 @@ function computeBlessedStrikes(spell, empEvocFormula, playerStats, campaignName,
     // [+-]\d+ segments only). Mirrored the directSpellDamageSteps.js:54-76 lane
     // (DELETED fixpass#1149/S72 — this module's computeBlessedStrikes is the
     // live rolled-lane twin).
-    const wisMod = wis?.bonus || 0;
+    // Class A (no-fallback law) + family direct-row shape: the potentFeature gate above
+    // (:124-127) already returned for the ABSENT-passive face, so a non-finite here can
+    // ONLY be a corrupt/missing Wisdom row — never a legit absent-passive 0. Validate-first:
+    // Number()-normalize; non-finite → loud console.error + honest refusal (adder forfeited,
+    // base formula rides — fix#126 law), zero writes, no refusal-log row. Rules-true
+    // 0/negative WIS is finite and rides the NONZERO gate unchanged (Q13 signed fold).
+    const wisMod = Number(wis?.bonus);
+    if (!Number.isFinite(wisMod)) {
+        console.error(`[spellCast] Blessed Strikes adder refused — Wisdom modifier is missing or corrupt on player "${playerStats.name}"; adder forfeited, base formula rides.`);
+        return empEvocFormula;
+    }
     if (wisMod !== 0) {
         // fix#1469(b): was `${empEvocFormula} + ${wisMod} [Blessed Strikes]` — a null
         // base concatenated literally ('null + 5 [Blessed Strikes]').
@@ -160,7 +170,18 @@ function computeRadiantSoul(spell, playerStats, campaignName, getRuntimeValue, e
         // the signed term). Latch honesty (#1028): the '[Radiant Soul]' byte is the
         // applied-nonzero proof the consume owner keys on — a negative adder LANDS (it
         // subtracts), so the latch burns exactly like the positive leg.
-        const chaMod = charismaAbility?.bonus || 0;
+        // Class A (no-fallback law) + family direct-row shape: the gate above confirms the
+        // passive is armed, so a non-finite here can ONLY be a corrupt/missing Charisma row
+        // (the legit absent-passive 0 is the gate-false fall-through). Validate-first:
+        // non-finite → loud console.error + honest refusal (adder forfeited — no
+        // '[Radiant Soul]' byte, so the consume-owner latch does NOT burn; base formula
+        // rides), zero writes, no refusal-log row. Rules-true 0/negative CHA is finite and
+        // rides the NONZERO gate signed unchanged (Q13).
+        const chaMod = Number(charismaAbility?.bonus);
+        if (!Number.isFinite(chaMod)) {
+            console.error(`[spellCast] Radiant Soul adder refused — Charisma modifier is missing or corrupt on player "${playerStats.name}"; adder forfeited, base formula rides (latch unburned).`);
+            return finalFormula;
+        }
         if (chaMod !== 0) {
             // fix#1469(b): was `${empEvocFormula} + ${chaMod} [Radiant Soul]` — null-base
             // concat garbage ('null + 4 [Radiant Soul]').

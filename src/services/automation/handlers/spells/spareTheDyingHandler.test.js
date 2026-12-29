@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 11:02:56
 //
 // SP-110 spareTheDyingHandler EXECUTION lane — automation/index.js registry
 // `spare_the_dying` (handle → automation_info picker; applySpareTheDying is
@@ -169,12 +169,15 @@ describe('spareTheDyingHandler', () => {
 
         // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2):
         // the retired `spell.range || '15 feet'` tail is DELETED — a
-        // missing/blank range refuses LOUD with the refusal popup + refusal
-        // row (BOTH disk rows author top-level range — 'Touch' 5e / '15 feet'
-        // 2024 — so this face only ever fired on corrupt rows; the retired
-        // tail was even BOOK-WRONG on the 5e row, whose authored range is
-        // 'Touch'). Healthy control: the full-popup pin above (disk row range
-        // '15 feet' → byte-identical payload).
+        // missing/blank range refuses LOUD with the refusal popup + loud
+        // console.error (BOTH disk rows author top-level range — 'Touch' 5e /
+        // '15 feet' 2024 — so this face only ever fired on corrupt rows; the
+        // retired tail was even BOOK-WRONG on the 5e row, whose authored
+        // range is 'Touch'). Class C W13-A alignment (owner ruling
+        // 2026-12-29): developer data-hole guard — console-only, NO
+        // spare_the_dying_refused row (the 'range_missing' machine token
+        // retired with the row). Healthy control: the full-popup pin above
+        // (disk row range '15 feet' → byte-identical payload).
         it.each([
             { label: 'range is missing', spell: { automation: { type: 'spare_the_dying' } } },
             { label: 'range is blank', spell: { range: '  ' } },
@@ -200,10 +203,11 @@ describe('spareTheDyingHandler', () => {
                 '[spareTheDyingHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):',
                 spell,
             )
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                automationType: 'spare_the_dying_refused',
-                reason: 'range_missing',
-            }))
+            // W13-A (refusalLog.js:7-8): a corrupt spell row is NOT a rules
+            // refusal row — console-only, NO spare_the_dying_refused row
+            // (owner ruling 2026-12-29; the 'range_missing' machine token
+            // retired with the row).
+            expect(addEntry).not.toHaveBeenCalled()
             // Zero writes: the picker never opens — no death-save stamps.
             expect(setRuntimeValue).not.toHaveBeenCalled()
             errSpy.mockRestore()

@@ -64,7 +64,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const featureName = action.name || 'Glorious Defense';
 
     // Check uses remaining
-    const chaBonus = playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
+    // Class A (no-fallback law) + family direct-row shape: the `|| 0` tail launders a
+    // corrupt/missing Charisma row into a fabricated 0 — chaBonus feeds BOTH the uses
+    // gate's usesMax default leg AND the verdict-feeding chaMod (:92 →
+    // computeChaAdjustedOutcome): a fabricated 0 flips the block verdict (max(1, 0) =
+    // +1 AC) and fabricates the uses pool. The gate consumes chaBonus, so the guard
+    // sits BEFORE it (validate-first). Non-finite → loud console.error + honest refusal
+    // (the face's own infoPopup idiom — the use is refused, NOTHING is spent), zero
+    // writes, NO no_uses_remaining refusal row (W13-A — a corrupt row is NOT an
+    // exhaustion face). Rules-true 0/negative CHA is finite and rides the max(1, CHA)
+    // floor unchanged (the still-hits + uses-default tests own those faces).
+    const chaRow = playerStats.abilities?.find(a => a.name === 'Charisma');
+    const chaBonus = Number(chaRow?.bonus);
+    if (!Number.isFinite(chaBonus)) {
+        console.error('[gloriousDefenseHandler] Refusing Glorious Defense — Charisma modifier is missing or corrupt:', playerName, playerStats.abilities);
+        return infoPopup(featureName, `${featureName} could not be used — the character's Charisma modifier is invalid. Nothing was spent.`, auto);
+    }
     const usesMax = Math.max(1, chaBonus);
     const usesGate = gateGloriousDefenseUses({ playerName, featureName, campaignName, auto, usesMax });
     if (usesGate.refusal) return usesGate.refusal;

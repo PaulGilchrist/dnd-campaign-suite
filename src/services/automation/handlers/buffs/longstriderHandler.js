@@ -5,7 +5,6 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 
 const LONGSTRIDER_BUFF_NAME = 'Longstrider';
@@ -88,18 +87,16 @@ function resolveLongstriderRange(spell) {
 }
 
 // §45-hoist: the missing-range refusal shared by handle() (validate-first
-// guard + loud console.error + logFeatureRefusal + popup, ZERO writes) — the
-// #1092 refuseMissingDeathWardRange twin. Returns the refusal popup for the
-// caller. (applyLongstrider does NOT consume range — the buff row carries no
+// guard + loud console.error + popup, ZERO writes) — the #1092
+// refuseMissingDeathWardRange twin. Returns the refusal popup for the
+// caller. Class C W13-A alignment (owner ruling 2026-12-29): a corrupt spell
+// row is a developer data-hole — refusalLog law W13-A keeps developer-only
+// data-hole guards console-only; the logFeatureRefusal row is retired with
+// its 'range_missing' machine token (the rule-blocked faces keep their rows).
+// (applyLongstrider does NOT consume range — the buff row carries no
 // range field — so the range face lives on handle()/the picker only.)
-function refuseMissingLongstriderRange(action, playerStats, campaignName) {
+function refuseMissingLongstriderRange(action) {
     console.error('[longstriderHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: LONGSTRIDER_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the spell row's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -120,10 +117,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (!duration) return refuseMissingLongstriderDuration(action);
 
     // Class A #1110 (S35): validate-first — a corrupt/missing range refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto the
-    // picker popup as a fabricated 'Touch'.
+    // here (loud + popup, zero writes), never laundered onto the picker popup
+    // as a fabricated 'Touch'.
     const range = resolveLongstriderRange(spell);
-    if (!range) return refuseMissingLongstriderRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingLongstriderRange(action);
 
     const rangeFt = rangeToFeet(range);
 

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:45:05
 // MAIN LANE #1978 (trio close; #1978-IMPROVE-AND-TRIM 2026-11-27, 46->25 titles;
 // 2026-12-13 IMPROVE-AND-TRIM pass, 25->22 titles; 2026-12-25 IMPROVE-AND-TRIM
 // pass — see TRIM LOG below) —
@@ -193,7 +193,12 @@ describe('summonSpiritHandler', () => {
         name: 'TestCaster',
         level: 5,
         proficiency: 3,
-        abilities: [{ name: 'Wisdom', bonus: 3 }],
+        // No-legacy fixture migration (modifier-laundering family): the retired
+        // `?.bonus || 0` tails fabricated a 0 on the ABSENT Charisma row — the
+        // base fixture now carries the rule-true 0 row (byte-identical grants:
+        // the thrall tests' level+0 math is unchanged); the corrupt/missing-row
+        // face is the CHA refusal regression below.
+        abilities: [{ name: 'Wisdom', bonus: 3 }, { name: 'Charisma', bonus: 0 }],
         spellAbilities: { toHit: 6, saveDc: 13, modifier: 3 },
     };
     const mockCampaignName = 'test-campaign';
@@ -556,6 +561,68 @@ describe('summonSpiritHandler', () => {
             expect(added.actions[0].attack_bonus).toBe(6);
         });
 
+        // Class A (modifier-laundering family) regression: the retired `wis?.bonus || 0` tail
+        // FABRICATED a 0 WIS modifier on a corrupt/missing-Wisdom row — foldRowDice bakes
+        // "1d8+2+0" into the spirit's damage dice (a resolving creature write). The
+        // validate-first gate in performSummon refuses LOUDLY before the creature is built:
+        // loud console.error + refusal popup, ZERO writes (no creature push). Rules-true
+        // 0/negative WIS is finite and folds signed (the end-to-end test above owns the
+        // healthy face).
+        it.each([
+            ['missing Wisdom row', []],
+            ['non-numeric Wisdom bonus', [{ name: 'Wisdom', bonus: 'abc' }]],
+        ])('confirmSummonSpirit refuses with %s: loud refusal, zero creature writes', async (_label, abilities) => {
+            loadMonsters.mockResolvedValue(mockMonsters);
+            const combatSummary = getCombatSummary(mockCampaignName);
+            const beforeCount = combatSummary.creatures.length;
+            const action = makeAction({ metaCtx: { slotLevel: 3 } });
+            const corruptStats = { ...mockPlayerStats, abilities };
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await confirmSummonSpirit(action, corruptStats, mockCampaignName, 'Bestial Spirit (Land)');
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('requires a valid Wisdom modifier');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[summonSpirit] Wisdom modifier is missing or corrupt');
+                // Zero-write census: no creature pushed to the board.
+                expect(combatSummary.creatures.length).toBe(beforeCount);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // Class A (modifier-laundering family) regression — the CHA twin of the WIS face
+        // above: the retired `?.bonus || 0` tails FABRICATED a 0 on a corrupt/missing
+        // Charisma row — it rides the spirit creature's chaModifier field (a resolving
+        // creature write) AND bakes into Create Thrall temp HP. The validate-first gate
+        // in performSummon refuses LOUDLY before the creature is built: loud
+        // console.error + refusal popup, ZERO writes (no creature push, no temp HP).
+        // Rules-true 0/negative CHA is finite and rides unchanged (the migrated base
+        // fixture's rule-true 0 + the thrall tests own the healthy faces). The WIS row
+        // stays HEALTHY on both faces — the CHA guard must be the sole defect.
+        it.each([
+            ['missing Charisma row', [{ name: 'Wisdom', bonus: 3 }]],
+            ['non-numeric Charisma bonus', [{ name: 'Wisdom', bonus: 3 }, { name: 'Charisma', bonus: 'abc' }]],
+        ])('confirmSummonSpirit refuses with %s: loud refusal, zero creature writes', async (_label, abilities) => {
+            loadMonsters.mockResolvedValue(mockMonsters);
+            const combatSummary = getCombatSummary(mockCampaignName);
+            const beforeCount = combatSummary.creatures.length;
+            const action = makeAction({ metaCtx: { slotLevel: 3 } });
+            const corruptStats = { ...mockPlayerStats, abilities };
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await confirmSummonSpirit(action, corruptStats, mockCampaignName, 'Bestial Spirit (Land)');
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('requires a valid Charisma modifier');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[summonSpirit] Charisma modifier is missing or corrupt');
+                // Zero-write census: no creature pushed to the board.
+                expect(combatSummary.creatures.length).toBe(beforeCount);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         describe('SP-114 Summon Aberration concentration + CLA-066 Create Thrall', () => {
             const aberrantVariants = [{ name: 'Aberrant Spirit (Mind Flayer)', monsterIndex: 'aberrant-spirit-mind-flayer' }];
 
@@ -642,7 +709,7 @@ describe('summonSpiritHandler', () => {
                     damage_dice_primary: '1d6',
                     damage_type_primary: 'Psychic',
                 });
-                // THP = warlock level + CHA mod (absent here -> 0) = 5.
+                // THP = warlock level + CHA mod (rule-true 0 -> 5) = 5.
                 expect(setTempHpOnKey).toHaveBeenCalledWith('Aberrant Spirit (Mind Flayer) 1', 'tempHp', 5, mockCampaignName);
 
                 // run2#1972: the marker's duration CLAIMS THE STAMPED duration —
@@ -687,16 +754,49 @@ describe('summonSpiritHandler', () => {
                 });
             });
 
+            // Class A (modifier-laundering family) regression — the Create Thrall
+            // temp-HP face: a corrupt Charisma row must refuse BEFORE the grant (the
+            // retired `|| 0` tail would fold a fabricated 0 into warlock level + CHA).
+            // Loud refusal, ZERO writes: no creature push, no temp HP, no create_thrall
+            // log rows (W13-A — a corrupt row is NOT a grant face). The WIS row stays
+            // healthy — the CHA guard is the sole defect.
+            it('Create Thrall refuses on a corrupt Charisma row: no fabricated temp HP, zero writes', async () => {
+                loadMonsters.mockResolvedValue(mockMonsters);
+                const combatSummary = getCombatSummary(mockCampaignName);
+                const beforeCount = combatSummary.creatures.length;
+                const corruptThrallWarlock = {
+                    ...createThrallWarlock,
+                    abilities: [{ name: 'Wisdom', bonus: 3 }, { name: 'Charisma', bonus: 'abc' }],
+                };
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await confirmSummonSpirit(makeAberrantAction(), corruptThrallWarlock, mockCampaignName, 'Aberrant Spirit (Mind Flayer)');
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toContain('requires a valid Charisma modifier');
+                    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                    expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[summonSpirit] Charisma modifier is missing or corrupt');
+                    // Zero-write census: no creature pushed, no temp HP, no log rows.
+                    expect(combatSummary.creatures.length).toBe(beforeCount);
+                    expect(setTempHpOnKey).not.toHaveBeenCalled();
+                    expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
             it('CLA-066 automation-collected shape (subclass name-only): gate true via automation.specialActions, rider die authored on passives', async () => {
                 loadMonsters.mockResolvedValue(mockMonsters);
                 const combatSummary = getCombatSummary(mockCampaignName);
 
                 // 2024 runtime shape: playerStats.class.subclass is { name } only
                 // (majors flattened by the collector into automation.specialActions).
+                // Abilities carried WHOLESALE (the base fixture's rule-true CHA 0 row
+                // is replaced, not spread-merged — two Charisma rows would make find()
+                // return the base 0 and silently change the THP math).
                 const automationShapeWarlock = {
                     ...mockPlayerStats,
                     level: 14,
-                    abilities: [...mockPlayerStats.abilities, { name: 'Charisma', bonus: 3 }],
+                    abilities: [{ name: 'Wisdom', bonus: 3 }, { name: 'Charisma', bonus: 3 }],
                     class: { subclass: { name: 'Great Old One Patron' } },
                     automation: {
                         specialActions: [{ type: 'create_thrall', name: 'Create Thrall', spell: 'Summon Aberration' }],

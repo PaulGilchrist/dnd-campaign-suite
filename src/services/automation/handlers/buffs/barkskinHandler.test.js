@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 11:02:56
 // barkskinHandler contract: selection popup shape + the Class A range guard
 // (a missing range REFUSES with zero writes — the retired Touch default is
 // DELETED) and the LOUD-null duration leg; the RULESET-AWARE AC-floor gate —
@@ -122,8 +122,11 @@ describe('barkskinHandler.handle', () => {
         // creatureTargets).
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        // Corrupt face: no range → refusal popup + loud console.error + refusal
-        // row, ZERO writes (the picker never opens).
+        // Corrupt face: no range → refusal popup + loud console.error, ZERO
+        // writes, NO refusal row — Class C W13-A alignment (owner ruling
+        // 2026-12-29: developer data-hole guard, console-only; the
+        // 'range_missing' machine token retired with the row); the picker
+        // never opens.
         const bare = await handle({ name: 'Barkskin', automation: { type: 'barkskin' } }, makePlayerStats(), campaignName, null);
         expect(bare).toEqual({
             type: 'popup',
@@ -137,10 +140,10 @@ describe('barkskinHandler.handle', () => {
             '[barkskinHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
             undefined,
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            automationType: 'barkskin_refused',
-            reason: 'range_missing',
-        }));
+        // W13-A (refusalLog.js:7-8): a corrupt spell row is NOT a rules
+        // refusal row — console-only, NO barkskin_refused row (owner ruling
+        // 2026-12-29; the 'range_missing' machine token retired with the row).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         // The refusal writes NOTHING — no buff, no clock.
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();

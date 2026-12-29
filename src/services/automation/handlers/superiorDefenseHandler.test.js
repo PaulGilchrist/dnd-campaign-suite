@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-29 08:10:21
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle } from './superiorDefenseHandler.js';
@@ -203,6 +203,35 @@ describe('superiorDefenseHandler', () => {
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'TestHero', 'focusPoints', 3, campaignName,
       );
+    });
+
+    // fixpass⚠#480 twin-family census (Class C — healingHandler gateMonkHealCommit
+    // spend-chokepoint twin): a corrupt focus face coerces to NaN through
+    // Number(), and `NaN < cost` is FALSE — the insufficient gate FAILS OPEN and
+    // the spend would write NaN−cost into focusPoints. Validate-first: loud
+    // console.error + defect-naming popup, ZERO writes, no refusal-log row (PP143:
+    // a corrupt store is NOT an exhaustion face). Two faces: the stored bucket
+    // and the class-ladder `|| 0` tail. Finiteness, not typeof.
+    it.each([
+      ['the stored bucket is corrupt', { activeBuffs: [], focusPoints: 'abc' }, makePlayerStats()],
+      ['the class ladder authors a corrupt face', { activeBuffs: [] }, makePlayerStats({ class: { class_levels: [{ level: 5, focus_points: 'abc' }] } })],
+    ])('refuses activation loudly with zero writes when %s', async (_label, runtimeValues, ps) => {
+      mockRuntimeValues(runtimeValues);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction(), ps, campaignName);
+        expect(result.payload.description).toBe(
+          'Superior Defense could not be used — its focus counter is invalid. Nothing was spent.',
+        );
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[superiorDefenseHandler] Refusing Superior Defense — resolved focusPoints is not a finite number:',
+          'TestHero', NaN,
+        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:46:35
 // SHORT-REST BASE LANE (mirror of restRules-longRest.test.js): the generic
 // null-everything batch — every SHORT_REST_RESOURCES key -> null in the ONE atomic
 // setRuntimeBatch, alongside the HP byte and buff/condition clears — is this file's
@@ -820,6 +820,20 @@ describe('applyShortRest', () => {
         .rejects.toThrow('playerStats.level is required')
 
       // Both throws precede setRuntimeBatch (:453/:476 vs :487) — no partial state.
+      expect(setRuntimeBatch).not.toHaveBeenCalled()
+    })
+
+    // Class A (modifier-laundering family) regression: the retired `?.bonus || 0` tail
+    // laundered a corrupt/missing Charisma row into a fabricated 0 CHA term — the
+    // short-rest temp-HP grant would write level + 0. The lane's own idiom (the level
+    // guard) refuses LOUDLY BEFORE any write — no partial batch. Rules-true 0/negative
+    // CHA is finite and folds unchanged (the grant tests above own the healthy face).
+    it.each([
+      ['missing Charisma row', [{ name: 'Strength', bonus: 3 }]],
+      ['non-numeric Charisma bonus', [{ name: 'Charisma', bonus: 'abc' }]],
+    ])('throws before any write when the Charisma row is %s', async (_label, abilities) => {
+      await expect(applyShortRest(celestialStats({ abilities }), CAMPAIGN))
+        .rejects.toThrow('a finite Charisma modifier is required')
       expect(setRuntimeBatch).not.toHaveBeenCalled()
     })
   })

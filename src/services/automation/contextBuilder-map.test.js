@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 23:31:23
+// @maintained-by-ai 2026-12-29 10:22:17
 // ── contextBuilder MAP lane: buildAttackContext with a mapName ─────────
 // Owns the whole map lane of contextBuilder-map.js: sync delegation,
 // map/NPC loading, target-position resolution, range + improved-illusion
@@ -401,18 +401,34 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       expect(result.coverReason).toBe('Barrel');
     });
 
-    // ── Defensive Duelist (2024): proficiency floor on AC bonus ──
+    // ── Defensive Duelist (2024): the DEFENDER's guarded acBonus floor ──
+    // (owner ruling 2026-12-29, test-maintain-bugs.md item 1): the consumed
+    // bonus is the reaction lane's STORED acBonus (the defender's validated
+    // PB — reactionBonusHandler.js handleAcBonus :528-555), NOT a recompute
+    // from the attacker's playerStats.proficiency (the builder carries only
+    // the ATTACKER's stats). The fixture's acBonus (4) deliberately DIFFERS
+    // from the attacker's proficiency (mockStats = 2), so a recompute
+    // regresses as a wrong number, not a passing coincidence.
 
     it.each([
-      [{ level: 'none', acBonus: 0 }, mockStats.proficiency, 'none'],
+      [{ level: 'none', acBonus: 0 }, 4, 'none'],
       [{ level: 'threeQuarter', acBonus: 5 }, 5, 'threeQuarter'],
-    ])('Defensive Duelist raises to the proficiency floor but never lowers computed cover', async (cover, expectedBonus, expectedLevel) => {
+    ])('Defensive Duelist raises to the defender\'s guarded acBonus floor but never lowers computed cover', async (cover, expectedBonus, expectedLevel) => {
       setupTargetOnMap();
       computeCover.mockReturnValue(cover);
-      mockRuntimeKeys({ 'Orc:activeBuffs': [{ effect: 'defensive_duelist' }] });
+      mockRuntimeKeys({ 'Orc:activeBuffs': [{ effect: 'defensive_duelist', acBonus: 4 }] });
       const result = await buildAttack();
       expect(result.coverAcBonus).toBe(expectedBonus);
       expect(result.coverLevel).toBe(expectedLevel);
+    });
+
+    it('adds no DD bonus for a corrupt buff with no acBonus — the rules-true absent face, never a PB recompute', async () => {
+      setupTargetOnMap();
+      computeCover.mockReturnValue({ level: 'none', acBonus: 0 });
+      mockRuntimeKeys({ 'Orc:activeBuffs': [{ effect: 'defensive_duelist' }] });
+      const result = await buildAttack();
+      expect(result.coverAcBonus).toBeUndefined();
+      expect(result.coverLevel).toBeUndefined();
     });
 
     // ── Bait and Switch (2024): raises AC bonus, never lowers it ──

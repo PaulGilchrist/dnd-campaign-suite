@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 00:37:08
+// @maintained-by-ai 2026-12-29 08:48:23
 // public contract (handle popup, applyHolyAura writes/registrations, targets store,
 // isHolyAuraActive). registerTargetEffect update/append semantics are covered directly
 // in targetEffectDefinitions.test.js — here we only pin the handler's call shape.
@@ -305,6 +305,30 @@ describe('holyAuraHandler.applyHolyAura', () => {
     await applyHolyAura(makeAction(), ps, campaignName, null, ['Ally1']);
 
     expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'Cleric', 'Holy Aura', 15);
+  });
+
+  it('skips the concentration stamp with a loud console.error on a null combat summary — no TypeError crash, zero concentration writes (#481 null-guard)', async () => {
+    // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+    // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+    // pre-load). The guard skips the stamp; the per-target buff/te/clock + targets-key
+    // legs still complete (POST-SPEND: loud refusal + skip the stamp, nothing fabricated).
+    for (const summary of [null, undefined]) {
+      combatData.getCombatSummary.mockReturnValue(summary);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await applyHolyAura(makeAction(), makePlayerStats({ name: 'Cleric' }), campaignName, null, ['Ally1']);
+
+        expect(result.type, String(summary)).toBe('popup');
+        expect(expirations.addExpiration, String(summary)).toHaveBeenCalled();
+        expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+          '[holyAura] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+          'Cleric'
+        );
+        expect(concentrationService.addConcentration, String(summary)).not.toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+      }
+    }
   });
 
   it('stores targets in holyAuraTargets runtime key', async () => {

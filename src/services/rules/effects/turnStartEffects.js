@@ -504,7 +504,23 @@ async function applyFlurryHealingHarmTurnStart(activeName, playerStats, effect, 
         'WIS modifier minimum 1': 'Math.max(1, WIS modifier)',
     };
     const expr = expressions[effect.usesExpression] || effect.usesExpression;
-    const resolvedExpr = expr.replace(/WIS modifier/gi, playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0);
+    // Class A (no-fallback law) + family direct-row shape: the WIS modifier substitutes
+    // into the uses expression BEFORE evaluation, and the result is a resolving game-state
+    // write (the flurryHealingHarmUses pool that gates the healing strikes at
+    // bonusAttacksHandler.js:626/:819). The pre-fix `|| 0` tail laundered a corrupt/missing
+    // Wisdom row into a fabricated 0 folded into the expression — bypassing this lane's own
+    // NaN-culture (the corrupt face evaluated CLEANLY off the fabricated 0 instead of
+    // tripping the isNaN→1 floor). Validate-first: Number()-normalize; non-finite → loud
+    // console.error + honest refusal, ZERO writes (the pool is NOT seeded; the consumer
+    // reads the absent bucket as 0 → no healing strike; the corrupt row is never repaired).
+    // Rules-true 0/negative WIS is finite and folds through the lane's Math.max(1, …)
+    // floor unchanged.
+    const wisBonus = Number(playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus);
+    if (!Number.isFinite(wisBonus)) {
+        console.error(`[expirations] Flurry of Healing and Harm: Wisdom modifier is missing or corrupt for ${activeName} — refusing to seed flurryHealingHarmUses. No writes.`);
+        return;
+    }
+    const resolvedExpr = expr.replace(/WIS modifier/gi, wisBonus);
 
     let uses;
     try {

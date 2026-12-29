@@ -3,7 +3,6 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { isSpareTheDyingTarget } from '../../../../hooks/combat/spellGateHelpers.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // SP-110: Spare the Dying stabilizes — the target STAYS at 0 Hit Points and
 // gains 3 successful death saves (the app's canonical Stable model,
@@ -28,16 +27,14 @@ function resolveSpareTheDyingRange(spell) {
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-function refuseMissingSpareTheDyingRange(action, playerStats, campaignName) {
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. Class C W13-A alignment
+// (owner ruling 2026-12-29): a corrupt spell row is a developer data-hole —
+// refusalLog law W13-A keeps developer-only data-hole guards console-only;
+// the logFeatureRefusal row is retired with its 'range_missing' machine token
+// (the rule-blocked faces keep their rows).
+function refuseMissingSpareTheDyingRange(action) {
     console.error('[spareTheDyingHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name || 'Spare the Dying',
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the spell row's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -52,10 +49,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const spell = action.spell || {};
 
     // Class A #1115 (S43): validate-first — a corrupt/missing range refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto the
-    // picker popup as a fabricated range.
+    // here (loud + popup, zero writes), never laundered onto the picker popup
+    // as a fabricated range.
     const range = resolveSpareTheDyingRange(spell);
-    if (!range) return refuseMissingSpareTheDyingRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingSpareTheDyingRange(action);
 
     const rangeFt = rangeToFeet(range);
 

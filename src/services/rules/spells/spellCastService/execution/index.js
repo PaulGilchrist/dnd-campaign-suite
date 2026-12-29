@@ -480,16 +480,19 @@ function resolveSpellBonusModifiers(playerStats) {
 // here, beside the 2.6b cast-lane hook it was ruled alongside.)
 function computeSpellStats(playerStats, cantripSpellAbility) {
     let spellToHit = playerStats.spellAbilities?.toHit || 0;
-    let spellSaveDc;
-    if (playerStats.spellAbilities?.saveDc == null) {
-        if (playerStats.proficiency == null) {
-            console.error('[spellCast] executeSpellCast: playerStats.proficiency is missing');
-            throw new Error('playerStats.proficiency is required for spell save DC calculation');
-        }
-        spellSaveDc = 8 + playerStats.proficiency;
-    } else {
-        spellSaveDc = playerStats.spellAbilities.saveDc;
-    }
+    // Class A (gated item 2 — spell-save-DC formula family): the cached builder DC
+    // (8 + PB + spellcasting-ability mod — computeCastingAbilityStats stamps it for
+    // EVERY spellcaster) is the source, and the book-true rebuild is the ability-
+    // recompute arm below (8 + ability mod + PB). The retired `8 + proficiency`
+    // corrupt-row tail DROPPED the spellcasting-ability modifier — a fabricated
+    // lower DC. The builder caches spellAbilities.saveDc for EVERY spellcaster, so
+    // a DC-less row is corrupt-only: loud refusal, never a fabricated DC
+    // (charmMonsterService.resolveCharmMonsterSaveDc sibling; the guard fires on
+    // the RETIRED TAIL'S OWN condition — no DC face resolved. The corrupt-INPUT
+    // NaN faces (corrupt ability bonus / proficiency feeding the recompute) are
+    // the pre-existing unruled face — byte-identical to the retired shape; the
+    // heal-lane MOD guard (PP159/#394) owns the MOD-face refusal).
+    let spellSaveDc = playerStats.spellAbilities?.saveDc ?? null;
     if (cantripSpellAbility && playerStats.abilities) {
         const ability = playerStats.abilities.find(a => a.name === cantripSpellAbility);
         if (ability) {
@@ -497,12 +500,17 @@ function computeSpellStats(playerStats, cantripSpellAbility) {
             spellSaveDc = 8 + ability.bonus + playerStats.proficiency;
         }
     }
+    if (spellSaveDc == null) {
+        console.error('[spellCast] executeSpellCast: spell save DC is missing (no cached builder DC, no book-true ability recompute) — refusing to fabricate a DC (corrupt character row):', playerStats.name);
+        throw new Error('spell save DC is required for spell casting');
+    }
 
     // THEME 2.6 cast-lane hook: fold the magic items' spell_attack_bonus /
     // spell_save_dc_bonus into the to-hit / save DC HERE — after EVERY derivation
-    // path (cached spellAbilities, proficiency fallback, cantrip recompute), so the
-    // grant is UNIFORM across all of them. A character with no such items folds 0 =
-    // byte-identical numbers (the no-modifier face).
+    // path (cached spellAbilities, cantrip recompute; the `8 + proficiency`
+    // corrupt-row tail is RETIRED — Class A gated item 2), so the grant is UNIFORM
+    // across all of them. A character with no such items folds 0 = byte-identical
+    // numbers (the no-modifier face).
     const { attackBonus, saveDcBonus } = resolveSpellBonusModifiers(playerStats);
     spellToHit += attackBonus;
     spellSaveDc += saveDcBonus;

@@ -54,6 +54,7 @@ vi.mock('../../../rules/combat/applyDamage.js', () => ({
 
 import { handle } from './quiveringPalmHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -170,6 +171,73 @@ describe('quiveringPalmHandler.handle — refusals', () => {
     expect(result.type).toBe('popup');
     expect(result.payload.description).toBe('Not enough Ki Points. 0/1 required.');
     expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  // fixpass⚠#480 twin-family census (Class C — healingHandler gateMonkHealCommit
+  // spend-chokepoint twin): a corrupt focus face coerces to NaN through Number(),
+  // and `NaN < cost` is FALSE — the insufficient gate FAILS OPEN and the spend
+  // would write NaN−cost into the resource bucket. Validate-first: loud
+  // console.error + defect-naming popup, ZERO writes — NOT via refusal() (PP143:
+  // a corrupt store is NOT an exhaustion face, so no "Not enough" log row rides).
+  // Two faces: the stored bucket and monkFocusPointMax's `|| 0` ladder tail.
+  it('refuses loudly with zero writes and no refusal log when the stored bucket is corrupt', async () => {
+    const ps = makePlayerStats();
+    const action = makeAction({ cost: { amount: 3, resource: 'kiPoints' } });
+
+    getCombatContext.mockResolvedValue({
+      creatures: [{ name: 'Goblin', type: 'monster' }],
+    });
+    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
+    getRuntimeValue.mockImplementation(okRuntime({ resource: 'kiPoints', value: 'abc' }));
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe(
+        'Quivering Palm could not be used — its ki points counter is invalid. Nothing was spent.',
+      );
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[quiveringPalmHandler] Refusing Quivering Palm — resolved kiPoints is not a finite number:',
+        'TestMonk', NaN,
+      );
+      // ZERO writes — no spend, no vibrations; and NO refusal-log row (PP143).
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('refuses loudly with zero writes when monkFocusPointMax launders a corrupt class face', async () => {
+    const ps = makePlayerStats({ class: { class_levels: [{ level: 17, focus_points: 'abc' }] } });
+    const action = makeAction({ cost: { amount: 3, resource: 'kiPoints' } });
+
+    getCombatContext.mockResolvedValue({
+      creatures: [{ name: 'Goblin', type: 'monster' }],
+    });
+    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
+    // kiPoints undefined in runtime → ?? maxResource = 'abc' → Number('abc') = NaN.
+    getRuntimeValue.mockImplementation(okRuntime());
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe(
+        'Quivering Palm could not be used — its ki points counter is invalid. Nothing was spent.',
+      );
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[quiveringPalmHandler] Refusing Quivering Palm — resolved kiPoints is not a finite number:',
+        'TestMonk', NaN,
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });
 

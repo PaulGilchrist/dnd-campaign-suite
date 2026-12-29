@@ -277,6 +277,18 @@ const classRules = {
                  console.error('[classRules2024] getFocusPoints: refusing to fabricate — the level-matching class_levels entry authors no focus_points (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredPoints, ')');
                  return 0;
              }
+             // fixpass⚠#480 (NaN-GATE family, B5-13 validate-first): the
+             // `== null` gate above catches only null/undefined — a corrupt
+             // TRUTHY focus_points (e.g. 'abc') slipped through and was
+             // returned raw, and a downstream spend gate's `<= 0` comparison
+             // is FALSE for a non-numeric string (NaN) → the gate PASSED and
+             // wrote NaN−1. Finiteness intercept (the getMartialArtsDie #935
+             // shape — finiteness, not typeof): loud console.error + honest
+             // zero, the same refusal as the absent face.
+             if (!Number.isFinite(Number(authoredPoints))) {
+                 console.error('[classRules2024] getFocusPoints: refusing to fabricate — the level-matching class_levels entry authors a non-finite focus_points (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredPoints, ')');
+                 return 0;
+             }
              return authoredPoints;
          },
         getUnarmoredMovementIncrease: (playerStats) => {

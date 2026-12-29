@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 10:45:24
 // Lane: arcane-ward lifecycle seam — onAbjurationSpellCast (ward creation on first
 // Abjuration cast, restore 2 HP per slot level when already active, rethrows on addEntry
 // reject). Production consumer chain: execution/index.js → helpers.js triggerArcaneWard →
@@ -88,12 +88,16 @@ describe('onAbjurationSpellCast', () => {
         }));
     });
 
-    it('creates a ward with 0 INT bonus when the wizard has no Intelligence ability', async () => {
+    // Class A (modifier-laundering family) fixture migration: the retired `|| 0` tail
+    // fabricated a 0 INT term from an ABSENT Intelligence row — the no-legacy shape is
+    // the rule-true 0 row below (byte-identical 2*5 + 0 = 10 seed). The corrupt/missing
+    // row face is the refusal regression below.
+    it('creates a ward with 0 INT bonus when the wizard\'s Intelligence modifier is rule-true 0', async () => {
         getRuntimeValue.mockImplementation(() => false);
 
         await onAbjurationSpellCast(
             { name: 'Arcane Ward' },
-            { name: 'TestWizard', rules: '2024', level: 5 },
+            { name: 'TestWizard', rules: '2024', level: 5, abilities: [{ name: 'Intelligence', bonus: 0 }] },
             'Shield',
             1,
             campaignName,
@@ -102,6 +106,69 @@ describe('onAbjurationSpellCast', () => {
         // 2*5 + 0 = 10
         expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardMax', 10, campaignName);
         expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', 10, campaignName);
+    });
+
+    // Class A (modifier-laundering family) regression: the retired `?.bonus || 0` tail
+    // laundered a corrupt/missing Intelligence row into a fabricated 0 INT term — the
+    // ward-pool seed (level*2 + 0) wrote a fabricated arcaneWardMax/arcaneWardHp. The
+    // guard sits at the CREATE branch's consumption point: loud console.error + popup,
+    // ZERO writes (no active/max/hp seed, no log rows, no refusal-log row). The RESTORE
+    // leg never consumes intMod — a corrupt row must NOT over-refuse it (the pin
+    // below). Rules-true 0/negative INT rides (the migrated rule-true-0 test above
+    // owns the 0 face).
+    it.each([
+        ['missing Intelligence row', undefined],
+        ['non-numeric Intelligence bonus', 'abc'],
+    ])('refuses ward creation loudly with zero writes when %s', async (_label, intBonus) => {
+        getRuntimeValue.mockImplementation(() => false);
+        const stats = intBonus === undefined
+            ? { name: 'TestWizard', rules: '2024', level: 5 }
+            : makeWizardStats('TestWizard', 5, intBonus);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await onAbjurationSpellCast(
+                { name: 'Arcane Ward' },
+                stats,
+                'Shield',
+                1,
+                campaignName,
+            );
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Arcane Ward',
+                    description: 'Arcane Ward could not be created — its Intelligence modifier is invalid. No ward was created.',
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[arcaneWardHandler] Refusing ward creation — the Intelligence modifier is missing or corrupt');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('does NOT over-refuse the restore leg on a corrupt Intelligence row (the restore never consumes intMod)', async () => {
+        getRuntimeValue.mockImplementation(ACTIVE_WARD);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await onAbjurationSpellCast(
+                { name: 'Arcane Ward' },
+                makeWizardStats('TestWizard', 5, 'abc'),
+                'Shield',
+                1,
+                campaignName,
+            );
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('restored 2 HP');
+            expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', 10, campaignName);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     it.each([

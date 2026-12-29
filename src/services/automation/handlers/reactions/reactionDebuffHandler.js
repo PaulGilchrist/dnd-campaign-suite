@@ -10,7 +10,6 @@ import { evaluateAutoExpression } from '../../../combat/automation/automationSer
 import { infoPopup } from '../../common/infoPopup.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getActiveCreatureName, getCombatSummary, getCurrentCombatRound, loadCombatSummary } from '../../../encounters/combatData.js';
-import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 import { createSaveListener } from '../../common/savePrompt.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { applyTeleportTokenMove } from '../../../combat/teleportService.js';
@@ -192,6 +191,39 @@ function resolveTeleportRangeFeet(auto) {
     return feet;
 }
 
+// Class C family tightening — the DIRECT-ROW STR modifier read (family shape:
+// resolveEnergyRedirectionSaveDc / resolveToppleSaveDc inspect the ability ROW
+// directly, never a laundering resolver). Hoisted out-of-line for the eslint
+// complexity budget (§45 hoist precedent — this file's own resolveBranchesRange
+// / resolveTeleportRangeFeet siblings): the two `?.` faces (a missing abilities
+// array, a missing STR row) would otherwise push handleTeleportAndSlow over the
+// complexity ratchet. A missing row or an undefined bonus coerces
+// Number(undefined) → NaN, and a corrupt non-finite bonus coerces to NaN too —
+// both refuse at the areSaveDcInputsValid finiteness gate. (The retired
+// getAbilityModifier read laundered BOTH faces: its `?? 0` tail turned a
+// missing/corrupt row into a legal-looking finite 0 that PASSED the gate —
+// fabricating a LOWER DC — while a corrupt bonus passed through verbatim:
+// 'abc' → string DC '8abc3', NaN → NaN DC, {} → object DC.) The
+// `Number(null) === 0` edge is a recorded FAMILY-WIDE theoretical question,
+// outside this lane's fence — NOT tightened here, so this lane stays exactly as
+// strict as the rest of the family.
+function resolveStrModifier(playerStats) {
+    const strRow = playerStats.abilities?.find(a => a.name === 'Strength');
+    return Number(strRow?.bonus);
+}
+
+// Class A — save-DC input validation (the retired `proficiency || 0` tail's
+// replacement): PB is a positive integer per the books; the STR modifier is
+// FINITE (negative modifiers are LEGAL — do NOT require > 0 for the modifier).
+// The STR modifier arrives from resolveStrModifier's DIRECT ROW INSPECTION
+// (family shape), so a missing row or an undefined bonus coerces to NaN and the
+// finiteness gate below REFUSES it. Out-of-line for the eslint complexity
+// budget (§45 hoist precedent — this file's own resolveBranchesRange /
+// resolveTeleportRangeFeet siblings). Finiteness, not typeof.
+function areSaveDcInputsValid(prof, strMod) {
+    return Number.isInteger(prof) && prof > 0 && Number.isFinite(strMod);
+}
+
 async function gateBranchesInRange({ featureName, auto, playerName, activeCreatureName, campaignName, _mapName }) {
     // Class A #1115 (S43): the retired `|| '30_ft'` fabrication tail is gone —
     // the sole caller (handleTeleportAndSlow) validate-firsts auto.range
@@ -358,26 +390,33 @@ async function handleTeleportAndSlow(action, playerStats, campaignName, _mapName
 
     // Class A #1115 (S43): validate-first, BEFORE the gate call so the
     // gate's refusal row stays purely the out_of_range face: loud
-    // console.error + this lane's refuse face (branches_of_the_tree_refused
-    // row with the machine reason 'range_missing' + popup), ZERO writes (the
-    // latch stamp below never runs).
+    // console.error + this lane's refusal popup face with defect-naming
+    // copy, ZERO writes (the latch stamp below never runs), NO
+    // branches_of_the_tree_refused row (developer guard — a corrupt
+    // automation block is NOT a rules refusal row; refusalLog law W13-A
+    // keeps developer-only data-hole guards console-only; the owner ruling
+    // 2026-12-29 aligned this face off the refuse() row channel — the
+    // rule-blocked faces keep their rows).
     const rangeText = resolveBranchesRange(auto);
     if (!rangeText) {
         console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — automation block carries no range; corrupt row, zero writes (never fabricate):', auto);
-        return refuse(`${featureName} could not be used — its automation block carries no range. Nothing was spent.`, 'range_missing');
+        return refused(infoPopup(action.name, `${featureName} could not be used — its automation block carries no range. Nothing was spent.`, auto));
     }
 
     // Class A #1125 (S53): validate-first via resolveTeleportRangeFeet (see
     // the resolver for the full census), same placement law as the range guard
     // above (before the gate, so the gate's refusal row stays purely the
     // out_of_range face). PRE-SPEND (the latch stamp + save prompt below never
-    // run — "Nothing was spent." is true), the lane's branchesRefuse shape with
-    // the machine reason 'teleport_range_missing' (a distinct face from
-    // 'range_missing' — the PP33 direction-split law mints per-face tokens).
+    // run — "Nothing was spent." is true), this lane's refusal popup face with
+    // defect-naming copy — NO branches_of_the_tree_refused row (developer
+    // guard — refusalLog law W13-A keeps developer-only data-hole guards
+    // console-only; the owner ruling 2026-12-29 aligned this face off the
+    // refuse() row channel, retiring its 'teleport_range_missing' machine
+    // token with the row).
     const teleportRangeFt = resolveTeleportRangeFeet(auto);
     if (teleportRangeFt == null) {
         console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — automation block carries no usable teleportRange; corrupt row, zero writes (never fabricate):', auto);
-        return refuse(`${featureName} could not be used — its automation block carries no usable teleport range. Nothing was spent.`, 'teleport_range_missing');
+        return refused(infoPopup(action.name, `${featureName} could not be used — its automation block carries no usable teleport range. Nothing was spent.`, auto));
     }
 
     const outOfRange = await gateBranchesInRange({ featureName, auto, playerName, activeCreatureName, campaignName, _mapName });
@@ -394,8 +433,33 @@ async function handleTeleportAndSlow(action, playerStats, campaignName, _mapName
         return refused(outOfRange);
     }
 
-    const strMod = getAbilityModifier(playerStats.abilities, 'STR');
-    const prof = playerStats.proficiency || 0;
+    // Validate-first guard (Class A — save-DC fabrication): the retired
+    // `proficiency || 0` tail laundered a corrupt/missing proficiency bonus to
+    // 0, fabricating a LOWER save DC that flowed into the save prompt + the
+    // round-latch stamp + the ability_use log row. FAIL CLOSED: loud
+    // console.error + this lane's refusal popup face with defect-naming copy,
+    // ZERO writes (no save prompt, no latch stamp, no ability_use row), NO
+    // branches_of_the_tree_refused row (developer guard — a corrupt store is
+    // NOT an already-used row; refusalLog law W13-A keeps developer-only
+    // data-hole guards console-only). The validation itself (PB positive
+    // integer, STR modifier FINITE) lives in areSaveDcInputsValid — §45 hoist
+    // precedent, off the complexity budget.
+    // Class C family tightening (missing-row laundering): the sibling lane's
+    // getAbilityModifier read LAUNDERED a missing/corrupt STR row to a finite 0
+    // (abilityLookup.js:22 `?? 0`), so a MISSING STR row (or a `bonus:
+    // undefined` row) PASSED the finiteness gate and proceeded with a fabricated
+    // LOWER DC (8 + 0 + PB) instead of refusing. The STR modifier now arrives
+    // from resolveStrModifier's DIRECT ROW INSPECTION (family shape —
+    // resolveEnergyRedirectionSaveDc / resolveToppleSaveDc): a missing row or
+    // undefined bonus coerces Number(undefined) → NaN → the gate refuses. (The
+    // full census + the `Number(null) === 0` family-wide fence note live on
+    // resolveStrModifier.)
+    const strMod = resolveStrModifier(playerStats);
+    const prof = playerStats.proficiency;
+    if (!areSaveDcInputsValid(prof, strMod)) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — save DC inputs are corrupt (proficiency must be a positive integer, STR modifier must be finite); zero writes (never fabricate):', playerName, { proficiency: prof, strMod });
+        return refused(infoPopup(action.name, `${featureName} could not be used — its save DC inputs are invalid. Nothing was spent.`, auto));
+    }
     const saveDc = 8 + strMod + prof;
     // teleportRangeFt: validated at the lane entry (Class A #1125 — above),
     // never re-fabricated here (the retired double tail is deleted).
@@ -465,7 +529,30 @@ async function applyImprovedWardingFlare(playerStats, campaignName, defenderName
     if (!improvedWf) return null;
 
     const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
-    const wisMod = wis?.bonus ?? 0;
+    // Validate-first guard (charter Class A no-fallback law — the modifier-
+    // laundering face): the retired `wis?.bonus ?? 0` tail laundered a
+    // missing/corrupt Wisdom row to a finite +0, fabricating the 2d6+0
+    // temp-HP grant that flowed into the resolving setRuntimeValue(tempHp)
+    // write + the temp_hp log row — and a corrupt non-numeric bonus rode
+    // through `?? 0` VERBATIM ('abc' string-concatenated into the amount,
+    // '5abc' sailing past the `<= 0` gate into the write). DIRECT-ROW
+    // inspection (family shape — resolveStrModifier / resolveSparkSaveDc): a
+    // missing row or undefined bonus coerces Number(undefined) → NaN, a
+    // corrupt non-finite bonus coerces to NaN → refuse. FAILS CLOSED: loud
+    // console.error + null (no grant — ZERO writes from this face: no tempHp
+    // write, no temp_hp row, no tail copy), NO refusal-log row (W13-A
+    // data-hole-guard law — console-only). The flare's own commits (te →
+    // latch → spend — handleWardingFlare) are a SEPARATE face and stay
+    // untouched; only the temp-HP sub-grant refuses. Validate-first BEFORE
+    // the dice (a refused grant consumes none). 0/negative modifiers are
+    // RULES-TRUE and pass (the amount <= 0 discard below is unchanged). The
+    // `Number(null) === 0` edge is the recorded family-wide fence note
+    // (resolveStrModifier) — not tightened here.
+    const wisMod = Number(wis?.bonus);
+    if (!Number.isFinite(wisMod)) {
+        console.error('[reactionDebuffHandler] Refusing Improved Warding Flare temp-HP grant — Wisdom bonus missing/corrupt (corrupt character row; never fabricate):', playerStats.name, { wisdomBonus: wis?.bonus });
+        return null;
+    }
 
     // Same-class census (fix#169 lane): the 2d6 improved-flare dice join the
     // canonical diceRoller scalar-die lane (rollDie), distribution-identical.
@@ -656,28 +743,31 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
     // Class A #1141 (S78 — owner ruling #10→(b), validate-first placement
     // law): BEFORE the range gate so the gate's refusal row stays purely the
     // out_of_range face (the branches/wardingFlare corrupt-range placement
-    // law). Loud console.error + this lane's W13=A tail-B refusal face
-    // (logFeatureRefusal, machine reason 'range_missing' — the branches/
-    // wardingFlare corrupt-range token REUSED, same face semantics), zero
-    // writes (the te/spend below never run — "Nothing was spent." is true,
-    // the spend lands in handle() only after this route returns non-refused).
+    // law). Loud console.error + this lane's refusal popup face with
+    // defect-naming copy, ZERO writes (the te/spend below never run —
+    // "Nothing was spent." is true, the spend lands in handle() only after
+    // this route returns non-refused), NO logFeatureRefusal row (developer
+    // guard — refusalLog law W13-A keeps developer-only data-hole guards
+    // console-only; the owner ruling 2026-12-29 aligned this data-hole face
+    // off the row channel — the rule-blocked faces keep their rows).
     const rangeFt = resolveAttacksVsAllyRangeFeet(auto);
     if (rangeFt == null) {
         console.error('[reactionDebuffHandler] Refusing ' + action.name + ' — automation block carries no usable range; corrupt row, zero writes (never fabricate):', auto);
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'range_missing', why: 'the automation block carries no usable range.' });
         return refused(infoPopup(action.name, `${action.name} could not be used — its automation block carries no usable range. Nothing was spent.`, auto));
     }
 
     // Class A #1147 (S81-F1 — validate-first placement law, same seam as the
     // range guard): the duration face validates BEFORE the gate so the gate's
     // refusal rows stay purely range faces. Loud console.error + this lane's
-    // W13=A refusal face (machine token 'duration_missing' — the 'range_missing'
-    // twin, same face semantics), zero writes (the te/spend below never run —
-    // "Nothing was spent." is true pre-spend).
+    // refusal popup face with defect-naming copy, ZERO writes (the te/spend
+    // below never run — "Nothing was spent." is true pre-spend), NO
+    // logFeatureRefusal row (developer guard — refusalLog law W13-A keeps
+    // developer-only data-hole guards console-only; the owner ruling
+    // 2026-12-29 aligned this data-hole face off the row channel, retiring
+    // its 'duration_missing' machine token with the row).
     const duration = resolveAttacksVsAllyDuration(auto);
     if (duration == null) {
         console.error('[reactionDebuffHandler] Refusing ' + action.name + ' — automation block carries no usable duration; corrupt row, zero writes (never fabricate):', auto);
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'duration_missing', why: 'the automation block carries no usable duration.' });
         return refused(infoPopup(action.name, `${action.name} could not be used — its automation block carries no usable duration. Nothing was spent.`, auto));
     }
 
@@ -813,14 +903,18 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
 
     // Class A #1122 (S52): validate-first, BEFORE the gate call so the
     // gate's refusal row stays purely the out_of_range face: loud
-    // console.error + this lane's refuse face (warding_flare_refused row
-    // with the machine reason 'range_missing' + popup), ZERO writes (the
-    // te/latch/spend below never runs). The 2024 disk row authors '30 ft',
+    // console.error + this lane's refusal popup face with defect-naming
+    // copy, ZERO writes (the te/latch/spend below never runs), NO
+    // warding_flare_refused row (developer guard — refusalLog law W13-A
+    // keeps developer-only data-hole guards console-only; the owner ruling
+    // 2026-12-29 aligned this data-hole face off the refuse() row channel,
+    // retiring its 'range_missing' machine token with the row — the
+    // rule-blocked faces keep their rows). The 2024 disk row authors '30 ft',
     // so a block without one is corrupt.
     const rangeText = resolveWardingFlareRange(auto);
     if (!rangeText) {
         console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — automation block carries no range; corrupt row, zero writes (never fabricate):', auto);
-        return refuse(`${featureName} could not be used — its automation block carries no range. Nothing was spent.`, 'range_missing');
+        return refused(infoPopup(action.name, `${featureName} could not be used — its automation block carries no range. Nothing was spent.`, auto));
     }
 
     const rangeRefusal = await wardingFlareRangeGate({ auto, playerName, attackAttackerName, featureName, campaignName, _mapName });
@@ -1037,14 +1131,17 @@ async function handleBardicRoll({ action, auto, playerStats, playerName, feature
     // placement law): BEFORE the range gate so the gate's refusal row stays
     // purely the out_of_range face. The retired `|| 60` / `: 60` DOUBLE tail
     // inside bardicRangeRefusal fabricated the gate onto any corrupt row.
-    // Loud console.error + this lane's W13=A refusal face (bardicRefuse canon,
-    // machine reason 'range_missing' — the branches/wardingFlare/attacksVsAlly
-    // corrupt-range token REUSED, same face semantics), zero writes (the stamp
-    // never bakes — "Nothing was spent." is true pre-spend).
+    // Loud console.error + this lane's refusal popup face with defect-naming
+    // copy, ZERO writes (the stamp never bakes — "Nothing was spent." is true
+    // pre-spend), NO bardicRefuse row (developer guard — refusalLog law W13-A
+    // keeps developer-only data-hole guards console-only; the owner ruling
+    // 2026-12-29 aligned this data-hole face off the bardicRefuse row
+    // channel, retiring its 'range_missing' machine token with the row —
+    // the rule-blocked faces keep their rows).
     const rangeFt = resolveBardicRangeFeet(auto);
     if (rangeFt == null) {
         console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — automation block carries no usable range; corrupt row, zero writes (never fabricate):', auto);
-        return bardicRefuse({ campaignName, playerName, featureName, action, auto, reason: 'range_missing', description: `${featureName} could not be used — its automation block carries no usable range. Nothing was spent.` });
+        return refused(infoPopup(action.name, `${featureName} could not be used — its automation block carries no usable range. Nothing was spent.`, auto));
     }
 
     const rangeRefusal = await bardicRangeRefusal({ rangeFt, campaignName, playerName, attackerName, _mapName });

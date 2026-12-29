@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 10:27:56
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
@@ -512,6 +512,13 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
       effectiveDamageType: 'Cold', // damageTypes [Fire, Radiant] — no Cold
     }));
     expect(mismatch.automationPopup.payload.radiantSoulChaMod).toBe(0);
+
+    // Class A flip (modifier-laundering family): the absent-Charisma face (passive ARMED) is
+    // CORRUPT — the producer now REFUSES LOUDLY (console.error naming the defect) while still
+    // shipping 0 (the adder is forfeited and the modal's NONZERO carrier gate stays
+    // byte-inert). The finite faces (neg/pos/zero) and the gate-false deny rows
+    // (latched/mismatch) stay console-silent.
+    expect(consoleSpy.mock.calls.some(c => String(c[0]).includes('Radiant Soul CHA adder refused'))).toBe(true);
   });
 
   /* ---------------------------------------------------------------- */

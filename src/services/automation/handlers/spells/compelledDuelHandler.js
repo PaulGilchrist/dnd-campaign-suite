@@ -108,7 +108,19 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // Set concentration tracking on the caster
     const combatSummary = getCombatSummary(campaignName);
-    addConcentration(combatSummary, playerStats.name, SPELL_NAME, dc);
+    if (!combatSummary) {
+        // #481 null-guard: addConcentration derefs combatSummary.creatures
+        // (concentrationService.js:99) — a null summary would TypeError. The
+        // summary is a CACHE read (combatData.js getCombatSummary → `?? null`),
+        // evicted by a cleared-board null echo (App.jsx syncCombatSummaryCache)
+        // and null pre-load — a mid-transition edge. Loud + skip the stamp
+        // (POST-SPEND: the save is resolved and the duel effect already landed
+        // — the guard refuses the stamp, never fabricates, never rolls back);
+        // the backstop-clock/log legs are unaffected.
+        console.error('[compelledDuel] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):', playerStats.name);
+    } else {
+        addConcentration(combatSummary, playerStats.name, SPELL_NAME, dc);
+    }
 
     // Apply expiration (concentration handles duration; authored 1 minute is the
     // G2 D1=B fix#32-Hex BACKSTOP clock {10,'combat'} — see

@@ -3,7 +3,7 @@ import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 /**
  * Extract darkvision range in feet from a value string like "120 ft."
  */
-export function extractDarkvisionFeet(value) {
+function extractDarkvisionFeet(value) {
     if (!value) return 0;
     const match = String(value).match(/(\d+)\s*ft/i);
     return match ? parseInt(match[1], 10) : 0;
@@ -40,11 +40,6 @@ export function applyUmbralSightDarkvision(playerStats, senses) {
     if (!isGloomStalker) return senses;
 
     const darkvisionIndex = senses.findIndex(s => s.name === 'Darkvision');
-    const extractDarkvisionFeet = (value) => {
-        if (!value) return 0;
-        const match = String(value).match(/(\d+)\s*ft/i);
-        return match ? parseInt(match[1], 10) : 0;
-    };
 
     if (darkvisionIndex !== -1) {
         const currentFeet = extractDarkvisionFeet(senses[darkvisionIndex].value);
@@ -89,7 +84,7 @@ export function applyBlindsightSenses(playerStats, senses) {
 
 /**
  * Apply Truesight from passive_buff automation (e.g., Boon of Truesight feat).
- * Adds Truesense with the specified range to player senses.
+ * Adds Truesight with the specified range to player senses.
  */
 export function applyTruesightSenses(playerStats, senses) {
     // Apex guard (#204-class): loud posture, twin of applyBlindsightSenses — same file-owned

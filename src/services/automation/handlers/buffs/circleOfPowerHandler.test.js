@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24 — deterministic unit tests for the circleOfPowerHandler
+// @maintained-by-ai 2026-12-29 08:48:23 — deterministic unit tests for the circleOfPowerHandler
 // public contract (handle popup, applyCircleOfPower writes/registrations, isCircleOfPowerActive).
 // registerTargetEffect update/append semantics are covered directly in
 // targetEffectDefinitions.test.js — here we only pin the handler's call shape.
@@ -204,6 +204,30 @@ describe('circleOfPowerHandler', () => {
             expect(concentrationService.addConcentration).toHaveBeenLastCalledWith(
                 expect.any(Object), casterName, 'Circle of Power', 10,
             );
+        });
+
+        it('skips the concentration stamp with a loud console.error on a null combat summary — no TypeError crash, zero concentration writes (#481 null-guard)', async () => {
+            // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+            // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+            // pre-load). The guard skips the stamp; the per-target buff/te/clock + log legs
+            // still complete (POST-SPEND: loud refusal + skip the stamp, nothing fabricated).
+            for (const summary of [null, undefined]) {
+                combatData.getCombatSummary.mockReturnValue(summary);
+                const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await applyCircleOfPower(action, makePlayerStats(), campaignName, null, ['Ally1']);
+
+                    expect(result.type, String(summary)).toBe('popup');
+                    expect(expirations.addExpiration, String(summary)).toHaveBeenCalled();
+                    expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+                        '[circleOfPower] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+                        casterName
+                    );
+                    expect(concentrationService.addConcentration, String(summary)).not.toHaveBeenCalled();
+                } finally {
+                    errorSpy.mockRestore();
+                }
+            }
         });
 
         it('logs a spell_effect entry for each target with both effect clauses', async () => {

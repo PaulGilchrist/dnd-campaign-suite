@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 20:05:24
+// @maintained-by-ai 2026-12-28 23:31:42
 // saveAttackHandler range-resolution contract (Class A B5-13 census lane —
 // gated.md item 3, 2026-12-27): the ROW is the sole author of every picker
 // gate. This file deliberately runs the REAL rangeToFeet (NO rangeValidation
@@ -10,8 +10,9 @@
 // fabricated 10 ft against its authored 60 ft); (2) EVERY picker leg
 // (condition/heal/aoe) reads the row's range and refuses loudly with zero
 // writes when the row authors no usable range — never a silent 30/10;
-// (3) the Aquatic Affinity override leg (CharSheet.jsx:184 — Circle of the
-// Sea L6 feature-granted) survives the gate. Cross-file lanes — do not
+// (3) the retired Aquatic-Affinity runtime-key override is a dead leak — the
+// 2024 key scopes to the Wrath-of-the-Sea Emanation lane ONLY and can never
+// override a save-attack picker's range (seeded, it stays inert). Cross-file lanes — do not
 // cross-remove: routing/cost/expiration pins in saveAttackHandler.handle.test.js
 // / handle-2.test.js / .spend-on-confirm.test.js (those mock rangeToFeet → 30
 // and pin the baseRange leg; spend-on-confirm pins the real Barbarian
@@ -251,20 +252,32 @@ describe('saveAttackHandler - per-spell range authorship (Class A B5-13)', () =>
       );
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
-  });
 
-  it('Aquatic Affinity override: a feature-granted runtime range still resolves (the gate never kills the granted leg)', async () => {
-    // CharSheet.jsx:184 writes aquaticAffinityEmanationRange from the Circle
-    // of the Sea L6 passive — granted feature authorship, not a fabrication.
-    seedRuntime({ aquaticAffinityEmanationRange: '25' });
-    const result = await handle(
-      makeAction({ shape: 'emanation_10_ft', conditionInflicted: 'frightened' }),
-      makePlayerStats(),
-      campaignName,
-      null,
-    );
+    it('a seeded aquaticAffinityEmanationRange CANNOT override the range — the leak-read is killed (the 2024 key belongs to the Wrath-of-the-Sea Emanation lane, never this gate)', async () => {
+      // PHB 2024 scopes Aquatic Affinity to the Wrath-of-the-Sea Emanation
+      // ONLY. The retired third authority read this runtime key (CharSheet.jsx:184
+      // writes it for that feature's own consumption lane) and let an unrelated
+      // feature's aura override EVERY save-attack picker's range. The read is
+      // deleted: seeded, the key is inert here — a row that authors no usable
+      // range still refuses loudly, never gating at the aura's 25 ft, and the
+      // gate never even consults the key.
+      seedRuntime({ aquaticAffinityEmanationRange: '25' });
+      const result = await handle(
+        makeAction({ shape: 'emanation_10_ft', conditionInflicted: 'frightened' }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
 
-    expect(result.modalName).toBe('setCondition');
-    expect(result.payload.rangeFeet).toBe(25);
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('no usable range');
+      expect(errSpy).toHaveBeenCalledWith(
+        expect.stringContaining('[saveAttackHandler] Refusing emanation range'),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(runtimeState.getRuntimeValue.mock.calls.some(([, key]) => key === 'aquaticAffinityEmanationRange')).toBe(false);
+    });
   });
 });

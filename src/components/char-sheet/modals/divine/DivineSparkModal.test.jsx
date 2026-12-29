@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 — divine spark heal/harm chooser modal surface lane
+// @maintained-by-ai 2026-12-29 09:49:28 — divine spark heal/harm chooser modal surface lane
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import DivineSparkModal from './DivineSparkModal.jsx';
@@ -125,7 +125,11 @@ import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 
 // ── Fixtures & helpers ──
 
-const defaultPlayerStats = Object.freeze({ name: 'Paladin1', level: 3, proficiency: 2, hitPoints: 40 });
+// Corrupt-row guard migration (Class A no-fallback — PB-tail family): the DC
+// resolver reads the Wisdom row DIRECTLY (the wisModifier prop is laundered
+// upstream), so the fixture carries the real row. 8 + WIS +3 + PB +2 = 13 —
+// every DC-13 pin below stays byte-identical.
+const defaultPlayerStats = Object.freeze({ name: 'Paladin1', level: 3, proficiency: 2, hitPoints: 40, abilities: Object.freeze([{ name: 'Wisdom', bonus: 3 }]) });
 
 const baseProps = Object.freeze({
   featureName: 'Divine Spark',
@@ -136,7 +140,6 @@ const baseProps = Object.freeze({
   damageExpression: '3d6',
   damageTypes: Object.freeze(['Radiant']),
   saveType: 'CON',
-  wisModifier: 3,
   channelDivinityCharges: 2,
   playerStats: defaultPlayerStats,
 });
@@ -645,24 +648,24 @@ describe('DivineSparkModal', () => {
       expect(screen.queryByText('3 charges remaining')).not.toBeInTheDocument();
     });
 
-    // CLA-092: never a hardcoded +2 — real proficiency read, sheet DC override.
-    // Baseline 8+3+2=13 is already pinned by the full-payload test above; the
-    // two legs here pin the two derivation branches uniquely.
+    // CLA-092 + Class A no-fallback (PB-tail family): the resolver reads the
+    // Wisdom row DIRECTLY + validates PB (the wisModifier prop is laundered
+    // upstream; the `?? 2` PB tail is struck). Baseline 8+3+2=13 is already
+    // pinned by the full-payload test above; the two legs here pin the two
+    // derivation branches uniquely.
     it.each([
       {
-        label: 'reads playerStats.proficiency: lv8 WIS +4 PB +3 gets 15, not 14',
-        wisModifier: 4,
-        playerStats: Object.freeze({ name: 'War_Cleric', level: 8, proficiency: 3 }),
+        label: 'reads the Wisdom row + PB: lv8 WIS +4 PB +3 gets 15, not 14',
+        playerStats: Object.freeze({ name: 'War_Cleric', level: 8, proficiency: 3, abilities: Object.freeze([{ name: 'Wisdom', bonus: 4 }]) }),
         saveDc: 15,
       },
       {
         label: 'sheet spell save DC wins',
-        wisModifier: 4,
         playerStats: Object.freeze({ name: 'War_Cleric', level: 8, proficiency: 3, spellAbilities: { saveDc: 19 } }),
         saveDc: 19,
       },
-    ])('arms the prompt with $label', async ({ wisModifier, playerStats, saveDc }) => {
-      renderModal({ wisModifier, playerStats });
+    ])('arms the prompt with $label', async ({ playerStats, saveDc }) => {
+      renderModal({ playerStats });
 
       await act(async () => {
         fireEvent.click(harmBtn());
@@ -679,6 +682,51 @@ describe('DivineSparkModal', () => {
         damageType: 'Radiant',
         rawDamage: 10,
       });
+    });
+
+    // Class A no-fallback guard (the `?? 2` PB tail is struck; the resolver
+    // inspects the Wisdom row DIRECTLY — the wisModifier prop is laundered
+    // upstream). Corrupt PB / WIS row → loud console.error + honest refusal
+    // BEFORE any write: no prompt, no charge spend, NO refusal-log row
+    // (W13-A console-only). Healthy rows stay byte-identical (the DC-13 pins
+    // above + the negative-mod leg below).
+    it.each([
+      { label: 'missing PB', playerStats: Object.freeze({ name: 'War_Cleric', level: 8, abilities: Object.freeze([{ name: 'Wisdom', bonus: 4 }]) }) },
+      { label: 'corrupt PB (0)', playerStats: Object.freeze({ name: 'War_Cleric', level: 8, proficiency: 0, abilities: Object.freeze([{ name: 'Wisdom', bonus: 4 }]) }) },
+      { label: 'missing Wisdom row', playerStats: Object.freeze({ name: 'War_Cleric', level: 8, proficiency: 3 }) },
+      { label: 'corrupt Wisdom bonus', playerStats: Object.freeze({ name: 'War_Cleric', level: 8, proficiency: 3, abilities: Object.freeze([{ name: 'Wisdom', bonus: 'abc' }]) }) },
+    ])('refuses harm on $label: loud console.error, zero writes, no fabricated DC', async ({ playerStats }) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      renderModal({ playerStats });
+
+      await act(async () => {
+        fireEvent.click(harmBtn());
+      });
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Refusing Divine Spark save DC — Wisdom bonus or proficiency bonus missing/corrupt'),
+        'War_Cleric',
+        expect.any(Object),
+      );
+      // Zero writes: no save prompt, no charge decrement, no spend row, and NO
+      // refusal-log row (a corrupt row is NOT a feature-refusal row).
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(spendCalls()).toHaveLength(0);
+      expect(logService.addEntry.mock.calls.filter((c) => c[1]?.automationDetail === 'divine_spark_refused')).toHaveLength(0);
+      // Honest refusal face — nothing spent, Done closes.
+      expect(paragraphWithText('Divine Spark could not be used — the Wisdom modifier or proficiency bonus is invalid. Nothing was spent.')).toBeInTheDocument();
+      errorSpy.mockRestore();
+    });
+
+    it('rules-true negative Wisdom modifier does NOT refuse: 8 + (-1) + 3 = 10 arms (finiteness, not positivity)', async () => {
+      renderModal({ playerStats: Object.freeze({ name: 'War_Cleric', level: 8, proficiency: 3, abilities: Object.freeze([{ name: 'Wisdom', bonus: -1 }]) }) });
+
+      await act(async () => {
+        fireEvent.click(harmBtn());
+      });
+
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith('test-campaign', expect.objectContaining({ saveDc: 10 }));
     });
 
     // CLA-063: Corona of Light — Radiant/Fire saves vs a sunlit enemy arm

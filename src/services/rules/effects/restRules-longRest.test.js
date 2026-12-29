@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 23:02:11
+// @maintained-by-ai 2026-12-29 10:46:35
 // LONG-REST BASE LANE: atomic batch reset (HP/slots/hit dice + the generic
 // null-everything batch over every registered LONG_REST_RESOURCES key — this file's
 // full-set proof subsumes all single-key echo lanes, #1301/#1306/#1311), exhaustion
@@ -494,6 +494,23 @@ describe('applyLongRest', () => {
       }), CAMPAIGN)
       expect(writeKeys(c => String(c[1]).startsWith('arcaneWard'))).toHaveLength(0)
     })
+
+    // Class A (modifier-laundering family) regression: the retired `?.bonus || 0` tail
+    // laundered a corrupt/missing Intelligence row into a fabricated 0 INT term — the
+    // long-rest ward refresh silently wrote a fabricated arcaneWardMax. The hasArcaneWard
+    // gate confirms the passive, so a non-finite INT is CORRUPT — validate-first refuses
+    // LOUDLY with ZERO arcaneWard writes (the ward is left byte-untouched, never repaired).
+    it('refuses the ward refresh on a corrupt Intelligence row: loud refusal, zero arcaneWard writes', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await applyLongRest(makeStats({
+        class: { name: 'Wizard', subclass: { name: 'Abjuration' }, class_levels: [{ level: 5 }] },
+        abilities: [{ name: 'Charisma', bonus: 2 }], // no Intelligence row on an arcane_ward holder
+        automation: { passives: [{ type: 'arcane_ward', name: 'Arcane Ward' }] },
+      }), CAMPAIGN)
+      expect(writeKeys(c => String(c[1]).startsWith('arcaneWard'))).toHaveLength(0)
+      expect(errSpy.mock.calls.some(c => String(c[0]).includes('resetArcaneWard'))).toBe(true)
+      errSpy.mockRestore()
+    })
   })
 
   describe('system features reset', () => {
@@ -897,6 +914,27 @@ describe('applyLongRest', () => {
         '[restRules] applyLongRest: playerStats.level is missing for celestial patron temp HP',
       )
       levelSpy.mockRestore()
+    })
+
+    // Class A (modifier-laundering family) regression: the retired `?.bonus || 0` tail
+    // laundered a corrupt/missing Charisma row into a fabricated 0 CHA term — the rest
+    // temp-HP grant would write level + 0. The lane's own idiom for an unresolvable
+    // input (the level guard) refuses LOUDLY: console.error + honest throw, ZERO grant
+    // writes (the throw precedes the caller's setTempHp/temp_hp rows). Rules-true
+    // 0/negative CHA is finite and folds unchanged (the grant test above owns the
+    // healthy face).
+    it.each([
+      ['missing Charisma row', [{ name: 'Strength', bonus: 3 }]],
+      ['non-numeric Charisma bonus', [{ name: 'Charisma', bonus: 'abc' }]],
+    ])('refuses the patron temp HP on %s: loud throw, zero grant writes', async (_label, abilities) => {
+      const chaSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await expect(applyLongRest(celestialStats({ abilities }), CAMPAIGN))
+        .rejects.toThrow('a finite Charisma modifier is required')
+      expect(chaSpy).toHaveBeenCalledWith(
+        '[restRules] applyLongRest: the Charisma modifier is missing or corrupt for celestial patron temp HP',
+      )
+      expect(setTempHp).not.toHaveBeenCalled()
+      chaSpy.mockRestore()
     })
   })
 })

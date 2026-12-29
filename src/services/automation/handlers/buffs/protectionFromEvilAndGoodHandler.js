@@ -171,12 +171,25 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
 
     const combatSummary = getCombatSummary(campaignName);
 
+    // ADJUDICATION BATCH #481 FIX #5 (SP-103 canonical — the protectionFromEnergy-
+    // Handler sibling, VERBATIM doctrine): the concentration DC IS the caster's
+    // spell-save DC (the cached builder value — 8 + PB + spellcasting-ability
+    // mod). The retired literal `0` stamped a DC-0 concentration: every break
+    // consumer compares `total >= dc` (concentrationRules.js rollConcentrationSave),
+    // so a DC-0 row could NEVER fail its check — a fabricated invincible
+    // concentration on the GM tracker lane, which rolls against the stamped dc
+    // directly (createConcentrationHandlers). The book concentration is never
+    // unbreakable. A corrupt row refuses the STAMP loudly (zero concentration
+    // writes; the ward/buff/clock/log legs are unaffected — the sibling guard
+    // shape).
+    const spellSaveDc = playerStats.spellAbilities?.saveDc;
+
     // Check if already active on this target
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
     const wasAlreadyActive = activeBuffs.some(b => b.name === SPELL_NAME && b.effect === 'protection_from_evil_and_good');
 
     if (!wasAlreadyActive) {
-        await activateProtection({ duration, range, casterName, targetName, combatSummary, campaignName });
+        await activateProtection({ duration, range, spellSaveDc, casterName, targetName, combatSummary, campaignName });
     } else {
         await deactivateProtection({ casterName, targetName, combatSummary, campaignName, duration });
     }
@@ -202,7 +215,9 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
 // validate-first-proven face (the retired `spell.range || 'Touch'` buff-row
 // fabrication; the #1074 faces idiom). Class A #1151 (S67): `spell` LEAVES
 // the param set — its only read was the retired casting_time face below.
-async function activateProtection({ duration, range, casterName, targetName, combatSummary, campaignName }) {
+// #481 FIX #5: `spellSaveDc` joins the pass-through set — the caller's
+// resolve-first face for the concentration stamp (the retired literal `0`).
+async function activateProtection({ duration, range, spellSaveDc, casterName, targetName, combatSummary, campaignName }) {
     // SP-094: activeBuffs + warded types land in ONE merged store write so they
     // persist together (§5 single-write discipline — no racing per-key POSTs).
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -230,9 +245,18 @@ async function activateProtection({ duration, range, casterName, targetName, com
         [PROTECTION_FROM_EVIL_AND_GOOD_KEY]: WARDED_CREATURE_TYPES,
     }, campaignName);
 
-    // Register concentration
-    if (combatSummary) {
-        addConcentration(combatSummary, casterName, SPELL_NAME, 0);
+    // Register concentration — #481 FIX #5 (SP-103 canonical, the
+    // protectionFromEnergyHandler sibling): stamp the caster's spell-save DC,
+    // NEVER a fabricated 0. A DC-0 stamp meant every concentration-break check
+    // (`total >= dc`) auto-succeeded — an invincible concentration the book
+    // never grants. Corrupt row (no saveDc) → loud console.error + skip the
+    // WHOLE stamp block (no addConcentration, no combatSummary write, no event
+    // — the sibling #481 null-summary guard shape; the ward/buff/clock/log legs
+    // are unaffected).
+    if (!spellSaveDc) {
+        console.error('[protectionFromEvilAndGoodHandler] playerStats.spellAbilities.saveDc is missing — refusing to stamp a fabricated concentration DC (corrupt character row):', casterName);
+    } else if (combatSummary) {
+        addConcentration(combatSummary, casterName, SPELL_NAME, spellSaveDc);
         setRuntimeValue('campaign', 'combatSummary', combatSummary, campaignName);
         window.dispatchEvent(new CustomEvent('combat-summary-updated'));
     }

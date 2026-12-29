@@ -356,10 +356,34 @@ async function applyUnerringStrike(state, { characterName, campaignName, context
     return true;
 }
 
+// Validate-first guard (charter Class A no-fallback law — the PB-tail
+// class-feature-DC family; canonical resolvers resolvePoisonSaveDc /
+// resolveEnergyRedirectionSaveDc / resolveToppleSaveDc): the retired
+// `ps?.proficiency || 0` + `dexAbility?.bonus || 0` tails FABRICATED a LOWER
+// Death Strike save DC on a corrupt character row — PB derives from level,
+// +2..+6 (never 0 or absent), and a missing/corrupt Dexterity row launders to
+// a finite 0 indistinguishable from a rules-true +0 (per-caller direct-row
+// inspection is the standing local solution — a missing row coerces
+// Number(undefined) → NaN, a corrupt bonus is non-finite). The DC is LIVE:
+// maybeStoreDeathStrike stores it on the death_strike targetEffect and
+// handlePlainDamage resolveDeathStrike arms the target's RESOLVING save
+// prompt with it (a failed save doubles the attack damage) — a fabricated DC
+// rolls a book-wrong save verdict. FAILS CLOSED: loud console.error + null —
+// the caller refuses BEFORE the targetEffects write (zero writes: no te row,
+// no double-damage rider armed; the attack itself is adjudicated upstream and
+// still resolves). NO refusal-log row (a corrupt row is NOT a feature-refusal
+// row — refusalLog.js W13-A data-hole-guard law, console-only). Finiteness
+// for the DEX mod (0/negative are rules-true); the +2..+6 integer census
+// for PB.
 function computeDeathStrikeSaveDc(ps) {
-    const prof = ps?.proficiency || 0;
     const dexAbility = ps?.abilities?.find(a => a.name === 'Dexterity');
-    return 8 + (dexAbility?.bonus || 0) + prof;
+    const dexBonus = Number(dexAbility?.bonus);
+    const prof = Number(ps?.proficiency);
+    if (!Number.isFinite(dexBonus) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[hitResolution] Refusing Death Strike save DC — Dexterity bonus or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', ps?.name, { dexterityBonus: dexAbility?.bonus, proficiency: ps?.proficiency });
+        return null;
+    }
+    return 8 + dexBonus + prof;
 }
 
 // Death Strike is a SUBCLASS feature (both rulesets: classes.json → Rogue →
@@ -393,13 +417,18 @@ async function maybeStoreDeathStrike(characterName, campaignName, context, targe
     if (playerCreature2 && playerCreature2.hasActed) return;
     const targetName2 = targetName || getTargetFromAttacker(cs2, characterName)?.name;
     if (!targetName2) return;
+    // Corrupt-row refusal (the resolver console.errors): BEFORE the te write —
+    // zero writes, no fabricated DC in the bucket (the attack itself already
+    // resolved upstream).
+    const saveDc = computeDeathStrikeSaveDc(context?.playerStats);
+    if (saveDc === null) return;
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const deathStrikeEffect = {
         target: targetName2,
         source: 'Death Strike',
         effect: 'death_strike',
         saveType: 'CON',
-        saveDc: computeDeathStrikeSaveDc(context?.playerStats),
+        saveDc,
         saveAbility: 'DEX',
         damageDoubled: true,
     };

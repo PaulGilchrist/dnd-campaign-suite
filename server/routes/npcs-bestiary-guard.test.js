@@ -89,6 +89,15 @@ describe('npcs — bestiary-name guard (monsters never live in npcs.json)', () =
         expect(res.body.error).toMatch(/Zombie/i);
     });
 
+    it('quotes the TRIMMED name in a bulk save (POST) refusal for a whitespace-padded bestiary monster', async () => {
+        const app = createTestApp();
+        const res = await request(app).post(`/api/campaigns/${MOCK_CAMPAIGN}/npcs`)
+            .send({ npcs: [{ name: 'Brix the Tinker', armorClass: 11 }, { name: '  Zombie  ', armorClass: 8 }] });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/^"Zombie"/);
+        expect(res.body.error).not.toContain('  Zombie');
+    });
+
     it('still accepts a genuinely custom NPC', async () => {
         const app = createTestApp();
         const res = await request(app).put(`/api/campaigns/${MOCK_CAMPAIGN}/npcs/Gob Ironwhistle`)

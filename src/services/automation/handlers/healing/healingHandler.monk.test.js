@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 10:58:59
 //
 // ── #1811 monk lane — healingHandler.js self_healing dispatch ─────────────
 // SUBJECT: handleMonkHealing's isSelf=true routing (self_healing monk actions
@@ -277,6 +277,46 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
     }
     expect(errSpy).toHaveBeenCalledTimes(4);
     errSpy.mockRestore();
+  });
+
+  // Class A (modifier-laundering family) regression: the retired `|| 0` tail
+  // LAUNDERED a missing/corrupt Wisdom row into a fabricated +0 folded into
+  // healAmount (roll + WIS + bonuses) — a resolving heal write. The
+  // validate-first gate sits BEFORE gateMonkHealCommit's spend (the die
+  // gate's own placement — the spend is this lane's first write): a refused
+  // WIS spends NOTHING, rolls nothing, heals nothing, logs no row (the
+  // lane's infoPopup idiom; the picker's confirmHeal transport surfaces it
+  // as an inline note). Rules-true 0/negative WIS is finite and folds signed
+  // unchanged (the 0 face below pins the pass-through; the -1 sign-aware
+  // fold leg is pinned in bonusAttacksHandler.cla144).
+  it.each([
+    ['missing Wisdom row', []],
+    ['Wisdom row without bonus', [{ name: 'Wisdom' }]],
+    ['non-numeric Wisdom bonus', [{ name: 'Wisdom', bonus: 'abc' }]],
+  ])('a %s refuses the monk heal with ZERO Focus spent', async (_label, abilities) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const refused = await handle(makeMonkAction(), makePlayerStats({ abilities }), campaignName, null);
+
+    expect(refused.type).toBe('popup');
+    expect(refused.payload.description).toBe('Hand of Healing: Wisdom modifier unavailable — no ki point spent.');
+    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled(); // ZERO Focus spent
+    expect(addEntry).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it('folds a rules-true 0 Wisdom modifier unchanged — formula 1d6 + 0, heal = roll', async () => {
+    const ps = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 0 }] });
+
+    const result = await handle(makeMonkAction(), ps, campaignName, null);
+
+    expect(result.payload.formula).toBe('1d6 + 0');
+    expect(result.payload.bonus).toBe(0);
+    expect(result.payload.healAmount).toBe(5); // roll 5 + WIS 0
+    // The one Focus spend lands (the guard only refuses the corrupt face).
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestHealer', 'focusPoints', 3, campaignName);
   });
 
   // fixpass#1084 (owner ruling 2026-12-22): Disciple of Life adds 2 + the

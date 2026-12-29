@@ -117,8 +117,11 @@ export function buildEncounterTokenRows({ roster, existingTokens, gridX, gridY, 
             takenNames.add(name);
             const cell = findNearestValid(gridX, gridY, (x, y) => !occupied.has(`${x},${y}`), gridSize);
             if (!cell) {
-                console.error(`[encounterDeploy] refused — the ${gridSize}×${gridSize} board has no free cell for all ${totalUnits} tokens of "${encounterName}"`);
-                throw new Error(`Encounter deploy refused — the board cannot host ${totalUnits} tokens; free some cells or deploy somewhere else`);
+                // Pluralization follows the sibling mapLoadNotice idiom
+                // (`${count} token${count === 1 ? '' : 's'}`).
+                const totalLabel = `${totalUnits} token${totalUnits === 1 ? '' : 's'}`;
+                console.error(`[encounterDeploy] refused — the ${gridSize}×${gridSize} board has no free cell for all ${totalLabel} of "${encounterName}"`);
+                throw new Error(`Encounter deploy refused — the board cannot host ${totalLabel}; free some cells or deploy somewhere else`);
             }
             occupied.add(`${cell.x},${cell.y}`);
             rows.push({

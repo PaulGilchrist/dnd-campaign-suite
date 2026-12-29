@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 00:18:39
 // CLA-384: the confirm leg was unreachable dead code — locked contract is now
 // resource spend (uses OR 5 SP restore) + teleport te marker + refusal logs.
 // Modal payload and log descriptions are pinned full-shape; Date.now is frozen so
@@ -8,9 +8,7 @@
 // verbatim 2024 disk row (restoreCost: 5, no resourceKey); 2026-12-13 trim dropped
 // rows that re-covered branches already pinned (NaN uses — unrepresentable in the
 // JSON store; duplicate custom-restoreCost refusals; duplicate non-area shape).
-// 2026-12-25 trim: dropped the plain unknown-shape range row (subsumed — the
-// unparseable-aquatic row hits the same fallback-10 branch and the emanation row
-// pins the null-aquatic skip), the shape-casing tolerance row (incidental, not
+// 2026-12-25 trim: dropped the shape-casing tolerance row (incidental, not
 // behavior — sphere/single_target rows pin both isAreaShape branches), and the
 // three mock-call wiring assertions in the picker-open contract pin (the payload
 // results plus the matrix maxSP rows and the apply uses-leg key rows already pin
@@ -18,6 +16,17 @@
 // faces (stored corrupt / uses-max corrupt with stored absent) BOTH stay: they
 // are distinct operand sources through the shared readImplosionUses guard, each
 // pinned by an owner ruling (fixpass#842 / SESSION 29 wave-77 digest #25).
+// 2026-12-29 (Class A B5-13 conversion — mirrors the saveAttackHandler range
+// lane landed the same session): the `rangeToFeet falsy → emanation_30ft ? 30 :
+// 10` fabrication and the aquaticAffinityEmanationRange override read are DEAD
+// in the handler. The row's AUTHORED range is the first authority, the shape
+// token second, and a corrupt/absent row loud-refuses (console.error + honest
+// popup, zero writes, no refusal row — the NaN-GATE corrupt-row idiom).
+// rangeValidation.js is intentionally NOT mocked anymore (the
+// saveAttackHandler.range.test.js pattern): the authored bytes arriving as feet
+// ('30_ft' → 30, '60 feet' → 60, 'self' → loud refusal) IS the contract. The
+// 2026-12-25 trim's "fallback-10 branch" note is retired with the branches it
+// described.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyWarpingImplosion } from './warpingImplosionHandler.js';
@@ -27,7 +36,6 @@ import { addEntry } from '../../../ui/logService.js';
 import * as savePrompt from '../../common/savePrompt.js';
 import * as mapsService from '../../../maps/mapsService.js';
 import * as classFeatures from '../../../../services/character/classFeatures.js';
-import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import * as teDefs from '../../../combat/conditions/targetEffectDefinitions.js';
 
@@ -58,9 +66,10 @@ vi.mock('../../common/savePrompt.js', () => ({
     createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
-vi.mock('../../../rules/combat/rangeValidation.js', () => ({
-    rangeToFeet: vi.fn(),
-}));
+// NOTE: rangeValidation.js is intentionally NOT mocked (the
+// saveAttackHandler.range.test.js pattern) — the real parser is pure and the
+// authored-bytes-arrive-as-feet contract IS the pin: '30_ft' → 30,
+// '60 feet' → 60, 'self' → null (loud refusal, never a fabricated 30/10).
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
@@ -84,8 +93,14 @@ const TELEPORT_MARKER_ARGS = [
     { duration: 'instant', value: 120 },
 ];
 
+// The top-level spread goes BEFORE the merged automation key: `makeAction({
+// automation: { restoreCost: 3 } })` must PATCH the verbatim disk-row fixture,
+// not clobber it with the raw override (the pre-2026-12-29 order silently
+// dropped range/shape/uses from every overridden row — masked while the
+// handler fabricated a range; the B5-13 fix reads the row honestly).
 const makeAction = (overrides = {}) => ({
     name: 'Warping Implosion',
+    ...overrides,
     automation: {
         action: 'action',
         casting_time: '1 action',
@@ -104,7 +119,6 @@ const makeAction = (overrides = {}) => ({
         optionDetails: {},
         ...overrides.automation,
     },
-    ...overrides,
 });
 
 const makePlayerStats = () => ({
@@ -131,7 +145,6 @@ describe('warpingImplosionHandler', () => {
         savePrompt.buildSaveDc.mockReturnValue(13);
         mapsService.loadMapData.mockResolvedValue(null);
         classFeatures.getClassFeatures.mockReturnValue({ maxSorceryPoints: 20 });
-        rangeValidation.rangeToFeet.mockReturnValue(undefined);
         getCombatContext.mockResolvedValue(null);
     });
 
@@ -141,9 +154,9 @@ describe('warpingImplosionHandler', () => {
 
     describe('handle', () => {
         it('opens the chooser with the exact payload and spends nothing at picker-open', async () => {
-            runtimeState.getRuntimeValue.mockImplementation((name, key) =>
-                key === 'aquaticAffinityEmanationRange' ? null : 1
-            );
+            // The aquatic-key branch is gone with the leak-read: the handler
+            // never consults aquaticAffinityEmanationRange anymore.
+            runtimeState.getRuntimeValue.mockReturnValue(1);
             const action = makeAction();
             const playerStats = makePlayerStats();
 
@@ -161,6 +174,8 @@ describe('warpingImplosionHandler', () => {
                     saveDc: 13,
                     saveType: 'STR',
                     shape: 'emanation_30ft',
+                    // rangeFeet 30 = the row's AUTHORED '30_ft' via the real
+                    // rangeToFeet (first authority — Class A B5-13).
                     rangeFeet: 30,
                     damageExpression: '3d10',
                     damageType: 'Force',
@@ -232,22 +247,92 @@ describe('warpingImplosionHandler', () => {
             expectNothingSpent();
         });
 
+        // Class A B5-13 (mirrors saveAttackHandler.range.test.js): the ROW is
+        // the sole author of the picker gate — real rangeToFeet, the retired
+        // `emanation_30ft ? 30 : 10` tail and the aquaticAffinity override are
+        // both dead.
         it.each([
-            { label: 'rangeToFeet wins when truthy', shape: 'sphere_20ft', feet: 60, aquatic: null, expected: 60 },
-            { label: 'rangeToFeet falsy: emanation_30ft fallback', shape: 'emanation_30ft', feet: undefined, aquatic: null, expected: 30 },
-            { label: 'aquaticAffinity range overrides fallback', shape: 'emanation_30ft', feet: undefined, aquatic: '60', expected: 60 },
-            { label: 'unparseable aquaticAffinity falls back to 10', shape: 'unknown_shape', feet: undefined, aquatic: 'abc', expected: 10 },
-        ])('range resolution: $label', async ({ shape, feet, aquatic, expected }) => {
-            rangeValidation.rangeToFeet.mockReturnValue(feet);
-            if (aquatic != null) {
-                runtimeState.getRuntimeValue.mockImplementation((name, key) =>
-                    key === 'aquaticAffinityEmanationRange' ? aquatic : 1
-                );
-            }
+            { label: 'the disk row authored 30_ft flows through (the shape token is never consulted)', shape: 'emanation_30ft', range: '30_ft', expected: 30 },
+            { label: 'authored 15_ft beats the emanation_30ft shape token — a resurrected ?30 branch would say 30', shape: 'emanation_30ft', range: '15_ft', expected: 15 },
+            { label: 'authored "60 feet" unit word parses (Grease-shaped face)', shape: 'sphere', range: '60 feet', expected: 60 },
+        ])('range resolution: $label', async ({ shape, range, expected }) => {
+            const result = await handle(makeAction({ automation: { shape, range } }), makePlayerStats(), campaignName, null);
 
-            const result = await handle(makeAction({ automation: { shape } }), makePlayerStats(), campaignName, null);
-
+            expect(result.type).toBe('modal');
             expect(result.payload.rangeFeet).toBe(expected);
+        });
+
+        describe('corrupt/absent range: loud refusal, zero writes (never a silent 30/10)', () => {
+            let errSpy;
+            beforeEach(() => {
+                errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            });
+            afterEach(() => {
+                errSpy.mockRestore();
+            });
+
+            it('no usable range (emanation_30ft shape, no authored range — the retired ?30 branch face): honest refusal popup + loud console.error, zero writes, no refusal row', async () => {
+                const action = makeAction({ automation: { range: undefined } });
+
+                const result = await handle(action, makePlayerStats(), campaignName, null);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Warping Implosion',
+                        description: 'Warping Implosion refused: its automation block carries no usable range. Nothing spent.',
+                        automation: action.automation,
+                    },
+                });
+                // Full-shape pin: NO logEntries key — a corrupt row is NOT an
+                // in-game exhaustion face (the NaN-GATE corrupt-row idiom).
+                expect(result.logEntries).toBeUndefined();
+                expect(errSpy).toHaveBeenCalledWith(
+                    expect.stringContaining('[warpingImplosionHandler] Refusing emanation range'),
+                    expect.anything(),
+                    expect.anything(),
+                );
+                expectNothingSpent();
+            });
+
+            it('unparseable authored range ("self") refuses loudly — the authored leg validates, never fabricates', async () => {
+                const result = await handle(makeAction({ automation: { range: 'self' } }), makePlayerStats(), campaignName, null);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('no usable range');
+                expect(errSpy).toHaveBeenCalledWith(
+                    expect.stringContaining('unparseable or non-positive'),
+                    'self',
+                );
+                expectNothingSpent();
+            });
+
+            it('a seeded aquaticAffinityEmanationRange CANNOT override the range — the leak-read is killed (the 2024 key belongs to the Wrath-of-the-Sea Emanation lane, never this gate)', async () => {
+                // PHB 2024 scopes Aquatic Affinity to the Wrath-of-the-Sea
+                // Emanation ONLY. The retired third authority read this runtime
+                // key (CharSheet.jsx writes it for that feature's own
+                // consumption lane) and let an unrelated feature's aura override
+                // Warping Implosion's range. The read is deleted: seeded, the key
+                // is inert here — a row that authors no usable range still
+                // refuses loudly, never gating at the aura's 25 ft, and the gate
+                // never even consults the key.
+                runtimeState.getRuntimeValue.mockImplementation((_name, key) =>
+                    key === 'aquaticAffinityEmanationRange' ? '25' : 1
+                );
+
+                const result = await handle(makeAction({ automation: { shape: 'emanation_10_ft', range: undefined } }), makePlayerStats(), campaignName, null);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('no usable range');
+                expect(errSpy).toHaveBeenCalledWith(
+                    expect.stringContaining('[warpingImplosionHandler] Refusing emanation range'),
+                    expect.anything(),
+                    expect.anything(),
+                );
+                expectNothingSpent();
+                expect(runtimeState.getRuntimeValue.mock.calls.some(([, key]) => key === 'aquaticAffinityEmanationRange')).toBe(false);
+            });
         });
 
         it.each([
@@ -430,6 +515,28 @@ describe('warpingImplosionHandler', () => {
             });
             // Full-shape pin: NO logEntries key — a corrupt store is NOT an
             // exhaustion face. Zero writes, no teleport marker, no log.
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expectNothingSpent();
+            expect(teDefs.registerTargetEffect.mock.calls).toEqual([]);
+            expect(addEntry.mock.calls).toEqual([]);
+        });
+
+        it('corrupt/absent range refuses the confirm leg BEFORE any spend: honest popup, zero writes, no teleport marker, no log (Class A B5-13 — the pre-fix face spent on a fabricated range)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await applyWarpingImplosion(makeAction({ automation: { range: 'self' } }), makePlayerStats(), campaignName, false);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Warping Implosion',
+                    description: 'Warping Implosion refused: its automation block carries no usable range. Nothing spent.',
+                    automation: makeAction({ automation: { range: 'self' } }).automation,
+                },
+            });
+            // The range gate runs BEFORE the uses spend — a post-spend
+            // resolution would have written the uses decrement first.
             expect(consoleError).toHaveBeenCalledTimes(1);
             expectNothingSpent();
             expect(teDefs.registerTargetEffect.mock.calls).toEqual([]);

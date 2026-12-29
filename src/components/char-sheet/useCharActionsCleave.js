@@ -1,11 +1,33 @@
 import { rollD20, rollExpression } from '../../services/dice/diceRoller.js'
 
-// Pure: first-ability-based Cleave attack bonus.
+// Cleave attack-bonus resolver — no-fallback law (charter Class A; the
+// attack-bonus class ruling 2026-12-29 joins the settled PB-tail family — the
+// same validation intent as resolveToppleSaveDc below and the
+// attackRollPostDamage.js rollCleaveAttack twin): the retired
+// `ability?.bonus || 0` / `playerStats.proficiency || 0` tails FABRICATED on a
+// corrupt character row — `|| 0` invented a +0 weapon-ability modifier (the
+// real face of a missing ability row is `undefined`, probed:
+// `Number(undefined)` = NaN, never a rules-true 0) and a PB-0 term (PB is
+// derived from level, +2..+6 — never 0 or absent), silently LOWERING the
+// Cleave attack bonus → a potentially-missed hit plus a fabricated roll/log
+// row. NO rules-true fallback → validate-first: loud console.error + null;
+// the caller refuses BEFORE any roll/log (zero writes — no d20, no hit/miss
+// verdict, no damage, no roll/log row; NO refusal-log row per refusalLog.js:7-8
+// — a corrupt row is NOT a feature-refusal row). Finiteness for the
+// weapon-ability modifier (0 and negative are rules-true); the +2..+6 integer
+// census for PB (the same census as resolveToppleSaveDc). The `|| 'STR'`
+// first-ability default only picks the probe target — a missing row still
+// coerces to NaN and refuses, so the default fabricates nothing and stays.
 function computeCleaveAttackBonus(playerStats) {
     const abilityName = playerStats?.abilities?.[0]?.name || 'STR';
     const ability = playerStats?.abilities?.find(a => a.name === abilityName);
-    const abilityMod = ability?.bonus || 0;
-    return abilityMod + (playerStats.proficiency || 0);
+    const abilityMod = Number(ability?.bonus);
+    const prof = Number(playerStats?.proficiency);
+    if (!Number.isFinite(abilityMod) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[useCharActionsCleave] Refusing Cleave attack — weapon ability modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', playerStats?.name, { abilityName, abilityBonus: ability?.bonus, proficiency: playerStats?.proficiency });
+        return null;
+    }
+    return abilityMod + prof;
 }
 
 // Pure: weapon damage without ability modifier to damage; fall back to raw formula.
@@ -17,6 +39,38 @@ function resolveCleaveDamageFormula(lastAttack) {
         return lastAttack.damageFormula;
     }
     return stripped;
+}
+
+// Topple CON-save DC resolver — no-fallback law (charter Class A; the PB-tail
+// Topple-pair family lane, owner self-adjudication 2026-12-29): the retired
+// `ability?.bonus || 0` / `playerStats.proficiency || 0` tails FABRICATED on a
+// corrupt character row — `|| 0` invented a +0 weapon-ability modifier (the
+// real face of a missing ability row is `undefined`, probed:
+// `Number(undefined)` = NaN, never a rules-true 0) and a PB-0 term (PB is
+// derived from level, +2..+6 — never 0 or absent), silently LOWERING the CON
+// DC instead of refusing. There is NO rules-true fallback → validate-first:
+// loud console.error + null. BOTH sides of the pair consume it — the caller's
+// guard (handleTacticalMasterConfirm, ABOVE the mastery row: a corrupt-row
+// Topple refusal must not orphan an "applied Topple mastery" claim row —
+// Class D B2-3 no-save-no-claim) and the callee (applyToppleMastery, defense
+// in depth). ZERO writes on null (no mastery row, no save prompt, no
+// save_result row, no prone), NO refusal-log row (console-only per
+// refusalLog.js:7-8 — a corrupt row is NOT a feature-refusal row).
+// Finiteness for the weapon-ability modifier (0 and negative are rules-true);
+// the +2..+6 integer census for PB (the same census as wrathOfTheSeaHandler's
+// caster branch). The `|| 'Strength'` weapon-ability default is rules-true
+// (an ability-less melee weapon resolves Strength) and stays.
+function resolveToppleSaveDc(playerStats, attackName) {
+    const weaponAttack = playerStats.attacks?.find(a => a.name === attackName);
+    const abilityName = weaponAttack?.abilityName || 'Strength';
+    const ability = playerStats.abilities?.find(a => a.name === abilityName);
+    const abilityMod = Number(ability?.bonus);
+    const prof = Number(playerStats.proficiency);
+    if (!Number.isFinite(abilityMod) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[useCharActionsCleave] Refusing Topple mastery — weapon ability modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', playerStats.name, { abilityName, abilityBonus: ability?.bonus, proficiency: playerStats.proficiency });
+        return null;
+    }
+    return { abilityName, saveDc: 8 + abilityMod + prof };
 }
 
 export default function useCharActionsCleave({
@@ -44,6 +98,25 @@ export default function useCharActionsCleave({
         if (!lastAttack) return;
 
         const attackBonus = computeCleaveAttackBonus(playerStats);
+        // Corrupt-row guard (attack-bonus class ruling 2026-12-29): the resolver
+        // refuses a corrupt/missing PB or first-ability modifier with null → the
+        // Cleave attack is refused BEFORE any roll/log (zero writes: no d20, no
+        // hit/miss verdict, no damage, no roll/log row). `=== null` is exact — a
+        // healthy bonus CAN be 0 or negative (PB +2..+6 plus a negative ability
+        // modifier), so a falsy check would wrongly refuse a rules-true face.
+        // The WM-003 F3 payload mirrors the Topple pair's refusal shape
+        // (handleTacticalMasterConfirm below).
+        if (attackBonus === null) {
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Cleave',
+                    refused: true,
+                    description: 'Cleave could not be used — the weapon ability modifier or proficiency bonus is invalid. Nothing was spent.',
+                },
+            };
+        }
 
         const target = combatSummary?.creatures?.find(c => c.name === cleaveTargetName);
         const targetAc = target?.ac || 0;
@@ -114,12 +187,13 @@ export default function useCharActionsCleave({
     }
 
     async function applyToppleMastery(attackName, actualTargetName) {
-        const weaponAttack = playerStats.attacks?.find(a => a.name === attackName);
-        const abilityName = weaponAttack?.abilityName || 'Strength';
-        const ability = playerStats.abilities?.find(a => a.name === abilityName);
-        const abilityMod = ability?.bonus || 0;
-        const prof = playerStats.proficiency || 0;
-        const saveDc = 8 + abilityMod + prof;
+        // Defense in depth: the caller's guard (handleTacticalMasterConfirm,
+        // ABOVE the mastery row) already refused a corrupt DC before ANY write —
+        // a null here is unreachable in practice; refuse the same way (no
+        // fabricated DC, zero writes) rather than trust the caller.
+        const toppleDc = resolveToppleSaveDc(playerStats, attackName);
+        if (!toppleDc) return;
+        const { abilityName, saveDc } = toppleDc;
         const { promise } = createSaveListener(campaignName, {
             targetName: actualTargetName,
             saveType: 'CON',
@@ -173,6 +247,24 @@ export default function useCharActionsCleave({
         const isReplaceMode = featureName === 'Tactical Master';
         setTacticalMasterModal(null);
         if (!chosenMastery) return;
+        // Topple DC guard (PB-tail pair ruling 2026-12-29 — HOISTED ABOVE the
+        // mastery row): a corrupt-row Topple refusal must not orphan an
+        // "applied Topple mastery" claim row (Class D B2-3 no-save-no-claim).
+        // Refuse BEFORE ANY addEntry — zero writes (no mastery row, no save
+        // prompt, no save_result row, no prone) — and return the WM-003 F3
+        // refusal payload so TacticalMasterModal surfaces the defect instead of
+        // mislabeling it "Mastery applied successfully."
+        if (chosenMastery === 'Topple' && !resolveToppleSaveDc(playerStats, attackName)) {
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Topple',
+                    refused: true,
+                    description: 'Topple could not be used — the weapon ability modifier or proficiency bonus is invalid. Nothing was spent.',
+                },
+            };
+        }
         if (targetName) {
             const description = isReplaceMode
                 ? `${playerStats.name} used Tactical Master on ${attackName} against ${targetName} — changed mastery from ${oldMastery} to ${chosenMastery}`

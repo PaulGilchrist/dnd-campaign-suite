@@ -146,7 +146,19 @@ export async function applyHolyAura(action, playerStats, campaignName, mapName, 
     }
 
     const combatSummary = getCombatSummary(campaignName);
-    addConcentration(combatSummary, casterName, 'Holy Aura', spellSaveDc);
+    if (!combatSummary) {
+        // #481 null-guard: addConcentration derefs combatSummary.creatures
+        // (concentrationService.js:99) — a null summary would TypeError. The
+        // summary is a CACHE read (combatData.js getCombatSummary → `?? null`),
+        // evicted by a cleared-board null echo (App.jsx syncCombatSummaryCache)
+        // and null pre-load — a mid-transition edge. Loud + skip the stamp
+        // (POST-SPEND: the per-target buff/te/clock legs already landed — the
+        // guard refuses the stamp, never fabricates, never rolls back); the
+        // targets-key/log legs are unaffected.
+        console.error('[holyAura] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):', casterName);
+    } else {
+        addConcentration(combatSummary, casterName, 'Holy Aura', spellSaveDc);
+    }
 
     const targetList = appliedTargets.join(', ');
     setRuntimeValue(casterName, HOLY_AURA_TARGETS_KEY, appliedTargets, campaignName);

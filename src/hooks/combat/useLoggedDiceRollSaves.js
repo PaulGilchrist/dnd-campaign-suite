@@ -264,8 +264,11 @@ function buildGloriousDefenseBlockPopup(characterName, popupMessage) {
     };
 }
 
+// Returns the RAW Charisma bonus — the `|| 0` tail was retired (Class A
+// modifier-laundering family; the trigger's validate-first guard owns the
+// corrupt/missing face). Non-finite for a missing or corrupt row.
 function getCharismaBonus(charactersRef, playerName) {
-    return charactersRef?.current?.find(c => c.name === playerName)?.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
+    return charactersRef?.current?.find(c => c.name === playerName)?.abilities?.find(a => a.name === 'Charisma')?.bonus;
 }
 
 function evaluateGloriousDefenseOutcome(lastAttack, chaMod) {
@@ -284,7 +287,26 @@ export function createSaves(deps) {
 
     async function triggerGloriousDefenseCounterAttack() {
         const playerName = characterName;
-        const chaBonus = getCharismaBonus(charactersRef, playerName);
+        // Class A (no-fallback law) + family direct-row shape (sibling template:
+        // gloriousDefenseHandler.js): the retired `|| 0` tail launders a
+        // corrupt/missing Charisma row into a fabricated 0 — chaBonus feeds BOTH
+        // the uses gate's usesMax default leg AND the verdict-feeding chaMod
+        // below: a fabricated 0 flips the block verdict (max(1, 0) = +1 AC) and
+        // fabricates the uses pool, reaching the spend write, the ability_use
+        // row, and the counterattack dispatch. The stored-bucket guard below
+        // cannot catch it (a finite bucket passes it regardless of CHA), so the
+        // guard sits on the CHA read itself, BEFORE the gate consumes chaBonus
+        // (validate-first). Non-finite → loud console.error + honest refusal (the
+        // lane's own block-popup idiom — the use is refused, NOTHING is spent),
+        // zero writes, NO no_uses_remaining refusal row (W13-A — a corrupt row is
+        // NOT an exhaustion face). Rules-true 0/negative CHA is finite and rides
+        // the max(1, CHA) floor unchanged.
+        const chaBonus = Number(getCharismaBonus(charactersRef, playerName));
+        if (!Number.isFinite(chaBonus)) {
+            console.error('[useLoggedDiceRollSaves] Refusing Glorious Defense — Charisma modifier is missing or corrupt:', playerName, charactersRef?.current?.find(c => c.name === playerName)?.abilities);
+            setPopupHtml(buildGloriousDefenseBlockPopup(characterName, `${characterName}'s Charisma modifier is invalid — the counterattack is refused until a GM repairs the character sheet.`));
+            return;
+        }
 
         const usesKey = 'gloriousDefenseUses';
         const usesMax = Math.max(1, chaBonus);

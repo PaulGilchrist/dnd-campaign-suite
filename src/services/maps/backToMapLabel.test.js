@@ -15,11 +15,10 @@
  * coverage here.
  */
 import { describe, it, expect } from 'vitest';
-import { backToMapLabel, BACK_TO_MAPS } from './backToMapLabel.js';
+import { backToMapLabel } from './backToMapLabel.js';
 
 describe('backToMapLabel (dynamic back-button label)', () => {
   it('byte-identical "Back to maps" for an empty stack / legacy hosts', () => {
-    expect(BACK_TO_MAPS).toBe('Back to maps');
     // both guard clauses: no target at all, and a target without a usable mapName
     for (const target of [undefined, null, {}, { mapName: '' }, { mapName: null }]) {
       expect(backToMapLabel(target)).toBe('Back to maps');

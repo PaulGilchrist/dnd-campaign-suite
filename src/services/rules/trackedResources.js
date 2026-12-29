@@ -234,8 +234,17 @@ function battleMasterDiceMax(playerStats, classLevel, is2024) {
 export function computeSecondWindMax(playerStats) {
   if (playerStats?.class?.name !== 'Fighter') return 0
   if (playerStats.rules === '2024') {
+    // fixpass#18 family twin shape (classRules2024 getSecondWind): the 2024
+    // disk authors second_wind on EVERY Fighter row (20/20, starting at 2 —
+    // never 0), so inside this Fighter-only branch an absent face is a CORRUPT
+    // row, not a grant: loud console.error + honest zero, never a silent fold.
     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level)
-    return classLevel?.second_wind || 0
+    const authoredUses = classLevel?.second_wind
+    if (authoredUses == null) {
+      console.error('[trackedResources] computeSecondWindMax: refusing to fabricate — the level-matching class_levels entry authors no second_wind (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredUses, ')')
+      return 0
+    }
+    return authoredUses
   }
   return 1
 }
@@ -274,7 +283,18 @@ function resolveArcaneWardMax(playerStats) {
   // -> null, which the GATED_TRACKED_KEYS seed site reads as "not owned"
   // (a numeric 0 would be a legal owned ward max under a negative INT).
   if (!hasArcaneWard) return null
-  const intMod = playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus || 0
+  // Class A (no-fallback law) + family direct-row shape (the resolveFocusPointsMax
+  // validate-first idiom directly below): the hasArcaneWard gate above confirms the
+  // passive is present, so a non-finite here can ONLY be a corrupt/missing Intelligence
+  // row — never a never-granted ward. The pre-fix `|| 0` tail FABRICATED a 0 INT term into
+  // the load-time arcaneWardMax/arcaneWardHp pool seed. Validate-first: non-finite → loud
+  // console.error + honest refusal, seeds NOTHING (return null — the corrupt face never
+  // seeds a fabricated max). Rules-true 0/negative INT is finite and folds unchanged.
+  const intMod = Number(playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus)
+  if (!Number.isFinite(intMod)) {
+    console.error('[trackedResources] resolveArcaneWardMax: refusing to seed the arcane ward — the Intelligence modifier is missing or corrupt on an arcane_ward holder (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus, ')')
+    return null
+  }
   return (2 * playerStats.level) + intMod
 }
 
@@ -290,6 +310,35 @@ function seedOwned(resources, owned, key, value) {
   seedOwnedPool(resources, owned, key, { current: value, max: value })
 }
 
+// Validate-first resolver for the Monk Focus seed face (fixpass#480 twin
+// family — CLASS C extension of the healingHandler gateMonkHealCommit
+// spend-chokepoint finiteness idiom, mirrored at this lane's seed write
+// seam + the in-file resolvePsionicEnergyMax seed-gate twin): the `||`
+// ladder launders a corrupt-TRUTHY focus_points face into maxFP, and the
+// `maxFP > 0` seed gate COERCES it true ('5' > 0, true > 0, [5] > 0) —
+// seeding a raw corrupt value into the focusPoints/kiPoints pools (a
+// load-time game-state write no downstream guard sees); a face like 'abc'
+// skips the seed SILENTLY instead. Validate-first on the authored face (the
+// classRules2024.getFocusPoints finiteness-intercept shape):
+// Number()-normalize; non-finite → loud console.error + honest refusal —
+// the corrupt face seeds NOTHING, and the ladder falls to the
+// independently-guarded features rung (2024 getFocusPoints non-finite
+// intercept; 5e ki_points derivation) exactly as it does for an ABSENT
+// face. Absence stays SILENT here: this lane is class-agnostic (a non-Monk
+// row authors no focus_points by rule — the healingHandler
+// DATA-SCHEMA-AWARE law; 2024-Monk absence is caught loudly by the sibling
+// getFocusPoints gate at the features rung). Finiteness, not typeof.
+// Extracted resolver: keeps addCasterResources under the lint complexity
+// ceiling (the seedOwnedPool idiom).
+function resolveFocusPointsMax(playerStats, features, classLevel) {
+  const authoredFP = classLevel?.focus_points
+  const authoredFPNum = Number(authoredFP)
+  if (authoredFP != null && !Number.isFinite(authoredFPNum)) {
+    console.error('[trackedResources] addCasterResources: refusing to seed focusPoints — the level-matching class_levels entry authors a non-finite focus_points (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', authoredFP, ')')
+  }
+  return (authoredFP != null && Number.isFinite(authoredFPNum) ? authoredFPNum : undefined) || features?.maxFocusPoints || 0
+}
+
 function addCasterResources(resources, { playerStats, features, classLevel }) {
   // improve tracked-resource-ghost-keys (owned-only pass, CLA-364/03e419d35
   // idiom): every key in this lane is STATICALLY_OWNABLE — seeded only when
@@ -301,7 +350,7 @@ function addCasterResources(resources, { playerStats, features, classLevel }) {
   const maxIS = features?.maxInnateSorcery || 0
   seedOwned(resources, maxIS > 0, 'innateSorceryUses', maxIS)
 
-  const maxFP = classLevel?.focus_points || features?.maxFocusPoints || 0
+  const maxFP = resolveFocusPointsMax(playerStats, features, classLevel)
   seedOwned(resources, maxFP > 0, 'focusPoints', maxFP)
   seedOwned(resources, maxFP > 0, 'kiPoints', maxFP)
 
@@ -608,7 +657,6 @@ function addRangerPrimalResources(resources, { playerStats, wis, is2024 }) {
     resources.naturesVeilUses = wisGatedPool(wis)
   }
 
-  const favoredEnemyValue = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level)?.favored_enemy || 0
   // fix#346 (#1532): Favored Enemy is a ranger resource — gate like the
   // warPriest sibling above (:276, fix#336S idiom); improve ghost-keys pass
   // widens the value gate to a KEY gate.
@@ -617,7 +665,18 @@ function addRangerPrimalResources(resources, { playerStats, wis, is2024 }) {
   // has no favored_enemy field (class_specific.favored_enemies is TYPES
   // known, not uses). Non-Rangers carry NO row, never a phantom >=1 pool.
   if (isRanger) {
-    const favoredEnemyMax = Math.max(1, favoredEnemyValue)
+    // Schema-aware favored_enemy read (gated.md item 8 twin — mirrors the
+    // landed CharClassFeatures.jsx display gate for this SAME pool, whose cap
+    // this seed must match): the 2024 disk authors favored_enemy on EVERY
+    // Ranger row, so an absent face is a CORRUPT row — loud refusal + honest
+    // floor; the 5e disk authors zero rows (the 2014 Favored Enemy grants no
+    // use-count) — a rule-true absence rides the honest floor SILENTLY
+    // (KEEP-WITH-EVIDENCE, byte-identical to the pre-fix `|| 0` face).
+    const authored = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level)?.favored_enemy
+    if (is2024 && authored == null) {
+      console.error('[trackedResources] Ranger favored_enemy is missing — refusing to fabricate (the 2024 disk authors it on every Ranger row):', playerStats.name, playerStats.level)
+    }
+    const favoredEnemyMax = Math.max(1, authored || 0)
     resources.favoredEnemyUses = { current: favoredEnemyMax, max: favoredEnemyMax }
   }
 

@@ -100,7 +100,28 @@ function hasEquippedShield(playerStats) {
 
 function resolveShieldBashSaveDc(auto, playerStats) {
     if (auto.saveDc === 'ability') return buildSaveDc(auto, playerStats);
-    return auto.saveDc || (8 + (playerStats.abilities?.find(a => a.name === 'Strength')?.bonus || 0) + (playerStats.proficiency || 0));
+    if (auto.saveDc) return auto.saveDc;
+    // No-fallback law (B5-13 / charter Class A — PB-tail class-feature-DC family):
+    // the retired `?.bonus || 0` / `proficiency || 0` tails LAUNDERED a corrupt/
+    // missing character row into a LOWER fabricated save DC (missing STR bonus → 0,
+    // missing/corrupt proficiency → 0) that then reached the save prompt and the
+    // outcome log row. The rules-true derivation is 8 + STR modifier + proficiency
+    // bonus (2024 PHB Shield Master); a sheet missing either input is corrupt-only
+    // (every character authors all six abilities; PB derives from level, +2..+6 —
+    // never 0 or absent). There is NO rules-true fallback → FAIL CLOSED: loud
+    // console.error + null; the caller (handleShieldBash) turns null into the
+    // defect-naming refusal popup BEFORE the FT-082 stash, the save prompt, or any
+    // log row. ZERO writes, NO refusal-log row (a corrupt character row is NOT a
+    // feature-refusal row — refusalLog.js PP143 law). Same shape as the landed
+    // family precedent (wrathOfTheSeaHandler resolveWrathWisdomAndDc).
+    const strengthAbility = playerStats.abilities?.find(a => a.name === 'Strength');
+    const strBonus = Number(strengthAbility?.bonus);
+    const prof = Number(playerStats.proficiency);
+    if (!Number.isFinite(strBonus) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[attackRiderHandler] Refusing Shield Bash save DC — Strength bonus or proficiency missing/corrupt (corrupt character row; never fabricate):', playerStats.name, { strengthBonus: strengthAbility?.bonus, proficiency: playerStats.proficiency });
+        return null;
+    }
+    return 8 + strBonus + prof;
 }
 
 function logShieldBashSaveOutcome({ action, playerStats, campaignName, targetName, saveDc, saveResult, success }) {
@@ -155,6 +176,16 @@ async function handleShieldBash(action, auto, options, playerStats, campaignName
 
     // Build save DC
     const saveDc = resolveShieldBashSaveDc(auto, playerStats);
+    // The resolver's null contract (B5-13 / charter Class A — PB-tail
+    // class-feature-DC family): a corrupt/missing STR bonus or proficiency
+    // refuses HERE — before the FT-082 stash below, the save prompt, and any
+    // log row. ZERO writes, NO refusal-log row (PP143 — a corrupt character row
+    // is NOT a feature-refusal row); the loud console.error lives in the
+    // resolver. Defect-naming popup in this function's own refusal idiom
+    // (infoPopup), mirroring the landed family precedent's caller face.
+    if (saveDc === null) {
+        return infoPopup(action.name, `${action.name}: the save DC could not be resolved — Strength modifier or proficiency bonus is missing or corrupt on the character sheet. Nothing spent.`);
+    }
 
     // FT-082 collateral: stash the base weapon attack; the save
     // resolution clobbers campaign lastAttack, which would falsely block

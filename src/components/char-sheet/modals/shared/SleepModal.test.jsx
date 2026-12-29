@@ -138,7 +138,14 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
         await props.onConfirm(['Goblin']);
         expect(addEntry).toHaveBeenCalledWith(
             'test-campaign',
-            expect.objectContaining({ type: 'ability_use', characterName: 'Wizard', abilityName: 'Sleep' }),
+            expect.objectContaining({
+                type: 'ability_use',
+                characterName: 'Wizard',
+                abilityName: 'Sleep',
+                // Class D log honesty (Batch #481): the row names the saveType the
+                // render honors (WIS here) — not a hardcoded string that could drift.
+                description: expect.stringContaining('for WIS save (DC 17)'),
+            }),
         );
         expect(triggerSleep).toHaveBeenCalledWith({
             spell,
@@ -170,5 +177,61 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
         expect(resolveSleepHpPoolSpell).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
         expect(onClose).toHaveBeenCalled();
+    });
+
+    // ── Batch #481 regression pins (the two adjudicated faces) ───────────────
+
+    it('2024 save face logs the saveType the render honors — a non-WIS saveType is NOT logged as a hardcoded "WIS" (Class D log honesty)', async () => {
+        const onClose = vi.fn();
+        render(
+            <SleepModal
+                action={action}
+                spell={{ name: 'Sleep', level: 1 }}
+                playerStats={playerStats}
+                campaignName="test-campaign"
+                saveType="CON"
+                saveDc={15}
+                characters={[]}
+                onClose={onClose}
+            />,
+        );
+
+        await lastPickerProps().onConfirm(['Goblin']);
+        const entry = addEntry.mock.calls[0][1];
+        // The row mirrors the saveType the render honors — CON, not a hardcoded WIS.
+        expect(entry.description).toContain('for CON save (DC 15)');
+        expect(entry.description).not.toContain('WIS save');
+    });
+
+    it.each([
+        ['missing', undefined],
+        ['non-object', 'garbage'],
+    ])('a %s spell prop refuses LOUDLY — no fabricated level-1 object, no cast, zero writes (B5-13 no-fallback)', async (_label, badSpell) => {
+        const onClose = vi.fn();
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(
+            <SleepModal
+                action={action}
+                spell={badSpell}
+                playerStats={playerStats}
+                campaignName="test-campaign"
+                saveType="WIS"
+                saveDc={17}
+                characters={[]}
+                onClose={onClose}
+            />,
+        );
+
+        await lastPickerProps().onConfirm(['Goblin']);
+        // Loud refusal naming the fabricate-ban.
+        expect(errorSpy.mock.calls.some(c => String(c[0]).includes('refusing to fabricate'))).toBe(true);
+        // No fabricated level-1 spell laundering into the slot-consumption lane.
+        expect(triggerSleep).not.toHaveBeenCalled();
+        // Zero writes — the dishonest "Selecting … save" row never fires either.
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(resolveSleepHpPoolSpell).not.toHaveBeenCalled();
+        // The honest exit dismisses the picker (no stranded committed-latch note).
+        expect(onClose).toHaveBeenCalled();
+        errorSpy.mockRestore();
     });
 });

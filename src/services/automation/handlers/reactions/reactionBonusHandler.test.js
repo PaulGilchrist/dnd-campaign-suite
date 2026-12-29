@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 09:10:46
 // reactionBonusHandler.js main lane: handleBendFate gates + modal payload derivation
 // (describeBendFateEvent), applyBendFateChoice → applyD20Modifier (outcome shifts,
 // condition add/remove writes, ordered commit census set→roll→damage→spend→log,
@@ -1010,18 +1010,47 @@ describe('reactionBonusHandler main lane', () => {
         // 2026-12-24 audit: its toContain pin was strictly weaker than the
         // exact-string face directly below, and its toggleBuff acBonus: 3 pin is
         // already carried by the activation commit census.
-        it('undefined proficiency defaults to +0 AC', async () => {
-            findAttackRollAgainstTarget.mockResolvedValue({ attackEvent: mockAttackEvent, attackerName: 'Goblin' });
+        // Class A — no-fallback law (B5-13, the PB-tail family): the retired
+        // `proficiency || 0` tail FABRICATED the Defensive Duelist's AC bonus
+        // AND its miss verdict (newAc = ac + prof → wouldMiss, which gates
+        // applyHealingToTarget's HP write + the outcome log) from a
+        // missing/corrupt PB. The face is now a validate-first refusal at the
+        // PB read (handleAcBonus's guard): loud console.error +
+        // defect-naming popup, ZERO writes — the guard precedes the finesse
+        // gate, the attack lookup, the toggle, the expiration, the heal, and
+        // the log, so the WHOLE zero-call census below holds. The old pin
+        // ('undefined proficiency defaults to +0 AC' → toggleBuff acBonus: 0)
+        // encoded the laundering; this is its mutant-discriminating flip —
+        // revert the handler to `|| 0` and this census goes RED.
+        it.each([
+            ['undefined proficiency', undefined],
+            ['non-numeric proficiency', 'abc'],
+            ['zero proficiency', 0],
+            ['fractional proficiency', 3.5],
+        ])('refuses %s — zero writes, no fabricated AC bonus or miss verdict', async (_label, proficiency) => {
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    makeAction({ automation: { effect: 'ac_bonus' } }),
+                    makePlayerStats({ proficiency, equipped: ['Shortsword'], equipment: [finesseWeapon] }),
+                    CAMPAIGN, MAP
+                );
 
-            const result = await handle(
-                makeAction({ automation: { effect: 'ac_bonus' } }),
-                makePlayerStats({ proficiency: undefined, equipped: ['Shortsword'], equipment: [finesseWeapon] }),
-                CAMPAIGN, MAP
-            );
-
-            expect(result.payload.description).toContain('+0 AC');
-            expect(toggleBuff).toHaveBeenCalledWith(HERO_NAME, 'Test Reaction',
-                expect.objectContaining({ effect: 'defensive_duelist', acBonus: 0 }), CAMPAIGN);
+                expect(result).toEqual(infoPopupShape('Test Reaction', 'Test Reaction could not be used — your proficiency bonus is missing or invalid. Nothing was spent.', AC_AUTO));
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[reactionBonusHandler] Refusing Defensive Duelist — proficiency bonus missing/corrupt (corrupt character row; never fabricate the AC bonus or the miss verdict):',
+                    HERO_NAME, proficiency,
+                );
+                // The guard precedes EVERY consumer — lookup, toggle,
+                // expiration, heal, log: all zero.
+                expect(findAttackRollAgainstTarget.mock.calls).toEqual([]);
+                expect(toggleBuff.mock.calls).toEqual([]);
+                expect(addExpiration.mock.calls).toEqual([]);
+                expect(addEntry.mock.calls).toEqual([]);
+                expect(applyHealingToTarget.mock.calls).toEqual([]);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
 
         it('null targetAc — exact-string face: no fabricated AC, no verdict claim', async () => {

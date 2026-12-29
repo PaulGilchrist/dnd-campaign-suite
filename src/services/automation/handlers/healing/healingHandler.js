@@ -447,6 +447,22 @@ async function gateMonkHealCommit({ action, playerStats, campaignName, targetNam
         return { refusal: infoPopup(action, `${targetName} is already at full HP. No ${focusShort} spent.`) };
     }
     const currentFP = resolveMonkFocusPoints(playerStats, campaignName);
+    // Validate-first guard (fixpass⚠#480 NaN-GATE family idiom — autoRerollHandler
+    // #257 / reactionDamageHandler #705 twin shape, the #361 in-file idiom): a
+    // corrupt focus face reaches this gate non-finite — the stored bucket via
+    // Number() (NaN, the :411 stored-bucket face), or a corrupt-TRUTHY class/
+    // disk face via the `== null` gate (a non-numeric string, the :429 face) —
+    // and `currentFP <= 0` is FALSE for both (NaN/'abc' comparisons), so the
+    // gate would PASS and the spend below would write NaN−1. EVERY rung of
+    // resolveMonkFocusPoints (stored bucket, class focus_points, getClassFeatures
+    // maxFocusPoints, _trackedResources.current) funnels through this one spend
+    // choke. Refuse loudly naming the defect, ZERO writes, defect-naming popup
+    // (a corrupt store is NOT the exhaustion face — family law, PP143).
+    // Finiteness, not typeof.
+    if (!Number.isFinite(currentFP)) {
+        console.error('[healingHandler] Refusing monk heal — resolved focusPoints is not a finite number:', playerStats.name, currentFP);
+        return { refusal: infoPopup(action, `${action.name} could not be used — its ${focusShort} counter is invalid. Nothing was spent.`) };
+    }
     if (currentFP <= 0) {
         return { refusal: infoPopup(action, `No ${focusPlural} remaining.`) };
     }
@@ -502,11 +518,23 @@ async function performMonkHeal({ action, playerStats, campaignName, targetName, 
     // exhausted pool returns an automation_info popup with ZERO Focus spent,
     // zero roll, zero heal and no ability_use row; only on a passed gate does
     // the 1 Focus Point spend (this lane's first and only FP write) land.
+    // Class A (no-fallback law) + family direct-row shape (the summonSpirit
+    // getWisdomModifier / divineSparkHandler twins): the WIS face gets the
+    // die gate's SAME validate-first placement — the retired `|| 0` tail
+    // LAUNDERED a missing/corrupt Wisdom row into a finite 0 that
+    // resolveMonkHealRoll folds into healAmount (roll + WIS + bonuses) and
+    // applyMonkHeal writes as a fabricated heal. A refused WIS must spend
+    // NOTHING (the spend below is this lane's first write). Rules-true
+    // 0/negative WIS is finite and folds signed unchanged.
+    const wisdom = playerStats.abilities?.find(a => a.name === 'Wisdom');
+    const wisModifier = Number(wisdom?.bonus);
+    if (!Number.isFinite(wisModifier)) {
+        console.error(`[healingHandler] ${action.name}: refusing monk heal — the Wisdom bonus is missing or corrupt; ZERO Focus spent. Raw Wisdom row:`, wisdom);
+        return infoPopup(action, `${action.name}: Wisdom modifier unavailable — no ${focusLabel} spent.`);
+    }
+
     const commit = await gateMonkHealCommit({ action, playerStats, campaignName, targetName, cs });
     if (commit.refusal) return commit.refusal;
-
-    const wisdom = playerStats.abilities?.find(a => a.name === 'Wisdom');
-    const wisModifier = wisdom?.bonus || 0;
 
     const roll = resolveMonkHealRoll({ action, playerStats, targetName, campaignName, martialArtsDie, wisModifier, slotLevel });
     if (!roll) return null;
@@ -800,7 +828,19 @@ function resolveSelfHealingRoll({ action, auto, playerStats, campaignName, slotL
     let healAmount;
     let bonusDetails;
     if (isHitDieRoll) {
-        const conBonus = playerStats.abilities?.find(a => a.name === 'Constitution')?.bonus || 0;
+        // Class A (no-fallback law) + family direct-row shape: the `|| 0` tail
+        // LAUNDERED a missing/corrupt Constitution row into a finite 0, folding
+        // a fabricated +0 into computeHitDieRecovery → applyHealingDirectly
+        // writes the heal + the hit-die decrement. The caller's `if (!roll)
+        // return null` refuses BEFORE the HP write and the dice spend (zero
+        // writes). Rules-true 0/negative CON is finite and folds signed
+        // unchanged.
+        const conRow = playerStats.abilities?.find(a => a.name === 'Constitution');
+        const conBonus = Number(conRow?.bonus);
+        if (!Number.isFinite(conBonus)) {
+            console.error(`[healingHandler] ${action.name}: refusing hit-die recovery — the Constitution bonus is missing or corrupt (got ${conRow?.bonus}). No heal, no hit-die spend, zero writes.`);
+            return null;
+        }
         healAmount = computeHitDieRecovery(rollResult.total, conBonus);
         // Q6 2026-12-19 (EXTEND): the Durable feat's floor covers EVERY "roll a
         // Hit Die to regain hit points" lane — the same row-driven lift the

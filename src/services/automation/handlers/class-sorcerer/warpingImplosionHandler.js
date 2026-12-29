@@ -17,16 +17,33 @@ function isAreaShape(shape) {
     return lower.split('_')[0] === 'emanation' || lower.split('_')[0] === 'sphere';
 }
 
-function getEmanationRange(auto, playerStats, playerName, campaignName) {
+// Class A (B5-13 no-fallback; mirrors saveAttackHandler's getEmanationRange
+// shape landed the same session): ONE resolution order — the row's AUTHORED
+// range is the first authority (the pre-fix face read only the shape token and
+// ignored this row's authored 30_ft), then the feet the shape token itself
+// carries. The retired universal `emanation_30ft ? 30 : 10` tail FABRICATED a
+// range the book never grants as a universal default (every book emanation
+// range is per-feature authored). The third Aquatic-Affinity runtime-key
+// authority was a LEAK (self-adjudicated #2): PHB 2024 scopes Aquatic
+// Affinity to the Wrath-of-the-Sea Emanation ONLY, so the key CharSheet.jsx
+// writes for that feature's own consumption lane must NEVER override Warping
+// Implosion's range — the read is DELETED (the consumption-side wiring lives
+// in wrathOfTheSeaHandler/CharSheet — other lanes, untouched here).
+// Absent/corrupt is a corrupt row, not a default: loud console.error + null —
+// the callers refuse honestly (zero writes), never a silent 30/10. The
+// corrupt-row face carries NO refusal log row — this file's NaN-GATE idiom: a
+// corrupt row is not an in-game exhaustion face.
+function getEmanationRange(auto, playerStats, playerName) {
+    if (auto.range) {
+        const authored = rangeToFeet(auto.range);
+        if (authored != null && Number.isFinite(authored) && authored > 0) return authored;
+        console.error('[warpingImplosionHandler] Refusing emanation range — authored range is unparseable or non-positive (corrupt row, never fabricate, B5-13):', auto.range);
+        return null;
+    }
     const baseRange = rangeToFeet(auto.shape);
     if (baseRange && baseRange > 0) return baseRange;
-    const fallback = auto.shape?.includes('emanation_30ft') ? 30 : 10;
-    const aquaticAffinityRange = getRuntimeValue(playerName, 'aquaticAffinityEmanationRange', campaignName);
-    if (aquaticAffinityRange != null) {
-        const parsed = parseInt(aquaticAffinityRange, 10);
-        if (!isNaN(parsed) && parsed > 0) return parsed;
-    }
-    return fallback;
+    console.error('[warpingImplosionHandler] Refusing emanation range — automation block authors no usable range (no parseable feet on the shape; corrupt row, never fabricate, B5-13):', playerName, auto);
+    return null;
 }
 
 function resolveUsesKey(auto, featureName) {
@@ -68,6 +85,22 @@ function implosionCorruptRefusal(featureName, usesKey, auto) {
             type: 'automation_info',
             name: featureName,
             description: `${featureName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+            automation: auto,
+        },
+    };
+}
+
+// The corrupt-row RANGE refusal face (Class A B5-13): honest popup, NO
+// logEntries row — same NaN-GATE idiom as implosionCorruptRefusal (a corrupt
+// automation row is NOT an in-game exhaustion face), mirroring
+// saveAttackHandler's logless refusalPopup for its null-range picker legs.
+function implosionRangeRefusal(featureName, auto) {
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: `${featureName} refused: its automation block carries no usable range. Nothing spent.`,
             automation: auto,
         },
     };
@@ -144,7 +177,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         } catch (error) { console.warn('[warpingImplosion] Map data unavailable:', error); }
     }
 
-    const rangeFeet = getEmanationRange(auto, playerStats, playerName, campaignName);
+    // The row's authored range is the first authority; getEmanationRange
+    // loud-gates the corrupt/absent face (Class A B5-13 — null refuses here,
+    // zero writes: the picker route has only GATEd at this point).
+    const rangeFeet = getEmanationRange(auto, playerStats, playerName);
+    if (rangeFeet == null) {
+        return implosionRangeRefusal(featureName, auto);
+    }
     const saveDcValue = buildSaveDc(auto, playerStats);
 
     return {
@@ -224,6 +263,14 @@ export async function applyWarpingImplosion(action, playerStats, campaignName, r
     const playerName = playerStats.name;
     const featureName = action.name || 'Warping Implosion';
 
+    // Class A B5-13 (mirrors the saveAttackHandler legs): resolve the range
+    // BEFORE any spend — the corrupt/absent face refuses with ZERO writes (no
+    // uses decrement, no SP, no teleport marker), never a fabricated 30/10.
+    const rangeFeet = getEmanationRange(auto, playerStats, playerName);
+    if (rangeFeet == null) {
+        return implosionRangeRefusal(featureName, auto);
+    }
+
     const maxSP = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
     const currentSP = getCurrentSorceryPoints(playerName, maxSP);
     const restoreCost = auto.restoreCost || 5;
@@ -244,7 +291,6 @@ export async function applyWarpingImplosion(action, playerStats, campaignName, r
     });
 
     const saveDcValue = buildSaveDc(auto, playerStats);
-    const rangeFeet = getEmanationRange(auto, playerStats, playerName, campaignName);
 
     const descriptionParts = buildImplosionDescriptionParts({ playerName, featureName, auto, rangeFeet, saveDcValue, restoreWithSP, restoreCost });
 

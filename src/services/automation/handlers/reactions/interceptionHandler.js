@@ -128,7 +128,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const originalDamage = attackResult.totalDamage || 0;
 
-    const { damageRoll, damageBonus, reductionAmount, reducedDamage, actualHeal } = computeInterceptionReduction(auto, playerStats, originalDamage);
+    const reduction = computeInterceptionReduction(auto, playerStats, originalDamage);
+    if (!reduction) {
+        // Class A — no-fallback law (B5-13): the corrupt-PB face refused by
+        // resolveInterceptionDamageBonus (null below). Developer data-hole guard
+        // — defect-naming popup, ZERO writes (no heal, no round-latch stamp, no
+        // log row) and NO refusal-log row (W13-A/PP143: a corrupt character row
+        // is NOT a feature-refusal row). The retired `proficiency || 0` tail
+        // laundered a corrupt/missing PB into the reduction → the heal amount
+        // and the log's "healed N HP" claim.
+        return makePopup(featureName, auto, `${featureName} could not be used — your proficiency bonus is missing or invalid. Nothing was spent.`);
+    }
+    const { damageRoll, damageBonus, reductionAmount, reducedDamage, actualHeal } = reduction;
 
     if (actualHeal > 0 && defenderName) {
         applyHealingToTarget(combatSummary, defenderName, actualHeal, campaignName);
@@ -164,6 +175,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 function computeInterceptionReduction(auto, playerStats, originalDamage) {
     const damageRoll = rollExpression(auto.damageExpression || '1d10');
     const damageBonus = resolveInterceptionDamageBonus(auto, playerStats);
+    if (damageBonus === null) return null; // corrupt PB — the caller refuses, zero writes
     const reductionAmount = (damageRoll?.total || 0) + damageBonus;
     const reducedDamage = Math.max(0, originalDamage - reductionAmount);
     const actualHeal = Math.min(reductionAmount, originalDamage);
@@ -260,7 +272,25 @@ function resolveInterceptionDamageBonus(auto, playerStats) {
     let damageBonus = auto.damageBonus || 0;
     if (damageBonus || !auto.damageBonusExpression) return damageBonus;
     if (auto.damageBonusExpression === 'proficiency_bonus') {
-        return playerStats.proficiency || 0;
+        // No-fallback law (B5-13 / charter Class A — the PB-tail family): the
+        // retired `playerStats.proficiency || 0` tail LAUNDERED a corrupt/
+        // missing PB into reductionAmount → actualHeal → applyHealingToTarget
+        // (an HP write) + the log's "healed N HP" claim. The rules-true bonus
+        // IS the PB (2024 Interception: "1d10 + your proficiency bonus"); PB
+        // derives from level (+2..+6 — never 0 or absent), so a sheet missing
+        // it is corrupt-only. There is NO rules-true fallback → FAIL CLOSED:
+        // loud console.error + null; computeInterceptionReduction propagates
+        // the null and handle() refuses BEFORE the heal, the round-latch stamp,
+        // or any log row. ZERO writes, NO refusal-log row (a corrupt character
+        // row is NOT a feature-refusal row — refusalLog W13-A/PP143).
+        // attackRiderHandler resolveShieldBashSaveDc twin (Number-normalized
+        // positive-integer PB).
+        const prof = Number(playerStats.proficiency);
+        if (!Number.isInteger(prof) || prof <= 0) {
+            console.error('[interceptionHandler] Refusing Interception — proficiency bonus missing/corrupt (corrupt character row; never fabricate the damage bonus):', playerStats.name, playerStats.proficiency);
+            return null;
+        }
+        return prof;
     }
     try {
         const num = Number(auto.damageBonusExpression);

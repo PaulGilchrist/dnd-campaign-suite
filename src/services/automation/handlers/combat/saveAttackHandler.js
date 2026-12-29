@@ -22,9 +22,13 @@ function isAreaShape(shape) {
 // Class A (B5-13 no-fallback; beguilingTwistHandler.js:77-83 /
 // conditionHandler.js:176-182 resolveRangeFeet template — the ROW is the sole
 // author): ONE resolution order feeding all three modal legs — the row's
-// authored range, then feet the shape token itself carries, then the Aquatic
-// Affinity feature-granted override (CharSheet.jsx:184 writes it from the
-// Circle of the Sea L6 passive — granted authorship, not a fabrication).
+// authored range, then feet the shape token itself carries. A THIRD
+// Aquatic-Affinity runtime-key authority USED to sit here and was a LEAK
+// (self-adjudicated #2): PHB 2024 scopes Aquatic Affinity to the
+// Wrath-of-the-Sea Emanation ONLY, so the key CharSheet.jsx:184 writes for
+// that feature's own consumption lane must NEVER override a save-attack
+// picker's range — the read is DELETED (the consumption-side wiring lives in
+// wrathOfTheSeaHandler/CharSheet — other lanes, untouched here).
 // The retired universal `emanation_30ft ? 30 : 10` tail FABRICATED a range
 // the book never grants as a universal default (every book emanation range is
 // per-feature authored), and the condition leg never read the row's authored
@@ -33,9 +37,8 @@ function isAreaShape(shape) {
 // default: loud console.error + null — the caller refuses honestly (zero
 // writes; every caller is a picker route that has only GATEd at this point),
 // never a silent 30/10. The corrupt-row face carries NO W13=A refusal row —
-// this file's NaN-GATE idiom (:159-170): a corrupt row is not an in-game
-// exhaustion face.
-function getEmanationRange(auto, playerStats, playerName, campaignName) {
+// this file's NaN-GATE idiom: a corrupt row is not an in-game exhaustion face.
+function getEmanationRange(auto, playerStats, playerName) {
     if (auto.range) {
         const authored = rangeToFeet(auto.range);
         if (authored != null && Number.isFinite(authored) && authored > 0) return authored;
@@ -44,12 +47,7 @@ function getEmanationRange(auto, playerStats, playerName, campaignName) {
     }
     const baseRange = rangeToFeet(auto.shape);
     if (baseRange && baseRange > 0) return baseRange;
-    const aquaticAffinityRange = getRuntimeValue(playerName, 'aquaticAffinityEmanationRange', campaignName);
-    if (aquaticAffinityRange != null) {
-        const parsed = parseInt(aquaticAffinityRange, 10);
-        if (!isNaN(parsed) && parsed > 0) return parsed;
-    }
-    console.error('[saveAttackHandler] Refusing emanation range — automation block authors no usable range (no parseable feet on the shape, no aquatic-affinity override; corrupt row, never fabricate, B5-13):', playerName, auto);
+    console.error('[saveAttackHandler] Refusing emanation range — automation block authors no usable range (no parseable feet on the shape; corrupt row, never fabricate, B5-13):', playerName, auto);
     return null;
 }
 
@@ -294,7 +292,22 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName, consu
         ? 'Long Rest'
         : 'Short Rest';
 
-    const resolvedUses = auto.usesMax ?? resolveUses(playerStats, auto.uses) ?? playerStats.level;
+    // No-fallback law (Class A B5-13 — Batch #480): the retired
+    // `?? playerStats.level` tail FABRICATED `uses = level` whenever
+    // resolveUses honestly refused — DEAD before the item-9 census
+    // (resolveUses never returned null), REACHABLE now that resolveUses
+    // refuses loudly on a corrupt level/proficiency face
+    // (automationExpressions.js). A uses budget is authored (usesMax) or
+    // honestly resolved — never fabricated from the character's level.
+    // Validate-first: loud console.error + the lane's honest refusal popup,
+    // ZERO writes, gate BEFORE the bucket read. A corrupt budget face is NOT
+    // an in-game exhaustion face — no W13=A row (this file's corrupt-row
+    // idiom, the NaN-GATE guards below).
+    const resolvedUses = auto.usesMax ?? resolveUses(playerStats, auto.uses);
+    if (resolvedUses == null) {
+        console.error('[saveAttackHandler] Refusing tracked-uses spend — the automation authors no usable uses budget (resolveUses refused a corrupt level/proficiency face; never fabricate uses from character level, B5-13):', playerStats.name, auto.uses);
+        return refusalPopup(action, auto, `${action.name} refused: its automation block authors no usable uses budget. Nothing spent.`);
+    }
     const maxUses = resolvedUses > 0 ? resolvedUses : 0;
 
     if (maxUses > 0) {
@@ -388,7 +401,7 @@ async function buildHealModal({ action, auto, playerStats, campaignName, mapName
     // The row's authored range is the first authority; getEmanationRange
     // loud-gates the corrupt/absent face (Class A B5-13 — null refuses here,
     // zero writes: the picker routes have only GATEd at this point).
-    const rangeFeet = getEmanationRange({ ...auto, shape: resolvedShape }, playerStats, playerStats.name, campaignName);
+    const rangeFeet = getEmanationRange({ ...auto, shape: resolvedShape }, playerStats, playerStats.name);
     if (rangeFeet == null) {
         return refusalPopup(action, auto, `${action.name} refused: its automation block carries no usable range. Nothing spent.`);
     }
@@ -436,7 +449,7 @@ async function buildConditionModal({ action, auto, playerStats, campaignName, ma
     // so Grease/Web gated their picker at the fabricated 10 ft against their
     // authored 60 ft). Corrupt/absent face: loud-gated inside
     // getEmanationRange, honest refusal here, zero writes.
-    const rangeFeet = getEmanationRange({ ...auto, shape: resolvedShape }, playerStats, playerStats.name, campaignName);
+    const rangeFeet = getEmanationRange({ ...auto, shape: resolvedShape }, playerStats, playerStats.name);
     if (rangeFeet == null) {
         return refusalPopup(action, auto, `${action.name} refused: its automation block carries no usable range. Nothing spent.`);
     }
@@ -503,7 +516,7 @@ async function buildAoeModal({ action, auto, playerStats, campaignName, resolved
     // The row's authored range is the first authority; getEmanationRange
     // loud-gates the corrupt/absent face (Class A B5-13 — null refuses here,
     // zero writes: the picker routes have only GATEd at this point).
-    const rangeFeet = getEmanationRange({ ...auto, shape: resolvedShape }, playerStats, playerStats.name, campaignName);
+    const rangeFeet = getEmanationRange({ ...auto, shape: resolvedShape }, playerStats, playerStats.name);
     if (rangeFeet == null) {
         return refusalPopup(action, auto, `${action.name} refused: its automation block carries no usable range. Nothing spent.`);
     }

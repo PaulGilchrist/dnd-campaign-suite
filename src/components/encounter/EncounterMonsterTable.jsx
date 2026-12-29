@@ -295,7 +295,7 @@ function EncounterMonsterTable({
         </>
       ) : (
         <div className="empty-state">
-          <i className="fa-solid fa-search" style={{ marginRight: 6 }} />
+          <i className="fa-solid fa-search empty-state-icon" />
           No monsters found
         </div>
       )}

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:27:56
 // SERVICE lane (CLA-037 family): rules/spells/postCastRiderService.js — saves/spreads
 // and school/casting-time gates, NOT heals (postCastHeal twin owns heals, #1452).
 // Split vs automation/handlers/combat/postCastRiderService.test.js (declared in its
@@ -362,11 +362,27 @@ describe('postCastRiderService', () => {
   })
 
   describe('getEmpoweredEvocationIntModifier', () => {
-    it('returns exact-name Intelligence bonus, 0 otherwise', () => {
+    it('returns the exact-name Intelligence bonus; a missing/corrupt row refuses LOUDLY (forfeit 0)', () => {
+      // Healthy face — the signed bonus rides verbatim, console silent.
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       expect(getEmpoweredEvocationIntModifier({ abilities: [{ name: 'Intelligence', bonus: 3 }] })).toBe(3)
+      expect(errSpy).not.toHaveBeenCalled()
+      // Class A flip (modifier-laundering family): the retired `|| 0` tail laundered a
+      // missing/corrupt Intelligence row into a SILENT 0. Each corrupt face now refuses
+      // LOUDLY (console.error naming the defect) and forfeits to 0 — the EE bake gate
+      // `!== 0` and savePath's carrier gate both skip the fold, the base formula rides
+      // (fix#126 law). Rules-true 0/negative INT is finite and rides signed (the caller's
+      // signed-fold lane owns that face).
+      errSpy.mockClear()
       expect(getEmpoweredEvocationIntModifier({ abilities: [{ name: 'intelligence', bonus: 5 }] })).toBe(0)
+      expect(errSpy).toHaveBeenCalledTimes(1)
+      errSpy.mockClear()
       expect(getEmpoweredEvocationIntModifier({ abilities: [{ name: 'Strength', bonus: 3 }, { name: 'Wisdom', bonus: 1 }] })).toBe(0)
+      expect(errSpy).toHaveBeenCalledTimes(1)
+      errSpy.mockClear()
       expect(getEmpoweredEvocationIntModifier({ abilities: [] })).toBe(0)
+      expect(errSpy).toHaveBeenCalledTimes(1)
+      errSpy.mockRestore()
     })
   })
 

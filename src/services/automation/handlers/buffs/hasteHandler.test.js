@@ -200,10 +200,13 @@ describe('hasteHandler.handle', () => {
 
     // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
     // retired `spell.range || '30 feet'` tail is DELETED — a missing/blank
-    // range refuses LOUD with the refusal popup + refusal row (both disk rows
-    // author top-level '30 feet', so this face only ever fired on corrupt
-    // rows). The healthy controls are the full-payload pin above + the custom
-    // verbatim pin (disk row range '60 feet').
+    // range refuses LOUD with the refusal popup + loud console.error (both
+    // disk rows author top-level '30 feet', so this face only ever fired on
+    // corrupt rows). Class C W13-A alignment (owner ruling 2026-12-29):
+    // developer data-hole guard — console-only, NO haste_refused row (the
+    // 'range_missing' machine token retired with the row). The healthy
+    // controls are the full-payload pin above + the custom verbatim pin
+    // (disk row range '60 feet').
     it.each([
         { label: 'range is missing', action: { name: 'Haste', spell: { duration: 'Concentration, up to 1 minute' } } },
         { label: 'range is blank', action: { name: 'Haste', spell: { range: '  ', duration: 'Concentration, up to 1 minute' } } },
@@ -224,10 +227,10 @@ describe('hasteHandler.handle', () => {
             '[hasteHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):',
             action.spell,
         );
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-            automationType: 'haste_refused',
-            reason: 'range_missing',
-        }));
+        // W13-A (refusalLog.js:7-8): a corrupt spell row is NOT a rules
+        // refusal row — console-only, NO haste_refused row (owner ruling
+        // 2026-12-29; the 'range_missing' machine token retired with the row).
+        expect(addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 });

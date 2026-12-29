@@ -367,10 +367,41 @@ export function buildOverchannelStep() {
   };
 }
 
-function computePoisonSaveDc(playerStats) {
-  const dexMod = playerStats.abilities?.find(a => a.name === 'Dexterity')?.bonus ?? 0;
-  const intMod = playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus ?? 0;
-  return 8 + Math.max(dexMod, intMod) + (playerStats.proficiency || 0);
+// Validate-first guard (charter Class A no-fallback law — the PB-tail family;
+// landed precedent reactionDamageHandler.js resolveEnergyRedirectionSaveDc,
+// sibling Topple-pair resolvers owner self-adjudication 2026-12-29): the
+// retired `playerStats.proficiency || 0` tail FABRICATED a LOWER poison save
+// DC on a corrupt/absent proficiency (PB derives from level, +2..+6 — never 0
+// or absent), and the `?.bonus ?? 0` tails launder a missing/corrupt DEX/INT
+// row to a finite 0 indistinguishable from a rules-true +0 (abilityLookup.js:22
+// is the upstream laundering source — per-caller direct row inspection is the
+// standing local solution). MAX(DEX, INT) JUDGMENT: BOTH ability faces must be
+// REAL (present row + finite bonus) — the dominant face alone does NOT suffice:
+// a laundered 0 silently suppresses the true dominant face when it is positive
+// (true INT +5 launders to 0 → the max falls to the DEX face), and when BOTH
+// true faces are negative the laundered 0 RAISES the max above the honest
+// value. Math.max is honest only when both inputs are honest — and a valid
+// character always carries all six ability rows, so a missing row is always
+// corrupt data, never a rules-true absence. Direct row inspection catches both
+// corrupt faces: a missing/absent row coerces Number(undefined) → NaN, a
+// corrupt bonus is non-finite. FAILS CLOSED: loud console.error + null — the
+// caller refuses BEFORE the save prompt + the poisonedWeaponsActive latch
+// clear (zero writes → the latch STAYS armed: the poison is never consumed on
+// a corrupt-data refusal), NO refusal-log row (a corrupt row is NOT a
+// feature-refusal row — refusalLog.js W13-A data-hole-guard law, console-only).
+// Finiteness for the DEX/INT mods (0/negative are rules-true); the +2..+6
+// integer census for PB.
+function resolvePoisonSaveDc(playerName, playerStats) {
+  const dexRow = playerStats.abilities?.find(a => a.name === 'Dexterity');
+  const intRow = playerStats.abilities?.find(a => a.name === 'Intelligence');
+  const dexBonus = Number(dexRow?.bonus);
+  const intBonus = Number(intRow?.bonus);
+  const prof = Number(playerStats.proficiency);
+  if (!Number.isFinite(dexBonus) || !Number.isFinite(intBonus) || !(Number.isInteger(prof) && prof > 0)) {
+    console.error('[attackRollPostDamage] Refusing Poisoned Weapons save DC — Dexterity/Intelligence bonus or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', playerName, { dexterityBonus: dexRow?.bonus, intelligenceBonus: intRow?.bonus, proficiency: playerStats.proficiency });
+    return null;
+  }
+  return 8 + Math.max(dexBonus, intBonus) + prof;
 }
 
 function poisonSavePromptData(ctx, lastAttack, targetName, saveDc) {
@@ -408,7 +439,15 @@ async function requestPoisonedWeaponsSave(ctx) {
   if (!lastAttack?.hit) return { saveResult: null, saveDc: 0 };
 
   const targetName = lastAttack.targetName;
-  const saveDc = computePoisonSaveDc(ctx.playerStats);
+  // Bail ordering (the poisoned-weapon prelude note): the corrupt-row refusal
+  // fires BEFORE the save prompt armed below AND the poisonedWeaponsActive
+  // latch clear after the save resolves — zero writes, the latch STAYS armed
+  // (consuming the poison on a data-error refusal would be
+  // fabrication-adjacent). The absent-face shape matches the inactive/miss
+  // returns above: the caller (proceedToDamage) reads saveResult only — the
+  // attack itself is adjudicated upstream and still hands off.
+  const saveDc = resolvePoisonSaveDc(ctx.playerStats.name, ctx.playerStats);
+  if (saveDc === null) return { saveResult: null, saveDc: 0 };
 
   const promptData = poisonSavePromptData(ctx, lastAttack, targetName, saveDc);
   const { promise } = createSaveListener(ctx.campaignName, promptData);
@@ -834,11 +873,38 @@ async function collectCleaveSecondTargets(ctx, cs, lastAttack, firstTarget) {
   return secondTargets;
 }
 
-function rollCleaveAttack(ctx, targetAc) {
+// Validate-first guard (charter Class A no-fallback law — the PB-tail family;
+// CLASS C extension of the adjudicated reactionDamageHandler / Topple-pair
+// resolvers to the ATTACK-ROLL face): the retired `ability?.bonus || 0` /
+// `ctx.playerStats.proficiency || 0` tails FABRICATED the Cleave second-attack
+// bonus on a corrupt character row — a fabricated attack bonus fabricates the
+// hit/miss verdict + the roll/log row exactly as a fabricated DC fabricates the
+// save verdict. Direct row inspection catches both corrupt faces (a missing/
+// corrupt row coerces Number(undefined) → NaN); the `|| 'STR'` name sentinel
+// stays — it can only resolve to a row literally named 'STR', whose bonus is
+// then inspected directly (same lookup as the byte-identical hook twin
+// useCharActionsCleave.js computeCleaveAttackBonus, owned by the sibling lane).
+// FAILS CLOSED: loud console.error + null, NO refusal-log row (W13-A
+// console-only — a corrupt row is NOT a feature-refusal row). Finiteness for
+// the first-ability modifier (0/negative are rules-true); the +2..+6 integer
+// census for PB.
+function resolveCleaveAttackBonus(ctx) {
   const abilityName = ctx.playerStats?.abilities?.[0]?.name || 'STR';
   const ability = ctx.playerStats?.abilities?.find(a => a.name === abilityName);
-  const abilityMod = ability?.bonus || 0;
-  const attackBonus = abilityMod + (ctx.playerStats.proficiency || 0);
+  const abilityMod = Number(ability?.bonus);
+  const prof = Number(ctx.playerStats?.proficiency);
+  if (!Number.isFinite(abilityMod) || !(Number.isInteger(prof) && prof > 0)) {
+    console.error('[attackRollPostDamage] Refusing Cleave second attack — first ability modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', ctx.playerStats?.name, { abilityName, abilityBonus: ability?.bonus, proficiency: ctx.playerStats?.proficiency });
+    return null;
+  }
+  return abilityMod + prof;
+}
+
+// The attack bonus arrives PRE-VALIDATED from resolveCleaveAttackBonus — the
+// caller bails BEFORE the once-per-turn latch on a corrupt row (WM-001 consumes
+// on the attack being made; a refused cleave made none), so this roll never
+// sees a fabricated bonus and carries no guard of its own.
+function rollCleaveAttack(targetAc, attackBonus) {
   const d20Roll = Math.floor(Math.random() * 20) + 1;
   const totalRoll = d20Roll + attackBonus;
   return { d20Roll, attackBonus, totalRoll, hit: totalRoll >= targetAc };
@@ -933,12 +999,32 @@ async function handleCleaveTargetSelected(ctx, cleaveTargetName) {
     ctx.setSecondaryTargetModal?.(null);
     return;
   }
+  await resolveCleaveSelection(ctx, cleaveTargetName, cleaveFormula);
+}
+
+// Corrupt-row bail (resolveCleaveAttackBonus) sits at the HEAD of this chain:
+// BEFORE the once-per-turn latch — the same seam law as the damageFormula
+// refusal above (WM-001 consumes on the attack being made; a refused cleave
+// made none) — and before ANY roll/log: no fabricated hit/miss, no fabricated
+// logCleaveAttackRoll row. The resolver's loud console.error is the whole
+// refusal surface (W13-A console-only — a corrupt row is NOT a
+// feature-refusal row, so unlike the damageFormula face there is NO log row);
+// the modal dismiss matches that refusal so the picker never strands. The
+// extract keeps handleCleaveTargetSelected a pure guard face (complexity
+// ceiling — the post-guard chain is a pure relocation, zero behavior drift).
+async function resolveCleaveSelection(ctx, cleaveTargetName, cleaveFormula) {
+  const attackBonus = resolveCleaveAttackBonus(ctx);
+  if (attackBonus === null) {
+    ctx.setSecondaryTargetModal?.(null);
+    return;
+  }
+
   if (await consumeCleaveLatch(ctx)) return;
 
   const combatSummary = await getCombatContext(ctx.campaignName);
   const target = combatSummary?.creatures?.find(c => c.name === cleaveTargetName);
   const targetAc = target?.ac || 0;
-  const roll = rollCleaveAttack(ctx, targetAc);
+  const roll = rollCleaveAttack(targetAc, attackBonus);
   const damageResult = roll.hit ? rollExpression(cleaveFormula) : null;
 
   ctx.setSecondaryTargetModal?.(null);
@@ -1073,12 +1159,34 @@ export function buildTacticalMasterStep() {
   };
 }
 
-function computeToppleSaveDc(ctx, lastAttack) {
+// Topple CON-save DC resolver — validate-first guard (charter Class A no-
+// fallback law — the PB-tail Topple family, owner self-adjudication 2026-12-29;
+// byte-mirror of the hook pair's resolveToppleSaveDc in useCharActionsCleave.js
+// / useAttackDamageResolution.js, which the sibling lane owns): the retired
+// `ability?.bonus || 0` / `proficiency || 0` tails FABRICATED a LOWER CON DC on
+// a corrupt character row — `|| 0` invented a +0 weapon-ability modifier (the
+// real face of a missing ability row is `undefined`, probed:
+// Number(undefined) = NaN, never a rules-true 0) and a PB-0 term (PB derives
+// from level, +2..+6 — never 0 or absent). This is the STEP-LANE auto-apply
+// face (base-mastery Topple — a choice-grant Topple defers to the
+// tacticalMaster modal lane via the _tacticalMasterPending gate at the call
+// site). The `|| 'Strength'` weapon-ability default is rules-true (an
+// ability-less melee weapon resolves Strength) and stays. Finiteness for the
+// weapon-ability modifier (0/negative are rules-true); the +2..+6 integer
+// census for PB. FAILS CLOSED: loud console.error + null — the caller bails
+// BEFORE any write on this lane (save prompt, announce row,
+// handleToppleFailure's addCondition + rows); NO refusal-log row (W13-A
+// console-only).
+function resolveToppleSaveDc(ctx, lastAttack) {
   const weaponAttack = ctx.playerStats.attacks?.find(a => a.name === lastAttack.attackName);
   const abilityName = weaponAttack?.abilityName || 'Strength';
   const ability = ctx.playerStats.abilities?.find(a => a.name === abilityName);
-  const abilityMod = ability?.bonus || 0;
-  const prof = ctx.playerStats.proficiency || 0;
+  const abilityMod = Number(ability?.bonus);
+  const prof = Number(ctx.playerStats.proficiency);
+  if (!Number.isFinite(abilityMod) || !(Number.isInteger(prof) && prof > 0)) {
+    console.error('[attackRollPostDamage] Refusing Topple — weapon ability modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', ctx.playerStats.name, { abilityName, abilityBonus: ability?.bonus, proficiency: ctx.playerStats.proficiency });
+    return null;
+  }
   return { abilityName, saveDc: 8 + abilityMod + prof };
 }
 
@@ -1136,7 +1244,13 @@ export function buildToppleMasteryStep() {
       if (!allMasteries.includes('Topple') && ctx._tacticalMasterPending) return { data: {} };
 
       const toppleTargetName = lastAttack.targetName;
-      const { abilityName, saveDc } = computeToppleSaveDc(ctx, lastAttack);
+      // Bail before ANY write on this lane (save prompt, announce row,
+      // handleToppleFailure's addCondition + its two rows): the step degrades
+      // to { data: {} } like the shield-bash/cleave siblings — the attack
+      // itself is adjudicated upstream, only the Topple rider refuses.
+      const topple = resolveToppleSaveDc(ctx, lastAttack);
+      if (!topple) return { data: {} };
+      const { abilityName, saveDc } = topple;
 
       const { promise } = createSaveListener(ctx.campaignName, {
         targetName: toppleTargetName,

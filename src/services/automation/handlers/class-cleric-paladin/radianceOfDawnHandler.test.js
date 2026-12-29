@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 00:36:32
 // Deterministic contract suite for radianceOfDawnHandler: Channel Divinity charge
 // gate (zero-spend census), full-shape modal payload, level-resolved damage,
 // ruleset-dependent dcSuccess (5e 'half' vs 2024 'none' success damage),
@@ -98,8 +98,10 @@ function makePlayerStats(overrides = {}) {
 }
 
 // Fixture mirrors the real 2024 classes.json Radiance row: type radiance_of_dawn,
-// emanation_30ft, saveDc 'ability'/saveAbility 'WIS', "2d10 + cleric level" scaled
-// up to 6d10 here. The 5e row omits saveDc but authors saveAbility 'WIS' (#1242 —
+// emanation_30ft + the row's OWN AUTHORED range '30_ft' (the ?30:10-family S3
+// authoring — the disk text: "a 30-foot Emanation originating from yourself"),
+// saveDc 'ability'/saveAbility 'WIS', "2d10 + cleric level" scaled up to 6d10
+// here. The 5e row omits saveDc but authors saveAbility 'WIS' (#1242 —
 // see the seam-parity test in the confirm suite).
 function makeAction(automation = {}) {
   return {
@@ -112,6 +114,7 @@ function makeAction(automation = {}) {
       damage: '6d10 + cleric level',
       damageType: 'Radiant',
       shape: 'emanation_30ft',
+      range: '30_ft',
       ...automation,
     },
   };
@@ -224,21 +227,24 @@ describe('radianceOfDawnHandler.handle', () => {
         saveDc: 13, // 8 + WIS 2 + prof 3 (real buildSaveDc)
         featureName: 'Radiance of the Dawn',
         saveType: 'CON',
-        rangeFeet: 30, // emanation_30ft
+        rangeFeet: 30, // the row's authored 30_ft (the retired ? 30 : 10 tail is dead)
         damageExpression: '6d10 + cleric level',
         damageType: 'Radiant',
       },
     });
   });
 
-  it('defaults a missing saveType to CON, missing damage to an empty expression, and a non-emanation shape to 10ft', async () => {
+  it('defaults a missing saveType to CON and missing damage to an empty expression — the row\'s AUTHORED range gates the picker, never the retired 10ft tail', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     seedSummary([makeCreature('Goblin')]);
     // The missing-saveDc coercion face (`saveDc ?? 'ability'` → the authored
     // WIS face) is pinned once, across BOTH seams, by the seam-parity test in
     // the confirm suite; the DC arithmetic itself is owned by savePrompt.test.js.
+    // The shape/range pair mirrors how a non-emanation row authors its gate:
+    // the retired `? 30 : 10` tail gated this face at a fabricated 10; the
+    // row's own authored 20_ft is the sole authority now.
     const result = await handle(
-      makeAction({ saveType: undefined, damage: undefined, shape: 'burst_20ft' }),
+      makeAction({ saveType: undefined, damage: undefined, shape: 'burst_20ft', range: '20_ft' }),
       makePlayerStats(), campaignName, null,
     );
 
@@ -246,7 +252,7 @@ describe('radianceOfDawnHandler.handle', () => {
     expect(result.payload).toMatchObject({
       saveType: 'CON',
       damageExpression: '',
-      rangeFeet: 10,
+      rangeFeet: 20, // the row's authored range — never the fabricated 10
     });
   });
 
@@ -353,6 +359,84 @@ describe('radianceOfDawnHandler.handle', () => {
 
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
     expect(result.type).toBe('modal');
+  });
+});
+
+// ── range resolution (Class A B5-13 — the ?30:10 family S3 lane) ──
+
+describe('radianceOfDawnHandler range resolution — the row is the sole author, never a fabricated 30/10', () => {
+  // Mirrors saveAttackHandler.range.test.js: the REAL rangeToFeet runs (no
+  // rangeValidation mock — the authored byte arriving as feet IS the
+  // contract). The retired universal `emanation_30ft ? 30 : 10` tail is
+  // dead: the row's authored range is the sole gate, and a rangeless or
+  // corrupt row refuses loudly with zero writes.
+
+  it('the row\'s authored range is the gate — an emanation_30ft shape carrying 15_ft gates at 15, never the shape name\'s 30', async () => {
+    // Discriminating against the retired `? 30` branch: the shape token's
+    // NAME implies 30, but the authored byte is the sole author. The real
+    // disk rows (classes.json 5e + 2024/classes.json) author '30_ft' —
+    // their faithful 30 is indistinguishable from a resurrected shape
+    // branch, so this lane pins the discriminating face instead.
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    seedSummary([makeCreature('Goblin')]);
+
+    const result = await handle(makeAction({ range: '15_ft' }), makePlayerStats(), campaignName, null);
+
+    expect(result.modalName).toBe('radianceOfDawn');
+    expect(result.payload.rangeFeet).toBe(15);
+    // W10(a) picker-open leg: zero writes.
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+  });
+
+  it.each([
+    ['the emanation_30ft shape with NO range — the retired ? 30 branch face', { shape: 'emanation_30ft' }],
+    ['a non-emanation shape with NO range — the retired : 10 tail face', { shape: 'burst_20ft' }],
+  ])('refuses loudly with zero writes and no refusal row: %s', async (_label, automation) => {
+    // rangeToFeet resolves ONLY feet-parseable tokens — 'emanation_30ft'
+    // itself is NOT one, so a rangeless row is corrupt-only. A resurrected
+    // branch would silently fabricate 30/10 here instead of refusing.
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    seedSummary([makeCreature('Goblin')]);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const action = makeAction({ ...automation, range: undefined });
+
+    const result = await handle(action, makePlayerStats(), campaignName, null);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Radiance of the Dawn',
+        description: 'Radiance of the Dawn refused: its automation block carries no usable range. Nothing spent.',
+        automation: action.automation,
+      },
+    });
+    expect(errSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[radianceOfDawnHandler] Refusing emanation range'),
+      expect.anything(),
+      expect.anything(),
+    );
+    // Zero writes; a corrupt row is NOT an in-game exhaustion face: no
+    // refusal-log row (the NaN-GATE idiom), no charge spend.
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(logService.addEntry.mock.calls).toEqual([]);
+  });
+
+  it('an unparseable authored range refuses loudly — the authored leg validates (finite, > 0)', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    seedSummary([makeCreature('Goblin')]);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await handle(makeAction({ range: 'self' }), makePlayerStats(), campaignName, null);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toContain('no usable range');
+    expect(errSpy).toHaveBeenCalledWith(
+      expect.stringContaining('unparseable or non-positive'),
+      'self',
+    );
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(logService.addEntry.mock.calls).toEqual([]);
   });
 });
 

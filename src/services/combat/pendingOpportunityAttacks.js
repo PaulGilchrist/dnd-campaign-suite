@@ -112,15 +112,9 @@ export function armPendingOas(campaignName, defenderNames, moverName) {
     setRuntimeValue('campaign', PENDING_OA_KEY, next, campaignName);
 }
 
-/** One defender's live marker (or null). Reads the shared runtime mirror, so
- *  every tab sees it through the SSE echo. */
-export function getPendingOa(campaignName, defenderName) {
-    return readPendingOas()[defenderName] || null;
-}
-
-/** Reactive-lane sibling of getPendingOa for components that already
- *  subscribe to the bucket via useRuntimeValue — keeps the `?.`/`||` branch
- *  OUT of render components sitting at ESLint complexity ceilings. */
+/** Reactive-lane bucket read for components that already subscribe to the
+ *  bucket via useRuntimeValue — keeps the `?.`/`||` branch OUT of render
+ *  components sitting at ESLint complexity ceilings. */
 export function findPendingOaFor(pendingOaMap, defenderName) {
     return (pendingOaMap && pendingOaMap[defenderName]) || null;
 }

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-28 23:34:44
 // 2026-12-24 audit+trim pass (consolidations, no coverage loss):
 //  (1) four per-class disk-proficiency getClass pins → one it.each;
 //  (2) two order-grant tests → one it.each, negative legs upgraded to REAL
@@ -527,6 +527,30 @@ describe('classRules2024 (2024)', () => {
           expect(classRules.getFocusPoints(playerStats)).toBe(0);
           expect(errSpy).toHaveBeenCalledTimes(1);
           expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getFocusPoints: refusing to fabricate');
+        } finally {
+          errSpy.mockRestore();
+        }
+      });
+
+      it('corrupt-TRUTHY focus_points (non-numeric) → loud console.error + honest zero — never a raw pass-through', () => {
+        // fixpass⚠#480 (NaN-GATE family, B5-13): the `== null` gate catches
+        // only null/undefined — a corrupt-TRUTHY face slipped through and was
+        // returned raw; a downstream spend gate's `<= 0` comparison is FALSE
+        // for a non-numeric string → NaN spend write. Validate-first
+        // finiteness intercept: loud console.error + honest zero (the
+        // absent-face refusal shape), never the raw corrupt value.
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const faces = [
+            { class: { name: 'Monk', class_levels: [{ level: 5, focus_points: 'abc' }] }, level: 5 },
+            { class: { name: 'Monk', class_levels: [{ level: 5, focus_points: {} }] }, level: 5 },
+          ];
+          for (const playerStats of faces) {
+            expect(classRules.getFocusPoints(playerStats)).toBe(0);
+          }
+          expect(errSpy).toHaveBeenCalledTimes(faces.length);
+          expect(errSpy.mock.calls[0][0]).toContain('[classRules2024] getFocusPoints: refusing to fabricate');
+          expect(errSpy.mock.calls[0][0]).toContain('authors a non-finite focus_points');
         } finally {
           errSpy.mockRestore();
         }

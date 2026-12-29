@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 10:58:59
 // CLA-144: Flurry of Healing and Harm — both numeric halves were dead:
 // (1) Hand of Healing rolled the unparseable literal '1d12 + WIS modifier + 7'
 // (unresolved WIS token + double append) → heal 0; (2) Hand of Harm automation
@@ -397,6 +397,61 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     // The strike still rolled/logged as an attack (the established heal-strike
     // design), but applied nothing.
     expect(result.payload.description).toContain('No damage');
+    errSpy.mockRestore();
+  });
+
+  // No-fallback law (B5-13 / charter Class A — modifier-laundering census):
+  // the `|| 0` tail in the heal-formula fold LAUNDERED a missing/corrupt
+  // Wisdom row into a fabricated +0 ('1d12 + 0') that rolled into a resolving
+  // heal write + hp_change row + uses decrement. The die face is validate-
+  // first (dieRefusal above); the WIS face gets the SAME refusal shape — zero
+  // application, no heal roll, no writes, the use NOT consumed. Rules-true
+  // 0/negative WIS is finite and folds signed unchanged (the -1 sign-aware
+  // fold leg is pinned above; the 0 face below pins the pass-through).
+  it.each([
+    ['missing Wisdom row', []],
+    ['Wisdom row without bonus', [{ name: 'Wisdom' }]],
+    ['non-numeric Wisdom bonus', [{ name: 'Wisdom', bonus: 'abc' }]],
+  ])('missing/corrupt Wisdom modifier (%s): refuses the heal leg loudly — zero application, use not consumed', async (_label, abilities) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await applyFlurryOfBlows({
+      action: flurryAction,
+      playerStats: makeMercyMonk({ abilities }),
+      campaignName,
+      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'AasimarTest',
+    });
+
+    // Loud refusal naming the defect.
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Wisdom modifier is missing or corrupt'));
+    // Zero application: no heal roll, no heal write, no hp_change row, no uses
+    // decrement (nothing spent — the replaced strike applied nothing).
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(applyHealingDirectly).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addEntry.mock.calls.filter(c => c[1].type === 'hp_change')).toHaveLength(0);
+    // The strike still rolled/logged as an attack (the established heal-strike
+    // design), but applied nothing.
+    expect(result.payload.description).toContain('No damage');
+    errSpy.mockRestore();
+  });
+
+  it('folds a rules-true 0 Wisdom modifier unchanged — the "1d12 + 0" formula rolls and the heal lands', async () => {
+    rollExpression.mockReturnValue({ total: 12, rolls: [12], modifier: 0 });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await applyFlurryOfBlows({
+      action: flurryAction,
+      playerStats: makeMercyMonk({ abilities: [{ name: 'Wisdom', bonus: 0 }, { name: 'Constitution', bonus: 2 }] }),
+      campaignName,
+      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'AasimarTest',
+    });
+
+    // String(0) folds byte-identically — the finite 0 rides the in-place
+    // substitution (the sign-aware leg only fires for wisBonus < 0).
+    expect(rollExpression).toHaveBeenCalledWith('1d12 + 0');
+    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 12, campaignName, 40);
+    expect(errSpy).not.toHaveBeenCalled();
     errSpy.mockRestore();
   });
 

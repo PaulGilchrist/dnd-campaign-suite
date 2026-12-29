@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 00:37:08
+// @maintained-by-ai 2026-12-29 00:24:44
 // Owner of the protection_from_energy automation handler contract: popup payload
 // shapes, activeBuffs/protectionFromEnergyDamageType runtime writes, expiry,
 // concentration registration (SP-093), and logging. Two-stage UI flow gating lives in
@@ -417,6 +417,42 @@ describe('protectionFromEnergyHandler', () => {
         expect(errorSpy).toHaveBeenCalled();
       } finally {
         errorSpy.mockRestore();
+      }
+    });
+
+    it('skips the concentration stamp with a loud console.error on a null/undefined combat summary — no TypeError crash, zero concentration/persist writes (#481 null-guard)', async () => {
+      // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+      // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+      // pre-load). With a VALID saveDc the old code reached the deref unguarded — the
+      // guard skips the WHOLE stamp block (no addConcentration, no storage.set of a null
+      // summary, no event); the buff/key/clock/log legs still complete (the saveDc-sibling
+      // shape: loud refusal + skip the stamp, nothing fabricated).
+      for (const summary of [null, undefined]) {
+        vi.clearAllMocks();
+        useRuntimeState.getRuntimeValue.mockReturnValue(null);
+        combatData.getCombatSummary.mockReturnValue(summary);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const result = await applyProtectionFromEnergy(
+            makeAction(),
+            makePlayerStats({ spellAbilities: { saveDc: 13 } }),
+            CAMPAIGN_NAME,
+            TARGET_NAME,
+            'fire'
+          );
+
+          // The apply itself completes — the resistance ward is real.
+          expect(result.type, String(summary)).toBe('popup');
+          expect(activeBuffsWritten(), String(summary)).toHaveLength(1);
+          expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+            '[protectionFromEnergy] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+            PLAYER_NAME
+          );
+          expect(concentrationService.addConcentration, String(summary)).not.toHaveBeenCalled();
+          expect(storageService.default.set, String(summary)).not.toHaveBeenCalled();
+        } finally {
+          errorSpy.mockRestore();
+        }
       }
     });
 

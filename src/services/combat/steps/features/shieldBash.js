@@ -44,7 +44,8 @@ function resolveShieldBashSaveDc(passives, hasNewStyle, playerStats) {
   // Strength modifier and Proficiency Bonus"), so the data-driven result
   // stays rules-correct. The 8+STR+PB fallback stays for rows that genuinely
   // author no expression (no repo-data row reaches this resolver without one;
-  // only a custom character-authored rider could). The former
+  // only a custom character-authored rider could) — validated, never laundered
+  // (the no-fallback guard below). The former
   // buildSaveDc(passive.automation) branch is gone: the collector never emits
   // an .automation sub-object on attack_rider rows, so it was unreachable
   // from collected data.
@@ -53,7 +54,29 @@ function resolveShieldBashSaveDc(passives, hasNewStyle, playerStats) {
     if (typeof dc === 'number') return dc;
     console.error('[shieldBash] saveDcExpression did not resolve to a number:', shieldBashPassive.saveDcExpression);
   }
-  return 8 + (playerStats.abilities?.find(a => a.name === 'Strength')?.bonus || 0) + (playerStats.proficiency || 0);
+  // No-fallback law (charter Class A — PB-tail class-feature-DC family; the
+  // sibling lane's resolveShieldBashSaveDc in attackRiderHandler.js carries
+  // the byte-shape twin): the retired `?.bonus || 0` / `proficiency || 0`
+  // tail LAUNDERED a corrupt/missing character row into a LOWER fabricated
+  // save DC (missing STR bonus → 0, missing/zero/corrupt proficiency → 0)
+  // that then reached the save prompt, the arm/outcome log rows, and the
+  // Prone condition's dc. The rules-true derivation is 8 + STR modifier +
+  // proficiency bonus (2024 PHB Shield Master); a sheet missing either input
+  // is corrupt-only (every character authors all six abilities; PB derives
+  // from level, +2..+6 — never 0 or absent). There is NO rules-true fallback
+  // → FAIL CLOSED: loud console.error + null; the caller refuses BEFORE the
+  // FT-082 stash, the save prompt, or any log row. ZERO writes, NO
+  // refusal-log row (W13-A — a corrupt character row is NOT a
+  // feature-refusal row). Finiteness for the STR modifier (0/negative are
+  // rules-true); the +2..+6 integer census for PB.
+  const strengthAbility = playerStats.abilities?.find(a => a.name === 'Strength');
+  const strBonus = Number(strengthAbility?.bonus);
+  const prof = Number(playerStats.proficiency);
+  if (!Number.isFinite(strBonus) || !(Number.isInteger(prof) && prof > 0)) {
+    console.error('[shieldBash] Refusing Shield Bash save DC — Strength bonus or proficiency missing/corrupt (corrupt character row; never fabricate):', playerStats.name, { strengthBonus: strengthAbility?.bonus, proficiency: playerStats.proficiency });
+    return null;
+  }
+  return 8 + strBonus + prof;
 }
 
 function logShieldBashSaveResult(ctx, saveResult, targetName, saveDc, success) {
@@ -118,6 +141,15 @@ export const shieldBash = {
 
     // Build save DC from the row's saveDcExpression (data-driven, ruling 13b)
     const saveDc = resolveShieldBashSaveDc(passives, hasNewStyle, ctx.playerStats);
+    // The resolver's null contract (no-fallback law, charter Class A — PB-tail
+    // class-feature-DC family): a corrupt/missing STR bonus or proficiency
+    // refuses HERE — before the FT-082 stash below, the save prompt, and any
+    // log row. ZERO writes, NO refusal-log row (W13-A console-only); the loud
+    // defect-naming console.error lives in the resolver. The step degrades to
+    // { data: prevData } like every other gate in this handler — the attack
+    // itself is adjudicated upstream, only the bash rider refuses (the
+    // step-lane sibling idiom: attackRollPostDamage's Topple step).
+    if (saveDc === null) return { data: prevData };
 
     // FT-082 collateral: resolving the bash save overwrites campaign lastAttack
     // with a save record ({attackName:'Shield Bash', damageType:null}), which

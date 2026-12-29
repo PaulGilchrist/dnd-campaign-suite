@@ -63,7 +63,22 @@ export function cleanupWildShape(druidName, campaignName) {
 
 async function applyCircleOfTheMoon(combatSummary, druidName, baseMonster, druidStats, campaignName) {
     const wis = druidStats.abilities?.find(a => a.name === 'Wisdom');
-    const wisMod = wis?.bonus ?? 0;
+    // Class A (no-fallback law) + family direct-row shape: the `?? 0` tail launders a
+    // missing/corrupt Wisdom row — a MISSING row FABRICATES the 13-floor circleFormsAC
+    // override (a verdict-feeding AC write: displayCreatureUtils + npcClickFormHandlers
+    // consume it), and a NON-NUMERIC bonus folds NaN into that same AC write AND the
+    // CON-save retrofit (wildShapeConSaveBonus / saving_throws.con.modifier). Validate-
+    // first: non-finite → loud console.error + FORFEIT ALL THREE wisMod-driven writes
+    // (the adjustment is refused — the base beast form rides: no circleFormsAC override,
+    // so the effective-AC lane falls back to the beast's base AC; no save retrofit).
+    // ZERO writes for this face, no refusal-log row (the face's own idiom — the
+    // wildShapeUses guard below is console-only). Rules-true 0/negative WIS is finite
+    // and folds unchanged (the healthy Moon tests own those faces).
+    const wisMod = Number(wis?.bonus);
+    if (!Number.isFinite(wisMod)) {
+        console.error('[wildShapeCreatureBuilder] Circle of the Moon adjustments forfeited — the Wisdom modifier is missing or corrupt; the base beast form rides (no fabricated circleFormsAC / CON-save bonus):', druidName, druidStats.abilities);
+        return;
+    }
     const beastAC = typeof baseMonster.armor_class === 'number' ? baseMonster.armor_class : 10;
     const circleFormsAC = Math.max(beastAC, 13 + wisMod);
     setRuntimeValue(druidName, 'circleFormsAC', circleFormsAC, campaignName);

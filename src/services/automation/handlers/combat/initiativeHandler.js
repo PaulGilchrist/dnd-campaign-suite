@@ -258,6 +258,31 @@ async function handleRegainBardicInspirationOnInitiative(action, auto, playerSta
         };
 }
 
+// fixpass⚠#480 twin-family census — CLASS C extension of the trackedResources
+// resolveFocusPointsMax seed-seam idiom (the `||`-ladder + `> 0` gate + raw
+// seed-write shape): the `||` ladder launders a corrupt-TRUTHY focus_points
+// face into maxFP, and the `maxFP > 0` gate COERCES it true ('5' > 0,
+// true > 0, [5] > 0, Infinity > 0) — seeding the raw corrupt value into the
+// focusPoints bucket (a non-numeric store face no downstream guard sees);
+// 'abc' skips the seed SILENTLY instead. Validate-first, resolveFocusPointsMax
+// shape: Number()-normalize the authored face; non-finite → loud console.error
+// + seed NOTHING (the heal is a separate guarded face and still commits — this
+// rung refuses only its own seed, exactly as the seed seam refuses only the
+// seed). Absence stays SILENT (class-agnostic lane — the healingHandler
+// DATA-SCHEMA-AWARE law). Finiteness, not typeof.
+// Extracted resolver: keeps handleUncannyMetabolism under the lint complexity
+// ceiling (the trackedResources resolveFocusPointsMax extraction idiom).
+async function seedRegainedFocusPoints(playerStats, classLevel, campaignName) {
+    const authoredFP = classLevel?.focus_points;
+    const maxFP = Number(authoredFP);
+    if (authoredFP != null && !Number.isFinite(maxFP)) {
+        console.error('[initiativeHandler] handleUncannyMetabolism: refusing to regain Focus Points — the level-matching class_levels entry authors a non-finite focus_points (character:', playerStats.name, 'raw:', authoredFP, ')');
+    }
+    if (authoredFP != null && Number.isFinite(maxFP) && maxFP > 0) {
+        await setRuntimeValue(playerStats.name, 'focusPoints', maxFP, campaignName);
+    }
+}
+
 async function handleUncannyMetabolism(action, auto, playerStats, campaignName) {
     const uncannyMetabolismUsed = getRuntimeValue(playerStats.name, 'uncannyMetabolismUsed', campaignName) === true;
     if (uncannyMetabolismUsed) {
@@ -355,10 +380,7 @@ async function handleUncannyMetabolism(action, auto, playerStats, campaignName) 
         });
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));
 
-    const maxFP = classLevel?.focus_points || 0;
-    if (maxFP > 0) {
-        await setRuntimeValue(playerStats.name, 'focusPoints', maxFP, campaignName);
-    }
+    await seedRegainedFocusPoints(playerStats, classLevel, campaignName);
 
     await setRuntimeValue(playerStats.name, 'uncannyMetabolismUsed', true, campaignName);
 

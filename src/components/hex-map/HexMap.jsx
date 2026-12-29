@@ -466,7 +466,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // silent).
     const [mapToast, setMapToast] = useState(null);
     const mapToastTimerRef = useRef(null);
-    const showMapToast = useCallback((message, duration = 2500) => {
+    const showMapToast = useCallback((message, duration) => {
         clearTimeout(mapToastTimerRef.current);
         setMapToast(message);
         // toast auto-hide (display only, no game state)

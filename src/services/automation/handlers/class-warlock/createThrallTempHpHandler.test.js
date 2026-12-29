@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 10:58:59
 // CLA-066 Create Thrall temp-HP lane. Deterministic handler composition: feature-marker
 // detection (including the flat 2024 majors/subclass shapes), keyword expression math
 // (canonical: warlock level + CHA modifier), aberration companion lookup, and this
@@ -188,6 +188,56 @@ describe('createThrallTempHpHandler', () => {
             expect(result).toBeNull();
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(logService.addEntry).not.toHaveBeenCalled();
+        });
+
+        // Class A (modifier-laundering family) regression: the retired `|| 0`
+        // tail LAUNDERED a missing/corrupt Charisma row into a fabricated
+        // "level + 0" temp-HP grant. The feature gate IS the presence proof,
+        // so a non-finite CHA is CORRUPT — validate-first refuses LOUDLY
+        // before combat-context resolution (zero writes, no row — the same
+        // null contract the corrupt-expression faces below ride). Rules-true
+        // 0/negative CHA is finite and folds through (the -20 clamp face above
+        // pins the negative leg; the 0 face below pins the pass-through).
+        it.each([
+            ['missing Charisma row', [{ name: 'Strength', bonus: 4 }], undefined],
+            ['Charisma row without bonus', [{ name: 'Charisma' }], { name: 'Charisma' }],
+            ['non-numeric Charisma bonus', [{ name: 'Charisma', bonus: 'abc' }], { name: 'Charisma', bonus: 'abc' }],
+        ])('refuses with %s: loud console.error, zero writes, no grant', async (_label, abilities, expectedRow) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    makeAction(),
+                    makePlayerStats({ abilities }),
+                    campaignName
+                );
+
+                expect(errSpy).toHaveBeenCalledWith(
+                    '[createThrallTempHp] Refusing Create Thrall temp-HP grant — the Charisma bonus is missing or corrupt (corrupt character row; never fabricate). Raw Charisma row:',
+                    'TestWarlock',
+                    expectedRow,
+                );
+                expect(result).toBeNull();
+                // The refusal lands before combat-context resolution — zero writes.
+                expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(logService.addEntry).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+
+        it('folds a rules-true 0 Charisma modifier unchanged — grant = warlock level + 0', async () => {
+            stubCompanionContext();
+
+            const result = await handle(
+                makeAction(),
+                makePlayerStats({ abilities: [{ name: 'Charisma', bonus: 0 }] }),
+                campaignName
+            );
+
+            expect(result.type).toBe('popup');
+            // lv14 + CHA 0 = 14 — the finite 0 folds byte-identically.
+            expect(result.payload.description).toBe('Create Thrall: Aberrant Spirit gains 14 Temporary Hit Points.');
         });
 
         // Arithmetic-arm twin of the roll-arm refusal below (A14 roll-tail

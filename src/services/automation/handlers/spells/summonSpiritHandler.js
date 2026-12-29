@@ -42,7 +42,23 @@ function getSpellcastingModifier(playerStats) {
 
 function getWisdomModifier(playerStats) {
     const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
-    return wis?.bonus || 0;
+    // Class A (no-fallback law) + family direct-row shape: return the raw SIGNED modifier
+    // (Number-normalized) — the `|| 0` tail FABRICATED a 0 on a corrupt/missing Wisdom row,
+    // which foldRowDice (:81/:87/:93) bakes into the spirit's damage_dice_primary/secondary
+    // + description ("1d8+2+0") as a resolving creature write. The caller (performSummon)
+    // validates finiteness and refuses loudly; rules-true 0/negative WIS passes finite.
+    return Number(wis?.bonus);
+}
+
+function getCharismaModifier(playerStats) {
+    const cha = playerStats.abilities?.find(a => a.name === 'Charisma');
+    // Class A (no-fallback law) + family direct-row shape: return the raw SIGNED modifier
+    // (Number-normalized) — the `|| 0` tail FABRICATED a 0 on a corrupt/missing Charisma
+    // row, which rides the spirit creature's chaModifier field (buildSpiritCreature →
+    // spiritWarlockOptions — a resolving creature write) AND bakes into Create Thrall temp
+    // HP (applyThrallTempHp: warlock level + CHA). The caller (performSummon) validates
+    // finiteness and refuses loudly; rules-true 0/negative CHA passes finite.
+    return Number(cha?.bonus);
 }
 
 async function loadMonsterData(monsterIndex) {
@@ -351,7 +367,13 @@ function resolveSummonFlags(playerStats, action) {
 }
 
 function applyThrallTempHp(creature, playerStats, campaignName) {
-    const chaMod = playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
+    // Class A (modifier-laundering family): the chaModifier face — the retired `|| 0` tail
+    // FABRICATED a 0 CHA term into the Create Thrall temp-HP grant (warlock level + CHA).
+    // The resolver is Number-normalized; the caller (performSummon) validates finiteness
+    // and refuses the WHOLE summon loudly BEFORE this grant (zero writes: no creature
+    // push, no temp HP), so a corrupt/missing Charisma row never reaches setTempHpOnKey.
+    // Rules-true 0/negative CHA is finite and folds signed unchanged.
+    const chaMod = getCharismaModifier(playerStats);
     const tempHp = (playerStats.level || 0) + chaMod;
     setTempHpOnKey(creature.name, 'tempHp', tempHp, campaignName);
     return tempHp;
@@ -582,7 +604,35 @@ async function performSummon(action, playerStats, campaignName, variant) {
     // summons never collide on the bare name ("Animated Object (Medium) 1/2/3").
     const displayName = getNextUniqueMonsterName(variant.name, combatSummary.creatures);
 
-    const creature = buildSpiritCreature({ monster, displayName, casterName, initiativeValue, slotLevel, auto, playerStats, options: { noConcentration, createThrall, thrallHexBonus: resolveThrallHexBonus(playerStats), warlockLevel: playerStats.level, chaModifier: (playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0), halveHp } });
+    // Class A (no-fallback law): the spirit's damage_dice_primary/secondary + description
+    // fold the caster's WIS modifier (foldRowDice :81/:87/:93 — 6 disk monster rows author
+    // "WIS modifier" tokens). A corrupt/missing Wisdom row would bake a fabricated "0" into
+    // those resolving creature-write dice. Refuse loudly BEFORE the creature is built —
+    // zero writes (no creature push, no combatSummary storage). Rules-true 0/negative WIS
+    // is finite and folds signed unchanged. (The chaModifier face is a SEPARATE lane —
+    // guarded immediately below.)
+    const wisModifier = getWisdomModifier(playerStats);
+    if (!Number.isFinite(wisModifier)) {
+        console.error('[summonSpirit] Wisdom modifier is missing or corrupt — refusing to summon with a fabricated WIS modifier (the spirit action rows fold the caster WIS into damage dice):', casterName, playerStats.abilities);
+        return infoPopup(action, `${action.name} requires a valid Wisdom modifier — the character row is corrupt. Summon refused.`);
+    }
+
+    // Class A (no-fallback law) + family direct-row shape — the CHA twin of the WIS
+    // guard above: the chaModifier face rides EVERY spirit creature (buildSpiritCreature
+    // → spiritWarlockOptions — a resolving creature write) AND Create Thrall temp HP
+    // bakes it (applyThrallTempHp: warlock level + CHA). The retired `|| 0` tails
+    // FABRICATED a 0 into both. Refuse loudly BEFORE the creature is built — zero
+    // writes (no creature push, no temp HP, no combatSummary storage, no log rows,
+    // NO refusal-log row — W13-A: a corrupt row is NOT a cast face). Rules-true
+    // 0/negative CHA is finite and rides unchanged. (The WIS face above owns the
+    // damage-dice fold — separate lane.)
+    const chaModifier = getCharismaModifier(playerStats);
+    if (!Number.isFinite(chaModifier)) {
+        console.error('[summonSpirit] Charisma modifier is missing or corrupt — refusing to summon with a fabricated CHA modifier (the spirit creature carries the caster CHA and Create Thrall temp HP bakes it):', casterName, playerStats.abilities);
+        return infoPopup(action, `${action.name} requires a valid Charisma modifier — the character row is corrupt. Summon refused.`);
+    }
+
+    const creature = buildSpiritCreature({ monster, displayName, casterName, initiativeValue, slotLevel, auto, playerStats, options: { noConcentration, createThrall, thrallHexBonus: resolveThrallHexBonus(playerStats), warlockLevel: playerStats.level, chaModifier, halveHp } });
     if (isPhantasmalFreeCast) {
         creature.phantasmal = true;
         creature.spectral = true;

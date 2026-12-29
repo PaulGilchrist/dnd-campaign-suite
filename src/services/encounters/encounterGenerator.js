@@ -20,14 +20,20 @@ export function calculateDifficultyMultiplier(monsterCount, partySize, config = 
   return config.difficultyMultipliers[config.difficultyMultipliers.length - 1].multiplier;
 }
 
+// Sibling shape to monsterBestiarySearch's crToNumber (no-fallback-law
+// conversion, 2026-12-29): an absent/corrupt CR is NaN — NEVER a fabricated
+// number. The old legs (`!cr → 0`, `parseFloat(cr) || 0`) laundered data
+// holes into CR 0, which a level-0 party's band (crMin 0) admits as a
+// candidate anchor and the fallback sort reads as "lowest CR". The caller
+// gate in generateEncounterSuggestions refuses NaN rows loudly; only
+// valid-CR rows reach the bands.
 function crToNumber(cr) {
-  if (typeof cr === 'number') return cr;
-  if (!cr) return 0;
-  if (cr.includes('/')) {
-    const [n, d] = cr.split('/');
-    return parseFloat(n) / parseFloat(d);
-    }
-  return parseFloat(cr) || 0;
+  if (cr === null || cr === undefined || cr === '' || cr === 'None') return NaN;
+  const str = String(cr).trim().toLowerCase();
+  const match = str.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (match) return parseInt(match[1], 10) / parseInt(match[2], 10);
+  const num = parseFloat(str);
+  return isNaN(num) ? NaN : num;
 }
 
 function shuffle(arr) {
@@ -85,9 +91,25 @@ export function generateEncounterSuggestions({
   const avgLevel = playerLevels.reduce((s, l) => s + l, 0) / playerLevels.length;
 
    // Filter to monsters in selected environments
-  const eligible = monsters.filter(m =>
+  const inEnvironment = monsters.filter(m =>
     m.environments && m.environments.some(e => environments.includes(e))
    );
+
+  // Validate-first CR gate (B5-13 no-fallback law; sibling monsterBestiarySearch
+  // crToNumber shape): a corrupt/absent challenge_rating is a DATA HOLE — loud
+  // console.error + exclude the row (honest refusal), never a fabricated CR.
+  // Validation happens once per row HERE, not inside crToNumber: the sort
+  // comparator below would otherwise re-log per comparison.
+  const eligible = inEnvironment.filter(m => {
+    if (isNaN(crToNumber(m.challenge_rating))) {
+      console.error(
+        '[encounterGenerator] generateEncounterSuggestions: refusing to fabricate a CR for the candidate band — the monster row authors no valid challenge_rating (index:',
+        m.index, 'name:', m.name, 'raw:', JSON.stringify(m.challenge_rating), ')'
+      );
+      return false;
+    }
+    return true;
+  });
 
   if (eligible.length === 0) return [];
 
@@ -103,7 +125,10 @@ export function generateEncounterSuggestions({
   if (candidates.length === 0) {
      // Fallback: use the lowest-CR monsters available
     const sorted = [...eligible].sort((a, b) => crToNumber(a.challenge_rating) - crToNumber(b.challenge_rating));
-    const lowest = crToNumber(sorted[0]?.challenge_rating || 0);
+    // sorted[0] is defined (the fallback branch only runs with a non-empty
+    // eligible — the early return above) and its CR passed the gate: no
+    // `?.`/`|| 0` fallback legs (no-fallback law — same family as the parser).
+    const lowest = crToNumber(sorted[0].challenge_rating);
     candidates.push(...eligible.filter(m => crToNumber(m.challenge_rating) <= Math.max(lowest + 1, avgLevel)));
    }
 

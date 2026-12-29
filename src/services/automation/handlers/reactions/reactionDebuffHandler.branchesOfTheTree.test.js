@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 10:21:13
 // reactionDebuffHandler octet — lane: BRANCHES OF THE TREE (effect
 // 'teleport_and_slow' — 2024 Path of the World Tree lv6 Barbarian Reaction;
 // the fixture action shape mirrors public/data/2024/classes.json
@@ -93,10 +93,6 @@ vi.mock('../../../encounters/combatData.js', () => ({
   loadCombatSummary: vi.fn(),
 }));
 
-vi.mock('../../../shared/abilityLookup.js', () => ({
-  getAbilityModifier: vi.fn(),
-}));
-
 vi.mock('../../common/savePrompt.js', () => ({
   createSaveListener: vi.fn().mockReturnValue({ promptId: 'test-prompt-id' }),
 }));
@@ -116,7 +112,6 @@ import * as logService from '../../../ui/logService.js';
 import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import * as combatData from '../../../encounters/combatData.js';
-import * as abilityLookup from '../../../shared/abilityLookup.js';
 import * as savePrompt from '../../common/savePrompt.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as teleportService from '../../../combat/teleportService.js';
@@ -197,7 +192,6 @@ beforeEach(() => {
   useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
   rangeValidation.rangeToFeet.mockReturnValue(30);
   rangeCheck.isWithinRange.mockResolvedValue(true);
-  abilityLookup.getAbilityModifier.mockReturnValue(4);
   combatData.getActiveCreatureName.mockReturnValue(null);
   combatData.loadCombatSummary.mockResolvedValue(undefined);
   combatData.getCombatSummary.mockReturnValue(null);
@@ -408,16 +402,11 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
         '[reactionDebuffHandler] Refusing Branches of the Tree — automation block carries no range; corrupt row, zero writes (never fabricate):',
         makeTeleportAction(automation).automation,
       );
-      // The lane's refusal row fires with the machine reason 'range_missing'
-      // (NOT 'out_of_range' — that row stays purely the genuine gate's).
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'automation',
-          automationType: 'branches_of_the_tree_refused',
-          reason: 'range_missing',
-        })
-      );
+      // W13-A (refusalLog.js:7-8): a corrupt automation block is NOT a
+      // rules refusal row — console-only, NO branches_of_the_tree_refused
+      // row (owner ruling 2026-12-29 aligned this data-hole face off the
+      // refuse() row channel; the rule-blocked faces keep their rows).
+      expect(logService.addEntry).not.toHaveBeenCalled();
       // Zero writes: no range gate, no save prompt, no latch stamp, no te.
       expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
@@ -465,22 +454,140 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
         '[reactionDebuffHandler] Refusing Branches of the Tree — automation block carries no usable teleportRange; corrupt row, zero writes (never fabricate):',
         makeTeleportAction(automation).automation,
       );
-      // The lane's refusal row fires with the machine reason 'teleport_range_missing'
-      // (NOT 'range_missing' — the trigger-scope face keeps its own token; the
-      // PP33 direction-split law mints per-face tokens).
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'automation',
-          automationType: 'branches_of_the_tree_refused',
-          reason: 'teleport_range_missing',
-        })
-      );
+      // W13-A (refusalLog.js:7-8): a corrupt automation block is NOT a
+      // rules refusal row — console-only, NO branches_of_the_tree_refused
+      // row (owner ruling 2026-12-29; the 'teleport_range_missing' machine
+      // token retired with the row).
+      expect(logService.addEntry).not.toHaveBeenCalled();
       // Zero writes: no range gate, no save prompt, no latch stamp, no te.
       expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
       expect(teWrites()).toHaveLength(0);
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  // Class A — save-DC input gate (the retired `proficiency || 0` tail is
+  // DELETED): a corrupt/missing proficiency bonus or a corrupt/missing STR
+  // bonus must FAIL CLOSED instead of laundering to a fabricated LOWER/NaN DC.
+  // The STR modifier is validated from the ROW directly (family shape —
+  // resolveEnergyRedirectionSaveDc / resolveToppleSaveDc): a missing row, an
+  // undefined bonus, or a corrupt bonus all coerce to a non-finite Number(...)
+  // → the gate refuses. (The retired getAbilityModifier read laundered a
+  // missing/corrupt row to a legal-looking finite 0 via its `?? 0` tail — the
+  // missing-row faces below pin that gap closed.) The guard fires BEFORE the
+  // first writes (save prompt, latch stamp, ability_use row): loud
+  // console.error, defect-naming popup, ZERO writes, NO
+  // branches_of_the_tree_refused row (developer guard — refusalLog law W13-A
+  // keeps developer-only data-hole guards console-only). PB is a positive
+  // integer per the books; the STR modifier is FINITE (negative is LEGAL).
+  // Healthy control (last block below): inputs unchanged → DC 15 resolves,
+  // prompt fires, latch stamps — the guard never over-fires.
+  it('save-DC input gate: corrupt proficiency or STR modifier fails closed — no save prompt, no te, no latch stamp, no log row, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      combatData.getActiveCreatureName.mockReturnValue('Bandit 1');
+
+      // Corrupt proficiency faces (STR modifier stays healthy at 4). PB is a
+      // positive integer per the books — missing/null/0/negative/non-integer/
+      // string/NaN/Infinity are ALL corrupt-only here.
+      for (const prof of [undefined, null, 0, -1, 2.5, '3', NaN, Infinity]) {
+        useRuntimeState.getRuntimeValue.mockImplementation(ragingStore());
+        errSpy.mockClear();
+
+        const result = await handle(makeTeleportAction(), makeBarbarianStats({ proficiency: prof }), campaignName, mapName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Branches of the Tree could not be used — its save DC inputs are invalid. Nothing was spent.');
+        expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+        expect(teWrites()).toHaveLength(0);
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+
+      // Corrupt STR-bonus faces (proficiency stays healthy at 3). The STR
+      // modifier is validated from the ROW directly, so the corrupt bonus
+      // rides the row: 'abc'/NaN/{} all coerce to a non-finite Number(...) →
+      // the gate refuses. (Under the retired getAbilityModifier read these same
+      // values were passed through verbatim and would have fabricated a
+      // string/NaN/object DC — the missing-row faces below are the gap the
+      // direct-row tightening closes.)
+      for (const strBonus of ['abc', NaN, {}]) {
+        useRuntimeState.getRuntimeValue.mockImplementation(ragingStore());
+        errSpy.mockClear();
+
+        const result = await handle(makeTeleportAction(), makeBarbarianStats({ abilities: [
+          { name: 'Strength', bonus: strBonus },
+          { name: 'Dexterity', bonus: 2 },
+          { name: 'Constitution', bonus: 3 },
+        ] }), campaignName, mapName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Branches of the Tree could not be used — its save DC inputs are invalid. Nothing was spent.');
+        expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+        expect(teWrites()).toHaveLength(0);
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledTimes(1);
+      }
+
+      // Class C family tightening — the MISSING-ROW laundering gap: under the
+      // retired getAbilityModifier read an absent STR row, a `bonus: undefined`
+      // row, or an absent abilities array laundered to a legal-looking finite 0
+      // (`?? 0`), PASSED the finiteness gate, and proceeded with a fabricated
+      // LOWER DC (8 + 0 + PB). Direct-row inspection coerces Number(undefined)
+      // → NaN → the gate refuses. Exact corrupt-input payload (proficiency
+      // healthy at 3; the laundered STR modifier now refuses as NaN, never a
+      // fabricated 0) + the zero-write census.
+      const missingRowAbilities = [
+        [{ name: 'Dexterity', bonus: 2 }, { name: 'Constitution', bonus: 3 }], // STR row absent
+        [{ name: 'Strength', bonus: undefined }, { name: 'Dexterity', bonus: 2 }, { name: 'Constitution', bonus: 3 }], // STR bonus undefined
+        undefined, // abilities array absent
+      ];
+      for (const abilities of missingRowAbilities) {
+        useRuntimeState.getRuntimeValue.mockImplementation(ragingStore());
+        errSpy.mockClear();
+
+        const result = await handle(makeTeleportAction(), makeBarbarianStats({ abilities }), campaignName, mapName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Branches of the Tree could not be used — its save DC inputs are invalid. Nothing was spent.');
+        expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+        expect(teWrites()).toHaveLength(0);
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+        expect(errSpy).toHaveBeenCalledWith(
+          '[reactionDebuffHandler] Refusing Branches of the Tree — save DC inputs are corrupt (proficiency must be a positive integer, STR modifier must be finite); zero writes (never fabricate):',
+          'Thulgar',
+          { proficiency: 3, strMod: NaN },
+        );
+      }
+
+      // Healthy control — inputs unchanged: DC resolves (8 + STR 4 + prof 3 =
+      // 15), the save prompt fires, the latch stamps, NO console.error.
+      useRuntimeState.getRuntimeValue.mockImplementation(ragingStore());
+      errSpy.mockClear();
+
+      const healthy = await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
+
+      expect(healthy.type).toBe('popup');
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Bandit 1',
+        saveType: 'STR',
+        saveDc: 15,
+        attackerName: 'Thulgar',
+      });
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Thulgar',
+        '_Branches_of_the_Tree_usedRound',
+        { round: 1, activeCreature: 'Thulgar' },
+        campaignName
+      );
+      expect(errSpy).not.toHaveBeenCalled();
     } finally {
       errSpy.mockRestore();
     }

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 00:02:31
 // Deterministic unit tests for savePrompt.js's CONSTRUCTION/DISPATCH lane:
 // buildSaveDc arithmetic, createSaveListener's exact sendSavePrompt payload
 // (the modal contract) + promptId routing, and the registerLiveSaveListener/
@@ -172,30 +172,40 @@ describe('buildSaveDc', () => {
         });
     });
 
-    describe('fallback (numeric or missing saveDc)', () => {
+    describe('numeric saveDc passthrough + corrupt/missing-face refusal (#481)', () => {
         it('returns numeric saveDc as-is, including 0 (never a truthiness demotion)', () => {
             expect(buildSaveDc({ saveDc: 15 }, basePlayerStats)).toBe(15);
             expect(buildSaveDc({ saveDc: 0 }, basePlayerStats)).toBe(0);
         });
 
-        it('returns default 10 when saveDc is undefined, null, or empty — loud console.error refusal, never a silent sentinel', () => {
+        // Batch #481 (charter Class A — the #2-lane DC-face family): the retired
+        // sentinel `return 10` on a no-saveDc/corrupt-saveDc row baked a DC-10 no
+        // rule authorizes — fixed to the loud-gate shape (loud console.error +
+        // honest NULL, the spellPreparationService concentration-gate /
+        // saveAttackHandler getEmanationRange idiom). Strongest form: toBeNull()
+        // is decisive against ANY fabricated number (a resurrected sentinel-10, a
+        // silent 0, a lookup-derived value), the per-row errSpy count + message
+        // against a silent refusal, the zero-lookups leg against lookup-based
+        // fabrication.
+        it('refuses a missing/empty saveDc with honest null — loud console.error per row, NEVER a fabricated DC-10', () => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
-                expect(buildSaveDc({}, basePlayerStats)).toBe(10);
-                expect(buildSaveDc({ saveDc: null }, basePlayerStats)).toBe(10);
-                expect(buildSaveDc({ saveDc: '' }, basePlayerStats)).toBe(10);
+                expect(buildSaveDc({}, basePlayerStats)).toBeNull();
+                expect(buildSaveDc({ saveDc: null }, basePlayerStats)).toBeNull();
+                expect(buildSaveDc({ saveDc: '' }, basePlayerStats)).toBeNull();
                 expect(errSpy).toHaveBeenCalledTimes(3);
                 expect(String(errSpy.mock.calls[0][0])).toContain('no saveDc defined');
+                expect(getAbilityModifier).not.toHaveBeenCalled();
             } finally {
                 errSpy.mockRestore();
             }
         });
 
-        it('returns default 10 for a missing playerStats — loud console.error guard with ZERO ability lookups', () => {
+        it('refuses a missing playerStats with honest null — loud console.error guard with ZERO ability lookups, NEVER a fabricated DC-10', () => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
-                expect(buildSaveDc({ saveDc: 'ability' }, null)).toBe(10);
-                expect(buildSaveDc({ saveDc: 'spell_save_dc' }, undefined)).toBe(10);
+                expect(buildSaveDc({ saveDc: 'ability' }, null)).toBeNull();
+                expect(buildSaveDc({ saveDc: 'spell_save_dc' }, undefined)).toBeNull();
                 expect(errSpy).toHaveBeenCalledTimes(2);
                 expect(String(errSpy.mock.calls[0][0])).toContain('playerStats');
                 expect(getAbilityModifier).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 09:10:46
 // interceptionHandler sextet — lane: DAMAGE MATH + HEAL AMOUNTS.
 // Owns: computeInterceptionReduction (roll + bonus → reduction; reduced-damage
 // floor 0; heal capped at original damage), resolveInterceptionDamageBonus
@@ -67,6 +67,7 @@ import * as damageRollback from '../../common/damageRollback.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
 import * as targetResolver from '../../common/targetResolver.js';
+import * as logService from '../../../ui/logService.js';
 
 // ── Helpers ─────────────────────────────────────────────────────
 
@@ -204,6 +205,37 @@ describe('interceptionHandler damage & healing', () => {
         );
 
         expect(result.payload.description).toContain(`Interception damage reduction: ${reduction}`);
+    });
+
+    // Class A — no-fallback law (B5-13, the PB-tail family): the retired
+    // `playerStats.proficiency || 0` tail LAUNDERED a corrupt/missing PB into
+    // reductionAmount → actualHeal → applyHealingToTarget (an HP write) + the
+    // log's "healed N HP" claim. The face is now validate-first
+    // (resolveInterceptionDamageBonus → null → computeInterceptionReduction →
+    // null → handle() refuses BEFORE the heal, the round-latch stamp, or any
+    // log row): loud console.error + defect-naming popup, ZERO writes and NO
+    // refusal-log row (W13-A/PP143: a corrupt character row is NOT a
+    // feature-refusal row). Healthy rows stay byte-identical (the pins above).
+    it.each([
+        ['missing proficiency', { proficiency: undefined }],
+        ['non-numeric proficiency', { proficiency: 'abc' }],
+        ['zero proficiency', { proficiency: 0 }],
+        ['fractional proficiency', { proficiency: 3.5 }],
+    ])('corrupt character row (%s): console-only refusal — zero writes, no fabricated reduction', async (_label, playerOverrides) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makeShieldUser(playerOverrides), campaignName, mapName);
+
+            expect(errSpy).toHaveBeenCalled();
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('could not be used — your proficiency bonus is missing or invalid. Nothing was spent.');
+            // ZERO writes: no heal, no round-latch stamp, no campaign log row.
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 
     it('rolls the default 1d10 when no damageExpression is authored', async () => {

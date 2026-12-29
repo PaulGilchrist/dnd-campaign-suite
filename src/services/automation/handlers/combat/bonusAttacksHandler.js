@@ -43,7 +43,20 @@ function resolveHealingStrikeFormula(handOfHealingAuto, playerStats) {
         }
         martialArtsDie = die;
     }
-    const wisBonus = playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0;
+    // Class A (no-fallback law) + family direct-row shape (the dieRefusal face
+    // above / the summonSpirit getWisdomModifier twin): the `|| 0` tail
+    // LAUNDERED a missing/corrupt Wisdom row into a finite 0 — the fold below
+    // bakes it into the heal formula ('1d4 + 0') that applyHealingStrike rolls
+    // into a resolving heal write + hp_change row + uses decrement. Same
+    // refusal shape as the die face: the caller refuses the heal leg (loud
+    // console.error, zero writes, flurryHealingHarmUses NOT consumed).
+    // Rules-true 0/negative WIS is finite and folds signed unchanged (the
+    // sign-aware fold below stays byte-identical).
+    const wisRow = playerStats.abilities?.find(a => a.name === 'Wisdom');
+    const wisBonus = Number(wisRow?.bonus);
+    if (!Number.isFinite(wisBonus)) {
+        return { resolved: null, wisBonus: 0, wisRefusal: true, rawWis: wisRow?.bonus };
+    }
     let resolved = healFormula.replace(/martial_arts_die/gi, `1d${martialArtsDie}`);
     // fixpass#383 sign-aware WIS fold (parity with summonSpiritHandler.js:91's
     // '+?token' consumption; the twin normalizeSigns at :60-68 is the sibling
@@ -96,13 +109,22 @@ async function applyHealingStrike({ featureName, playerName, playerStats, campai
         return { flurryHealingHarmUses, damageResult: null };
     }
 
-    const { resolved: resolvedHealFormula, wisBonus, dieRefusal, rawDie } = resolveHealingStrikeFormula(handOfHealingAuto, playerStats);
+    const { resolved: resolvedHealFormula, wisBonus, dieRefusal, rawDie, wisRefusal, rawWis } = resolveHealingStrikeFormula(handOfHealingAuto, playerStats);
     // No-fallback law (B5-13 / charter Class A): a missing/corrupt martial-arts
     // die REFUSES the heal leg here — the Q13-shape refusal above (loud
     // console.error, zero writes, flurryHealingHarmUses not consumed), never a
     // fabricated 1d4 roll laundered through `healResult?.total || 0`.
     if (dieRefusal) {
         console.error(`[bonusAttacksHandler:heal] refusing Hand of Healing strike on ${healingTarget} — martial arts die is missing or corrupt (raw: ${rawDie}). No heal, no writes, flurryHealingHarmUses not consumed.`);
+        return { flurryHealingHarmUses, damageResult: null };
+    }
+    // No-fallback law (B5-13 / charter Class A — modifier-laundering census):
+    // a missing/corrupt Wisdom row REFUSES the heal leg here — the SAME
+    // dieRefusal shape (loud console.error, zero writes, flurryHealingHarmUses
+    // not consumed), never a fabricated +0 fold laundered through the heal
+    // formula's `|| 0` tail.
+    if (wisRefusal) {
+        console.error(`[bonusAttacksHandler:heal] refusing Hand of Healing strike on ${healingTarget} — Wisdom modifier is missing or corrupt (raw: ${rawWis}). No heal, no writes, flurryHealingHarmUses not consumed.`);
         return { flurryHealingHarmUses, damageResult: null };
     }
     const healResult = rollExpression(resolvedHealFormula);

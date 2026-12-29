@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 10:33:32
 // reactionDebuffHandler.js (default/bardic route: handleBardicRoll →
 // bardicRangeRefusal → gateBardicReaction / bardicAttackIdentity /
 // buildBardicStampPatch → §39 bake-before-dispatch (skipSync=true) +
@@ -491,10 +491,13 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
   // bardicRangeRefusal is GONE — every healthy producer authors the range
   // (classes.json Cutting Words "60 ft", both rulesets), so a
   // missing/unparseable face is corrupt-only: loud console.error + this
-  // lane's refusal face (the 'range_missing' machine token — the
-  // attacksVsAlly #1141 corrupt-range twin REUSED, same face semantics),
-  // ZERO fabricated writes (the stamp never bakes — "Nothing was spent." is
-  // true pre-spend). The gate consumes the validated face
+  // lane's refusal popup face with defect-naming copy, ZERO fabricated writes
+  // (the stamp never bakes — "Nothing was spent." is true pre-spend), NO
+  // cutting_words_refused row (developer guard — refusalLog law W13-A keeps
+  // developer-only data-hole guards console-only; owner ruling 2026-12-29
+  // aligned this data-hole face off the bardicRefuse row channel, retiring
+  // its 'range_missing' machine token with the row — the rule-blocked faces
+  // keep their rows). The gate consumes the validated face
   // (resolveBardicRangeFeet, validate-first BEFORE the range gate — the
   // #1141 placement law). The blank-'   ' face is NOT tabled: it takes the
   // same `text == null` branch as undefined (the attacksVsAlly #1141 twin).
@@ -502,7 +505,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     it.each([
       { title: 'no range declared', override: { range: undefined } },
       { title: 'unparseable range', override: { range: 'somewhere' } },
-    ])('refuses with popup + range_missing row and commits nothing — $title', async ({ override }) => {
+    ])('refuses with popup + loud console.error, ZERO row, and commits nothing — $title', async ({ override }) => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Cutting Words', automation: { ...makeCuttingWordsAction().automation, ...override } };
       try {
@@ -527,18 +530,12 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
           action.automation,
         );
 
-        // The refusal row (this lane's bardicRefuse canon), full-shape under
-        // the frozen clock — the 'range_missing' token, NOT out_of_range.
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'automation',
-          characterName: playerName,
-          automationType: 'cutting_words_refused',
-          name: 'Cutting Words',
-          description: 'Cutting Words could not be used — its automation block carries no usable range. Nothing was spent.',
-          reason: 'range_missing',
-          timestamp: FROZEN_NOW,
-        });
+        // W13-A (refusalLog.js:7-8): a corrupt automation block is NOT a
+        // rules refusal row — console-only, NO cutting_words_refused row
+        // (owner ruling 2026-12-29 aligned this data-hole face off the
+        // bardicRefuse row channel; the rule-blocked faces keep their rows —
+        // the out_of_range face's pin above stays purely the gate's).
+        expect(logService.addEntry).not.toHaveBeenCalled();
 
         // ZERO fabricated writes — the stamp, the spend, the dice and the heal
         // all stay untouched (the retired `: 60` tail would have sailed these

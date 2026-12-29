@@ -47,6 +47,17 @@ async function readAndParseUploads(files) {
   return { uploads, rejected };
 }
 
+// Pure roster-delete updater factory (re-invocation hazard pin): React may
+// re-invoke state updaters (concurrent rendering / StrictMode dev
+// double-invoke), so the updater handed to setCharacters MUST compute and
+// RETURN the next roster only — zero side effects. The active-character
+// reassignment is a sequential setActiveCharacter call OUTSIDE the updater
+// (handleDeleteCharacter), never inside it. Exported so the purity pin can
+// invoke the exact updater the hook wires in.
+export function rosterDeleteUpdater(characterName) {
+  return (prev) => prev.filter(char => char.name !== characterName);
+}
+
 function useCharacterManagement(campaignName) {
   const [characters, setCharacters] = useState([]);
   const [activeCharacter, setActiveCharacter] = useState(null);
@@ -297,13 +308,18 @@ function useCharacterManagement(campaignName) {
 
       await campaignService.deleteCharacter(campaignName, characterFileName(characterName));
 
-      setCharacters(prev => {
-        const remaining = prev.filter(char => char.name !== characterName);
-        if (activeCharacter && activeCharacter.name === characterName) {
-          setActiveCharacter(remaining.length > 0 ? cloneDeep(remaining[0]) : null);
-        }
-        return remaining;
-      });
+      // Pure functional updater (React may re-invoke it — concurrent rendering
+      // / StrictMode): it computes and RETURNS the next roster only. The
+      // active-character reassignment is a sequential setter call OUTSIDE the
+      // updater — never inside it (purity pinned by the re-invocation hazard
+      // pin in useCharacterManagement.test.js). The switch decision reads the
+      // same render's roster/active pair the old nested call saw.
+      const withoutDeleted = rosterDeleteUpdater(characterName);
+      setCharacters(withoutDeleted);
+      if (activeCharacter && activeCharacter.name === characterName) {
+        const remaining = withoutDeleted(characters);
+        setActiveCharacter(remaining.length > 0 ? cloneDeep(remaining[0]) : null);
+      }
       setDeleteErrorName(null);
     } catch (error) {
       setDeleteErrorName(characterName);

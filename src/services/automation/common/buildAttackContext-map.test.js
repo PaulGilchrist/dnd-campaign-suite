@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:30:10
 // Map-present branch of buildAttackContextForDamage.
 // The map-absent branch is covered by buildAttackContext-noMap.test.js.
 // Shared pre-branch ownership: resolveSanctuaryNotice runs before the
@@ -209,6 +209,37 @@ describe('buildAttackContextForDamage (map present)', () => {
                 // Either short-circuit returns before the melee-proximity and cover lanes.
                 expect(rangeValidation.computeMeleeProximityEffect, why).not.toHaveBeenCalled();
                 expect(coverService.computeCover, why).not.toHaveBeenCalled();
+            }
+        });
+
+        // Owner ruling 2026-12-29 ("unplaced creature should be in range"): a token
+        // present but WITHOUT finite coordinates is unplaced — getDistanceFeet yields
+        // NaN and computeRangeEffect's `<=` comparisons would turn that into a bogus
+        // 'miss'/auto-miss. applyRangeDistanceCheck fails OPEN: distance is never
+        // measured and no range effect applies (mirrors the universal isWithinRange
+        // rule pinned in rangeCheck.theater-of-the-mind-rule.test.js).
+        it('fails open on an unplaced attacker or target token — distance never measured, no auto-miss', async () => {
+            const unplacedTarget = { name: 'Enemy' };
+            const unplacedAttacker = { name: playerName };
+            const cases = [
+                ['unplaced target token', makeMapData([attackerPlayer, unplacedTarget]), unplacedTarget],
+                ['unplaced attacker token', makeMapData([unplacedAttacker, targetPlayer]), targetPlayer],
+            ];
+
+            for (const [why, mapData, target] of cases) {
+                mapsService.loadMapData.mockResolvedValue(mapData);
+                damageUtils.getTargetFromAttacker.mockReturnValue(target);
+                rangeValidation.rangeToFeet.mockReturnValue(60);
+                // A NaN-distance measurement would land here as a miss — prove the
+                // guard short-circuits BEFORE any distance math runs.
+                rangeValidation.computeRangeEffect.mockReturnValue({ mode: 'miss', reason: 'Out of range (NaN ft > 60 ft)' });
+
+                const result = await build({ range: '60 ft.' });
+
+                expect(rangeValidation.getDistanceFeet, why).not.toHaveBeenCalled();
+                expect(rangeValidation.computeRangeEffect, why).not.toHaveBeenCalled();
+                expect(result.isAutoMiss, why).toBeUndefined();
+                expect(result.forcedMode, why).toBeUndefined();
             }
         });
 

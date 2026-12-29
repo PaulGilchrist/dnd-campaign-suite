@@ -25,7 +25,7 @@
 // useCharacterManagement.delete-error.test.js — both stronger than earlier lanes here.
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import useCharacterManagement from './useCharacterManagement.js';
+import useCharacterManagement, { rosterDeleteUpdater } from './useCharacterManagement.js';
 
 vi.mock('lodash/cloneDeep', () => {
   const cloneDeep = vi.fn((val) => JSON.parse(JSON.stringify(val)));
@@ -530,6 +530,39 @@ describe('useCharacterManagement', () => {
 
       expect(result.current.activeCharacter).toBeNull();
       expect(result.current.characters).toEqual([]);
+    });
+
+    // Re-invocation hazard pin (Batch #500 impure-updater fix): React may
+    // re-invoke state updaters (concurrent rendering / StrictMode dev
+    // double-invoke), so the updater handed to setCharacters MUST be pure —
+    // the setActiveCharacter reassignment was extracted OUT of it into a
+    // sequential setter call. Pinned two ways: (1) invoking the updater twice
+    // with the same `prev` yields the same next state and never mutates
+    // `prev`; (2) invoking the updater directly leaves ALL hook state
+    // untouched — no side effect escapes the updater.
+    it('rosterDeleteUpdater is pure: same-prev re-invocation is stable and side-effect-free', () => {
+      const updater = rosterDeleteUpdater('Frodo');
+      const prev = [{ name: 'Frodo' }, { name: 'Sam' }];
+
+      const first = updater(prev);
+      const second = updater(prev);
+
+      expect(first).toEqual([{ name: 'Sam' }]);
+      expect(second).toEqual(first);
+      expect(prev).toEqual([{ name: 'Frodo' }, { name: 'Sam' }]);
+
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+      act(() => {
+        result.current.setCharacters(prev);
+        result.current.setActiveCharacter(prev[0]);
+      });
+      const rosterBefore = result.current.characters;
+      const activeBefore = result.current.activeCharacter;
+
+      updater(prev);
+
+      expect(result.current.characters).toBe(rosterBefore);
+      expect(result.current.activeCharacter).toBe(activeBefore);
     });
   });
 });

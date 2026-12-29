@@ -52,7 +52,11 @@ const baseRouter = createJsonEntityRouter('npcs', {
   broadcast: broadcastNPCsList,
   validateList: (entities) => {
     for (const npc of entities || []) {
-      if (isBestiaryMonsterName(npc?.name)) return bestiaryNameError(npc.name);
+      // Trim before the guard + error, mirroring the PUT lane's newName
+      // pattern — a bulk-save refusal quotes the same trimmed name the
+      // client hint shows (no whitespace-padded echo).
+      const name = (npc?.name || '').trim();
+      if (isBestiaryMonsterName(name)) return bestiaryNameError(name);
     }
     return null;
   },

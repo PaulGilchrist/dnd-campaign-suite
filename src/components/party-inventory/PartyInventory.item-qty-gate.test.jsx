@@ -6,6 +6,10 @@
 // feedback. The chosen face mirrors the blank-name gate: the field keeps whatever was
 // typed and Save stays DISABLED until Quantity is a whole number ≥ 1. A non-positive-
 // integer can therefore never reach the intent lane — nothing to silently normalize.
+// Class C family extension (owner ruling B4-1): the MOVE modal's QuantityStepper carried
+// the same silent `parseInt || 1` rewrite (clamped to [1, stack], no user feedback). The
+// landed gate shape now covers this leg too: the draft keeps the typed value verbatim and
+// the Move CTA stays disabled until the quantity is a whole number within [1, party stack].
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -13,13 +17,14 @@ import { addEntry } from '../../services/ui/logService.js';
 
 const mockLoadInventory = vi.fn();
 const mockApplyItemIntent = vi.fn();
+const mockTransferInventory = vi.fn();
 
 vi.mock('../../services/campaign/inventoryService.js', async (importOriginal) => ({
   ...(await importOriginal()),
   loadInventory: (...args) => mockLoadInventory(...args),
   applyItemIntent: (...args) => mockApplyItemIntent(...args),
   adjustCurrency: vi.fn(),
-  transferInventory: vi.fn(),
+  transferInventory: (...args) => mockTransferInventory(...args),
 }));
 
 vi.mock('../../services/ui/sseClient.js', () => ({
@@ -164,5 +169,102 @@ describe('PartyInventory item-quantity Save gate (no silent normalization)', () 
       action: 'update',
       item: { id: 'a1', name: 'QA Lantern', quantity: 4, description: 'steady flame' },
     }));
+  });
+});
+
+// Class C family extension (owner ruling B4-1): the move-modal leg. Stack 3 gives the
+// range both halves of room — below 1 (blank/0/negative/fractional) AND above the stack
+// stay gated — and the wire payload is the NUMBER the gate validated, never the raw string.
+describe('PartyInventory move-modal quantity gate (family extension of the item-qty-gate)', () => {
+  const torches = { id: 'm1', name: 'Torch Bundle', quantity: 3, description: 'bundle of three' };
+  const warCleric = {
+    name: 'War Cleric',
+    inventory: { backpack: [], equipped: [], gold: 0, magicItems: [] },
+  };
+
+  beforeEach(() => {
+    mockLoadInventory.mockResolvedValue({ currency: { ...CURRENCY }, items: [{ ...torches }] });
+    mockTransferInventory.mockReset().mockResolvedValue({
+      inventory: { currency: { ...CURRENCY }, items: [] },
+      character: { name: 'War Cleric', inventory: {} },
+    });
+  });
+
+  async function renderWithPlayer() {
+    render(<PartyInventory {...defaultProps} characters={[warCleric]} />);
+    await screen.findByText('Party Inventory');
+  }
+
+  function openMoveModal() {
+    fireEvent.click(screen.getByTitle('Move "Torch Bundle" to player'));
+    const modal = screen.getByText('Move “Torch Bundle” to Player').closest('.pi-modal');
+    return {
+      modal,
+      qty: within(modal).getByLabelText('Quantity'),
+      move: within(modal).getByRole('button', { name: /Move to Player/ }),
+      increase: within(modal).getByLabelText('Increase quantity of Torch Bundle'),
+    };
+  }
+
+  function pickPlayer(modal) {
+    fireEvent.change(within(modal).getByLabelText('Player'), { target: { value: 'War Cleric' } });
+  }
+
+  it('every invalid qty keeps the field VERBATIM and the Move CTA stays disabled — nothing silently becomes 1', async () => {
+    await renderWithPlayer();
+    const { modal, qty, move } = openMoveModal();
+    // Whole-stack prefill (3) + an explicit pick arm the CTA — the gate is the qty, not the prefill.
+    pickPlayer(modal);
+    expect(move.disabled).toBe(false);
+
+    // '4' is the over-stack half of the range; the rest are the not-a-whole-number half.
+    for (const bad of ['0', '-3', '1.5', '', '4']) {
+      fireEvent.change(qty, { target: { value: bad } });
+      // No silent rewrite: the field still shows exactly what was typed (never 1, never clamped to 3).
+      expect(qty.value).toBe(bad);
+      expect(move.disabled).toBe(true);
+      // Disabled form controls swallow the click: the transfer lane never arms.
+      fireEvent.click(move);
+      expect(mockTransferInventory).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a whole number within the stack re-enables the Move CTA and the wire payload is the coerced NUMBER', async () => {
+    await renderWithPlayer();
+    const { modal, qty, move } = openMoveModal();
+    pickPlayer(modal);
+    fireEvent.change(qty, { target: { value: '0' } });
+    expect(move.disabled).toBe(true);
+
+    fireEvent.change(qty, { target: { value: '2' } });
+    expect(qty.value).toBe('2');
+    expect(move.disabled).toBe(false);
+    fireEvent.click(move);
+
+    // The staged confirm names the typed qty; the POST waits for the Yes click.
+    const dialog = await screen.findByRole('dialog', { name: 'Move to Player' });
+    expect(dialog).toHaveTextContent('Move 2 × Torch Bundle to War Cleric?');
+    expect(mockTransferInventory).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: /Yes, / }));
+    await waitFor(() => {
+      expect(mockTransferInventory).toHaveBeenCalledWith('test-campaign', {
+        direction: 'party-to-player',
+        playerName: 'War Cleric',
+        itemName: 'Torch Bundle',
+        quantity: 2,
+      });
+    });
+  });
+
+  it('the ± steppers still move a raw draft: Increase from a blank draft yields a valid 1 and re-enables the CTA', async () => {
+    await renderWithPlayer();
+    const { modal, qty, move, increase } = openMoveModal();
+    pickPlayer(modal);
+    fireEvent.change(qty, { target: { value: '' } });
+    expect(move.disabled).toBe(true);
+    // A stepper click is an explicit numeric command — it re-parses the draft honestly.
+    fireEvent.click(increase);
+    expect(qty.value).toBe('1');
+    expect(move.disabled).toBe(false);
   });
 });

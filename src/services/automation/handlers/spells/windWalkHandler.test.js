@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 11:02:56
 // LANE WW1 (W-WALK owner sanction 2026-11-30) — Wind Walk CAST-lane pins
 // (windWalkHandler.js; the WW2 machine lane lives in windWalkService.test.js,
 // which delegates these cast-lane pins here). Form-STATE lane (no creature
@@ -156,13 +156,16 @@ describe('windWalkHandler (lane WW1)', () => {
     // Class A #1115 (S43 — the #1092 range-guard fleet twin, round 2): the
     // retired silent `spell.range || WIND_WALK_RANGE` ('30 feet') tail is
     // DELETED — a missing/blank/non-string range refuses LOUD with the refusal
-    // popup + refusal row (both disk rows author top-level '30 feet', so this
-    // face only ever fired on corrupt rows). The healthy control is the
-    // full-payload pin above (disk SPELL_ROW range '30 feet' → byte-identical
-    // picker payload). ONE case per guard shape: the MISSING input is the
-    // historically meaningful one — it is the only shape a re-introduced
-    // `|| '30 feet'` fabrication tail would launder (blank/non-string were
-    // covered by the same shared guard's trim/typeof legs).
+    // popup + loud console.error (both disk rows author top-level '30 feet',
+    // so this face only ever fired on corrupt rows). Class C W13-A alignment
+    // (owner ruling 2026-12-29): developer data-hole guard — console-only,
+    // NO wind_walk_refused row (the 'range_missing' machine token retired
+    // with the row). The healthy control is the full-payload pin above
+    // (disk SPELL_ROW range '30 feet' → byte-identical picker payload). ONE
+    // case per guard shape: the MISSING input is the historically meaningful
+    // one — it is the only shape a re-introduced `|| '30 feet'` fabrication
+    // tail would launder (blank/non-string were covered by the same shared
+    // guard's trim/typeof legs).
     it('refuses with zero writes when the range is missing (Class A #1115 — the fabricated 30-feet tail is DELETED)', async () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Wind Walk', spell: { duration: '8 hours' }, automation: AUTO_5E };
@@ -181,10 +184,10 @@ describe('windWalkHandler (lane WW1)', () => {
         '[windWalkHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):',
         action.spell,
       );
-      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-        automationType: 'wind_walk_refused',
-        reason: 'range_missing',
-      }));
+      // W13-A (refusalLog.js:7-8): a corrupt spell row is NOT a rules
+      // refusal row — console-only, NO wind_walk_refused row (owner ruling
+      // 2026-12-29; the 'range_missing' machine token retired with the row).
+      expect(logPoster.addEntry).not.toHaveBeenCalled();
       spy.mockRestore();
     });
   });

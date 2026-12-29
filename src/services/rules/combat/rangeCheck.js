@@ -6,6 +6,11 @@ import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
  * Universal range check — single source of truth.
  * ALL range checks in the codebase must go through this function.
  *
+ * Owner ruling 2026-12-29 ("unplaced creature should be in range"): maps are
+ * OPTIONAL (Theater of the Mind) — this check is FAIL-OPEN whenever distance
+ * cannot be measured and returns TRUE (in range) unless BOTH endpoints are
+ * genuinely placed on the active map AND farther apart than inRangeDistance.
+ *
  * @param {string} sourceName
  * @param {string} targetName
  * @param {number|null} inRangeDistance — in feet, null means always in range
@@ -25,9 +30,15 @@ export async function isWithinRange(sourceName, targetName, inRangeDistance) {
     if (!tokens.some(hasPosition)) return true;
     const source = tokens.find(t => t.name === sourceName);
     const target = tokens.find(t => t.name === targetName);
-    // Once the active map tracks token positions, unplaced creatures cannot
-    // satisfy a range check (no phantom adjacency).
-    if (!hasPosition(source) || !hasPosition(target)) return false;
+    // Owner ruling 2026-12-29 ("unplaced creature should be in range"): maps
+    // are OPTIONAL (Theater of the Mind) — an attacker/target NOT FOUND on the
+    // map (or present but unplaced) makes distance UNMEASURABLE, so the check
+    // is IN RANGE. This matches every other fail-open face in this function
+    // (no active map, null range, no map data, no positioned tokens, null
+    // distance, catch). The distance comparison below runs ONLY when BOTH
+    // endpoints are placed; a genuinely-placed pair beyond inRangeDistance is
+    // the one legitimate out-of-range (false). NEVER make this fail-closed.
+    if (!hasPosition(source) || !hasPosition(target)) return true;
     const dist = getDistanceFeet(source, target);
     if (dist == null) return true;
     return dist <= inRangeDistance;

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-29 10:27:56
 // Initiative lane of getPlayerStats: pins computeInitiative() numeric composition and
 // Alert/Gloom Stalker flags (rules.js:556 calls it unmodified). Facade invocation of
 // getPlayerStats is owned by rules.getPlayerStats.test.js; the dread_ambush_initiative
@@ -110,5 +110,20 @@ describe('computeInitiative (getPlayerStats initiative lane)', () => {
     computeInitiative(stats);
     expect(stats[flag]).toBe(true);
     expect(stats.initiative).toBe(2);
+  });
+
+  // Class A (modifier-laundering family) regression: the retired `?.bonus || 0` tail
+  // laundered a corrupt/missing Wisdom row into a fabricated 0 Dread Ambush adder on the
+  // resolving initiative write. The dreadAmbushPassive gate confirms presence, so a
+  // non-finite WIS is CORRUPT — validate-first now refuses LOUDLY (adder forfeited; the
+  // dex-base initiative this function's contract writes still rides). Rules-true 0/negative
+  // WIS is finite and adds signed (the numeric it.each above owns that face).
+  it('Dread Ambush with a corrupt/missing Wisdom row: loud refusal, adder forfeited, dex base rides', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stats = makeStats({ passives: [{ type: 'passive_rule', effect: 'dread_ambush_initiative' }] }); // no wis -> no Wisdom row
+    computeInitiative(stats);
+    expect(stats.initiative).toBe(2); // dex base only — the corrupt WIS adder is forfeited
+    expect(errSpy.mock.calls.some(c => String(c[0]).includes('Dread Ambush initiative adder refused'))).toBe(true);
+    errSpy.mockRestore();
   });
 });

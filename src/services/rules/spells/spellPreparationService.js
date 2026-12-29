@@ -1232,41 +1232,69 @@ function restoreSignatureLatch(playerName, spellName, campaignName) {
 // #1512: playerStats is threaded through (capture-hoist fix#42 family) so the Bewitching
 // restore can VERIFY the feature owner before re-arming — never fabricate a latch state
 // for a caster who has no Bewitching Magic passive.
-function restoreSpecialFreeCastFlags(playerName, spellName, spellLevel, campaignName, playerStats) {
-  // fix#341(b) (#337S row, was ':629-637'): SYMMETRIC-CHANNEL restore (#1520
-  // arity-symmetry law), capped at the disk grant. The old lane read the LATCH
-  // '_Favored_Enemy_freeCastCount' and wrote the DIFFERENT key 'favoredEnemyUses'
-  // at latch+1 UNCAPPED under '>= 0' — repeated cancels minted uses no disk ever
-  // granted. The LEDGER is the favored-enemy economy channel this lane touches:
-  // consume stamps it (:510-516, #1527 land-or-loud), TrackedResourceInput
-  // renders/edits it (CharClassFeatures.jsx:583 via useTrackedResource
-  // resolveCurrent), and the Long Rest nulls it to re-arm (restRules-constants.js:224;
-  // the latch twin nulled at restRules-longRest.js:739). Restore now reads AND
-  // writes that same key; the feature-keyed LATCH refund stays in its symmetric
-  // adjust twin (restoreActionFreeCastCounters :592-594 mirroring
-  // consumeActionFreeCastCounters :456-470) — not grown here.
-  // Disk cap, BY-NAME from public/data/2024/classes.json Ranger lv1 'Favored Enemy':
-  // RAW "You can cast it twice without expending a spell slot" + automation
-  // uses_expression:'favored_enemy_min_1' — the value source is the Ranger
-  // class_levels 'favored_enemy' column (byte ladder lv1-4:2, lv5-8:3, lv9-12:4,
-  // lv13-16:5, lv17-20:6), resolved with the SAME ceiling the UI input enforces:
-  // Math.max(1, column) (trackedResources.js:299-300; CharClassFeatures.jsx:583).
-  // Arms: count < max writes count + 1 (mirrors FREE_CAST_RESTORE_OPS.shared :409
-  // clamp — at-cap writes NOTHING); a non-finite ledger byte is a LOUD refusal with
-  // zero writes (no-fallbacks); absent/null ledger (never-consumed or LR re-arm
-  // byte) writes nothing — the #1512 restore-merge face refunds only consumed stamps.
+// fix#341(b) (#337S row, was ':629-637'): SYMMETRIC-CHANNEL restore (#1520
+// arity-symmetry law), capped at the disk grant. The old lane read the LATCH
+// '_Favored_Enemy_freeCastCount' and wrote the DIFFERENT key 'favoredEnemyUses'
+// at latch+1 UNCAPPED under '>= 0' — repeated cancels minted uses no disk ever
+// granted. The LEDGER is the favored-enemy economy channel this lane touches:
+// consume stamps it (:510-516, #1527 land-or-loud), TrackedResourceInput
+// renders/edits it (CharClassFeatures.jsx:583 via useTrackedResource
+// resolveCurrent), and the Long Rest nulls it to re-arm (restRules-constants.js:224;
+// the latch twin nulled at restRules-longRest.js:739). Restore now reads AND
+// writes that same key; the feature-keyed LATCH refund stays in its symmetric
+// adjust twin (restoreActionFreeCastCounters :592-594 mirroring
+// consumeActionFreeCastCounters :456-470) — not grown here.
+// Disk cap, BY-NAME from public/data/2024/classes.json Ranger lv1 'Favored Enemy':
+// RAW "You can cast it twice without expending a spell slot" + automation
+// uses_expression:'favored_enemy_min_1' — the value source is the Ranger
+// class_levels 'favored_enemy' column (byte ladder lv1-4:2, lv5-8:3, lv9-12:4,
+// lv13-16:5, lv17-20:6), resolved with the SAME ceiling the UI input enforces:
+// Math.max(1, column) (trackedResources.js:299-300; CharClassFeatures.jsx:583).
+// Arms: count < max writes count + 1 (mirrors FREE_CAST_RESTORE_OPS.shared :409
+// clamp — at-cap writes NOTHING); a non-finite ledger byte is a LOUD refusal with
+// zero writes (no-fallbacks); absent/null ledger (never-consumed or LR re-arm
+// byte) writes nothing — the #1512 restore-merge face refunds only consumed stamps.
+// Schema-aware favored_enemy corrupt-face predicate (gated.md item 8 twin): a 2024
+// Ranger row missing favored_enemy is a CORRUPT row (the disk authors 2-6 on EVERY
+// Ranger row); a 5e row's absence is rule-true (the 2014 Favored Enemy grants no
+// use-count) and a non-Ranger row legitimately lacks the field — the class scope
+// mirrors the token engine's eager-builder discipline (only Ranger rows author it).
+function isCorruptRangerFavoredEnemyRow(playerStats, authored) {
+  return playerStats?.rules === '2024' && playerStats?.class?.name?.toLowerCase() === 'ranger' && authored == null;
+}
+
+function restoreFavoredEnemyLedger(playerName, spellName, campaignName, playerStats) {
   const favoredEnemyLedger = getRuntimeValue(playerName, 'favoredEnemyUses', campaignName);
   if (favoredEnemyLedger != null) {
     const count = Number(favoredEnemyLedger);
     if (!Number.isFinite(count)) {
       console.error('[spellPreparationService] Favored Enemy restore refused — favoredEnemyUses ledger byte is not a finite number (zero writes):', { playerName, favoredEnemyLedger, spellName });
     } else {
-      const favoredEnemyMax = Math.max(1, (playerStats?.class?.class_levels || []).find(cl => cl.level === playerStats?.level)?.favored_enemy || 0);
-      if (count < favoredEnemyMax) {
-        setRuntimeValue(playerName, 'favoredEnemyUses', count + 1, campaignName);
+      // Schema-aware favored_enemy cap (gated.md item 8 twin): the 2024 disk
+      // authors favored_enemy on EVERY Ranger row, so an absent face is a
+      // CORRUPT row — loud refusal + ZERO writes (a refund against an unknown
+      // grant fabricates uses; the write-lane twin of the token engine's null
+      // refusal + this block's own NaN-ledger loud arm). The 5e disk authors
+      // zero rows (the 2014 Favored Enemy grants no use-count) — a rule-true
+      // absence rides the honest min-1 floor SILENTLY (KEEP-WITH-EVIDENCE,
+      // byte-identical to the pre-fix `|| 0` face). The loud face is
+      // Ranger-scoped: only Ranger rows author the field, and this lane runs
+      // for EVERY cancelled cast (the token engine's eager-builder scoping).
+      const authored = (playerStats?.class?.class_levels || []).find(cl => cl.level === playerStats?.level)?.favored_enemy;
+      if (isCorruptRangerFavoredEnemyRow(playerStats, authored)) {
+        console.error('[spellPreparationService] Favored Enemy restore refused — Ranger favored_enemy is missing (the 2024 disk authors it on every Ranger row; zero writes):', { playerName, spellName });
+      } else {
+        const favoredEnemyMax = Math.max(1, authored || 0);
+        if (count < favoredEnemyMax) {
+          setRuntimeValue(playerName, 'favoredEnemyUses', count + 1, campaignName);
+        }
       }
     }
   }
+}
+
+function restoreSpecialFreeCastFlags(playerName, spellName, spellLevel, campaignName, playerStats) {
+  restoreFavoredEnemyLedger(playerName, spellName, campaignName, playerStats);
   const nrFreeCast = getRuntimeValue(playerName, 'naturalRecoveryFreeCast', campaignName);
   if (nrFreeCast && Array.isArray(nrFreeCast) && nrFreeCast.includes(spellName)) {
     setRuntimeValue(playerName, 'naturalRecoveryFreeCast', null, campaignName);
@@ -1589,10 +1617,20 @@ function isQuickRitualGrant(spell, playerStats, playerName, campaignName, isUpca
 function applyNewConcentration(spell, playerName, playerStats, campaignName) {
   const cs = getCombatSummary(campaignName);
   if (!cs) return;
+  // SP-103 canonical (shapechangeService.js:19-23 twin): the concentration DC IS the
+  // caster's spell-save DC (the cached builder value), never a made-up number.
+  // Class A (#2 lane): the retired `?? 10` tail FABRICATED a DC-10 stamp on a corrupt
+  // row — validate-first (the applyPsionicSorceryPayment NaN-GATE idiom above:
+  // finiteness, not typeof), loud refusal, skip the stamp.
+  const concentrationDc = playerStats.spellAbilities?.saveDc;
+  if (!Number.isFinite(concentrationDc)) {
+    console.error(`[spellPreparationService] ${spell.name}: playerStats.spellAbilities.saveDc is missing or non-finite — refusing to stamp a fabricated concentration DC (corrupt character row):`, playerStats.name);
+    return;
+  }
   const targetName = (spell.name === "Hunter's Mark" || spell.name === 'Hex')
     ? (cs.creatures.find(c => c.name === playerStats.name)?.targetName || null)
     : null;
-  addConcentration(cs, playerName, spell.name, playerStats.spellAbilities?.saveDc ?? 10, targetName);
+  addConcentration(cs, playerName, spell.name, concentrationDc, targetName);
   storageService.default.set('combatSummary', cs, campaignName);
 }
 

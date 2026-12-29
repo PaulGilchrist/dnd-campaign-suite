@@ -123,7 +123,18 @@ function resolveRadiantSoulChaMod(playerStats, effectiveDamageType, getRuntimeVa
     if (radiantSoulPassive?.hasAutomation
         && radiantSoulTypes.includes(String(effectiveDamageType || '').toLowerCase())
         && !getRuntimeValue(playerStats.name, radiantSoulFlagKey, campaignName)) {
-        return playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
+        // Class A (no-fallback law) + family direct-row shape: the gate above confirms the
+        // passive is armed, so a non-finite here can ONLY be a corrupt/missing Charisma row
+        // (the legit absent-passive 0 is the fall-through return below). Validate-first:
+        // non-finite → loud console.error + honest refusal (adder forfeited, payload ships 0
+        // — the modal's NONZERO carrier gate stays byte-inert), zero writes. Rules-true
+        // 0/negative CHA is finite and ships signed unchanged (Q13).
+        const chaMod = Number(playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus);
+        if (!Number.isFinite(chaMod)) {
+            console.error(`[spellCast] Radiant Soul CHA adder refused — Charisma modifier is missing or corrupt on player "${playerStats.name}"; adder forfeited, payload ships 0.`);
+            return 0;
+        }
+        return chaMod;
     }
     return 0;
 }

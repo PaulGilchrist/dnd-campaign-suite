@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 08:48:23
 // Handler-lane owner for compelledDuelHandler: the cast (handle), the duel removal
 // primitive (endCompelledDuel), and the attack-break guard (checkCompelledDuelAttackExpiry).
 // Caller seams are owned elsewhere and NOT duplicated here:
@@ -171,6 +171,30 @@ describe('compelledDuelHandler', () => {
                 rounds: 10,
                 until: 'combat',
             });
+        });
+
+        it('skips the concentration stamp with a loud console.error on a null combat summary — no TypeError crash, zero concentration writes (#481 null-guard)', async () => {
+            // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+            // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+            // pre-load). The guard skips the stamp; the duel effect + backstop-clock legs
+            // still complete (POST-SPEND: loud refusal + skip the stamp, nothing fabricated).
+            for (const summary of [null, undefined]) {
+                getCombatSummary.mockReturnValue(summary);
+                const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await handle(makeAction(), PALADIN, 'test-campaign', null);
+
+                    expect(result.type, String(summary)).toBe('popup');
+                    expect(addExpiration, String(summary)).toHaveBeenCalled();
+                    expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+                        '[compelledDuel] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+                        'Paladin'
+                    );
+                    expect(addConcentration, String(summary)).not.toHaveBeenCalled();
+                } finally {
+                    errorSpy.mockRestore();
+                }
+            }
         });
 
         it('logs the ability use and the condition entry, and records the failed save for rollback', async () => {

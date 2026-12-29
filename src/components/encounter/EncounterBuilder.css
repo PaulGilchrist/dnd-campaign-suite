@@ -564,6 +564,12 @@
   font-style: italic;
 }
 
+/* Empty-state search icon spacing — was inline style={{ marginRight: 6 }} on
+ * the EncounterMonsterTable empty-state <i> (no-inline-styles conversion). */
+.encounter-builder .empty-state-icon {
+  margin-right: 6px;
+}
+
 /* Bounded-render affordance under the capped bestiary face ("Showing first N
  * of M — type to narrow"). Sits below .monster-table-wrapper; global
  * .text-muted supplies the muted tone, this only lays it out. */

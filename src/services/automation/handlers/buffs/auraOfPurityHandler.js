@@ -183,9 +183,23 @@ export async function applyAuraOfPurity(action, playerStats, campaignName, mapNa
         ], campaignName, rounds: AURA_OF_PURITY_DURATION_ROUNDS, until: sweepClassForRounds(AURA_OF_PURITY_DURATION_ROUNDS) });
 
         const combatSummary = getCombatSummary(campaignName);
-        addConcentration(combatSummary, casterName, 'Aura of Purity', 10 + Math.floor(playerStats.concentrationBonus || 0));
-        storage.set('combatSummary', combatSummary, campaignName);
-        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        if (!combatSummary) {
+            // #481 null-guard: addConcentration derefs combatSummary.creatures
+            // (concentrationService.js:99) — a null summary would TypeError. The
+            // summary is a CACHE read (combatData.js getCombatSummary → `?? null`),
+            // evicted by a cleared-board null echo (App.jsx syncCombatSummaryCache)
+            // and null pre-load — a mid-transition edge. Loud + skip the WHOLE
+            // stamp block (no addConcentration, no storage.set of a null summary,
+            // no event) — the protectionFromEnergyHandler sibling's shape.
+            // POST-SPEND: this target's buff/te/conditions-key/clock legs already
+            // landed — the guard refuses the stamp, never fabricates, never rolls
+            // back; the remaining targets + log legs are unaffected.
+            console.error('[auraOfPurityHandler] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):', casterName);
+        } else {
+            addConcentration(combatSummary, casterName, 'Aura of Purity', 10 + Math.floor(playerStats.concentrationBonus || 0));
+            storage.set('combatSummary', combatSummary, campaignName);
+            window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+        }
 
         appliedTargets.push(targetName);
 

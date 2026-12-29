@@ -104,7 +104,14 @@ async function computeMapAwareContext({ mapData, npcs, attackContext, playerName
 }
 
 function applyRangeDistanceCheck({ base, attackerPlayer, targetPos, attackContext, isRanged, numericRange }) {
-    if (!targetPos) return null;
+    // Owner ruling 2026-12-29 ("unplaced creature should be in range"): an
+    // attacker/target token present but WITHOUT finite coordinates is unplaced —
+    // distance is UNMEASURABLE (getDistanceFeet yields NaN, and computeRangeEffect's
+    // `<=` comparisons turn NaN into a bogus 'miss'/auto-miss). Fail-open: skip the
+    // range effect entirely, mirroring the universal isWithinRange rule. Only a
+    // placed↔placed pair genuinely beyond range is rejected.
+    const measurable = p => Number.isFinite(p?.gridX) && Number.isFinite(p?.gridY);
+    if (!measurable(attackerPlayer) || !measurable(targetPos)) return null;
     const distanceFt = getDistanceFeet(
         { gridX: attackerPlayer.gridX, gridY: attackerPlayer.gridY },
         targetPos

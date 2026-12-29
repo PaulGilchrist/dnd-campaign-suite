@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:58:59
 //
 // ── #1815 self lane — healingHandler.js handleSelfHealing gates, uses ─────
 //    tracking, hit_die_roll, SELF-target reroll/maximize + handle() dispatch
@@ -529,6 +529,60 @@ describe('healingHandler self_healing', () => {
     ]);
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['TestHealer', 'shortRestHitDice', 2, campaignName, true],
+    ]);
+    expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 7 HP (2 hit dice remaining).');
+  });
+
+  // Class A (modifier-laundering family) regression: the retired `|| 0` tail
+  // LAUNDERED a missing/corrupt Constitution row into a fabricated +0 folded
+  // into computeHitDieRecovery → applyHealingDirectly writes the heal + the
+  // hit-die decrement. resolveSelfHealingRoll's null contract refuses BEFORE
+  // the HP write and the dice spend (zero writes). Rules-true 0/negative CON
+  // is finite and folds signed unchanged (the faces below pin the
+  // pass-through; the (6, 3) variant is the allow-path pin above).
+  it.each([
+    ['missing Constitution row', []],
+    ['Constitution row without bonus', [{ name: 'Constitution' }]],
+    ['non-numeric Constitution bonus', [{ name: 'Constitution', bonus: 'abc' }]],
+  ])('hit_die_roll refuses with %s: loud console.error, zero writes', async (_label, abilities) => {
+    runtimeMap({ shortRestHitDice: 3 });
+    restRules.getHitDieSize.mockReturnValue(10);
+    restRules.computeHitDieRecovery.mockReturnValue(7);
+    diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const ps = makePlayerStats({ abilities });
+      const action = makeAction({ healExpression: 'hit_die_roll', hitDiceCost: 1 });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('refusing hit-die recovery — the Constitution bonus is missing or corrupt'),
+      );
+      expect(result).toBeNull();
+      expect(restRules.computeHitDieRecovery).not.toHaveBeenCalled();
+      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it.each([0, -2])('hit_die_roll folds a rules-true CON bonus=%i unchanged — computeHitDieRecovery receives it verbatim', async (conBonus) => {
+    runtimeMap({ shortRestHitDice: 3 });
+    restRules.getHitDieSize.mockReturnValue(10);
+    restRules.computeHitDieRecovery.mockReturnValue(7);
+    diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+
+    const ps = makePlayerStats({ abilities: [{ name: 'Constitution', bonus: conBonus }] });
+    const action = makeAction({ healExpression: 'hit_die_roll', hitDiceCost: 1 });
+
+    const result = await handle(action, ps, campaignName, null);
+
+    expect(restRules.computeHitDieRecovery.mock.calls).toEqual([[6, conBonus]]);
+    expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
+      [ps, 'TestHealer', 7, campaignName],
     ]);
     expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 7 HP (2 hit dice remaining).');
   });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:27:56
 // Lane: per-effect turn-start handler faces NOT pinned elsewhere + the
 // FT-082 te option-scoping collateral chain.
 // Owner header (expirations_expireStaleEffects.test.js, verbatim): "the
@@ -137,6 +137,28 @@ describe('applyTurnStartEffects — flurries, clears and canaries', () => {
     expect(setRuntimeValue.mock.calls).toEqual([
       ['TestCharacter', 'flurryHealingHarmUses', uses, CAMPAIGN],
     ]);
+  });
+
+  // Class A (modifier-laundering family) regression: the retired `?.bonus || 0` tail
+  // laundered a corrupt/missing Wisdom row into a fabricated 0 folded into the uses
+  // expression — the corrupt face evaluated CLEANLY off the 0 (bypassing this lane's own
+  // NaN→1 culture) and seeded a fabricated pool (a resolving game-state write). Validate-first
+  // now refuses LOUDLY with ZERO writes (the pool is never seeded; the consumer reads the
+  // absent bucket as 0 → no healing strike; the corrupt row is never repaired).
+  it.each([
+    { label: 'missing Wisdom row', abilities: [] },
+    { label: 'Wisdom row without bonus', abilities: [{ name: 'Wisdom' }] },
+    { label: 'non-numeric Wisdom bonus', abilities: [{ name: 'Wisdom', bonus: 'abc' }] },
+  ])('flurry_healing_harm: $label -> corrupt: loud refusal, ZERO writes', async ({ abilities }) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await applyTurnStartEffects('TestCharacter', {
+      turnStartEffects: [{ type: 'flurry_healing_harm', usesExpression: 'WIS modifier minimum 1' }],
+      abilities,
+    }, CAMPAIGN);
+
+    expect(setRuntimeValue.mock.calls).toEqual([]);
+    expect(errSpy.mock.calls.some(c => String(c[0]).includes('Flurry of Healing and Harm'))).toBe(true);
+    errSpy.mockRestore();
   });
 
   // The radiant row is the once-per-turn latch RESET seam cited BY

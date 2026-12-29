@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 10:55:10
 // Base lane for useLoggedDiceRollSaves.createSaves: the quick-roll save seam
 // (pending guards → roll → damage threading → sendSaveResult → pending removal →
 // popup) and the Glorious Defense counterattack outcome routing.
@@ -361,7 +361,17 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
             });
         }
 
+        // The Class A CHA guard (gloriousDefenseHandler template) fires BEFORE the
+        // uses gate — every GD face below needs a finite Charisma row in
+        // charactersRef. The pre-guard `|| 0` tail in getCharismaBonus laundered
+        // the empty-ref shortcut to a fabricated 0; the corrupt-row refusal face
+        // is pinned by the regression it.each below.
+        function mockChaRow(bonus = 3) {
+            deps.charactersRef.current = [{ name: 'TestFighter', abilities: [{ name: 'Charisma', bonus }] }];
+        }
+
         it('blocks when no uses remain', async () => {
+            mockChaRow();
             mockRuntime({ 'TestFighter|gloriousDefenseUses': 0 });
             const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
             await triggerGloriousDefenseCounterAttack();
@@ -399,6 +409,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
             ['a non-numeric string', 'abc'],
             ['an infinite number', Infinity],
         ])('refuses loudly with zero writes when gloriousDefenseUses is %s', async (_label, corrupt) => {
+            mockChaRow();
             mockRuntime({
                 'TestFighter|gloriousDefenseUses': corrupt,
                 'campaign|lastAttack': lastAttack(9),
@@ -430,7 +441,82 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
             }
         });
 
+        // Class A (modifier-laundering family) regression — the hook twin of the
+        // sibling guard (gloriousDefenseHandler.test.js): the retired `?.bonus || 0`
+        // tail in getCharismaBonus launders a corrupt/missing Charisma row into a
+        // fabricated value — chaBonus feeds BOTH the uses gate's usesMax default
+        // leg AND the verdict-feeding chaMod (max(1, 0) = +1 AC flips the block
+        // verdict; a truthy non-numeric bonus reaches Math.max as NaN). The
+        // stored-bucket guard cannot catch it (a finite bucket passes it regardless
+        // of CHA). Validate-first: the guard fires BEFORE the gate consumes
+        // chaBonus — a HEALTHY bucket + attack record exist below so the CHA
+        // refusal must win. Loud console.error, defect-naming block popup, ZERO
+        // writes, NO refusal row (W13-A — a corrupt row is NOT an exhaustion face).
+        it.each([
+            ['the character is absent from charactersRef', []],
+            ['the Charisma row is missing', [{ name: 'TestFighter', abilities: [] }]],
+            ['the Charisma bonus is non-numeric', [{ name: 'TestFighter', abilities: [{ name: 'Charisma', bonus: 'abc' }] }]],
+        ])('refuses loudly with zero writes when %s', async (_label, characters) => {
+            deps.charactersRef.current = characters;
+            mockRuntime({
+                'TestFighter|gloriousDefenseUses': 2,
+                'campaign|lastAttack': lastAttack(9),
+            });
+            mockCreatures({
+                type: 'player',
+                name: 'TestFighter',
+                attacks: [{ name: 'Longsword', hitBonus: 5, range: 5 }],
+            });
+            const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await triggerGloriousDefenseCounterAttack();
+
+                const chaRefusal = consoleErrorSpy.mock.calls.find(call => String(call[0]).includes('Charisma modifier is missing or corrupt'));
+                expect(chaRefusal).toBeDefined();
+                expect(chaRefusal[1]).toBe('TestFighter');
+                // The lane's own block-popup shape with defect-naming copy.
+                expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+                    popupMessage: expect.stringContaining('Charisma modifier is invalid'),
+                }));
+                // Zero-write census + no W13=A row + no counterattack dispatch.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(deps.logEntry).not.toHaveBeenCalled();
+                expect(deps.logAndShow).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // Rules-true 0/negative CHA is FINITE — the guard must NOT fire; the lane
+        // rides the max(1, CHA) floor byte-identically (chaMod +1): d20(16)+7 = 23
+        // vs AC 16+1 = 17 → still hits → the outcome notice (no spend, no refusal
+        // row, no console). The sibling's still-hits negative-CHA face owns the
+        // handler; this owns the hook's floor wiring.
+        it.each([
+            ['a rules-true 0 Charisma bonus', 0],
+            ['a negative Charisma bonus', -2],
+        ])('passes %s through the max(1, CHA) floor unchanged', async (_label, bonus) => {
+            mockChaRow(bonus);
+            mockCounterAttackSetup(16);
+            const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await triggerGloriousDefenseCounterAttack();
+                expect(consoleErrorSpy).not.toHaveBeenCalled();
+                expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+                    popupMessage: expect.stringContaining('not enough to change the outcome'),
+                }));
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('finite numeric-string face rides the historical spend path untouched', async () => {
+            mockChaRow();
             mockCounterAttackSetup(9, '2');
             const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -444,6 +530,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
         });
 
         it('blocks when there is no last attack or it targeted someone else', async () => {
+            mockChaRow();
             const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
 
             mockRuntime({ 'TestFighter|gloriousDefenseUses': 2 });
@@ -477,6 +564,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
         });
 
         it('blocks when the CHA bonus is not enough to change the outcome', async () => {
+            mockChaRow();
             mockCounterAttackSetup(15);
             const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
             await triggerGloriousDefenseCounterAttack();
@@ -498,6 +586,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
         // Token 'no_melee_attack_available' REUSED from the fleet no-melee
         // twin (reactionDamageHandler.js:1151 — the same pre-spend denial).
         it('blocks when the block succeeds but no melee attack is available for the counterattack', async () => {
+            mockChaRow();
             mockRuntime({
                 'TestFighter|gloriousDefenseUses': 2,
                 'campaign|lastAttack': lastAttack(9),
@@ -525,6 +614,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
         });
 
         it('counters the last attacker, spends a use, and logs the ability use', async () => {
+            mockChaRow();
             mockCounterAttackSetup(9, 2);
             const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
             await triggerGloriousDefenseCounterAttack();

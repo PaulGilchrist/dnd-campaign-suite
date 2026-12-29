@@ -14,14 +14,15 @@
  * any surface (CharConditions renders label-only badges).
  */
 
-// Semantic-tone fold for raw registry cls values. Moved VERBATIM from
-// ConditionEffectBadges.jsx (resolveCls) so every surface agrees: stealth-
-// attack reads neutral, speed-zero/cannot-act fold to plain debuff red, and
-// "attacks against the target have Disadvantage" (a defensive boon) folds
-// to buff blue. Everything else keeps its own badge tone (CreatureBadge.css
-// still styles the alias classes directly).
+// Semantic-tone fold for raw registry cls values. Moved from
+// ConditionEffectBadges.jsx (resolveCls) so every surface agrees: speed-
+// zero/cannot-act fold to plain debuff red, and "attacks against the
+// target have Disadvantage" (a defensive boon) folds to buff blue. The
+// Stealth Attack badge builder hardcodes cls: 'effect-neutral' directly —
+// no producer ever emits an 'effect-stealth-attack' cls, so its former
+// fold entry was dead code and is deleted. Everything else keeps its own
+// badge tone (CreatureBadge.css still styles the alias classes directly).
 const EFFECT_TO_SEMANTIC = {
-  'effect-stealth-attack': 'effect-neutral',
   'effect-speed-zero': 'effect-debuff',
   'effect-target-disadv': 'effect-buff',
   'effect-cannot-act': 'effect-debuff',

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 08:07:52
 /* ------------------------------------------------------------------ */
 /*  spellStats lane — the computeSpellStats PRODUCER face of           */
 /*  execution/index.js (computeSpellStats + its resolveSpellBonus-     */
@@ -30,15 +30,17 @@
 /*  LOUD coalesce is delegated HERE by                                 */
 /*  spellCastService.healingEdgeCases.test.js.                         */
 /*                                                                     */
-/*  Pins: #1473 spellSaveDc ALWAYS NUMERIC at every seam (computed arm */
-/*  8 + prof; cached arm passes the authored DC through); #1492 the    */
+/*  Pins: #481 Class A (gated item 2) the spellSaveDc corrupt-row     */
+/*  fabrication REFUSED — the cached builder DC + the book-true       */
+/*  ability recompute (8 + ability mod + prof) are the ONLY lawful   */
+/*  faces; a DC-less row → loud throw before any seam byte (the #1473 */
+/*  "always numeric" 8+prof computed arm and the #1500 proficiency    */
+/*  guard are RETIRED/subsumed — the DC guard subsumes it); #1492 the */
 /*  innate +1 rides a numeric base (17→18) — the NaN-latent face lives */
 /*  in savePath.js, not here; #1501/#1478 the spell.spellCastingAbility */
 /*  stamp (featBuffService.js lineage) beats the spellAbilities        */
 /*  default and recomputes toHit/DC/mod from the named ability row;    */
-/*  #1500 the proficiency throw guard kills every 8+prof arithmetic    */
-/*  row dead if removed; #1505 metamagicHeighten arrives as an         */
-/*  explicit `false` byte (applyCastSeamAmbush fold); #1496/fix#355(b) */
+/*  #1505 metamagicHeighten arrives as an explicit `false` byte (applyCastSeamAmbush fold); #1496/fix#355(b) */
 /*  FLIP: a truthy cantripSpellAbility ABSENT from abilities is LOUD    */
 /*  (console.error names the defect) and coalesces to                  */
 /*  spellAbilities.modifier per the massHealUtils getSpellCastingMod   */
@@ -50,10 +52,11 @@
 /*  runtime PlayerStats shape (abilities:[{name,bonus}] as computed by */
 /*  rulesFactory's PlayerStats; bonus = RAW floor((score-10)/2)).      */
 /*  Mutually distinguishable #1348: massSuggestion-seam DC census      */
-/*  15/17/10/14 (T1 rows 1-4) + 13 data-hole twin (T5), noSavePath     */
-/*  spellToHit census 9/0/99 (T3 rows 1-3), MOD-byte census            */
-/*  '1d8 + 4'/'1d8 + 6'/'1d8 + 0'/'1d8 + 0' (T4) + 7 hole / +5        */
-/*  control (T5), adjudication-context saveDc census 18/17 (T6).      */
+/*  15/17/14 (T1 rows 1-3 — the old 10 fabrication arm is REFUSED)     */
+/*  + 13 data-hole twin (T5), noSavePath spellToHit census 9/refused/  */
+/*  99 (T3 rows 1-3), MOD-byte census '1d8 + 4'/'1d8 + 6'/'1d8 + 0'/   */
+/*  refused (T4) + 7 hole / +5 control (T5), adjudication-context      */
+/*  saveDc census 18/17 (T6).                                          */
 /*  Stale sentinels 99/13/6 differ from every computed value so       */
 /*  swap-mutants die. NO-CLOCK: pure compute + inert seam captures;    */
 /*  the only Date.now() lives in the addEntry log stamp (benign,       */
@@ -364,7 +367,7 @@ describe('executeSpellCast — computeSpellStats producer (the stats choke point
     isInnateSorceryActive.mockReturnValue(false);
   });
 
-  it('recomputes spellSaveDc at every producer arm — the spell stamp beats the caster default (WIS 15 vs INT 17 at the massSuggestion seam AND the cast log), a no-ability caster falls through the cached-absent arm to 8 + proficiency (10, always numeric), stale cached saveDc 13 never survives an ability recompute, and playerStats inputs are never mutated', async () => {
+  it('recomputes spellSaveDc at every producer arm — the spell stamp beats the caster default (WIS 15 vs INT 17 at the massSuggestion seam AND the cast log), a stamp WITHOUT a cached saveDc rebuilds book-true (8 + ability mod + prof — the only lawful rebuild), stale cached saveDc 13 never survives an ability recompute, and playerStats inputs are never mutated', async () => {
     const stats = makeCaster();
     const statsSnapshot = cloneDeep(stats);
 
@@ -385,19 +388,18 @@ describe('executeSpellCast — computeSpellStats producer (the stats choke point
     expect(massSuggestionDc()[1]).toBe(17); // 8 + INT 5 + prof 4
     expect(spellLogEntry(1).saveDC).toBe(17);
 
-    // Row 3 (#1473): W2 carries NO cached saveDc and NO spellCastingAbility anywhere →
-    // the cached-absent computed arm; the DC is always numeric (never undefined at the seam).
-    await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(W2()));
-    expect(massSuggestionDc()[2]).toBe(10); // 8 + prof 2
-    expect(spellLogEntry(2).saveDC).toBe(10);
-
-    // Row 4: stamp WITHOUT a caster default (W2 has no spellAbilities.spellCastingAbility)
-    // — kills a "stamp honoured only when the default exists" mutant; the arithmetic is
-    // ruleset-invariant here (only lookupFullSpell's URL differs, owned elsewhere).
+    // Row 3: stamp WITHOUT a cached saveDc OR a caster default (W2 carries NEITHER
+    // spellAbilities.saveDc NOR spellAbilities.spellCastingAbility) — the stamp's
+    // ability row is the book-true rebuild (8 + INT 4 + prof 2); kills a "stamp
+    // honoured only when a cached DC/default exists" mutant AND the retired
+    // `8 + proficiency` fabrication (Class A gated item 2 — the old corrupt arm
+    // shipped DC 10 here; the DC-less-no-stamp refusal is pinned in the throw test
+    // below). The arithmetic is ruleset-invariant (only lookupFullSpell's URL
+    // differs, owned elsewhere).
     const fb2024 = diskRow('Fireball', '2024');
     fb2024.spellCastingAbility = 'Intelligence';
     await executeSpellCast(fb2024, { targetName: 'Goblin' }, services(W2()));
-    expect(massSuggestionDc()[3]).toBe(14); // 8 + INT 4 + prof 2
+    expect(massSuggestionDc()[2]).toBe(14); // 8 + INT 4 + prof 2
 
     // purity (#1479): the caller owns every input object — compute mutates none.
     // (metaCtx caller purity is owned by index.generic-metaCtx.test.js; the
@@ -405,15 +407,28 @@ describe('executeSpellCast — computeSpellStats producer (the stats choke point
     expect(stats).toEqual(statsSnapshot);
   });
 
-  it('throws and aborts the cast before the early chain and the cast log when saveDc and proficiency are both missing (the proficiency guard, #1500)', async () => {
-    const stats = W2();
-    stats.proficiency = null;
+  it('throws and aborts the cast before the early chain and the cast log when NO DC face resolves — no cached saveDc AND no book-true recompute (the retired 8+proficiency fabrication refused; the #1500 proficiency guard is subsumed — proficiency presence is irrelevant)', async () => {
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `8 + proficiency` corrupt-row tail DROPPED the spellcasting-ability
+    // modifier — #1473's "always numeric" contract fabricated the lower DC
+    // (DC 10 for W2). The cached builder DC + the book-true ability recompute
+    // are the only lawful faces; neither resolving = corrupt row → loud refusal.
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
+      // Shape 1: W2 — no cached saveDc, no spellCastingAbility anywhere, and
+      // proficiency nulled (the OLD guard's fixture: it threw here; the new
+      // guard refuses on the ABSENT DC — proficiency irrelevant).
+      const stats1 = W2();
+      stats1.proficiency = null;
       await expect(
-        executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(stats)),
-      ).rejects.toThrow('playerStats.proficiency is required for spell save DC calculation');
-      expect(spy.mock.calls.map(c => c[0])).toContain('[spellCast] executeSpellCast: playerStats.proficiency is missing');
+        executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(stats1)),
+      ).rejects.toThrow('spell save DC is required for spell casting');
+      // Shape 2: W2 with proficiency PRESENT — the old `8 + proficiency` tail
+      // FABRICATED DC 10 (8 + prof 2) here; now refused, zero downstream bytes.
+      await expect(
+        executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(W2())),
+      ).rejects.toThrow('spell save DC is required for spell casting');
+      expect(spy.mock.calls.map(c => c[0])).toContain('[spellCast] executeSpellCast: spell save DC is missing (no cached builder DC, no book-true ability recompute) — refusing to fabricate a DC (corrupt character row):');
       expect(handleMassSuggestion).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled(); // the cast log sits after the stats call — the guard aborts before any byte lands
     } finally {
@@ -421,7 +436,7 @@ describe('executeSpellCast — computeSpellStats producer (the stats choke point
     }
   });
 
-  it('derives handleNoSavePath.spellToHit from all three arms: recomputed INT row 5+4=9 beats the stale cached 99, a caster with null spellAbilities receives the 0 default, and a caster with NO spellCastingAbility keeps its cached toHit verbatim', async () => {
+  it('derives handleNoSavePath.spellToHit from the surviving arms: recomputed INT row 5+4=9 beats the stale cached 99, a caster with null spellAbilities is REFUSED loudly before the seam (the corrupt row never reaches it), and a caster with NO spellCastingAbility keeps its cached toHit verbatim', async () => {
     // Ledger #7 (SESSION 34): 'spellCastingMod' joined the no-save opts key set —
     // the hub threads the caster's spellcasting modifier so noSavePath can fold
     // the '+ MOD' token of the adjudicated damage rows into the resolved roll.
@@ -435,21 +450,31 @@ describe('executeSpellCast — computeSpellStats producer (the stats choke point
     expect(opts.spellToHit).toBe(9); // 5 + 4 — cached 99 killed
     expect(opts.damageType).toBe('Fire');
 
-    // Row 2: spellAbilities null → toHit falls to the 0-default (the ?. guard
-    // survives too — without it this cast would TypeError).
+    // Row 2: spellAbilities null → the corrupt row is REFUSED loudly (Class A
+    // gated item 2: no cached DC + no book-true recompute → throw before any
+    // seam byte; the old shape cast on with the fabricated toHit-0 default).
+    // The ?. guard still executes without TypeError — the rejection carries the
+    // DC-guard message, never a TypeError.
     handleNoSavePath.mockClear();
     const bare = makeCaster({ spellAbilities: null });
-    await executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(bare));
-    expect(handleNoSavePath.mock.calls[0][0].spellToHit).toBe(0);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(bare)))
+        .rejects.toThrow('spell save DC is required for spell casting');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(handleNoSavePath).not.toHaveBeenCalled();
 
     // Row 3: no spellCastingAbility anywhere (spellCalc.js only sets the key when
     // class.spell_casting_ability exists) → the cached toHit rides verbatim.
+    // (Row 2 refuses before the seam, so this cast is the FIRST no-save call.)
     const noAbility = makeCaster({ spellAbilities: { toHit: 99, saveDc: 13, modifier: 6 } });
     await executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(noAbility));
-    expect(handleNoSavePath.mock.calls[1][0].spellToHit).toBe(99);
+    expect(handleNoSavePath.mock.calls[0][0].spellToHit).toBe(99);
   });
 
-  it('resolves spellCastingMod for the heal MOD byte from the fallback arms: ability-row override 4 (not cached 6), cached modifier 6, undefined-modifier ||0, and null-spellAbilities init 0', async () => {
+  it('resolves spellCastingMod for the heal MOD byte from the fallback arms: ability-row override 4 (not cached 6), cached modifier 6, undefined-modifier ||0, and null-spellAbilities REFUSED loudly (the corrupt row never reaches the heal seam)', async () => {
     const cw = () => diskRow('Cure Wounds'); // REAL row {1:'1d8 + MOD'}, no dc → generic-heal seam
 
     // Row A: spellAbilities default overridden to Charisma (+4) matched at the
@@ -471,10 +496,20 @@ describe('executeSpellCast — computeSpellStats producer (the stats choke point
     })));
     expect(rollExpression).toHaveBeenLastCalledWith('1d8 + 0');
 
-    // Row D: spellAbilities null → the cast-top default absent (no stamp on the disk row
-    // either) so the ability arm is skipped; ?.modifier → undefined → ||0 → 0.
-    await executeSpellCast(cw(), { targetName: 'Goblin' }, services(makeCaster({ spellAbilities: null })));
-    expect(rollExpression).toHaveBeenLastCalledWith('1d8 + 0');
+    // Row D: spellAbilities null → the corrupt row is REFUSED loudly (Class A
+    // gated item 2: no cached DC + no book-true recompute → the cast never
+    // reaches the heal seam — no MOD byte, no '1d8 + 0' from a null container;
+    // the ||0 MOD face stays pinned by Row C, where a cached DC proves the row
+    // lawful). The old shape cast on with the fabricated init-0 byte.
+    const callsBeforeD = rollExpression.mock.calls.length;
+    const spyD = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(executeSpellCast(cw(), { targetName: 'Goblin' }, services(makeCaster({ spellAbilities: null }))))
+        .rejects.toThrow('spell save DC is required for spell casting');
+    } finally {
+      spyD.mockRestore();
+    }
+    expect(rollExpression.mock.calls).toHaveLength(callsBeforeD); // the refused cast rolls NOTHING
   });
 
   it('FLIPPED #1496 (fix#355(b)) Row E: truthy cantripSpellAbility ABSENT from the abilities list is LOUD — console.error names the defect, the MOD coalesces to spellAbilities.modifier per the massHealUtils getSpellCastingMod twin (cached 7 here), never the silent 0 the pre-fix if/else-if shipped, and the tolerant DC twin keeps the cached saveDc byte-unchanged', async () => {

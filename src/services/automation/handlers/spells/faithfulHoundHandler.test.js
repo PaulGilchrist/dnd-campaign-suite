@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 09:10:46
 // LANE GZ (GX4=C owner ruling 2026-11-30) — Faithful Hound handler pins.
 // 5e-only disk row (2024 has none — census): duration '8 hours',
 // concentration FALSE, attack_type melee, damage {Piercing, {'4':'4d8'}},
@@ -188,6 +188,54 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       } finally {
         errSpy.mockRestore();
       }
+    });
+
+    // Class A — no-fallback law (B5-13, the PB-tail family): the retired
+    // `spellAbilities?.modifier || 0` + `proficiency || 0` tails LAUNDERED a
+    // corrupt/missing SHEET into a fabricated bite attack bonus stored in the
+    // force record — the bite lane's isValidHoundForce proves FINITENESS only,
+    // so a fabricated finite total (missing PB → modifier-only bonus) passed
+    // the stored-record gate and resolved through buildHoundAttack's
+    // toHit/hitBonus. The cast face is now validate-first
+    // (resolveHoundAttackBonus → null → handle() refuses): loud console.error
+    // + honest refusal (post-spend doctrine — no spend claim) + ZERO writes
+    // (no buff row, no clock, no summons log), NO refusal-log row (W13-A/
+    // PP143). Mutant-discriminating — revert the handler to `|| 0` and these
+    // censuses go RED.
+    it.each([
+      ['missing proficiency', { proficiency: undefined }],
+      ['non-numeric proficiency', { proficiency: 'abc' }],
+      ['zero proficiency', { proficiency: 0 }],
+      ['fractional proficiency', { proficiency: 3.5 }],
+      ['missing spellcasting modifier', { spellAbilities: undefined }],
+      ['non-numeric spellcasting modifier', { spellAbilities: { modifier: 'abc' } }],
+    ])('corrupt caster sheet (%s): console-only refusal — zero writes, no fabricated bite bonus', async (_label, statsOverrides) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction(), { ...playerStats, ...statsOverrides }, CAMPAIGN_NAME, null);
+
+        expect(errSpy).toHaveBeenCalled();
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(logPoster.addEntry).not.toHaveBeenCalled();
+        expect(result.payload.description).toContain(' — zero writes.');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    // Negative modifiers are LEGAL (the areSaveDcInputsValid census law) — a
+    // DEX/spellcasting bonus of -1 must NOT be refused: the cast stores the
+    // written bonus (-1 + prof 3 = 2). Mutant-discriminating against a `> 0`
+    // modifier guard.
+    it('a legal negative spellcasting modifier still casts — the written bonus is stored', async () => {
+      runtimeByStore({ [`${PLAYER_NAME}.activeBuffs`]: [] });
+
+      const result = await handle(makeAction(), { ...playerStats, spellAbilities: { modifier: -1 } }, CAMPAIGN_NAME, null);
+
+      const buffWrite = runtimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'activeBuffs');
+      expect(buffWrite[2][0]).toMatchObject({ name: 'Faithful Hound', attackBonus: 2 }); // -1 + prof 3
+      expect(result.payload.description).toContain('4d8 piercing');
     });
 
     it('unparseable authored duration: the hound still casts but NO clock is armed (loud log — never a fabricated 4800)', async () => {

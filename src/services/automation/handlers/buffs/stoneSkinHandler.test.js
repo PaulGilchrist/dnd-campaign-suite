@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 00:37:08
+// @maintained-by-ai 2026-12-29 00:24:44
 // Owner of the Stone Skin automation handler contract: activeBuffs/stoneSkinDamageTypes
 // runtime writes, buff replace/append merge semantics, the expiry backstop clock wiring
 // (authored duration → clauseDurationClock, owner duration law), concentration
@@ -359,6 +359,39 @@ describe('stoneSkinHandler', () => {
         );
         expect(concentrationService.addConcentration).not.toHaveBeenCalled();
         expect(errorSpy).toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+    it('skips the concentration stamp with a loud console.error on a null/undefined combat summary — no TypeError crash, zero concentration writes (#481 null-guard)', async () => {
+      // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+      // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+      // pre-load). With a VALID saveDc the old code reached the deref unguarded — the
+      // guard skips the stamp; the buff/key/clock/log legs still complete (the
+      // saveDc-sibling shape: loud refusal + skip the stamp, nothing fabricated).
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        for (const summary of [null, undefined]) {
+          useRuntimeState.setRuntimeValue.mockClear();
+          useRuntimeState.getRuntimeValue.mockReturnValue([]);
+          combatData.getCombatSummary.mockReturnValue(summary);
+
+          const result = await applyStoneSkin(
+            makeAction(),
+            makePlayerStats({ spellAbilities: { saveDc: 15 } }),
+            CAMPAIGN_NAME,
+            TARGET_NAME
+          );
+
+          // The apply itself completes — the ward is real.
+          expect(result.type, String(summary)).toBe('popup');
+          expect(activeBuffsWritten(), String(summary)).toEqual([makeExpectedBuff()]);
+          expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+            '[stoneSkin] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+            PLAYER_NAME
+          );
+          expect(concentrationService.addConcentration, String(summary)).not.toHaveBeenCalled();
+        }
       } finally {
         errorSpy.mockRestore();
       }

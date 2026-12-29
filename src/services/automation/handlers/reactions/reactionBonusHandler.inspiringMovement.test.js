@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:02:25
 // Canonical lane for the Inspiring Movement seam of reactionBonusHandler.js
 // (handleInspiringMovement / applyInspiringMovement / resolveInspiringMovementUses /
 // appendAgileStrikes). Fully mocked, deterministic, no timers. Bend Fate /
@@ -346,6 +346,129 @@ describe('handleInspiringMovement — NaN-GATE corrupt uses bucket (entry leg)',
     } finally {
       consoleErrorSpy.mockRestore();
     }
+  });
+});
+
+// ── handleInspiringMovement / applyInspiringMovement — corrupt-PB
+// uses_expression (No-fallback law B5-13 / charter Class A, the PB-tail
+// family) ─────────────────────────────────────────────────────────
+// A proficiency-dependent `uses_expression` evaluated against a
+// corrupt/missing proficiency bonus LAUNDERS the hole: evaluateUses
+// substitutes `playerStats.proficiency || 0`, so the fabricated 0 either
+// fails the `usesMax > 0` entry gate (→ UNLIMITED-uses mode, free movement)
+// or `dataMax || bardicMax` misroutes it into the tracked Bardic-Inspiration
+// bucket. resolveInspiringMovementUses now refuses LOUDLY (console.error +
+// null) BEFORE any uses math; both legs surface the defect-naming popup with
+// ZERO writes and NO refusal-log row (W13-A/PP143: a corrupt character row is
+// NOT a feature-refusal row). Mutant-discriminating: revert the resolver to
+// the `|| 0` / fallback chain and these censuses go RED. The legit unlimited
+// path (NO uses_expression — the disk Inspiring Movement row) and healthy
+// PB-based uses are pinned UNCHANGED below.
+
+describe('Inspiring Movement — corrupt-PB uses_expression (PB-tail family)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Mutant-minimal corrupt-PB rows (mirrors the Defensive-Duelist PB census in
+  // reactionBonusHandler.test.js): undefined/'abc' → NaN (kills a
+  // Number-isInteger guard), 0 → the <=0 leg, 3.5 → the fractional leg.
+  it.each([
+    ['undefined proficiency', undefined],
+    ['non-numeric proficiency', 'abc'],
+    ['zero proficiency', 0],
+    ['fractional proficiency', 3.5],
+  ])('entry leg refuses %s + a proficiency uses_expression — no unlimited-mode flip, zero writes, no refusal row', async (_label, proficiency) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(null);
+    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
+      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
+    ]));
+    const action = makeAction({ uses_expression: 'proficiency_bonus' });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, makePlayerStats({ proficiency }), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Inspiring Movement',
+          description: 'Inspiring Movement could not be used — your proficiency bonus is missing or invalid. Nothing was spent.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[reactionBonusHandler] Refusing Inspiring Movement uses resolution — uses_expression depends on proficiency_bonus but the proficiency bonus is missing/corrupt (corrupt character row; never fabricate a uses count or fall through to unlimited/Bardic-fallback):',
+        'Bard', 'proficiency_bonus', proficiency,
+      );
+      // No unlimited-mode flip: the refusal precedes the combat-context read
+      // (pre-fix the fabricated 0 skipped the uses gate and reached it).
+      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+      // Zero writes / no refusal row.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // The Bardic-misroute face: resourceCost 'bardic_inspiration' + a corrupt-PB
+  // proficiency expression. Pre-fix `dataMax || bardicMax` misroutes the
+  // fabricated 0 into the tracked pool and the commit leg SPENDS it. Post-fix
+  // the whole commit refuses — no spend, no stamps, no expiration, no log.
+  it('commit leg refuses a corrupt-PB proficiency expression — no Bardic misroute, zero writes, no refusal row', async () => {
+    const action = make2024Action({ uses_expression: 'proficiency_bonus' });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await applyInspiringMovement({
+        action,
+        playerStats: makePlayerStats({
+          proficiency: 0,
+          _trackedResources: { bardicInspirationUses: { current: 5, max: 5 } },
+        }),
+        campaignName,
+        allyName: 'HexWarlock',
+        halfSpeed: 15,
+        noOAs: true,
+      });
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Inspiring Movement',
+          description: 'Inspiring Movement could not be used — your proficiency bonus is missing or invalid. Nothing was spent.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[reactionBonusHandler] Refusing Inspiring Movement uses resolution — uses_expression depends on proficiency_bonus but the proficiency bonus is missing/corrupt (corrupt character row; never fabricate a uses count or fall through to unlimited/Bardic-fallback):',
+        'Bard', 'proficiency_bonus', 0,
+      );
+      // No Bardic misroute: the tracked pool is NEVER touched (no spend write),
+      // and no movement stamp / expiration / log row fires.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // Healthy PB-based uses are UNCHANGED: a valid PB evaluates the expression
+  // and the uses gate proceeds to the ally-picker modal with the resolved max.
+  it('healthy PB-based uses are unchanged — a valid proficiency expression resolves and reaches the modal', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(null);
+    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
+      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
+    ]));
+
+    const result = await handle(makeAction({ uses_expression: 'proficiency_bonus' }), makePlayerStats({ proficiency: 2 }), campaignName, null);
+
+    expect(result.type).toBe('modal');
+    expect(result.modalName).toBe('inspiringMovementAlly');
+    expect(result.payload.usesMax).toBe(2);
   });
 });
 

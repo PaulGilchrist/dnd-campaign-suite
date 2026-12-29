@@ -1,4 +1,3 @@
-// @maintained-by-ai
 // Small-viewport breakpoint listener for the collapsible sidebar (backlog
 // 2026-11-23 collapsible-sidebar). Below SMALL_SCREEN_MAX_PX the sidebar
 // docks off-canvas behind a toggle (see Sidebar.jsx + the 768px media block

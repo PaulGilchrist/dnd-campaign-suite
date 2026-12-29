@@ -1,4 +1,3 @@
-// @maintained-by-ai
 /**
  * ErrorBoundary — render-crash containment for the main view outlet.
  *

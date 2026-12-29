@@ -21,7 +21,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 
 import {
     armPendingOas,
-    getPendingOa,
     clearPendingOa,
     clearAllPendingOas,
     isPendingOaLive,
@@ -86,18 +85,12 @@ describe('armPendingOas (trigger seam write)', () => {
         armPendingOas(CAMPAIGN, ['Goblin'], 'New');
         expect(bucketWrites()[0][2].Goblin).toEqual({ defender: 'Goblin', mover: 'New', promptId: expect.any(String) });
     });
-});
 
-describe('getPendingOa (read lane)', () => {
-    it('hit / miss / absent store / junk shape all read honestly (null, never a throw)', () => {
-        const map = { Goblin: { defender: 'Goblin', mover: 'M', promptId: 'p' } };
-        primeBucket(map);
-        expect(getPendingOa(CAMPAIGN, 'Goblin')).toBe(map.Goblin);
-        expect(getPendingOa(CAMPAIGN, 'Nobody')).toBeNull();
-        getRuntimeValue.mockReturnValue(null); // absent store
-        expect(getPendingOa(CAMPAIGN, 'Goblin')).toBeNull();
+    it('a junk-shaped stored bucket (array) reads as EMPTY — no index rows leak into the armed write (shape-trust guard)', () => {
         primeBucket([{ bogus: true }]); // junk shape ⇒ empty bucket (shape-trust guard)
-        expect(getPendingOa(CAMPAIGN, 'bogus')).toBeNull();
+        armPendingOas(CAMPAIGN, ['Goblin'], 'Mover');
+        const written = bucketWrites()[0][2];
+        expect(written).toEqual({ Goblin: { defender: 'Goblin', mover: 'Mover', promptId: expect.any(String) } });
     });
 });
 

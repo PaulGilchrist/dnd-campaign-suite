@@ -185,4 +185,45 @@ describe("Stone's Endurance steady-state lane", () => {
         }));
         expectNoWrites();
     });
+
+    // Class A (modifier-laundering family) regression: the retired `|| 0` tail
+    // LAUNDERED a missing/corrupt Constitution row into a fabricated +0 folded
+    // into the 1d12 + CON heal → use spend + latch stamp + healing write. The
+    // uses/latch/damage gates above prove the feature is live, so a non-finite
+    // CON is CORRUPT — validate-first refuses LOUDLY (defect-naming popup, the
+    // corrupt-latch idiom), BEFORE the roll/spend (zero writes), no refusal row
+    // (W13-A — ancestryInfoPopup is pure). Rules-true 0/negative CON is finite
+    // and folds signed unchanged (the faces below pin the pass-through; the
+    // CON 2 steady-state body is the first pin above).
+    it.each([
+        ['missing Constitution row', []],
+        ['Constitution row without bonus', [{ name: 'Constitution' }]],
+        ['non-numeric Constitution bonus', [{ name: 'Constitution', bonus: 'abc' }]],
+    ])('refuses with %s: loud defect-naming popup, zero writes, no row', async (_label, abilities) => {
+        makeUsesMock('stonesEnduranceUses', 3);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handleStonesEnduranceDirect(directAction, makePlayerStats({ abilities }), 'campaign');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe("Stone's Endurance could not be used — the character's Constitution bonus is missing or corrupt. Nothing was spent.");
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expectNoWrites();
+        consoleErrorSpy.mockRestore();
+    });
+
+    it.each([
+        [0, 5],
+        [-2, 3],
+    ])('folds a rules-true CON bonus=%i unchanged — the heal fold receives roll(5) + CON verbatim', async (conBonus, expectedRawHeal) => {
+        makeUsesMock('stonesEnduranceUses', 3);
+
+        await handleStonesEnduranceDirect(directAction, makePlayerStats({ abilities: [{ name: 'Constitution', bonus: conBonus }] }), 'campaign');
+
+        // The raw heal is computed at the call boundary: min(5 + CON, 15).
+        expect(applyHealingToTarget).toHaveBeenCalledWith(null, 'TestHero', expectedRawHeal, 'campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stonesEnduranceUses', 2, 'campaign');
+    });
 });

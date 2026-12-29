@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 09:20:28
 // useCharActionsCleave hook seam: the two user-facing handlers plus the dismiss.
 // - handleCleaveAttack: cleave second-target attack/miss resolution, modifier-free
 //   damage, and byte-exact campaign logs.
@@ -324,6 +324,74 @@ describe('useCharActionsCleave', () => {
             expect(deps.getRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', 'test-campaign');
             expect(deps.getCombatContext).toHaveBeenCalledWith('test-campaign');
         });
+
+        // Attack-bonus class ruling (2026-12-29 — the hook-lane twin of the
+        // PB-tail family, same validation intent as the Topple pair below): the
+        // retired `?.bonus || 0` / `proficiency || 0` tails FABRICATED a LOWER
+        // attack bonus on a corrupt row (a missing ability row yields
+        // `undefined`, probed to NaN — never a rules-true +0) → a
+        // potentially-missed hit + a fabricated roll/log row. Refusal = the
+        // WM-003 F3 payload, ZERO writes (no d20, no hit/miss verdict, no
+        // damage, no roll/log row), loud console.error, NO refusal-log row.
+        // The healthy rows above stay the unchanged-behavior pins (STR 3 +
+        // prof 3 → the same +6 bonus and hit/miss faces).
+        const CLEAVE_CORRUPT_REFUSAL = {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Cleave',
+                refused: true,
+                description: 'Cleave could not be used — the weapon ability modifier or proficiency bonus is invalid. Nothing was spent.',
+            },
+        };
+
+        it('refuses a corrupt proficiency bonus BEFORE any roll or log — refusal payload, zero writes', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const deps = makeDeps({ playerStats: makeStats({ proficiency: undefined }) });
+                const { handleCleaveAttack } = useCharActionsCleave(deps);
+
+                const result = await handleCleaveAttack('Goblin');
+
+                expect(result).toEqual(CLEAVE_CORRUPT_REFUSAL);
+                expect(errorSpy).toHaveBeenCalled();
+                // ZERO writes: no d20 roll, no hit/miss verdict, no damage, no
+                // roll/log row — the refusal precedes the rollD20 seam.
+                expect(rollD20).not.toHaveBeenCalled();
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(deps.rollDamage).not.toHaveBeenCalled();
+                expect(deps.addEntry).not.toHaveBeenCalled();
+                expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+                // The modal close still happens (the committed-outcome close
+                // sits above the guard — unchanged, mirroring the Topple pair).
+                expect(deps.setShowCleaveTargetSelection).toHaveBeenCalledWith(false);
+            } finally {
+                errorSpy.mockRestore();
+            }
+        });
+
+        it('refuses a missing first-ability modifier BEFORE any roll or log — the resolver catches the undefined face', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                // The first ability row carries NO bonus — the corrupt face the
+                // old `?.bonus || 0` laundered to +0 (Number(undefined) = NaN,
+                // never a rules-true 0).
+                const deps = makeDeps({ playerStats: makeStats({ abilities: [{ name: 'Strength' }] }) });
+                const { handleCleaveAttack } = useCharActionsCleave(deps);
+
+                const result = await handleCleaveAttack('Goblin');
+
+                expect(result).toEqual(CLEAVE_CORRUPT_REFUSAL);
+                expect(errorSpy).toHaveBeenCalled();
+                expect(rollD20).not.toHaveBeenCalled();
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(deps.rollDamage).not.toHaveBeenCalled();
+                expect(deps.addEntry).not.toHaveBeenCalled();
+                expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
+        });
     });
 
     describe('handleTacticalMasterConfirm', () => {
@@ -555,6 +623,68 @@ describe('useCharActionsCleave', () => {
             expect(deps.applyMasteryEffect).toHaveBeenCalledWith('Nick', deps.playerStats, 'test-campaign', 'Goblin');
             expect(refusalResult).toBe(refusal);
             expect(successResult).toBe(success);
+        });
+
+        // PB-tail Topple-pair lane (owner self-adjudication 2026-12-29): the
+        // hoisted DC guard refuses a corrupt row ABOVE the mastery row — the
+        // retired `?.bonus || 0` / `proficiency || 0` tails FABRICATED a lower
+        // DC (a missing ability row yields `undefined`, probed to NaN — never a
+        // rules-true +0). Refusal = the WM-003 F3 payload, ZERO writes, loud
+        // console.error, NO refusal-log row. The healthy rows above stay the
+        // unchanged-behavior pins (mastery row + save proceed as today).
+        const TOPPLE_CORRUPT_REFUSAL = {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Topple',
+                refused: true,
+                description: 'Topple could not be used — the weapon ability modifier or proficiency bonus is invalid. Nothing was spent.',
+            },
+        };
+
+        it('refuses a corrupt proficiency BEFORE the mastery row — refusal payload, zero writes', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const deps = makeDeps({ playerStats: makeStats({ proficiency: undefined }) });
+                const { handleTacticalMasterConfirm } = useCharActionsCleave(deps);
+
+                const result = await handleTacticalMasterConfirm('Topple');
+
+                expect(result).toEqual(TOPPLE_CORRUPT_REFUSAL);
+                expect(errorSpy).toHaveBeenCalled();
+                // ZERO writes: no mastery claim row (the refusal precedes ANY
+                // addEntry), no save prompt, no save_result row, no prone.
+                expect(deps.addEntry).not.toHaveBeenCalled();
+                expect(deps.createSaveListener).not.toHaveBeenCalled();
+                expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+                expect(deps.applyMasteryEffect).not.toHaveBeenCalled();
+                // The modal close still happens (the committed-outcome close sits
+                // above the guard — unchanged).
+                expect(deps.setTacticalMasterModal).toHaveBeenCalledWith(null);
+            } finally {
+                errorSpy.mockRestore();
+            }
+        });
+
+        it('refuses a missing weapon-ability row BEFORE the mastery row — the resolver catches the undefined face', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                // Longsword resolves Strength; the row is absent (only Dexterity
+                // exists) — the corrupt face the old `?.bonus || 0` laundered to +0.
+                const deps = makeDeps({ playerStats: makeStats({ abilities: [{ name: 'Dexterity', bonus: 2 }] }) });
+                const { handleTacticalMasterConfirm } = useCharActionsCleave(deps);
+
+                const result = await handleTacticalMasterConfirm('Topple');
+
+                expect(result).toEqual(TOPPLE_CORRUPT_REFUSAL);
+                expect(errorSpy).toHaveBeenCalled();
+                expect(deps.addEntry).not.toHaveBeenCalled();
+                expect(deps.createSaveListener).not.toHaveBeenCalled();
+                expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+                expect(deps.applyMasteryEffect).not.toHaveBeenCalled();
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
     });
 });

@@ -136,6 +136,24 @@ async function spendMonkFocusPoint({ action, auto, playerStats, playerName, camp
     }
     if (shouldSkipFocusPointCost(action, hasFlurryHealingHarm, cloakActive)) return true;
     const currentFP = resolveCurrentFocusPoints(playerStats, campaignName, getRuntimeValue);
+    // Validate-first guard (fixpass#480 twin family — CLASS C extension of the
+    // healingHandler gateMonkHealCommit spend-chokepoint finiteness idiom,
+    // mirrored at THIS lane's own spend writer): spendMonkFocusPoint is the
+    // pre-spend FP writer for every monk ki feature except Hand of Healing
+    // (which returns below before the spend — the guarded healingHandler
+    // commit gate is that lane's sole FP writer). A corrupt focus face
+    // reaches here non-finite — the stored bucket via Number() (NaN) or a
+    // corrupt-TRUTHY class/disk face through resolveCurrentFocusPoints' `||`
+    // ladder — and `currentFP <= 0` is FALSE for both (NaN/'abc'
+    // comparisons), so the gate would PASS and the spend below would write
+    // NaN−1 into the runtime store. Refuse loudly naming the defect, ZERO
+    // spend, no dispatch — a corrupt store is NOT the exhaustion face
+    // (family law PP143), so no refusal-log row. Finiteness, not typeof.
+    if (!Number.isFinite(currentFP)) {
+        console.error('[useCharActionsAutomation] Refusing monk-feature focus pre-spend — resolved focusPoints is not a finite number:', playerStats.name, currentFP);
+        setPopupHtml(`<b>${action.name}</b><br/>${action.name} could not be used — its ${playerStats.rules === '2024' ? 'focus' : 'ki'} counter is invalid. Nothing was spent.`);
+        return false;
+    }
     if (currentFP <= 0) {
         // CLA-159: refusal must be logged with zero spend (§5 refusal convention)
         await refuseTriggerGate({ action, playerStats, campaignName, setPopupHtml, addEntry,

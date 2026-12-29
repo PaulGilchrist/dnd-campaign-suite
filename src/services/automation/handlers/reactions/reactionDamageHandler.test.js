@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25 — deterministic full-mock lane over the stable
+// @maintained-by-ai 2026-12-29 08:57:44 — deterministic full-mock lane over the stable
 // handle() trigger-dispatch table, the generic save / no-save paths, the generic
 // damage-application envelope (save-prompt + save-result wiring), resource-cost
 // validation (Focus Points + uses), Physicians' Touch poison fail-rider, Energy
@@ -179,6 +179,12 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 function makePlayerStats(overrides = {}) {
     return {
         name: 'TestHero',
+        // Energy-Redirection validate-first guard (the retired `proficiency || 0`
+        // / getAbilityModifier-`?? 0` fabrications) reads the CON row + PB
+        // DIRECTLY off the sheet — the base fixture carries the rules-true face
+        // (CON +2, PB +2 → DC 12). No other lane in this file reads these keys.
+        abilities: [{ name: 'Constitution', bonus: 2 }],
+        proficiency: 2,
         ...overrides,
     };
 }
@@ -367,7 +373,7 @@ describe('reactionDamageHandler', () => {
                 'test-campaign',
             );
 
-            // saveDc = 8 + CON(mod 2) + prof(0) = 10; matched type threads through.
+            // saveDc = 8 + CON(mod 2) + prof(2) = 12; matched type threads through.
             expect(result).toEqual({
                 type: 'modal',
                 modalName: 'energyRedirection',
@@ -379,7 +385,7 @@ describe('reactionDamageHandler', () => {
                     ],
                     confirmLabel: 'Redirect',
                     confirmIcon: 'fa-bolt',
-                    featureDescription: 'Target must make a DEX saving throw (DC 10) or take 2d12 + CON modifier Fire damage.',
+                    featureDescription: 'Target must make a DEX saving throw (DC 12) or take 2d12 + CON modifier Fire damage.',
                     description: 'You redirect damage of the Fire type toward another creature you can see within 60 feet.',
                     onTargetSelected: expect.any(Function),
                     onSkip: expect.any(Function),
@@ -410,7 +416,7 @@ describe('reactionDamageHandler', () => {
 
             expect(rollExpression.mock.calls).toEqual([['2d12 + CON modifier']]);
             expect(createSaveListener.mock.calls).toEqual([[
-                'test-campaign', { targetName: 'Goblin', saveType: 'DEX', saveDc: 10 },
+                'test-campaign', { targetName: 'Goblin', saveType: 'DEX', saveDc: 12 },
             ]]);
             // Generic damage envelope: matched type, resistance respected.
             expect(applyDamageToTarget.mock.calls).toEqual([[
@@ -422,7 +428,7 @@ describe('reactionDamageHandler', () => {
                     type: 'ability_use',
                     characterName: 'TestHero',
                     abilityName: 'Reaction Strike',
-                    description: 'TestHero redirects Fire energy to Goblin. Goblin failed their DEX save (DC 10) and took 5 Fire damage.',
+                    description: 'TestHero redirects Fire energy to Goblin. Goblin failed their DEX save (DC 12) and took 5 Fire damage.',
                     targetName: 'Goblin',
                     timestamp: FROZEN_NOW,
                 },
@@ -433,7 +439,7 @@ describe('reactionDamageHandler', () => {
                     type: 'automation_info',
                     name: 'Reaction Strike',
                     targetName: 'Goblin',
-                    description: 'Goblin failed their DEX save (DC 10) and took 5 Fire damage.',
+                    description: 'Goblin failed their DEX save (DC 12) and took 5 Fire damage.',
                 },
             });
         });
@@ -457,19 +463,19 @@ describe('reactionDamageHandler', () => {
                 'test-campaign',
             );
 
-            expect(result.payload.featureDescription).toBe('Target must make a CON saving throw (DC 10) or take 2d12 + CON modifier Fire damage.');
+            expect(result.payload.featureDescription).toBe('Target must make a CON saving throw (DC 12) or take 2d12 + CON modifier Fire damage.');
 
             const response = await result.payload.onTargetSelected('Goblin');
 
             expect(createSaveListener.mock.calls).toEqual([[
-                'test-campaign', { targetName: 'Goblin', saveType: 'CON', saveDc: 10 },
+                'test-campaign', { targetName: 'Goblin', saveType: 'CON', saveDc: 12 },
             ]]);
             expect(addEntry.mock.calls).toEqual([[
                 'test-campaign', {
                     type: 'ability_use',
                     characterName: 'TestHero',
                     abilityName: 'Reaction Strike',
-                    description: 'TestHero redirects Fire energy to Goblin. Goblin failed their CON save (DC 10) and took 5 Fire damage.',
+                    description: 'TestHero redirects Fire energy to Goblin. Goblin failed their CON save (DC 12) and took 5 Fire damage.',
                     targetName: 'Goblin',
                     timestamp: FROZEN_NOW,
                 },
@@ -480,7 +486,7 @@ describe('reactionDamageHandler', () => {
                     type: 'automation_info',
                     name: 'Reaction Strike',
                     targetName: 'Goblin',
-                    description: 'Goblin failed their CON save (DC 10) and took 5 Fire damage.',
+                    description: 'Goblin failed their CON save (DC 12) and took 5 Fire damage.',
                 },
             });
         });
@@ -504,7 +510,7 @@ describe('reactionDamageHandler', () => {
                 'test-campaign',
             );
 
-            expect(result.payload.featureDescription).toBe('Target must make a DEX saving throw (DC 10) or take 4d10 + WIS modifier Fire damage.');
+            expect(result.payload.featureDescription).toBe('Target must make a DEX saving throw (DC 12) or take 4d10 + WIS modifier Fire damage.');
 
             await result.payload.onTargetSelected('Goblin');
 
@@ -528,7 +534,7 @@ describe('reactionDamageHandler', () => {
                     type: 'ability_use',
                     characterName: 'TestHero',
                     abilityName: 'Reaction Strike',
-                    description: 'TestHero redirects Fire energy to Goblin. Goblin succeeded their DEX save (DC 10) and took 0 Fire damage.',
+                    description: 'TestHero redirects Fire energy to Goblin. Goblin succeeded their DEX save (DC 12) and took 0 Fire damage.',
                     targetName: 'Goblin',
                     timestamp: FROZEN_NOW,
                 },
@@ -539,7 +545,7 @@ describe('reactionDamageHandler', () => {
                     type: 'automation_info',
                     name: 'Reaction Strike',
                     targetName: 'Goblin',
-                    description: 'Goblin succeeded their DEX save (DC 10) and took 0 Fire damage.',
+                    description: 'Goblin succeeded their DEX save (DC 12) and took 0 Fire damage.',
                 },
             });
         });
@@ -566,6 +572,51 @@ describe('reactionDamageHandler', () => {
             expect(applyDamageToTarget.mock.calls).toEqual([]);
             expect(rollExpression.mock.calls).toEqual([]);
             expect(createSaveListener).not.toHaveBeenCalled();
+        });
+
+        // Validate-first guard (charter Class A no-fallback law — the PB-tail
+        // class-feature-DC family; landed precedent wrathOfTheSeaHandler.js):
+        // the retired `proficiency || 0` tail FABRICATED a LOWER save DC on a
+        // corrupt/absent proficiency, and getAbilityModifier's `?? 0` tail
+        // launders a missing/corrupt CON row to a fabricated +0 (it never
+        // returns NaN/undefined — the missing-row face is the laundered finite
+        // 0). The guard FAILS CLOSED: loud console.error, defect-naming popup
+        // (the no_redirect_target shape minus the log row), ZERO writes, NO
+        // refusal-log row (a corrupt row is NOT a feature-refusal row —
+        // console-only, refusalLog.js data-hole-guard law). The six faces
+        // discriminate the two census legs: the PB rows redden the integer>0
+        // census (missing / the retired `|| 0` fabrication face / non-numeric),
+        // the CON rows redden the finiteness census (missing row — the face the
+        // `?? 0` laundering would have passed — absent row, corrupt bonus).
+        it.each([
+            ['proficiency missing', { proficiency: undefined }, { constitutionBonus: 2, proficiency: undefined }],
+            ['proficiency zero (the retired `|| 0` fabrication face)', { proficiency: 0 }, { constitutionBonus: 2, proficiency: 0 }],
+            ['proficiency a non-numeric string', { proficiency: 'abc' }, { constitutionBonus: 2, proficiency: 'abc' }],
+            ['CON abilities row missing', { abilities: undefined }, { constitutionBonus: undefined, proficiency: 2 }],
+            ['CON row absent from abilities', { abilities: [{ name: 'Strength', bonus: 3 }] }, { constitutionBonus: undefined, proficiency: 2 }],
+            ['CON bonus corrupt', { abilities: [{ name: 'Constitution', bonus: 'abc' }] }, { constitutionBonus: 'abc', proficiency: 2 }],
+        ])('corrupt character row (%s): refuses loudly with zero writes and no refusal row', async (_label, overrides, errArg) => {
+            armEnergy();
+            getCombatContext.mockResolvedValue(heroAndGoblin());
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(energyAction(), makePlayerStats(overrides), 'test-campaign');
+
+                expect(result).toEqual(REFUSE(
+                    "Reaction Strike could not be used — the character's Constitution bonus or proficiency bonus is missing or corrupt. Nothing was spent.",
+                    true,
+                ));
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[reactionDamageHandler] Refusing Energy Redirection — Constitution bonus or proficiency bonus missing/corrupt (corrupt character row; never fabricate):',
+                    'TestHero',
+                    errArg,
+                );
+                expect(createSaveListener).not.toHaveBeenCalled();
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 

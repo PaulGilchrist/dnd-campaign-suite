@@ -155,10 +155,12 @@ describe('greaterInvisibilityHandler.handle', () => {
 
     // Class A #1110 (S35 — the #1092 range-guard fleet twin): the retired
     // `spell.range || 'Touch'` tail is DELETED — a row with duration but no
-    // range refuses LOUD with the refusal popup + refusal row (the disk rows
-    // author 'Touch' on BOTH rulesets, so this face only ever fired on corrupt
-    // rows). Healthy control: the picker tests above pin the authored range
-    // riding verbatim.
+    // range refuses LOUD with the refusal popup + loud console.error (the
+    // disk rows author 'Touch' on BOTH rulesets, so this face only ever fired
+    // on corrupt rows). Class C W13-A alignment (owner ruling 2026-12-29):
+    // developer data-hole guard — console-only, NO greater_invisibility_refused
+    // row (the 'range_missing' machine token retired with the row). Healthy
+    // control: the picker tests above pin the authored range riding verbatim.
     it('refuses with zero writes when the spell row carries no range', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -177,10 +179,11 @@ describe('greaterInvisibilityHandler.handle', () => {
             '[greaterInvisibilityHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
             action.spell,
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            automationType: 'greater_invisibility_refused',
-            reason: 'range_missing',
-        }));
+        // W13-A (refusalLog.js:7-8): a corrupt spell row is NOT a rules
+        // refusal row — console-only, NO greater_invisibility_refused row
+        // (owner ruling 2026-12-29; the 'range_missing' machine token
+        // retired with the row).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 

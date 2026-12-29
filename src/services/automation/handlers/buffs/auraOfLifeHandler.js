@@ -119,7 +119,19 @@ export async function applyAuraOfLife(action, playerStats, campaignName, mapName
         // un-awaited call would hand addConcentration a PROMISE and silently
         // drop the concentration. Await it like the sibling.
         const combatSummary = await getCombatSummary(campaignName);
-        addConcentration(combatSummary, casterName, 'Aura of Life', 10 + Math.floor(playerStats.concentrationBonus || 0));
+        if (!combatSummary) {
+            // #481 null-guard: addConcentration derefs combatSummary.creatures
+            // (concentrationService.js:99) — a null summary would TypeError. The
+            // summary is a CACHE read (combatData.js getCombatSummary → `?? null`),
+            // evicted by a cleared-board null echo (App.jsx syncCombatSummaryCache)
+            // and null pre-load — a mid-transition edge. Loud + skip the stamp
+            // (POST-SPEND: this target's merged buff/te/clock legs already landed
+            // — the guard refuses the stamp, never fabricates, never rolls back);
+            // the remaining targets + log legs are unaffected.
+            console.error('[auraOfLife] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):', casterName);
+        } else {
+            addConcentration(combatSummary, casterName, 'Aura of Life', 10 + Math.floor(playerStats.concentrationBonus || 0));
+        }
 
         appliedTargets.push(targetName);
 

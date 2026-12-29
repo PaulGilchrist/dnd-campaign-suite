@@ -1,4 +1,3 @@
-// @maintained-by-ai
 /**
  * CLIENT mirror of the server NPC name guard (server/routes/npcs.js
  * `isBestiaryMonsterName` + `bestiaryNameError`): npcs.json is reserved for

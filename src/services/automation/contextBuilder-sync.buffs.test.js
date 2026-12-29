@@ -1,10 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 10:22:17
 // contextBuilder-sync activeBuffs lane — canonical owner of the buff-scan
 // advantage paths (advantage_attacks_advantage_against / advantage_attacks_and_saves
 // / create_illusion), vow-of-enmity positive, rage stance-damage accumulation,
 // Ram flag, Dodge disadvantage, sacred weapon, blessed warrior, clairvoyant
-// combatant, and avenging angel single-source behaviour.
+// combatant, avenging angel single-source behaviour, and Defensive Duelist
+// guarded-acBonus consumption (owner ruling 2026-12-29 — the DEFENDER's
+// stored acBonus folds into the target's effective AC; the attacker's never does).
 // The forced-mode PRIORITY chain (who wins) lives in
 // contextBuilder-sync.advantage-priority.test.js — do not re-add ordering tests here.
 // saveDc/saveType passthrough canonical home: contextBuilder-sync.test.js.
@@ -413,5 +415,45 @@ describe('contextBuilder-sync: activeBuffs — blessed warrior', () => {
     const unarmedAttack = { ...mockAttack, weaponType: 'unarmed' };
     result = await buildAttackContextSync(unarmedAttack, mockStats, 'camp', 'normal');
     expect(result.hitBonus).toBe(9);
+  });
+});
+
+describe('contextBuilder-sync: activeBuffs — Defensive Duelist AC bonus', () => {
+  // Owner ruling 2026-12-29 (test-maintain-bugs.md item 1): Defensive
+  // Duelist is the DEFENDER's reaction — the builder reads the TARGET's DD
+  // buff and CONSUMES the reaction lane's guarded acBonus (the defender's
+  // validated PB, stamped at reactionBonusHandler.js:528-555). It must never
+  // re-derive from the attacker's playerStats.proficiency (this builder
+  // carries only the ATTACKER's stats), and the ATTACKER's own DD buff must
+  // never fold into the target's AC (the retired routing bug read the
+  // attacker's activeBuffs).
+  it('folds the DEFENDER\'s guarded acBonus — never the attacker\'s buff or a PB recompute', async () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'activeBuffs') {
+        if (name === 'Fighter1') return [{ effect: 'defensive_duelist', acBonus: 6 }];
+        if (name === 'Orc') return [{ effect: 'defensive_duelist', acBonus: 4 }];
+      }
+      return undefined;
+    });
+
+    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
+
+    // 4 = the defender's (Orc) stored acBonus — not 6 (the attacker's buff),
+    // not 2 (a playerStats.proficiency recompute; mockStats.proficiency = 2).
+    expect(result.defensiveDuelistBonus).toBe(4);
+  });
+
+  it.each([
+    ['a corrupt DD buff with no acBonus', [{ effect: 'defensive_duelist' }]],
+    ['no DD buff at all', undefined],
+  ])('yields bonus 0 for %s — the rules-true absent face, never a fabrication', async (_label, orcBuffs) => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'activeBuffs' && name === 'Orc') return orcBuffs;
+      return undefined;
+    });
+
+    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
+
+    expect(result.defensiveDuelistBonus).toBe(0);
   });
 });

@@ -88,23 +88,6 @@ async function checkGates(action, playerStats, campaignName) {
     if (!dwRow) {
         return { reason: 'You must be wielding two melee weapons (the second lacking the Two-Handed property, at least one Light).' };
     }
-    // No-fallback law (charter Class A — the #1045/#1098 attack-lane family,
-    // the bonusActionAttackHandler weapon-row guard's twin): every attack row
-    // the builders author carries damageType (equipment.json census
-    // 2026-12-22: every weapon declares damage_type; the DW off-hand row
-    // derives it at attackCalc2024 buildDualWielderAttack), so a typeless DW
-    // row is corrupt-only. The retired `|| 'Slashing'` payload tail would have
-    // fabricated a type into the attack payload (resistance resolution +
-    // damage log/popup). Validate-first LOUD refusal BEFORE any write — the
-    // once-per-turn latch stamp and the ability_use entry below never run;
-    // the refusal rides this lane's native shape (dual_wielder_refused row +
-    // popup — a corrupt row is not a uses-exhausted row, but the lane's one
-    // refusal channel is honest for it).
-    if (!isNonEmptyString(dwRow.damageType)) {
-        console.error('[dualWielderAttackHandler] Refusing — the Dual Wielder row carries no damageType (a fabricated damage type is forbidden):', playerStats.name, dwRow);
-        return { reason: 'its Dual Wielder attack row carries no damage type.' };
-    }
-
     const target = getTargetFromAttacker(csFresh, playerName);
     if (!target?.name) {
         return { reason: 'No target selected — set the Target dropdown on your initiative card first.' };
@@ -122,6 +105,42 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return refusalPopup(action, gates.reason);
     }
     const { currentRound, dwRow, target } = gates;
+
+    // No-fallback law (charter Class A — the #1045/#1098 attack-lane family,
+    // the bonusActionAttackHandler weapon-row guard's twin): every attack row
+    // the builders author carries damageType (equipment.json census
+    // 2026-12-22: every weapon declares damage_type; the DW off-hand row
+    // derives it at attackCalc2024 buildDualWielderAttack), so a typeless DW
+    // row is corrupt-only. The retired `|| 'Slashing'` payload tail would have
+    // fabricated a type into the attack payload (resistance resolution +
+    // damage log/popup). Validate-first LOUD refusal BEFORE any write (the
+    // once-per-turn latch stamp and the ability_use entry below never run),
+    // zero writes, no refusal-log row (refusalLog.js:7-8 W13-A — a corrupt
+    // row is NOT a feature-refusal row; console-only; the owner overrode the
+    // earlier "the lane's one refusal channel is honest for it" design that
+    // rode this face through the dual_wielder_refused row).
+    if (!isNonEmptyString(dwRow.damageType)) {
+        console.error('[dualWielderAttackHandler] Refusing — the Dual Wielder row carries no damageType (a fabricated damage type is forbidden):', playerStats.name, dwRow);
+        return refusalPopup(action, `${action.name} could not be used — its Dual Wielder attack row carries no damage type. Nothing was spent.`);
+    }
+
+    // No-fallback law (charter Class A — the bonusActionAttackHandler
+    // weapon-row guard's twin, fixpass#1052 sibling faces): the
+    // `hitBonus ?? (playerStats.proficiency || 0)` tail is DELETED —
+    // buildDualWielderAttack (attackCalc2024.js) always stamps hitBonus
+    // (ability modifier + proficiency + magic bonus), so a DW row missing
+    // it is corrupt-only: the tail laundered raw proficiency (no ability
+    // modifier) into a fabricated to-hit that reaches the attack_roll
+    // verdict (d20 + bonus vs AC → hit/miss + hp_change + log).
+    // Finiteness, not typeof — a legal 0 bonus rides through untouched.
+    // Validate-first LOUD refusal BEFORE any write (the once-per-turn
+    // latch stamp, the ability_use entry, and the attack_roll below never
+    // run), zero writes, no refusal-log row (refusalLog.js:7-8 W13-A — a
+    // corrupt row is NOT a feature-refusal row; console-only).
+    if (!Number.isFinite(dwRow.hitBonus)) {
+        console.error('[dualWielderAttackHandler] Refusing — the Dual Wielder row carries no usable hitBonus (a fabricated to-hit is forbidden):', playerStats.name, dwRow);
+        return refusalPopup(action, `${action.name} could not be used — its Dual Wielder attack row carries no usable hit bonus. Nothing was spent.`);
+    }
 
     // CLA-371: serialize the latch — awaited stamp BEFORE the attack resolves
     // so a second same-round click reads the stamped round and is refused.
@@ -145,10 +164,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 name: `${DW_ROW_NAME} (${dwRow.weaponName || 'Off-Hand'})`,
                 type: 'Bonus Action',
                 range: dwRow.range ?? 5,
-                hitBonus: dwRow.hitBonus ?? (playerStats.proficiency || 0),
+                // Validated above (Class A — a row missing hitBonus refuses
+                // before any write; never a fabricated to-hit here).
+                hitBonus: dwRow.hitBonus,
                 damage: dwRow.damage,
-                // Validated at checkGates' Gate 3 (Class A — a typeless DW row
-                // refuses before any write; never a fabricated default here).
+                // Validated above (Class A — a typeless DW row refuses before
+                // any write; never a fabricated default here).
                 damageType: dwRow.damageType,
                 autoDamageFormula: dwRow.damage,
                 autoDamageName: `${DW_ROW_NAME} (${dwRow.weaponName || 'Off-Hand'})`,

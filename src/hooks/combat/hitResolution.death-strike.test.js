@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-29 09:49:28
 // Regression: Death Strike (both rulesets classes.json → Rogue → Assassin → lv17,
 // automation type 'attack_rider' + trigger 'first_round_sneak_attack_hit' +
 // damageDoubled) was stored on ANY lv17+ character whose round-1 sneak-attack
@@ -13,7 +13,7 @@
 // Producer/gate seam only: the save-face consumer lane (CON prompt → delta leg
 // → te consumption) lives in useLoggedDiceRollDamage.death-strike.test.js and
 // per-target re-arm breadth in handlers/handlePlainDamage.deathStrike.test.js.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { resolveHit } from './hitResolution.js';
 import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
@@ -197,5 +197,74 @@ describe('resolveHit — Death Strike feature gate (Assassin lv17 only)', () => 
 
         expect(result.hit).toBe(expectHit);
         expect(storedTeRows()).toHaveLength(0);
+    });
+});
+
+// Class A no-fallback law (PB-tail class-feature-DC family — census O1
+// residual): computeDeathStrikeSaveDc validated nothing — `proficiency || 0`
+// + `bonus || 0` fabricated a LOWER DC into the death_strike te, which
+// handlePlainDamage resolveDeathStrike arms the target's RESOLVING save prompt
+// with (failure doubles the attack damage). The guard validates the DEX row
+// DIRECTLY + the PB census and refuses a corrupt face BEFORE the te write:
+// loud console.error, zero writes, NO refusal-log row (W13-A console-only).
+describe('resolveHit — Death Strike corrupt-row guard (Class A no-fallback)', () => {
+    let errorSpy;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        getRuntimeValue.mockReturnValue(null);
+        getCurrentCombatRound.mockReturnValue(1);
+        getCombatContext.mockResolvedValue({ creatures: [{ name: characterName }] });
+        errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        errorSpy.mockRestore();
+    });
+
+    it.each([
+        { label: 'corrupt PB (0)', makeStats: () => ({ ...makePlayerStats([DEATH_STRIKE_RIDER]), proficiency: 0 }) },
+        {
+            label: 'missing PB',
+            makeStats: () => {
+                const ps = makePlayerStats([DEATH_STRIKE_RIDER]);
+                delete ps.proficiency;
+                return ps;
+            },
+        },
+        { label: 'missing Dexterity row', makeStats: () => ({ ...makePlayerStats([DEATH_STRIKE_RIDER]), abilities: [{ name: 'Constitution', bonus: 2 }] }) },
+        { label: 'corrupt DEX bonus', makeStats: () => ({ ...makePlayerStats([DEATH_STRIKE_RIDER]), abilities: [{ name: 'Dexterity', bonus: 'abc' }] }) },
+    ])('round-1 sneak hit stores NO death_strike te on $label — loud refusal, zero writes', async ({ makeStats }) => {
+        const result = await callResolveHit(makeStats());
+
+        // The attack itself still adjudicates upstream — only the rider refuses.
+        expect(result.hit).toBe(true);
+        expect(storedTeRows()).toHaveLength(0);
+        expect(errorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Refusing Death Strike save DC — Dexterity bonus or proficiency bonus missing/corrupt'),
+            characterName,
+            expect.any(Object),
+        );
+    });
+
+    it('rules-true negative DEX modifier does NOT refuse: 8 + (-1) + 6 = 13 stores (finiteness, not positivity)', async () => {
+        const assassin = {
+            ...makePlayerStats([DEATH_STRIKE_RIDER]),
+            abilities: [{ name: 'Dexterity', bonus: -1 }, { name: 'Constitution', bonus: 2 }],
+        };
+
+        const result = await callResolveHit(assassin);
+
+        expect(result.hit).toBe(true);
+        expect(storedTeRows()).toEqual([[{
+            target: 'ElderPaladin',
+            source: 'Death Strike',
+            effect: 'death_strike',
+            saveType: 'CON',
+            saveDc: 13,
+            saveAbility: 'DEX',
+            damageDoubled: true,
+        }]]);
+        expect(errorSpy).not.toHaveBeenCalled();
     });
 });

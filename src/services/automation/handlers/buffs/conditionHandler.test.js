@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 11:02:56
 // Canonical primary suite for conditionHandler.handle (set_condition / channel_divinity seam).
 // Fully mocked and deterministic. Scope boundaries — do NOT duplicate here:
 //   • buildSaveDc arithmetic is owned by savePrompt.test.js; this file asserts only the
@@ -340,13 +340,15 @@ describe('conditionHandler.handle', () => {
   // states a universal default range (every condition feature authors its own —
   // Turn Undead 30 ft, Abjure Foes 60 ft, Nature's Wrath 15 ft), and all five
   // producers author a positive-finite range, so an absent/unparseable/zero
-  // face is corrupt-only: loud console.error + the W13=A 'range_missing'
-  // refusal row + popup, ZERO writes (the activation log and the modal never
-  // run — the retired `|| 60` would have sailed both through on a fabricated
-  // 60-ft gate). Corrupt faces ride the faithful beforeEach parse (#1141
-  // precedent): 'somewhere' → null, '0ft' → 0; the no-range face refuses in
-  // the resolver before rangeToFeet is even called. Healthy control: the
-  // authored range rides into the payload.
+  // face is corrupt-only: loud console.error + popup, ZERO writes, NO refusal
+  // row — Class C W13-A alignment (owner ruling 2026-12-29): developer
+  // data-hole guard, console-only; the 'range_missing' machine token retired
+  // with the row (the rule-blocked no_channel_divinity_charges face keeps its
+  // row). The activation log and the modal never run — the retired `|| 60`
+  // would have sailed both through on a fabricated 60-ft gate. Corrupt faces
+  // ride the faithful beforeEach parse (#1141 precedent): 'somewhere' → null,
+  // '0ft' → 0; the no-range face refuses in the resolver before rangeToFeet is
+  // even called. Healthy control: the authored range rides into the payload.
   describe('range handling', () => {
     it.each([
       { title: 'no range declared', automation: { range: undefined } },
@@ -374,17 +376,11 @@ describe('conditionHandler.handle', () => {
           '[conditionHandler] Refusing Divine Smite — automation block carries no usable range; corrupt row, zero writes (never fabricate):',
           action.automation,
         );
-        // The refusal row (fleet refusalLog seam) fires and NOTHING else — no
-        // activation log (the fabricated-60 path), no state writes.
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-          type: 'automation',
-          automationType: 'divine_smite_refused',
-          reason: 'range_missing',
-          characterName: 'TestHero',
-          abilityName: 'Divine Smite',
-          description: 'Divine Smite refused: the automation block carries no usable range. Nothing spent.',
-        }));
+        // NO refusal row fires (Class C W13-A alignment, owner ruling
+        // 2026-12-29 — developer data-hole guard, console-only; the
+        // 'range_missing' machine token retired with the row) and NOTHING
+        // else — no activation log (the fabricated-60 path), no state writes.
+        expect(addEntry).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         // Validate-first placement: the guard fires before the combat-context
         // read (a fabricated 60 would have let the modal path run).
@@ -406,8 +402,9 @@ describe('conditionHandler.handle', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe('Divine Smite refused: the automation block carries no usable range. Nothing spent.');
         expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({ reason: 'range_missing' }));
+        // W13-A (refusalLog.js:7-8): console-only — NO range_missing row
+        // (owner ruling 2026-12-29; the machine token retired with the row).
+        expect(addEntry).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
       } finally {
         consoleErrorSpy.mockRestore();

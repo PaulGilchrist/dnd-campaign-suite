@@ -284,6 +284,39 @@ function buildDamageTypeChoicePayload(paused, { playerStats, campaignName, setMo
 //   CharSpells, the #38 trace added this face and its ReactionModals host).
 // ============================================================================
 
+// Topple CON-save DC resolver — byte-mirror of useCharActionsCleave's
+// resolveToppleSaveDc (the PB-tail Topple-pair family lane, owner
+// self-adjudication 2026-12-29): the retired `ability?.bonus || 0` /
+// `playerStats.proficiency || 0` tails FABRICATED on a corrupt character row —
+// `|| 0` invented a +0 weapon-ability modifier (the real face of a missing
+// ability row is `undefined`, probed: `Number(undefined)` = NaN, never a
+// rules-true 0) and a PB-0 term (PB is derived from level, +2..+6 — never 0 or
+// absent), silently LOWERING the CON DC instead of refusing. There is NO
+// rules-true fallback → validate-first: loud console.error + null. BOTH sides
+// of the pair consume it — the caller's guard (applyTacticalMasterChoice,
+// ABOVE the mastery row: a corrupt-row Topple refusal must not orphan an
+// "applied Topple mastery" claim row — Class D B2-3 no-save-no-claim) and the
+// callee (applyToppleConfirmSave, defense in depth). ZERO writes on null (no
+// mastery row, no save prompt, no save_result row, no prone), NO refusal-log
+// row (console-only per refusalLog.js:7-8 — a corrupt row is NOT a
+// feature-refusal row). Finiteness for the weapon-ability modifier (0 and
+// negative are rules-true); the +2..+6 integer census for PB (the same census
+// as wrathOfTheSeaHandler's caster branch). The `|| 'Strength'` weapon-ability
+// default is rules-true (an ability-less melee weapon resolves Strength) and
+// stays.
+function resolveToppleSaveDc(playerStats, attackName) {
+    const weaponAttack = playerStats.attacks?.find(a => a.name === attackName);
+    const abilityName = weaponAttack?.abilityName || 'Strength';
+    const ability = playerStats.abilities?.find(a => a.name === abilityName);
+    const abilityMod = Number(ability?.bonus);
+    const prof = Number(playerStats.proficiency);
+    if (!Number.isFinite(abilityMod) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[standalonePause:topple] Refusing Topple mastery — weapon ability modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', playerStats.name, { abilityName, abilityBonus: ability?.bonus, proficiency: playerStats.proficiency });
+        return null;
+    }
+    return { abilityName, saveDc: 8 + abilityMod + prof };
+}
+
 // tacticalMaster confirm lane — the mirror of useCharActionsCleave's
 // handleTacticalMasterConfirm (the hook-lane confirm): same log copy, same
 // ordering (the host closes the modal first), same lastAttack-target read,
@@ -301,6 +334,24 @@ async function applyTacticalMasterChoice({ pending, chosenMastery, playerStats, 
     const featureName = pending.featureName || 'Tactical Master';
     const isReplaceMode = featureName === 'Tactical Master';
     if (!chosenMastery) return;
+    // Topple DC guard (mirror of the hook lane's handleTacticalMasterConfirm
+    // guard — HOISTED ABOVE the mastery row): a corrupt-row Topple refusal must
+    // not orphan an "applied Topple mastery" claim row (Class D B2-3
+    // no-save-no-claim). Refuse BEFORE ANY addEntry — zero writes (no mastery
+    // row, no save prompt, no save_result row, no prone) — and return the
+    // WM-003 F3 refusal payload so the modal's refusal face
+    // (buildTacticalMasterPayload's onConfirm result) surfaces the defect.
+    if (chosenMastery === 'Topple' && !resolveToppleSaveDc(playerStats, attackName)) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Topple',
+                refused: true,
+                description: 'Topple could not be used — the weapon ability modifier or proficiency bonus is invalid. Nothing was spent.',
+            },
+        };
+    }
     if (targetName) {
         const description = isReplaceMode
             ? `${playerStats.name} used Tactical Master on ${attackName} against ${targetName} — changed mastery from ${oldMastery} to ${chosenMastery}`
@@ -330,12 +381,14 @@ async function applyTacticalMasterChoice({ pending, chosenMastery, playerStats, 
 // (attackRollPostDamage.js:1102) defers it to this modal's confirm lane — so
 // a Push pick must not force a Topple save, and a Topple pick saves HERE.
 async function applyToppleConfirmSave({ playerStats, campaignName, attackName, actualTargetName }) {
-    const weaponAttack = playerStats.attacks?.find(a => a.name === attackName);
-    const abilityName = weaponAttack?.abilityName || 'Strength';
-    const ability = playerStats.abilities?.find(a => a.name === abilityName);
-    const abilityMod = ability?.bonus || 0;
-    const prof = playerStats.proficiency || 0;
-    const saveDc = 8 + abilityMod + prof;
+    // Defense in depth (mirror of the hook lane's applyToppleMastery): the
+    // caller's guard (applyTacticalMasterChoice, ABOVE the mastery row) already
+    // refused a corrupt DC before ANY write — a null here is unreachable in
+    // practice; refuse the same way (no fabricated DC, zero writes) rather than
+    // trust the caller.
+    const toppleDc = resolveToppleSaveDc(playerStats, attackName);
+    if (!toppleDc) return;
+    const { abilityName, saveDc } = toppleDc;
     const { promise } = createSaveListener(campaignName, {
         targetName: actualTargetName,
         saveType: 'CON',

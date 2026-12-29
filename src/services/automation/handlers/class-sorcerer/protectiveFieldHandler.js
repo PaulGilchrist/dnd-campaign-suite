@@ -28,7 +28,7 @@ function resolveValidatedPsionicDie(resolvedDie, playerName) {
     return dieSize;
 }
 
-function rollProtectiveFieldDie(psionicDieSize, playerStats) {
+function rollProtectiveFieldDie(psionicDieSize) {
     const dieRoll = rollExpression(`1d${psionicDieSize}`);
     // No-fallback law (B5-13 family / charter Class A — A8 roll-tail wave):
     // validate-first on the roll RESULT. The die face is already validated
@@ -43,8 +43,28 @@ function rollProtectiveFieldDie(psionicDieSize, playerStats) {
         console.error('[protectiveFieldHandler] psionic die roll returned no valid result — refusing to fabricate a roll value:', psionicDieSize, dieRoll);
         return null;
     }
-    const intMod = playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus || 0;
-    return { dieValue, intMod };
+    return { dieValue };
+}
+
+// No-fallback law (B5-13 family / charter Class A — modifier-laundering census,
+// the resolveValidatedPsionicDie template): validate-first on the Intelligence
+// modifier. The retired `|| 0` tail that used to sit inside
+// rollProtectiveFieldDie LAUNDERED a missing/corrupt INT row to a finite 0,
+// folding a fabricated +0 into the die+INT reduction that the caller's
+// spend/heal/log rows write. DIRECT-ROW shape: Number()-normalize; non-finite
+// → loud console.error (names holder + raw face) and return null — the
+// caller's refusal spends nothing. (Helper extraction is behavior-preserving —
+// complexity ratchet: the inline guard would push handle over the ceiling, the
+// resolveValidatedPsionicDie precedent.) Rules-true 0/negative INT is finite
+// and folds signed unchanged.
+function resolveValidatedIntMod(playerStats) {
+    const intRow = playerStats.abilities?.find(a => a.name === 'Intelligence');
+    const intMod = Number(intRow?.bonus);
+    if (!Number.isFinite(intMod)) {
+        console.error('[protectiveFieldHandler] Intelligence bonus is missing or corrupt — refusing to fabricate a modifier:', playerStats.name, intRow?.bonus);
+        return null;
+    }
+    return intMod;
 }
 
 // CLA-027 pool contract (canon: guardedMindHandler resolveUses): stored
@@ -158,7 +178,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             },
         };
     }
-    const rolledDie = rollProtectiveFieldDie(psionicDieSize, playerStats);
+    const rolledDie = rollProtectiveFieldDie(psionicDieSize);
     // No-fallback law (B5-13 family / charter Class A — A8 roll-tail wave):
     // a null/invalid roll result refuses HERE — before the spend, the
     // healing, and every log row (the roll itself is a pure RNG call, zero
@@ -176,7 +196,24 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             },
         };
     }
-    const { dieValue, intMod } = rolledDie;
+    const { dieValue } = rolledDie;
+    // No-fallback law (B5-13 family / charter Class A — modifier-laundering
+    // census): a missing/corrupt INT row refuses HERE — before the spend, the
+    // healing, and every log row (developer guard: a corrupt character row is
+    // not an exhaustion face, so no W13=A row). Mirrors the corrupt-die/roll
+    // refusals above — same popup idiom, defect-naming copy.
+    const intMod = resolveValidatedIntMod(playerStats);
+    if (intMod == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its Intelligence modifier is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
     const reduction = dieValue + intMod;
 
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);

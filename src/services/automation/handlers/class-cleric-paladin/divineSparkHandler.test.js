@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:02:12: 2026-12-25
 // Deterministic contract test for divineSparkHandler: all seams (runtime store,
 // target resolver, log service) are mocked and Date.now is frozen. The handler
 // is READ-ONLY (pay-at-CONFIRM move, 2026-11-05): it never writes charges and
@@ -339,24 +339,75 @@ describe('divineSparkHandler.handle', () => {
   });
 
   describe('wisModifier derivation', () => {
+    // Flip (modifier-laundering census — Class A): the retired
+    // `wis?.bonus || 0` tail laundered a MISSING Wisdom row to a fabricated
+    // `1d8 + 0`; this table formerly pinned that laundered face as
+    // `${undefined} → 0 → '1d8 + 0'`. The validate-first guard now REFUSES a
+    // missing/corrupt row (pinned in the refusal suite below); the rules-TRUE
+    // faces (3 / rules-true 0 / −1) ride byte-identical, and the table gains
+    // the rules-true-0 row the old table never carried. (The finite-coercion
+    // face — a numeric-string bonus — stays untouched, finiteness not typeof.)
     it.each`
-      wisBonus       | expectedWisModifier | expectedExpression
-      ${3}           | ${3}                | ${'1d8 + 3'}
-      ${undefined}   | ${0}                | ${'1d8 + 0'}
-      ${-1}          | ${-1}               | ${'1d8 - 1'}
-    `('uses wisModifier from Wisdom ability ($wisBonus) or defaults to 0', async ({ wisBonus, expectedWisModifier, expectedExpression }) => {
+      wisBonus | expectedWisModifier | expectedExpression
+      ${3}     | ${3}                | ${'1d8 + 3'}
+      ${0}     | ${0}                | ${'1d8 + 0'}
+      ${-1}    | ${-1}               | ${'1d8 - 1'}
+    `('uses the rules-true Wisdom modifier ($wisBonus) — 0/negative pass byte-identical', async ({ wisBonus, expectedWisModifier, expectedExpression }) => {
       useRuntimeState.getRuntimeValue.mockReturnValue(2);
       targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
 
-      const abilities = wisBonus !== undefined ? [{ name: 'Wisdom', bonus: wisBonus }] : [{ name: 'Strength', bonus: 3 }];
-      const ps = makePlayerStats({ abilities });
+      const ps = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: wisBonus }] });
 
       const result = await handle(makeAction(), ps, campaignName, null);
 
+      expect(result.type).toBe('modal');
       expect(result.payload.wisModifier).toBe(expectedWisModifier);
       expect(result.payload.healExpression).toBe(expectedExpression);
       expect(result.payload.damageExpression).toBe(expectedExpression);
     });
+  });
+
+  // Class A modifier-laundering census (validate-first guard at the lane
+  // entry): a missing Wisdom row / undefined bonus / non-numeric bonus
+  // coerces Number(...) → NaN → the guard REFUSES loudly BEFORE the target
+  // seam — popup, ZERO writes, NO modal formula (the fabricated '1d8 + 0'
+  // that the modal's UNGATED heal branch used to roll into a heal write +
+  // charge spend is dead), and NO refusal-log row (W13-A data-hole guard —
+  // console-only). The modal's resolveSparkSaveDc refusal gates the HARM
+  // branch only — this guard is what closes the HEAL branch's face.
+  it.each([
+    ['the Wisdom row is missing', [{ name: 'Strength', bonus: 3 }]],
+    ['the Wisdom bonus is undefined', [{ name: 'Wisdom', bonus: undefined }]],
+    ['the Wisdom bonus is a non-numeric string', [{ name: 'Wisdom', bonus: 'abc' }]],
+  ])('refuses loudly with zero writes when %s — no modal, no fabricated 1d8 + 0, no refusal row', async (_label, abilities) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const action = makeAction();
+      const result = await handle(action, makePlayerStats({ abilities }), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Divine Spark',
+          automationType: 'divine_spark',
+          description: "Divine Spark refused — the character's Wisdom bonus is missing or corrupt. Nothing was spent.",
+          automation: action.automation,
+        },
+      });
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(String(errSpy.mock.calls[0][0])).toContain('Wisdom');
+      // Zero writes + gate ORDER: the charges bucket is read (the guard sits
+      // after the charge gates), then the refusal short-circuits BEFORE the
+      // target seam; nothing is written or logged.
+      expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([['TestHero', 'channelDivinityCharges']]);
+      expect(targetResolver.resolveTarget.mock.calls).toEqual([]);
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(logService.addEntry.mock.calls).toEqual([]);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   // fixpass#386 regression: negative WIS (score 8 = −1 is ordinary; disk row

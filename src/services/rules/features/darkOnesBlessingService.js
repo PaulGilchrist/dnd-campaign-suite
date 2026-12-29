@@ -53,7 +53,12 @@ function resolveFiendBlessingFeature(computed) {
 
 function resolveCharismaMod(computed) {
     const cha = computed.abilities?.find(a => a.name === 'Charisma');
-    return cha?.bonus || 0;
+    // Class A (no-fallback law) + family direct-row shape: return the raw SIGNED modifier
+    // (Number-normalized) — the `|| 0` tail FABRICATED a 0 CHA term into the kill-grant
+    // (amount = max(1, CHA + level) → the tempHp write + both log rows). The caller
+    // (grantDarkOnesBlessing) validates finiteness and forfeits the grant loudly;
+    // rules-true 0/negative CHA passes finite (the clamp test owns the negative face).
+    return Number(cha?.bonus);
 }
 
 function resolveWarlockLevel(computed) {
@@ -82,7 +87,19 @@ function grantDarkOnesBlessing(charStats, creature, campaignName) {
     const allies = getAllyList(charName);
     if (allies.includes(creature.name)) return;
 
-    const amount = Math.max(1, resolveCharismaMod(computed) + resolveWarlockLevel(computed));
+    // Class A (no-fallback law) + family direct-row shape — the CHA face of the kill-grant:
+    // the blessing is a KILL-RIDER (the damage already landed), so a corrupt/missing
+    // Charisma row forfeits ONLY the grant (the kill rides): loud console.error, ZERO
+    // writes (no tempHp write, no temp_hp/ability_use rows), NO refusal-log row. The
+    // resolver is Number-normalized, so non-finite can ONLY be a corrupt/missing row.
+    // Rules-true 0/negative CHA is finite and rides the Math.max(1, ...) clamp unchanged.
+    const chaMod = resolveCharismaMod(computed);
+    if (!Number.isFinite(chaMod)) {
+        console.error(`[darkOnesBlessing] Temp HP grant forfeited — Charisma modifier is missing or corrupt on warlock "${charName}"; the kill rides, the blessing does not.`, computed.abilities);
+        return;
+    }
+
+    const amount = Math.max(1, chaMod + resolveWarlockLevel(computed));
     const existingTempHp = Number(getRuntimeValue(charName, 'tempHp', campaignName) || 0);
     setRuntimeValue(charName, 'tempHp', Math.max(existingTempHp, amount), campaignName);
 

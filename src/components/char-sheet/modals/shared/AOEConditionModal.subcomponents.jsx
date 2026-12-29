@@ -76,10 +76,10 @@ export const TargetListRenderer = memo(function TargetListRenderer({ eligibleTar
                             )}
                         </span>
                         {target.carefulSpellProtected && (
-                            <span className="sp-note" style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }}>✓ Careful Spell protected</span>
+                            <span className="sp-note aoe-target-careful-note">✓ Careful Spell protected</span>
                         )}
                         {metamagicHeighten && (
-                            <span style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '8px' }}>
+                            <span className="aoe-target-heighten">
                                 <input
                                     type="radio"
                                     name="heightenTarget"

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:27:56
 // Deterministic mocked-seam lane; runtime store, combat summary, storage, dataLoader and
 // logService are module-mocked; Date.now frozen. Pins the handler's own contract: refusal
 // families with zero-spend write censuses, full caster-folded creature-row toEqual per beast
@@ -294,6 +294,111 @@ describe('primalCompanionHandler', () => {
             } finally {
                 window.removeEventListener('combat-summary-updated', updated);
                 window.removeEventListener('initiative-rolled', rolled);
+            }
+        });
+
+        // Class A (Batch #481 🔴 — companion-scaling face) regression: the
+        // retired `playerStats.level || 3` FABRICATED level 3 on a corrupt/
+        // missing-level row — the companion's HP (hpBase + hpPerLevel × level)
+        // silently scaled off the fabricated face. The validate-first loud
+        // gate refuses: loud console.error + refusal popup, ZERO creature
+        // writes — no fabricated level-3 HP row ever reaches the board.
+        it.each([
+            ['missing level', undefined],
+            ['null level', null],
+            ['non-numeric level', 'abc'],
+            ['fractional level', 2.5],
+            ['zero level', 0],
+            ['negative level', -3],
+            ['NaN level', NaN],
+            ['infinite level', Infinity],
+        ])('refuses summon with %s: loud refusal, zero writes, no fabricated level-3 scaling', async (_label, level) => {
+            getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestRanger' }] });
+            loadMonsters.mockResolvedValue(mockMonsters);
+            const corruptStats = { ...mockPlayerStats, level };
+            const action = makeAction();
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const updated = vi.fn();
+            const rolled = vi.fn();
+            window.addEventListener('combat-summary-updated', updated);
+            window.addEventListener('initiative-rolled', rolled);
+            try {
+                const result = await confirmPrimalCompanionSummon(action, corruptStats, mockCampaignName, 'Beast of the Land');
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Primal Companion',
+                        description: 'Primal Companion requires a valid character level — the character row is corrupt. Summon refused.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[primalCompanion] playerStats.level is missing or corrupt — refusing to summon with a fabricated ranger level (companion HP scales hpBase + hpPerLevel × level):',
+                    'TestRanger', level,
+                );
+                // Zero-write census: no creature row (the fabricated level-3 HP
+                // face never reaches the board), no effect/type/alive stamps,
+                // no log row, no board refresh.
+                expect(storage.set).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(updated).not.toHaveBeenCalled();
+                expect(rolled).not.toHaveBeenCalled();
+            } finally {
+                window.removeEventListener('combat-summary-updated', updated);
+                window.removeEventListener('initiative-rolled', rolled);
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // Class A (modifier-laundering family) regression: the retired `wis?.bonus || 0`
+        // tail FABRICATED a 0 WIS modifier on a corrupt/missing-Wisdom row — the companion's
+        // AC (13+WIS), grapple escape DC (8+PB+WIS) and damage folds silently rode the
+        // fabricated 0 into the resolving creature write. The validate-first loud gate
+        // refuses: loud console.error + refusal popup, ZERO creature writes (the
+        // level/proficiency guard shape above). Rules-true 0/negative WIS is finite.
+        it.each([
+            ['missing Wisdom row', []],
+            ['Wisdom row without bonus', [{ name: 'Wisdom' }]],
+            ['non-numeric Wisdom bonus', [{ name: 'Wisdom', bonus: 'abc' }]],
+        ])('refuses summon with %s: loud refusal, zero writes, no fabricated WIS scaling', async (_label, abilities) => {
+            getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestRanger' }] });
+            loadMonsters.mockResolvedValue(mockMonsters);
+            const corruptStats = { ...mockPlayerStats, abilities };
+            const action = makeAction();
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const updated = vi.fn();
+            const rolled = vi.fn();
+            window.addEventListener('combat-summary-updated', updated);
+            window.addEventListener('initiative-rolled', rolled);
+            try {
+                const result = await confirmPrimalCompanionSummon(action, corruptStats, mockCampaignName, 'Beast of the Land');
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Primal Companion',
+                        description: 'Primal Companion requires a valid Wisdom modifier — the character row is corrupt. Summon refused.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[primalCompanion] Wisdom modifier is missing or corrupt');
+                // Zero-write census: no creature row, no effect/type/alive stamps, no log
+                // row, no board refresh.
+                expect(storage.set).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(updated).not.toHaveBeenCalled();
+                expect(rolled).not.toHaveBeenCalled();
+            } finally {
+                window.removeEventListener('combat-summary-updated', updated);
+                window.removeEventListener('initiative-rolled', rolled);
+                consoleErrorSpy.mockRestore();
             }
         });
 

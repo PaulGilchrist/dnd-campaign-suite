@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 08:07:52
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerConfusion } from './confusionService.js';
 import { executeHandler } from '../../automation/index.js';
@@ -125,27 +125,6 @@ describe('confusionService', () => {
                 stats: { name: 'Wizard', spellAbilities: { saveDc: 17 }, proficiency: 2 },
                 expectedDc: 17,
             },
-            {
-                label: 'null spellAbilities falls back to 8 + proficiency',
-                spell: { name: 'Confusion', level: 4 },
-                metaCtx: {},
-                stats: { name: 'Wizard', spellAbilities: null, proficiency: 3 },
-                expectedDc: 11,
-            },
-            {
-                label: 'missing spellAbilities falls back to 8 + proficiency',
-                spell: { name: 'Confusion', level: 4 },
-                metaCtx: {},
-                stats: { name: 'Wizard', proficiency: 5 },
-                expectedDc: 13,
-            },
-            {
-                label: 'proficiency 0 is valid (DC 8, no fallback needed)',
-                spell: { name: 'Confusion', level: 4 },
-                metaCtx: {},
-                stats: { name: 'Wizard', proficiency: 0 },
-                expectedDc: 8,
-            },
         ];
 
         for (const { label, spell, metaCtx, stats, expectedDc } of rows) {
@@ -157,23 +136,35 @@ describe('confusionService', () => {
         }
     });
 
-    it('throws when saveDc cannot be resolved (proficiency missing, null, or undefined)', async () => {
-        const proficiencies = [
-            { label: 'missing', stats: { name: 'Wizard' } },
-            { label: 'null', stats: { name: 'Wizard', proficiency: null } },
-            { label: 'undefined', stats: { name: 'Wizard', proficiency: undefined } },
+    // Class A (gated item 2 — spell-save-DC formula family): the retired
+    // `8 + proficiency` fallback DROPPED the spellcasting-ability modifier —
+    // a fabricated lower DC on a corrupt row (the builder caches
+    // spellAbilities.saveDc for EVERY spellcaster — absence is corrupt-only;
+    // charmMonsterService.resolveCharmMonsterSaveDc sibling). The builder
+    // modifier=0 convention belongs to the BUILDER lane (spellCalc.js
+    // computeCastingAbilityStats — the honest no-ability path, pinned
+    // spellCalc.test.js pin [7]); the CAST-TIME producer refuses.
+    it('refuses loudly with the exact console bytes when no DC face resolves — proficiency presence is IRRELEVANT (the old tail fabricated DCs from proficiency alone; the old guard threw only when proficiency was absent)', async () => {
+        const corruptRows = [
+            { label: 'null spellAbilities + proficiency 3 (the old tail fabricated 11)', stats: { name: 'Wizard', spellAbilities: null, proficiency: 3 } },
+            { label: 'missing spellAbilities + proficiency 5 (the old tail fabricated 13)', stats: { name: 'Wizard', proficiency: 5 } },
+            { label: 'proficiency 0 + no spellAbilities (the old tail fabricated 8)', stats: { name: 'Wizard', proficiency: 0 } },
+            { label: 'missing proficiency (the old shape threw here)', stats: { name: 'Wizard' } },
+            { label: 'null proficiency', stats: { name: 'Wizard', proficiency: null } },
+            { label: 'undefined proficiency', stats: { name: 'Wizard', proficiency: undefined } },
         ];
 
-        for (const { label, stats } of proficiencies) {
+        for (const { label, stats } of corruptRows) {
             await expect(
                 triggerConfusion({ name: 'Confusion', level: 4 }, {}, stats, campaignName, mapName),
-                `proficiency ${label}`,
-            ).rejects.toThrow('playerStats.proficiency is required for confusion');
+                label,
+            ).rejects.toThrow('spell save DC is required for confusion');
         }
-        expect(consoleSpy).toHaveBeenCalledWith(
-            '[confusionService] triggerConfusion: playerStats.proficiency is missing',
-        );
-        expect(executeHandler).not.toHaveBeenCalled();
+        expect(executeHandler).not.toHaveBeenCalled(); // refusal lands BEFORE any dispatch
+        expect(consoleSpy.mock.calls).toEqual(corruptRows.map(() => [
+            '[confusionService] triggerConfusion: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):',
+            'Wizard',
+        ]));
     });
 
     it('resolves spellSlotLevel: metaCtx.slotLevel outranks spell.level, else falls back to it (missing, null, undefined, or undefined metaCtx)', async () => {

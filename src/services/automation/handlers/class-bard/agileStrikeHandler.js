@@ -40,6 +40,28 @@ function resolveAgileStrikeDie(rawMetadataDie, playerStats) {
     return die;
 }
 
+// No-fallback law (B5-13 / charter Class A — the PB-tail family): the retired
+// `proficiency || 0` tail LAUNDERED a corrupt/missing PB into hitBonus → the
+// d20+hitBonus vs AC verdict → applyDamageToTarget (an HP write) + the log
+// row's bonus claim. The DEX leg rides the same face — resolveAbilityBonus
+// passes a corrupt bonus through VERBATIM (the reactionDebuffHandler
+// areSaveDcInputsValid census: 'abc' → string bonus, {} → object). PB derives
+// from level (+2..+6 — never 0 or absent); the DEX modifier is FINITE
+// (negative and 0 are LEGAL — do NOT require > 0). No rules-true fallback →
+// FAIL CLOSED: loud console.error + null; the caller refuses with a
+// defect-naming popup BEFORE the roll, the damage, or any log row. ZERO
+// writes, NO refusal-log row (W13-A/PP143: a corrupt character row is NOT a
+// feature-refusal row). resolveAgileStrikeDie twin (this file's own
+// validate-first idiom); attackRiderHandler resolveShieldBashSaveDc shape.
+function resolveAgileStrikeHitBonus(dexMod, playerStats) {
+    const prof = Number(playerStats.proficiency);
+    if (!Number.isFinite(dexMod) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[agileStrikeHandler] Refusing Agile Strikes — Dexterity modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate the hit bonus):', playerStats.name, { dexterityBonus: dexMod, proficiency: playerStats.proficiency });
+        return null;
+    }
+    return dexMod + prof;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName, _characters) {
     const auto = action.automation || action;
     const bardicDie = resolveAgileStrikeDie(auto.bardicDie, playerStats);
@@ -85,8 +107,18 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     }
 
     const dexMod = resolveAbilityBonus(playerStats, 'Dexterity');
-    const prof = playerStats.proficiency || 0;
-    const hitBonus = dexMod + prof;
+    const hitBonus = resolveAgileStrikeHitBonus(dexMod, playerStats);
+    if (hitBonus === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name}: your Dexterity modifier or proficiency bonus is missing or invalid — the strike could not be made. Nothing changed.`,
+                automation: auto,
+            },
+        };
+    }
 
     const d20 = rollD20();
     const total = d20 + hitBonus;

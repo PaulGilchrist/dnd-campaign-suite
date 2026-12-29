@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 11:02:56
 // Unit tests for the Death Ward automation handler (popup builder, buff applier, active-check).
 // Deterministic: only stable service boundaries are mocked (runtime store, log, combat summary,
 // range parser, map resolver, expiry registrar) and the handler is pure over them. Other suites
@@ -173,8 +173,10 @@ describe('deathWardHandler.handle', () => {
     // Class A #1092 (S16 — FLIPPED pin, the #1086 duration sibling): the
     // retired `|| 'Touch'` tail fabricated the range for exactly this row;
     // owner adjudication 2026-12-22: a duration-bearing row WITHOUT a range is
-    // corrupt-only and REFUSES loudly (console.error + refusal row + popup,
-    // ZERO writes) — the picker never carries a fabricated 'Touch'.
+    // corrupt-only and REFUSES loudly (console.error + popup, ZERO writes, NO
+    // refusal row — Class C W13-A alignment, owner ruling 2026-12-29: the
+    // 'range_missing' machine token retired with the row) — the picker never
+    // carries a fabricated 'Touch'.
     it('refuses with zero writes when a duration-bearing row carries no range', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -195,10 +197,10 @@ describe('deathWardHandler.handle', () => {
             '[deathWardHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
             { duration: '1 hour' },
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-            automationType: 'death_ward_refused',
-            reason: 'range_missing',
-        }));
+        // W13-A (refusalLog.js:7-8): a corrupt spell row is NOT a rules
+        // refusal row — console-only, NO death_ward_refused row (owner ruling
+        // 2026-12-29; the 'range_missing' machine token retired with the row).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 

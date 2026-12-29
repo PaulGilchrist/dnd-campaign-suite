@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 08:07:52
 // SP-107 Sleep spell face (BASE lane) of the DUAL-FACE sleepService. Per the
 // #1414 split recorded in the breath twin's header
 // (sleepService.staged-breath.test.js), THIS lane owns: triggerSleep,
@@ -279,7 +279,7 @@ const dice = (...naturals) => rolls.push(...naturals);
 const tuples = (from = 0) => writes.slice(from).map(w => [w.owner, w.key, w.value, w.skipSync]);
 
 describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
-    it('triggerSleep is a pure forwarder: builds the byte-exact action envelope across the full saveDc/slot coercion spectrum (metaCtx.spellSaveDc wins; spellAbilities.saveDc, then 8+proficiency fallbacks; spellSlotLevel metaCtx-then-spell precedence; live-SleepModal mapName-null + characters forward), broadcasts, writes nothing, logs nothing', async () => {
+    it('triggerSleep is a pure forwarder: builds the byte-exact action envelope across the full saveDc/slot coercion spectrum (metaCtx.spellSaveDc wins; then spellAbilities.saveDc — the retired 8+proficiency fallback is DEAD, a DC-less row refuses loudly in the guard-rail test; spellSlotLevel metaCtx-then-spell precedence; live-SleepModal mapName-null + characters forward), broadcasts, writes nothing, logs nothing', async () => {
         const spell = { index: 'sleep', name: 'Sleep', level: 1, school: 'Enchantment' };
 
         // A — LIVE SleepModal.jsx shape (mapName null, characters identity,
@@ -289,9 +289,6 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
 
         // B — empty metaCtx → spellAbilities.saveDc 16; slot from spell.level.
         await triggerSleep({ spell, metaCtx: {}, playerStats: PS_FULL, campaignName, mapName: 'm', characters: undefined });
-
-        // C — no spellAbilities → 8 + proficiency(2) = 10.
-        await triggerSleep({ spell, metaCtx: {}, playerStats: { name: CASTER, proficiency: 2 }, campaignName, mapName: 'm' });
 
         // D — slot precedence + input purity: injected spellSaveDc lands on the
         // COPY; the caller's ctx is never mutated (#1395).
@@ -317,7 +314,6 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(envs).toEqual([
             { name: 'Sleep', saveDc: 19, saveType: 'WIS', slot: 1, meta: { spellSaveDc: 19, selectedTargets: [T1] } },
             { name: 'Sleep', saveDc: 16, saveType: 'WIS', slot: 1, meta: { spellSaveDc: 16 } },
-            { name: 'Sleep', saveDc: 10, saveType: 'WIS', slot: 1, meta: { spellSaveDc: 10 } },
             { name: 'Sleep', saveDc: 16, saveType: 'WIS', slot: 5, meta: { slotLevel: 5, spellSaveDc: 16 } },
             { name: 'Sleep', saveDc: 0, saveType: 'WIS', slot: 1, meta: { spellSaveDc: 0, slotLevel: 0 } },
             { name: 'Sleep', saveDc: 16, saveType: 'WIS', slot: undefined, meta: { spellSaveDc: 16, slotLevel: 0 } },
@@ -330,7 +326,6 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(executeCalls.map(c => [c[1], c[2], c[3], c[4]])).toEqual([
             [PS_FULL, campaignName, null, CHARS],
             [PS_FULL, campaignName, 'm', undefined],
-            [{ name: CASTER, proficiency: 2 }, campaignName, 'm', undefined],
             [PS_FULL, campaignName, 'm', undefined],
             [PS_FULL, campaignName, 'm', undefined],
             [PS_FULL, campaignName, 'm', undefined],
@@ -341,12 +336,31 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(consoleSpy).not.toHaveBeenCalled();
     });
 
-    it('triggerSleep guard rails throw with exact console bytes before any dispatch (missing proficiency, slot missing BOTH sides) (#1360); a rejecting handler swallows to null with the exact-prefix identical Error (#1385)', async () => {
+    it('triggerSleep guard rails throw with exact console bytes before any dispatch (no DC face — the retired 8+proficiency fabrication REFUSED on every corrupt shape, slot missing BOTH sides) (#1360); a rejecting handler swallows to null with the exact-prefix identical Error (#1385)', async () => {
         const spell = { name: 'Sleep', level: 1 };
 
-        await expect(triggerSleep({ spell, metaCtx: {}, playerStats: { name: CASTER }, campaignName, mapName: 'm' }))
-            .rejects.toThrow('playerStats.proficiency is required for sleep spell');
-        expect(consoleSpy.mock.calls).toEqual([['[sleepService] triggerSleep: playerStats.proficiency is missing']]);
+        // Class A (gated item 2 — spell-save-DC formula family): the retired
+        // `8 + proficiency` tail DROPPED the spellcasting-ability modifier and
+        // fabricated a lower DC on a DC-less row (proficiency 2 → DC 10, silently).
+        // The builder caches spellAbilities.saveDc for EVERY spellcaster, so
+        // absence is corrupt-only — every corrupt shape now refuses LOUDLY and
+        // proficiency presence is IRRELEVANT (the old shape threw only when
+        // proficiency was ALSO absent; the fabrication fired whenever it was).
+        const corruptRows = [
+            { label: 'no spellAbilities, no proficiency', stats: { name: CASTER } },
+            { label: 'no spellAbilities, proficiency 2 (the old tail fabricated 10)', stats: { name: CASTER, proficiency: 2 } },
+            { label: 'empty spellAbilities container, proficiency 2', stats: { name: CASTER, spellAbilities: {}, proficiency: 2 } },
+            { label: 'null spellAbilities, proficiency 3', stats: { name: CASTER, spellAbilities: null, proficiency: 3 } },
+        ];
+        for (const { label, stats } of corruptRows) {
+            await expect(triggerSleep({ spell, metaCtx: {}, playerStats: stats, campaignName, mapName: 'm' }), label)
+                .rejects.toThrow('spell save DC is required for sleep spell');
+        }
+        expect(executeCalls).toHaveLength(0); // refusal lands BEFORE any dispatch
+        expect(consoleSpy.mock.calls).toEqual(corruptRows.map(() => [
+            '[sleepService] triggerSleep: spell save DC is missing (metaCtx.spellSaveDc and spellAbilities.saveDc) — refusing to fabricate a DC (corrupt character row):',
+            CASTER,
+        ]));
 
         consoleSpy.mockClear();
         await expect(triggerSleep({ spell: { name: 'Sleep' }, metaCtx: {}, playerStats: PS_FULL, campaignName, mapName: 'm' }))

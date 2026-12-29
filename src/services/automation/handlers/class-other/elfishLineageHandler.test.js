@@ -28,7 +28,9 @@
 //   on an empty disk face (never a fabricated menu).
 // - getElfisLineageWizardCantrip() (read leg): the cantrip currently known in
 //   the swap slot — seed-else-disk-baseline, null for a non-swap lineage /
-//   corrupt face (validate-at-read against the disk options).
+//   corrupt face (validate-at-read against the disk options); a PRESENT-but-
+//   corrupt seed logs LOUDLY and keeps the baseline (no-fallback loudness
+//   parity with the grant leg's resolveWizardCantripSwapFace).
 // - changeElfisLineageCantrip() (write leg — validate-first, no-fallback law):
 //   refuses LOUDLY with zero writes unless the resolved lineage carries a swap
 //   slot, the replacement is a non-empty string, it is a Wizard cantrip on disk,
@@ -326,6 +328,23 @@ describe('elfishLineageHandler', () => {
             getRuntimeValue.mockReturnValue(null);
             const stats = makeElfStats({ race: { name: 'Elf', subrace: { name: 'High Elf' } } });
             expect(getElfisLineageWizardCantrip(stats, 'test-campaign')).toBe('Prestidigitation');
+        });
+
+        // No-fallback loudness parity with the grant leg (spellCalc2024
+        // resolveWizardCantripSwapFace): a PRESENT-but-corrupt seed must log
+        // LOUDLY — never be indistinguishable from an unstamped one — and keep
+        // the disk baseline (the sibling's fall-through, never a refusal).
+        it.each([
+            ['a non-string', 42],
+            ['an empty string', ''],
+        ])('logs LOUDLY and keeps the disk baseline when the seed is present-but-corrupt (%s)', (_label, corruptSeed) => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockReturnValue(corruptSeed);
+            const stats = makeElfStats({ race: { name: 'Elf', subrace: { name: 'High Elf' } } });
+
+            expect(getElfisLineageWizardCantrip(stats, 'test-campaign')).toBe('Prestidigitation');
+            expect(errorSpy.mock.calls.some(c => String(c[0]).includes('corrupt wizard-cantrip swap seed'))).toBe(true);
+            errorSpy.mockRestore();
         });
 
         it('returns null for a non-swap lineage (Drow carries no wizardCantripSwap)', () => {

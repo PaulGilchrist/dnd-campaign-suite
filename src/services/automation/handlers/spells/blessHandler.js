@@ -3,7 +3,6 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 // PP169/#398 Wave 19 (a) + B4-6 (owner ruling 2026-12-20 — "extend the stamp
 // to those lanes"): the cast-event source extended to the FEATURE-ACTION
@@ -54,18 +53,16 @@ function resolveBlessRange(auto, spell) {
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-// Fires BEFORE the B4-6 cast-event stamp below (a blocked cast is not a cast
-// — the stamp rides the proceeding face only) and before any write.
-function refuseMissingBlessRange(action, playerStats, campaignName) {
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. Fires BEFORE the B4-6
+// cast-event stamp below (a blocked cast is not a cast — the stamp rides the
+// proceeding face only) and before any write. Class C W13-A alignment (owner
+// ruling 2026-12-29): a corrupt range chain is a developer data-hole —
+// refusalLog law W13-A keeps developer-only data-hole guards console-only;
+// the logFeatureRefusal row is retired with its 'range_missing' machine
+// token (the rule-blocked faces keep their rows).
+function refuseMissingBlessRange(action) {
     console.error('[blessHandler] Range chain (automation.range, spell.range) carries no range — refusing the cast with zero writes (never fabricate):', action);
-    logFeatureRefusal(campaignName, {
-        featureName: action.name || 'Bless',
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the range could not be resolved from the automation block or the spell row",
-    });
     return {
         type: 'popup',
         payload: {
@@ -94,10 +91,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const slotLevel = action.spellSlotLevel || spell.level;
 
     // Class A #1115 (S43): validate-first — a corrupt range chain refuses
-    // here (loud + refusal row + popup, zero writes, no B4-6 stamp), never
-    // laundered onto the target-selection payload as a fabricated '30 feet'.
+    // here (loud + popup, zero writes, no B4-6 stamp), never laundered onto
+    // the target-selection payload as a fabricated '30 feet'.
     const range = resolveBlessRange(auto, spell);
-    if (!range) return refuseMissingBlessRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingBlessRange(action);
 
     const rangeFt = rangeToFeet(range);
     const maxTargets = Math.max(3, 3 + (slotLevel - 1));

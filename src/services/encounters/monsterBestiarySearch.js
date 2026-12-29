@@ -23,7 +23,6 @@ export const BESTIARY_RENDER_CAP = 50;
 function crToNumber(cr) {
   if (cr === null || cr === undefined || cr === '' || cr === 'None') return NaN;
   const str = String(cr).trim().toLowerCase();
-  if (str === 'any') return 999;
   const match = str.match(/^(\d+)\s*\/\s*(\d+)$/);
   if (match) return parseInt(match[1], 10) / parseInt(match[2], 10);
   const num = parseFloat(str);
@@ -90,15 +89,21 @@ export function filterMonsters(monsters, filter = {}) {
 
 // True when any search/filter control actively narrows the bestiary — a
 // narrowed result set is small by definition, so it renders in full.
+// CR bounds narrow only when TRUTHY — the same predicate filterMonsters
+// uses to derive its bounds (`!crMin ? null : parseFloat(crMin)`), so the
+// two faces agree on what a bound IS: numeric 0 is NO-BOUND (CR ≥ 0
+// includes every monster) and never narrows; the string '0' IS a real
+// bound (filterMonsters keeps it — it excludes CR 'None' rows) and does
+// narrow. Both callers pass DOM input strings, so numeric 0 is a
+// theoretical-only input on either face.
 export function isBestiaryNarrowed(filter = {}) {
-  const hasValue = (v) => v !== '' && v !== null && v !== undefined;
   return Boolean(
     (filter.searchQuery && filter.searchQuery.trim())
     || filter.environment
     || filter.type
     || filter.size
-    || hasValue(filter.crMin)
-    || hasValue(filter.crMax)
+    || filter.crMin
+    || filter.crMax
   );
 }
 

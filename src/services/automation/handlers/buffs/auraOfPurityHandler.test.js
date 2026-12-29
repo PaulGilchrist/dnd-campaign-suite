@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 08:48:23
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -367,6 +367,40 @@ describe('auraOfPurityHandler', () => {
                 10 + 2
             );
             expect(storage.set).toHaveBeenCalledWith('combatSummary', mockCombatSummary, campaignName);
+        });
+
+        it('skips the concentration stamp with a loud console.error on a null combat summary — no TypeError crash, zero concentration/storage writes (#481 null-guard)', async () => {
+            // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+            // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+            // pre-load). The guard skips the WHOLE stamp block (no addConcentration, no
+            // storage.set of a null summary, no event) — the protectionFromEnergyHandler
+            // sibling's shape. The per-target buff/te/conditions-key/clock legs still
+            // complete (POST-SPEND: loud refusal + skip the stamp, nothing fabricated).
+            for (const summary of [null, undefined]) {
+                combatData.getCombatSummary.mockReturnValue(summary);
+                mockRuntimeState();
+                const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await applyAuraOfPurity(
+                        { name: 'Aura of Purity', spell: {}, automation: { type: 'aura_of_purity', resistanceTypes: ['Poison'], saveAdvantageConditions: ['blinded', 'charmed'] } },
+                        makePlayerStats(),
+                        campaignName,
+                        null,
+                        ['Ally1']
+                    );
+
+                    expect(result.type, String(summary)).toBe('popup');
+                    expect(expirations.addExpiration, String(summary)).toHaveBeenCalled();
+                    expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+                        '[auraOfPurityHandler] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+                        casterName
+                    );
+                    expect(concentrationService.addConcentration, String(summary)).not.toHaveBeenCalled();
+                    expect(storage.set, String(summary)).not.toHaveBeenCalled();
+                } finally {
+                    errorSpy.mockRestore();
+                }
+            }
         });
 
         it('logs to campaign for each target', async () => {

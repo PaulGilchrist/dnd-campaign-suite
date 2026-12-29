@@ -4,6 +4,22 @@
 
 ---
 
+## DRAIN IN PROGRESS (2026-12-28 — test-bugs-fix unattended drain; owner away until AM, all questions held)
+
+- **State:** consuming the Batch #480–#500 follow-ons + session-end audit corrections + the SELF-ADJUDICATION RULINGS in `test-maintain-bugs.md` (THE live entry point — open it first). **19 fix lanes LANDED (~26 faces)**, all scoped-green + lint clean + zero drift: dead-code tier EXHAUSTED (9: cameraStep · itemSprites · monsterAbilityUses · conditionDisplay · characterFileName · useOverlayEntranceFocus · backToMapLabel · Initiative.css · HexMap) + catalogItems ×2 + healingHandler focus-NaN family (3) + saveAttackHandler (staleness CLOSED + :297 + :47) + trackedResources second_wind + primalCompanion + useMultiTargetHandler (2) + npcs trim + spellPreparationService DC-10 + senseUtils (3). **Marker cleanup DONE** (12/13 stray source markers stripped; rulesetSwitchPreview.js had none — #463 stale). **Sweep GREEN** at the dead-code boundary (4136/4137 files · 38157/38158 tests; the 1 failure was a resolved catalogItems mid-edit race).
+- **In flight:** savePrompt sentinel (LOCAL) · PartyInventory move-modal qty-gate Class-C (LOCAL) · useCharacterManagement impure updater (REMOTE).
+- **Adjudication:** ALL items adjudicated (self-adjudication rulings in bugs.md + owner agreed the 3 owner-options: LogSinks SKIP · kit-classes principle opportunistically · boundary fixture-sweep). Owner-held markers + rewind-OA both CLOSED. Nothing awaits the owner except the informational tooling check on the stray markers.
+- **RESUME — next dispatchable heads** (full evidence + fences in the bugs.md queue; every lane verify-first at CURRENT bytes; SERIALIZE any file appearing in two heads):
+  1. **8+proficiency family** (#481 🔴) — sleepService.js:474 / execution/index.js:489 / spellCalc.js:571 / spellCalc2024.js:87 / confusionService.js:14 — `8 + proficiency` drops the spellcasting-ability modifier on the corrupt-row path → mirror the #2-lane loud+throw+builder-modifier=0 convention. 5 CORE files → dedicated focused dispatch (split by cluster if needed); do NOT touch execution/index.js:587 (pinned QUIRK); spellCalc2024.js:250 elfish face serializes behind it.
+  2. **protectionFromEnergyHandler.js / stoneSkinHandler.js** (#481 🔴) — concentration-stamp null-guards (addConcentration(null) crash); verify reachability FIRST (AGENTS.md: "always a combatSummary" — if provably unreachable, report per the #490 precedent). NOTE: protectionFromEnergyHandler.js:235 also carries the DC-0 face (self-adjudicated #5) — serialize.
+  3. **Aquatic Affinity wiring** (self-adjudicated #2, book-verified PHB 2024 Circle-of-the-Sea L6: emanation 5→10 ft) — CharSheet.jsx:184 grant + wrathOfTheSeaHandler.js:320 consumption (the saveAttackHandler:47 + warpingImplosion:24 leak-kills: :47 DONE, :24 rides head 4).
+  4. **warpingImplosionHandler S2** (session-end audit 🔴/🗑 Class A) — :23 `?30:10` B5-13 conversion (verify-trace the blessed-contract exclusion FIRST) + :24 aquatic-leak kill + test :237 pin flip.
+  5. **PB-tail family** (self-adjudicated #4, 14 sites) — CharBonusActions.jsx:479/:982 · utility-handlers.js:22 · shieldBash.js:56 · attackRiderHandler.js:103 · rendMind.js:28 · reactionDebuffHandler.js:398 · reactionBonusHandler.js:617 · reactionDamageHandler.js:1784 · wrathOfTheSeaHandler.js:260 (SERIALIZES behind head 3) · useCharActionsCleave.js:121 · useAttackDamageResolution.js:337 · attackRollPostDamage.js:373/:1081 · reaction.js:348/:410 — Class A loud-gate, per-site verify-first (pinned/display-only → record CLOSED).
+- **Also open (later):** trackedResources :304 focus-twin + :611 favored_enemy twin (twin-family lane) · spellCalc2024.js:250 elfish-cantrip · PartyInventory done · PFE&G DC-0 · SleepModal · elfish read-leg · monsterBestiarySearch · inline-styles ×2 · encounterDeploy · PlaytestBanner · DeleteConfirmModal guard · classes.json favored-Enemy DATA (FIX-flagged) · pendingOpportunityAttacks:117 · warpingImplosion S3 radianceOfDawn:117.
+- **Checkpoint sweep PENDING** at the next quiet boundary (~11 lanes since the last). Tree UNCOMMITTED (owner commits; orchestrator never commits).
+
+---
+
 ## FINAL STATE (2026-12-23, SESSION 38 COMPLETE — TREE GREEN; owner commit + /test-maintain overnight next)
 
 - **Session status:** 96 lines settled this session + sweep fix #1380 [queue at 11 open lines]. Every dispatched build landed; zero in flight; the final sweep is GREEN after one attribution fix.

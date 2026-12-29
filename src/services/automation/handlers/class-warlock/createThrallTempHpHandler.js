@@ -98,7 +98,23 @@ export async function handle(action, playerStats, campaignName) {
     const tempHpExpression = auto.tempHpExpression || 'warlock level + CHA modifier';
     const level = playerStats.level || 1;
     const abilities = Array.isArray(playerStats.abilities) ? playerStats.abilities : [];
-    const chaMod = abilities.find(a => a.name === 'Charisma')?.bonus || 0;
+    // No-fallback law (B5-13 family / charter Class A — modifier-laundering
+    // census, the summonSpiritHandler getWisdomModifier twin): the `|| 0` tail
+    // LAUNDERED a missing/corrupt Charisma row into a finite 0, fabricating the
+    // "warlock level + 0" grant that setTempHpOnKey writes to the companion as
+    // a resolving temp-HP grant. The hasCreateThrallFeature gate above is the
+    // feature's presence proof, so a non-finite here can ONLY be a corrupt
+    // character sheet (the CHA row is fundamental) — validate-first, DIRECT-ROW
+    // shape: Number()-normalize; non-finite → loud console.error + the face's
+    // own refusal idiom (return null — grants nothing, zero writes, no log row;
+    // the same null contract the corrupt-expression face rides). Rules-true
+    // 0/negative CHA is finite and folds through byte-identical.
+    const chaRow = abilities.find(a => a.name === 'Charisma');
+    const chaMod = Number(chaRow?.bonus);
+    if (!Number.isFinite(chaMod)) {
+        console.error('[createThrallTempHp] Refusing Create Thrall temp-HP grant — the Charisma bonus is missing or corrupt (corrupt character row; never fabricate). Raw Charisma row:', playerStats.name, chaRow);
+        return null;
+    }
 
     const expr = tempHpExpression
         .replace(/warlock level/gi, level)

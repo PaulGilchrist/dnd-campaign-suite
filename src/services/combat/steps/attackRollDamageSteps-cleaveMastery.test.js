@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 09:23:31
 // Lane: cleaveMastery step ASSEMBLED via buildAttackRollDamageSteps() (attackRollPostDamage.js:586).
 // Cleave Mastery (2024 feat): on a hit you may make ONE extra weapon attack against a
 // SECOND creature — weapon dice only, ability modifier stripped from damage.
@@ -22,7 +22,7 @@
 // now unconditional not.toHaveBeenCalled on setRuntimeValue (the store's only writable
 // key IS the latch, so any write at all on a guard arm is a violation).
 // Deterministic dice per #1026 (NdM -> each die floor(M/2)+1); RNG pinned for the d20.
-// Test map (8, all distinct source branches): t1 condition truth-table x4; t2 offer-guard
+// Test map (9, all distinct source branches): t1 condition truth-table x4; t2 offer-guard
 // arm table x4 + zero-writes/zero-log/zero-modal pins; t3 gridless offer — exact pipeline
 // modal bytes + exact UI-setter bytes (featureDescription incl.) + _cleaveAttackInfo strip;
 // t4 map-lane adjacency gate (Goblin in, Kobold out) + honest-null damage type on a
@@ -31,7 +31,9 @@
 // guard arms (no rollDamage / empty name) consume nothing; t7 no-formula refusal — loud
 // error, ONE honest row, no fabricated '0' roll, latch NOT burned (fixpass#628);
 // t8 resolve miss — zero-damage contract (total 0, rolls [], isAutoMiss context, stripped
-// formula) + the "— Miss" ability_use row.
+// formula) + the "— Miss" ability_use row; t9 corrupt-row refusal battery x4 (Class A
+// no-fallback, 2026-12-29 — the second-attack bonus refuses loudly before the latch:
+// no roll, no latch burn, NO log row (W13-A console-only), modal dismissed).
 // Old->new (2026-12-24 pass): header test map was stale (said 6, file held 7 — t7 was
 // undocumented) — corrected, and t8 ADDED: the miss resolve branch (resolveCleaveMiss)
 // had no byte-level pin anywhere (the latch sibling's miss leg pins latch-burn + an
@@ -508,5 +510,53 @@ describe('cleaveMastery step (assembled)', () => {
       targetName: 'Goblin',
     }]);
     expect(ctx.setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
+  });
+
+  // Class A no-fallback law (PB-tail family CLASS C extension, 2026-12-29 —
+  // the step-lane twin of the hook lane's computeCleaveAttackBonus): the
+  // retired `ability?.bonus || 0` / `proficiency || 0` tails FABRICATED the
+  // Cleave second-attack bonus on a corrupt character row — a fabricated attack
+  // bonus fabricates the hit/miss verdict + the roll/log row exactly as a
+  // fabricated DC fabricates the save verdict. resolveCleaveAttackBonus
+  // inspects the first-ability row + PB directly (Number(undefined) → NaN; PB
+  // integer > 0) and FAILS CLOSED at the head of the resolve chain — BEFORE the
+  // once-per-turn latch (WM-001 consumes on the attack being made; a refused
+  // cleave made none) and before ANY roll/log: no fabricated hit/miss, no
+  // fabricated attack-roll row. Refusal surface: the resolver's loud
+  // console.error ONLY (W13-A console-only — unlike the t7 damageFormula face
+  // there is NO log row) + the modal dismiss so the picker never strands. The
+  // healthy face (STR 3 + prof 3 → bonus 6) is pinned byte-identical by t5/t8.
+  // Mutant-discriminating: restore either `|| 0` tail → the roll fires with a
+  // fabricated bonus + the latch burns (RED).
+  it.each([
+    { desc: 'PB 0', playerStats: { name: 'TestChar', abilities: [{ name: 'Strength', bonus: 3 }], automation: { actions: [], passives: [] }, level: 5, proficiency: 0 }, detail: { abilityName: 'Strength', abilityBonus: 3, proficiency: 0 } },
+    { desc: "PB 'abc'", playerStats: { name: 'TestChar', abilities: [{ name: 'Strength', bonus: 3 }], automation: { actions: [], passives: [] }, level: 5, proficiency: 'abc' }, detail: { abilityName: 'Strength', abilityBonus: 3, proficiency: 'abc' } },
+    { desc: 'no ability rows (the || STR sentinel resolves to nothing)', playerStats: { name: 'TestChar', abilities: [], automation: { actions: [], passives: [] }, level: 5, proficiency: 3 }, detail: { abilityName: 'STR', abilityBonus: undefined, proficiency: 3 } },
+    { desc: "first ability bonus corrupt ('abc')", playerStats: { name: 'TestChar', abilities: [{ name: 'Strength', bonus: 'abc' }], automation: { actions: [], passives: [] }, level: 5, proficiency: 3 }, detail: { abilityName: 'Strength', abilityBonus: 'abc', proficiency: 3 } },
+  ])('resolve on corrupt $desc → loud refusal BEFORE the latch: no roll, no latch burn, no log row, modal dismissed', async ({ playerStats, detail }) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    seed('campaign', 'lastAttack', HIT_ON_ORC);
+    collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
+    loadCombatSummary.mockResolvedValue(boardWithGoblin());
+
+    const rollDamage = vi.fn();
+    const ctx = makeCtx({ setSecondaryTargetModal: vi.fn(), attack: { name: 'Greataxe' }, rollDamage, playerStats });
+    await cleaveStep(steps).handler(ctx);
+    await ctx.setSecondaryTargetModal.mock.calls[0][0].onTargetSelected('Goblin');
+
+    // The loud refusal names the defect and dumps the RAW corrupt bytes (not
+    // the laundered values).
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalledWith('[attackRollPostDamage] Refusing Cleave second attack — first ability modifier or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', 'TestChar', detail);
+    // Zero-write census: no roll, no damage, NO latch burn (the refusal
+    // precedes consumeCleaveLatch — the store's only writable key IS the latch,
+    // so any write at all is a violation) and NO log row (W13-A console-only —
+    // a corrupt row is NOT a feature-refusal row).
+    expect(rollDamage).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    // The modal dismisses so the picker never strands (the t7 refusal shape).
+    expect(ctx.setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
+    errSpy.mockRestore();
   });
 });

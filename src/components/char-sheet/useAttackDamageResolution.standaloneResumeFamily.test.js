@@ -352,6 +352,50 @@ describe('#38 standalone seam — tacticalMaster resume pause (the weapon-OA / R
     expect(globalThis.__RF_DOWNSTREAM__).toBe(true);
   });
 
+  // The hoisted DC guard (PB-tail Topple-pair family, owner self-adjudication
+  // 2026-12-29 — the mirror of useCharActionsCleave.test.js's corrupt-row pair):
+  // a corrupt character row refuses BEFORE the mastery claim row — ZERO writes
+  // (no ability_use row, no save prompt, no save_result row, no prone), the
+  // WM-003 F3 refusal payload returns for the modal's refusal face, and the
+  // close + resume legs stay intact (the chain never strands on a refusal).
+  it('Topple pick on a corrupt character row refuses before the mastery row — zero writes, refusal payload, close + resume intact', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const corruptStats = { ...playerStats, proficiency: undefined };
+      await resolveAttackDamageStandalone(attack, ctxOverrides, {
+        playerStats: corruptStats, campaignName: CAMPAIGN, setPopupHtml: vi.fn(), rollDamage, setModalState,
+      });
+      const payload = routedPayload(setModalState, 'tacticalMasterPending');
+      expect(payload).toBeTruthy();
+
+      const result = await payload.onConfirm('Topple');
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Topple',
+          refused: true,
+          description: 'Topple could not be used — the weapon ability modifier or proficiency bonus is invalid. Nothing was spent.',
+        },
+      });
+      expect(errorSpy).toHaveBeenCalled();
+      // ZERO writes: no mastery claim row (the refusal precedes ANY addEntry),
+      // no save prompt, no save_result row, no prone.
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(srv).not.toHaveBeenCalled();
+      expect(applyMasteryEffect).not.toHaveBeenCalled();
+      // The modal closes once and the chain resumes (close + resume are
+      // unconditional around the confirm result).
+      expect(setModalState).toHaveBeenCalledWith({ tacticalMasterPending: null });
+      expect(setModalState).toHaveBeenCalledTimes(2);
+      expect(globalThis.__RF_DOWNSTREAM__).toBe(true);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('onConfirm without a lastAttack target applies nothing — but still closes + resumes (the chain never strands)', async () => {
     grv.mockReturnValue(null);
     await run(setModalState, rollDamage);

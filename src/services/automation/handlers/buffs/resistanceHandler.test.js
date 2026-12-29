@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25 — deterministic unit coverage of resistanceHandler.js:
+// @maintained-by-ai 2026-12-29 08:48:23 — deterministic unit coverage of resistanceHandler.js:
 // popup payloads, guard lanes (loud refusal, zero writes), and the full write contracts
 // (target effect, runtime keys, concentration, backstop expiration, log) for BOTH
 // ruleset lanes — 2024 damage reduction (applyResistance) and 2014/5e save bonus
@@ -205,6 +205,30 @@ describe('resistanceHandler', () => {
         timestamp: expect.any(Number),
       });
     });
+
+    it('skips the concentration stamp with a loud console.error on a null combat summary — no TypeError crash, zero concentration writes (#481 null-guard)', async () => {
+      // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+      // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+      // pre-load). The guard skips the stamp; the te row + chooser keys + backstop-clock
+      // legs still complete (POST-SPEND: loud refusal + skip the stamp, nothing fabricated).
+      for (const summary of [null, undefined]) {
+        combatData.getCombatSummary.mockReturnValue(summary);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const result = await applyResistance(makeAction(), { name: 'Cleric' }, CAMPAIGN_NAME, 'Goblin', 'fire');
+
+          expect(result.type, String(summary)).toBe('popup');
+          expect(expirations.addExpiration, String(summary)).toHaveBeenCalled();
+          expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+            '[resistanceHandler] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+            'Cleric'
+          );
+          expect(concentrationService.addConcentration, String(summary)).not.toHaveBeenCalled();
+        } finally {
+          errorSpy.mockRestore();
+        }
+      }
+    });
   });
 
   describe('runtime key accessors', () => {
@@ -334,6 +358,31 @@ describe('resistanceHandler', () => {
           automation: saveBonusAction.automation,
         },
       });
+    });
+
+    it('skips the concentration stamp with a loud console.error on a null combat summary — no TypeError crash, zero concentration writes (#481 null-guard)', async () => {
+      // addConcentration derefs combatSummary.creatures (concentrationService.js:99);
+      // getCombatSummary is a CACHE read that can be null (cleared-board echo eviction,
+      // pre-load). The guard skips the stamp; the armed te row + backstop-clock legs
+      // still complete (POST-SPEND: loud refusal + skip the stamp, nothing fabricated).
+      for (const summary of [null, undefined]) {
+        combatData.getCombatSummary.mockReturnValue(summary);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const result = await applyResistanceSaveBonus(saveBonusAction, { name: 'Cleric' }, CAMPAIGN_NAME, 'Goblin');
+
+          expect(result.type, String(summary)).toBe('popup');
+          expect(targetEffectDefinitions.registerTargetEffect, String(summary)).toHaveBeenCalled();
+          expect(expirations.addExpiration, String(summary)).toHaveBeenCalled();
+          expect(errorSpy, String(summary)).toHaveBeenCalledWith(
+            '[resistanceHandler] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):',
+            'Cleric'
+          );
+          expect(concentrationService.addConcentration, String(summary)).not.toHaveBeenCalled();
+        } finally {
+          errorSpy.mockRestore();
+        }
+      }
     });
   });
 

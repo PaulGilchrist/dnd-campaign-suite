@@ -96,7 +96,19 @@ export async function applyCircleOfPower(action, playerStats, campaignName, mapN
 
         // Add concentration for caster
         const combatSummary = getCombatSummary(campaignName);
-        addConcentration(combatSummary, casterName, 'Circle of Power', 10 + Math.floor(playerStats.concentrationBonus || 0));
+        if (!combatSummary) {
+            // #481 null-guard: addConcentration derefs combatSummary.creatures
+            // (concentrationService.js:99) — a null summary would TypeError. The
+            // summary is a CACHE read (combatData.js getCombatSummary → `?? null`),
+            // evicted by a cleared-board null echo (App.jsx syncCombatSummaryCache)
+            // and null pre-load — a mid-transition edge. Loud + skip the stamp
+            // (POST-SPEND: this target's buff/te/clock legs already landed — the
+            // guard refuses the stamp, never fabricates, never rolls back); the
+            // remaining targets + log legs are unaffected.
+            console.error('[circleOfPower] combat summary is not cached — skipping the concentration stamp (null deref guard, zero concentration writes):', casterName);
+        } else {
+            addConcentration(combatSummary, casterName, 'Circle of Power', 10 + Math.floor(playerStats.concentrationBonus || 0));
+        }
 
         appliedTargets.push(targetName);
 

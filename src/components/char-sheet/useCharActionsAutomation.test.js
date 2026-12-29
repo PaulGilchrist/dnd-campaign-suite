@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 00:51:05
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useCharActionsAutomation from './useCharActionsAutomation.js';
 
@@ -469,6 +469,52 @@ describe('useCharActionsAutomation', () => {
             expect(event).toBeInstanceOf(CustomEvent);
             expect(event.type).toBe('focus-points-updated');
             dispatchSpy.mockRestore();
+        });
+
+        // fixpass#480 twin family (CLASS C — the healingHandler
+        // gateMonkHealCommit spend-chokepoint finiteness idiom extended to
+        // THIS lane's own spend writer): a corrupt focus face must refuse
+        // loudly with ZERO spend — never launder NaN−1 into the runtime
+        // store (the exhaustion gate's `<= 0` is FALSE for NaN/'abc'). Two
+        // corrupt faces — the stored bucket via Number() (NaN) and the
+        // corrupt-TRUTHY class face through the `||` ladder. Strongest form:
+        // loud console.error + defect-naming popup + zero writes + no
+        // dispatch + NO refusal-log row (a corrupt store is NOT the
+        // exhaustion face — family law PP143).
+        it.each([
+            {
+                face: 'corrupt stored bucket (Number → NaN)',
+                playerStats: { ...basePlayerStats, rules: '2024' },
+                focusPoints: 'abc',
+                counterWord: 'focus',
+                loggedFace: NaN,
+            },
+            {
+                face: 'corrupt-TRUTHY class face (the `||` ladder)',
+                playerStats: { ...basePlayerStats, rules: '5e', class: { class_levels: [{ level: 5, focus_points: 'abc' }] } },
+                focusPoints: null,
+                counterWord: 'ki',
+                loggedFace: 'abc',
+            },
+        ])('refuses a $face — loud console.error + defect-naming popup, zero spend, no dispatch', async ({ playerStats, focusPoints, counterWord, loggedFace }) => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const deps = createDeps({ getRuntimeValue: makeBaseGRV([], focusPoints), playerStats });
+            const { handleAutomationAction } = getHandlers(deps);
+
+            await handleAutomationAction({ name: 'Flurry of Blows', automation: {} });
+
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('focusPoints is not a finite number'),
+                'TestFighter',
+                loggedFace,
+            );
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(
+                `<b>Flurry of Blows</b><br/>Flurry of Blows could not be used — its ${counterWord} counter is invalid. Nothing was spent.`
+            );
+            expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+            expect(deps.executeHandler).not.toHaveBeenCalled();
+            expect(deps.addEntry).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
         });
     });
 

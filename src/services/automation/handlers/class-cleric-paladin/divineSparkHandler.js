@@ -113,6 +113,41 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
+    // Validate-first guard (charter Class A no-fallback law — the modifier-
+    // laundering face of the O-series census): the retired `wis?.bonus || 0`
+    // tail at the formula site laundered a missing/corrupt Wisdom row to a
+    // finite 0, fabricating the '1d8 + 0' formula that the modal's HEAL
+    // branch (DivineSparkModal handleHeal) rolls into a resolving heal write
+    // + charge spend WITHOUT ever consulting resolveSparkSaveDc — the DC
+    // refusal gates the HARM branch only, so the formula face was LIVE on a
+    // corrupt row, independent of that refusal. DIRECT-ROW inspection (family
+    // shape — reactionDebuffHandler resolveStrModifier / resolveSparkSaveDc):
+    // a missing row or undefined bonus coerces Number(undefined) → NaN, a
+    // corrupt non-finite bonus coerces to NaN — both refuse here, BEFORE the
+    // target seam. FAILS CLOSED: loud console.error + popup with defect-
+    // naming copy, ZERO writes (no modal, no formula, no spend), NO
+    // refusal-log row (W13-A data-hole-guard law — console-only). 0/negative
+    // modifiers are RULES-TRUE and pass (the sign-aware fold below stays
+    // byte-identical; the finite-coercion face — a numeric-string bonus — is
+    // untouched, finiteness not typeof). The `Number(null) === 0` edge is the
+    // recorded family-wide fence note (resolveStrModifier) — not tightened
+    // here, so this lane stays exactly as strict as the family.
+    const wisRow = playerStats.abilities?.find(a => a.name === 'Wisdom');
+    const wisModifier = Number(wisRow?.bonus);
+    if (!Number.isFinite(wisModifier)) {
+        console.error('[divineSparkHandler] Refusing press — Wisdom bonus missing/corrupt (corrupt character row; never fabricate):', playerStats.name, { wisdomBonus: wisRow?.bonus });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} refused — the character's Wisdom bonus is missing or corrupt. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     // Rules text (public/data/2024/classes.json Cleric lv2): "another creature
     // you can see within 30 feet of yourself" — self is never a legal target.
     // Resolve the armed target BEFORE any resource decision (the old
@@ -134,8 +169,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             "You can't target yourself with Divine Spark — it requires another creature.");
     }
 
-    const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
-    const wisModifier = wis?.bonus || 0;
+    // wisModifier: validated finite at the lane-entry guard above (never
+    // re-read / re-laundered here — the retired double read is deleted).
     // fixpass#386 sign-aware construction at the template site (the #383
     // bonusAttacksHandler.js:35-37 idiom): a negative WIS modifier (score 8 =
     // −1 is ordinary) used to build '1d8 + -1' INLINE — diceRoller's

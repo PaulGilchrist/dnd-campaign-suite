@@ -5,7 +5,6 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
-import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const HASTE_BUFF_NAME = 'Haste';
 
@@ -91,16 +90,14 @@ function resolveHasteRange(spell) {
 }
 
 // §45-hoist: the missing-range refusal (validate-first guard + loud
-// console.error + logFeatureRefusal + popup, ZERO writes) — the #1092
-// refuseMissingDeathWardRange twin. Returns the refusal popup for the caller.
-function refuseMissingHasteRange(action, playerStats, campaignName) {
+// console.error + popup, ZERO writes) — the #1092 refuseMissingDeathWardRange
+// twin. Returns the refusal popup for the caller. Class C W13-A alignment
+// (owner ruling 2026-12-29): a corrupt spell row is a developer data-hole —
+// refusalLog law W13-A keeps developer-only data-hole guards console-only;
+// the logFeatureRefusal row is retired with its 'range_missing' machine token
+// (the rule-blocked faces keep their rows).
+function refuseMissingHasteRange(action) {
     console.error('[hasteHandler] Spell row carries no range — refusing the picker with zero writes (never fabricate):', action.spell);
-    logFeatureRefusal(campaignName, {
-        featureName: HASTE_BUFF_NAME,
-        characterName: playerStats.name,
-        reason: 'range_missing',
-        why: "the spell row's range could not be resolved",
-    });
     return {
         type: 'popup',
         payload: {
@@ -121,10 +118,10 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
     if (!duration) return refuseMissingHasteDuration(action);
 
     // Class A #1115 (S43): validate-first — a corrupt/missing range refuses
-    // here (loud + refusal row + popup, zero writes), never laundered onto the
-    // picker popup as a fabricated '30 feet'.
+    // here (loud + popup, zero writes), never laundered onto the picker popup
+    // as a fabricated '30 feet'.
     const range = resolveHasteRange(spell);
-    if (!range) return refuseMissingHasteRange(action, playerStats, campaignName);
+    if (!range) return refuseMissingHasteRange(action);
 
     const rangeFt = rangeToFeet(range);
 

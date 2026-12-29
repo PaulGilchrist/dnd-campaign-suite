@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:38:58
+// @maintained-by-ai 2026-12-29 09:29:59
 // shieldBash step lane map (owner cites):
 //  - THIS file owns src/services/combat/steps/features/shieldBash.js:
 //    condition gate (FT-103), handler gate table, save-DC resolution
@@ -316,24 +316,55 @@ describe('shieldBash', () => {
       errSpy.mockRestore();
     });
 
-    // Rows carrying NO saveDcExpression fall to the 8+STR+PB family default.
-    // The happy-path arithmetic (real ability values → 17) is pinned by the
-    // malformed-expression test above — these two rows pin the missing-field
-    // guards of the same fallback.
+    // No-fallback law (charter Class A — PB-tail class-feature-DC family):
+    // rows carrying NO saveDcExpression fall to the 8+STR+PB family default —
+    // but a corrupt/missing character row NEVER fabricates a lower DC. The
+    // retired `?.bonus || 0` / `proficiency || 0` tails laundered a missing STR
+    // bonus to 0 / missing-or-zero PB to 0; the old pins asserted those
+    // fabricated DCs (10/12) reaching the save prompt — STRUCK here, flipped
+    // to the loud refusal (the sibling lane's census:
+    // attackRiderHandler.save-flow.test.js). The resolver validates STR bonus
+    // (Number.isFinite — 0/negative are rules-true) + proficiency
+    // (Number.isInteger, > 0 — PB derives from level, +2..+6) → loud
+    // console.error + null → the handler refuses with this module's own gate
+    // idiom ({ data: prevData }) BEFORE the FT-082 stash, the save prompt, or
+    // any log row. ZERO writes, NO refusal-log row (W13-A console-only — a
+    // corrupt character row is NOT a feature-refusal row). The happy-path
+    // arithmetic (real ability values → 17) stays pinned by the
+    // malformed-expression test above; the healthy data-driven rows (13/17/18)
+    // are byte-unchanged.
     it.each([
-      ['STR missing → bonus 0, 8+0+2', [{ name: 'Dexterity', bonus: 3 }], 2, 10],
-      ['proficiency missing → 8+4+0', [{ name: 'Strength', bonus: 4 }], undefined, 12],
-    ])('authors-nothing fallback: %s', async (_label, abilities, proficiency, expectedDc) => {
+      ['STR missing refuses instead of laundering to DC 10', [{ name: 'Dexterity', bonus: 3 }], 2],
+      ['non-finite STR bonus refuses', [{ name: 'Strength', bonus: 'two' }], 3],
+      ['missing proficiency refuses', [{ name: 'Strength', bonus: 4 }], undefined],
+      ['zero proficiency refuses', [{ name: 'Strength', bonus: 4 }], 0],
+      ['non-integer proficiency refuses', [{ name: 'Strength', bonus: 4 }], 2.5],
+    ])('authors-nothing fallback corrupt row: %s', async (_label, abilities, proficiency) => {
       stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const ctx = makeCtx(
         [{ type: 'attack_rider', trigger: 'melee_hit_with_shield_equipped', options: ['push'] }],
         { abilities, proficiency },
       );
 
-      await shieldBash.handler(ctx, PREV_DATA);
+      try {
+        const result = await shieldBash.handler(ctx, PREV_DATA);
 
-      expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: expectedDc }));
+        // The handler's own gate idiom — degrade, never fabricate.
+        expect(result).toEqual({ data: PREV_DATA });
+        expect(errSpy).toHaveBeenCalledWith(
+          '[shieldBash] Refusing Shield Bash save DC — Strength bonus or proficiency missing/corrupt (corrupt character row; never fabricate):',
+          'Fighter1',
+          expect.any(Object),
+        );
+        // Zero writes: no FT-082 stash, no save prompt, no log rows.
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 

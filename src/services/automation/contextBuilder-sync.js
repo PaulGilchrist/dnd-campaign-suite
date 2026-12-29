@@ -756,7 +756,7 @@ export async function buildAttackContextSync(attack, playerStats, campaignName, 
         const criticalRange = computeCriticalRange(playerStats);
 
         // Compute Defensive Duelist and Bait and Switch AC bonuses (2024 rules)
-        const { defensiveDuelistBonus, baitAndSwitchBonus } = computeDefensiveBonuses(playerName, targetName, playerStats, campaignName);
+        const { defensiveDuelistBonus, baitAndSwitchBonus } = computeDefensiveBonuses(targetName, campaignName);
 
         // Stroke of Luck / Boon of Combat Prowess / Boon of Fate availability flags
         const { strokeOfLuckAvailable, boonOfCombatProwessAvailable, boonOfFateAvailable } = computeRerollAvailabilities(playerStats, playerName, campaignName);
@@ -848,9 +848,18 @@ function resolveBlockedAttackContext(attack, playerName, targetName, playerStats
 }
 
 // Compute Defensive Duelist and Bait and Switch AC bonuses (2024 rules)
-function computeDefensiveBonuses(playerName, targetName, playerStats, campaignName) {
-    const ddBuff = (getRuntimeValue(playerName, 'activeBuffs', campaignName) || []).find(b => b.effect === 'defensive_duelist');
-    const defensiveDuelistBonus = ddBuff ? (playerStats.proficiency || 0) : 0;
+function computeDefensiveBonuses(targetName, campaignName) {
+    // Defensive Duelist is the DEFENDER's reaction (owner ruling 2026-12-29,
+    // test-maintain-bugs.md item 1): read the TARGET's DD buff — the old code
+    // read the ATTACKER's (a routing bug) — and CONSUME the reaction lane's
+    // guarded acBonus (the defender's validated PB stamped by handleAcBonus,
+    // handlers/reactions/reactionBonusHandler.js:528-555) instead of
+    // recomputing from playerStats.proficiency: this builder carries only the
+    // ATTACKER's stats, so a recompute folds the wrong character's PB. An
+    // absent/corrupt buff yields 0 — the rules-true "no DD active" face,
+    // never a fabricated bonus.
+    const ddBuff = (getRuntimeValue(targetName, 'activeBuffs', campaignName) || []).find(b => b.effect === 'defensive_duelist');
+    const defensiveDuelistBonus = Number.isFinite(ddBuff?.acBonus) ? ddBuff.acBonus : 0;
 
     const baitAndSwitchActive = getRuntimeValue(targetName, 'baitAndSwitchActive', campaignName);
     const baitAndSwitchBonus = baitAndSwitchActive ? Number(getRuntimeValue(targetName, 'baitAndSwitchBonus', campaignName) || 0) : 0;

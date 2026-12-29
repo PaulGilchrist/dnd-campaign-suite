@@ -14,10 +14,12 @@
 // call ('Paladin','Orc',30) and fail every pin.
 //
 // CORRUPT-ONLY FACES (#1141 range / #1147 duration — no-fallback charter
-// Class A): every healthy producer authors range + duration, so a
-// missing/unparseable range or missing/blank duration is a corrupt row — loud
-// console.error + refusal row + ZERO fabricated writes (the retired `: 5`
-// range tail and `|| 'until_start_of_next_turn'` duration tail are gone).
+// Class A, W13-A-aligned): every healthy producer authors range + duration, so
+// a missing/unparseable range or missing/blank duration is a corrupt row —
+// loud console.error + refusal popup + ZERO fabricated writes + NO refusal row
+// (owner ruling 2026-12-29: data-hole faces are console-only; the
+// rule-blocked faces keep their rows; the retired `: 5` range tail and
+// `|| 'until_start_of_next_turn'` duration tail are gone).
 //
 // Nine-file seam map over reactionDebuffHandler.js (each lane owns what it
 // pins; do not duplicate across lanes):
@@ -415,17 +417,20 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
   // #1141: the retired `auto.range ? parseInt(...) || 5 : 5` DOUBLE tail is
   // GONE — every healthy producer now authors the range, so a
   // missing/unparseable face is corrupt-only: loud console.error + this lane's
-  // refusal face (the 'range_missing' machine token — the
-  // branches/wardingFlare corrupt-range twin REUSED, same face semantics),
-  // ZERO fabricated writes (the te/spend never run — "Nothing was spent." is
-  // true pre-spend). The blank-'   ' face is NOT tabled: it takes the same
+  // refusal popup face with defect-naming copy, ZERO fabricated writes (the
+  // te/spend never run — "Nothing was spent." is true pre-spend), NO
+  // logFeatureRefusal row (developer guard — refusalLog law W13-A keeps
+  // developer-only data-hole guards console-only; owner ruling 2026-12-29
+  // aligned this data-hole face off the row channel, retiring its
+  // 'range_missing' machine token with the row — the rule-blocked faces keep
+  // their rows). The blank-'   ' face is NOT tabled: it takes the same
   // `text == null` branch as undefined, and even without the resolver's trim
   // check the faithful rangeToFeet parse refuses it — no distinct behavior.
   describe('corrupt range face — loud refusal, zero fabricated writes (#1141)', () => {
     it.each([
       { title: 'no range declared', override: { range: undefined } },
       { title: 'unparseable range', override: { range: 'somewhere' } },
-    ])('refuses with popup + range_missing row and commits nothing — $title', async ({ override }) => {
+    ])('refuses with popup + loud console.error, ZERO row, and commits nothing — $title', async ({ override }) => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const result = await setupPath({ actionOverrides: override });
 
@@ -443,17 +448,12 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       consoleErrorSpy.mockRestore();
 
-      // The refusal row (fleet refusalLog seam), full-shape under the frozen clock.
-      expect(logService.addEntry).toHaveBeenCalledTimes(1);
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'automation',
-        automationType: 'blessed_defender_refused',
-        reason: 'range_missing',
-        characterName: 'Paladin',
-        abilityName: 'Blessed Defender',
-        description: 'Blessed Defender refused: the automation block carries no usable range. Nothing spent.',
-        timestamp: FROZEN_NOW,
-      });
+      // W13-A (refusalLog.js:7-8): a corrupt automation block is NOT a rules
+      // refusal row — console-only, NO blessed_defender_refused row (owner
+      // ruling 2026-12-29 aligned this data-hole face off the row channel;
+      // the rule-blocked faces keep their rows — the refusal table above
+      // stays purely the gates').
+      expect(logService.addEntry).not.toHaveBeenCalled();
 
       // ZERO fabricated writes — the te bucket, the uses spend, the dice and
       // the reversal heal all stay untouched (the retired `: 5` tail would
@@ -474,8 +474,11 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
   // #1147: the retired `auto.duration || 'until_start_of_next_turn'` tail is
   // GONE — every healthy producer now authors the duration, so a
   // missing/blank face is corrupt-only: loud console.error + this lane's
-  // refusal face (the 'duration_missing' machine token — the 'range_missing'
-  // twin, same face semantics), ZERO fabricated writes. Unlike the range face,
+  // refusal popup face with defect-naming copy, ZERO fabricated writes, NO
+  // logFeatureRefusal row (developer guard — refusalLog law W13-A keeps
+  // developer-only data-hole guards console-only; owner ruling 2026-12-29
+  // aligned this data-hole face off the row channel, retiring its
+  // 'duration_missing' machine token with the row). Unlike the range face,
   // the duration rides VERBATIM onto the te (no parser between guard and
   // write), so the blank face is load-bearing here: without the resolver's
   // trim check, '   ' would pass the guard and be stamped onto the te.
@@ -485,7 +488,7 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
     it.each([
       { title: 'no duration declared', override: { duration: undefined } },
       { title: 'blank duration', override: { duration: '   ' } },
-    ])('refuses with popup + duration_missing row and commits nothing — $title', async ({ override }) => {
+    ])('refuses with popup + loud console.error, ZERO row, and commits nothing — $title', async ({ override }) => {
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const result = await setupPath({ actionOverrides: override });
 
@@ -503,17 +506,12 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       consoleErrorSpy.mockRestore();
 
-      // The refusal row (fleet refusalLog seam), full-shape under the frozen clock.
-      expect(logService.addEntry).toHaveBeenCalledTimes(1);
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'automation',
-        automationType: 'blessed_defender_refused',
-        reason: 'duration_missing',
-        characterName: 'Paladin',
-        abilityName: 'Blessed Defender',
-        description: 'Blessed Defender refused: the automation block carries no usable duration. Nothing spent.',
-        timestamp: FROZEN_NOW,
-      });
+      // W13-A (refusalLog.js:7-8): a corrupt automation block is NOT a rules
+      // refusal row — console-only, NO blessed_defender_refused row (owner
+      // ruling 2026-12-29 aligned this data-hole face off the row channel;
+      // the rule-blocked faces keep their rows — the refusal table above
+      // stays purely the gates').
+      expect(logService.addEntry).not.toHaveBeenCalled();
 
       // ZERO fabricated writes — the te bucket, the uses spend, the dice and
       // the reversal heal all stay untouched (the retired fabrication tail

@@ -1,4 +1,3 @@
-// @maintained-by-ai
 // Shared delete-request staging (backlog 2026-11-01 BA): the `pendingDelete`
 // descriptor seam that usePlacedItems introduced in 37112c75b
 // ({ action?, label, confirm } staged → DeleteConfirmModal-tier dialog →

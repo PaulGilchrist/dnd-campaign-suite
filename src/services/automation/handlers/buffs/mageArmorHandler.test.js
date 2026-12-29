@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 11:02:56
 // Handler-contract lane for SP-074 Mage Armor: the exact picker popup of
 // handle() and the stamp / clock / log contract of applyMageArmor().
 // Eligibility gate → spellGates.mageArmor lane; donning-strip → mageArmorService
@@ -153,8 +153,11 @@ describe('mageArmorHandler.handle', () => {
 
     // Class A #1092 (the #1086 duration sibling): a duration-bearing row
     // WITHOUT a range is corrupt-only and refuses loudly (owner adjudication
-    // 2026-12-22 — the picker never carries a fabricated 'Touch').
-    it('refuses with a refusal log row when a duration-bearing row carries no range', async () => {
+    // 2026-12-22 — the picker never carries a fabricated 'Touch'). Class C
+    // W13-A alignment (owner ruling 2026-12-29): developer data-hole guard —
+    // console-only, NO mage_armor_refused row (the 'range_missing' machine
+    // token retired with the row).
+    it('refuses with zero writes when a duration-bearing row carries no range', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         const result = await handle(
@@ -176,10 +179,11 @@ describe('mageArmorHandler.handle', () => {
             '[mageArmorHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):',
             { duration: '1 hour' },
         );
-        expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
-            automationType: 'mage_armor_refused',
-            reason: 'range_missing',
-        }));
+        // W13-A (refusalLog.js:7-8): a corrupt spell row is NOT a rules
+        // refusal row — console-only, NO mage_armor_refused row (owner
+        // ruling 2026-12-29; the 'range_missing' machine token retired with
+        // the row).
+        expect(logService.addEntry).not.toHaveBeenCalled();
         errSpy.mockRestore();
     });
 

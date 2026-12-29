@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:45:42
 // Deterministic contract pins for the Wild Shape activate/cleanup orchestrator.
 // External services are mocked; the pure targetEffectsBucket and archdruid
 // helpers run for real. No timers, dice, DOM, or wall-clock logic.
@@ -195,6 +195,43 @@ describe('wildShapeCreatureBuilder', () => {
                 wis: { modifier: 0 },
                 cha: { modifier: 0 },
             });
+        });
+
+        // Class A (modifier-laundering family) regression: the retired `wis?.bonus ?? 0`
+        // tail launders a missing/corrupt Wisdom row — a MISSING row FABRICATES the
+        // 13-floor circleFormsAC override (a verdict-feeding AC write) and a NON-NUMERIC
+        // bonus folds NaN into it + the CON-save retrofit. The validate-first guard in
+        // applyCircleOfTheMoon forfeits ALL THREE wisMod-driven writes LOUDLY: the base
+        // beast form rides (the activation itself is untouched — the guard sits at the
+        // Moon adjustment seam). Zero writes for the face, no refusal-log row. Rules-true
+        // 0/negative WIS is finite and folds unchanged (the healthy Moon tests above own
+        // those faces). The wolf + con-4 save bonuses make the retrofit REACHABLE — the
+        // healthy face would write con 4+3=7, so the absent retrofit pins the guard.
+        it.each([
+            ['missing Wisdom row', []],
+            ['non-numeric Wisdom bonus', [{ name: 'Wisdom', bonus: 'abc' }]],
+        ])('forfeits the Circle of the Moon adjustments with %s: loud refusal, no fabricated circleFormsAC / CON retrofit, base form rides', async (_label, abilities) => {
+            const wolf = { index: 'wolf', name: 'Wolf', challenge_rating: 1 / 8, armor_class: 13 };
+            const cs = { creatures: [{ name: 'Maribelle', type: 'player', initiative: '20' }] };
+            getCombatContext.mockResolvedValue(cs);
+            loadMonsters.mockResolvedValue([wolf]);
+            getMonsterSaveBonuses.mockReturnValue({ str: 2, dex: 1, con: 4, int: 0, wis: 0, cha: 0 });
+            const corruptMoonStats = { ...moonDruidStats, abilities };
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await activateWildShape('Maribelle', wolf, corruptMoonStats, campaignName);
+
+            // Base activation rides: the form + temp HP + result are byte-identical.
+            expect(result).toEqual({ name: 'Wolf', index: 'wolf' });
+            expect(setTempHp).toHaveBeenCalledWith('Maribelle', 12, campaignName);
+            // The face's writes are ZERO: no circleFormsAC override (the effective-AC
+            // lane falls back to the beast's base AC), no CON-save retrofit.
+            expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'circleFormsAC')).toHaveLength(0);
+            expect(cs.creatures[0].wildShapeConSaveBonus).toBeUndefined();
+            expect(cs.creatures[0].saving_throws).toBeUndefined();
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            expect(String(consoleSpy.mock.calls[0][0])).toContain('[wildShapeCreatureBuilder] Circle of the Moon adjustments forfeited');
+            consoleSpy.mockRestore();
         });
 
         it('falls back to an empty combat summary when combat context is missing', async () => {

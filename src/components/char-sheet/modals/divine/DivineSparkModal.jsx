@@ -12,9 +12,33 @@ import { getCombatContext } from '../../../../services/rules/combat/damageUtils.
 import { isWithinRange } from '../../../../services/rules/combat/rangeCheck.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
-function resolveSparkSaveDc(playerStats, wisModifier) {
-    // CLA-092: caster's real spell save DC — never a hardcoded +2 proficiency.
-    return playerStats?.spellAbilities?.saveDc ?? (8 + wisModifier + (playerStats?.proficiency ?? 2));
+// Validate-first guard (charter Class A no-fallback law — the PB-tail
+// class-feature-DC family; canonical resolvers resolvePoisonSaveDc /
+// resolveEnergyRedirectionSaveDc / resolveToppleSaveDc): the retired
+// `?? 2` PB tail FABRICATED a specific wrong proficiency (PB derives from
+// level, +2..+6 — 2 is only the lv1-4 face) whenever the sheet cached no
+// spellAbilities.saveDc, and the wisModifier PROP is laundered upstream
+// (divineSparkHandler's `wis?.bonus || 0` — a missing/corrupt Wisdom row
+// coerces to a finite 0 indistinguishable from a rules-true +0). The DC is
+// LIVE: handleHarm arms the target's RESOLVING save prompt with it (a failed
+// save applies the rolled damage). DIRECT-ROW inspection of the Wisdom row
+// is the standing local solution (a missing row coerces Number(undefined) →
+// NaN, a corrupt bonus is non-finite). FAILS CLOSED: loud console.error +
+// null — handleHarm refuses BEFORE the save prompt arms and the charge spend
+// (zero writes). NO refusal-log row (a corrupt row is NOT a feature-refusal
+// row — refusalLog.js W13-A data-hole-guard law, console-only). Finiteness
+// for the WIS mod (0/negative are rules-true); the +2..+6 integer census
+// for PB. The CLA-092 primary face (the cached builder DC) wins when present.
+function resolveSparkSaveDc(playerStats) {
+    if (playerStats?.spellAbilities?.saveDc != null) return playerStats.spellAbilities.saveDc;
+    const wisRow = playerStats?.abilities?.find(a => a.name === 'Wisdom');
+    const wisBonus = Number(wisRow?.bonus);
+    const prof = Number(playerStats?.proficiency);
+    if (!Number.isFinite(wisBonus) || !(Number.isInteger(prof) && prof > 0)) {
+        console.error('[DivineSparkModal] Refusing Divine Spark save DC — Wisdom bonus or proficiency bonus missing/corrupt (corrupt character row; never fabricate):', playerStats?.name, { wisdomBonus: wisRow?.bonus, proficiency: playerStats?.proficiency });
+        return null;
+    }
+    return 8 + wisBonus + prof;
 }
 
 async function applyHarmDamage({ campaignName, attackerName, targetName, damageAmount, damageType }) {
@@ -58,7 +82,7 @@ function DivineSparkResultView({ result, targetName }) {
     return null;
 }
 
-function DivineSparkModal({ featureName, attackerName, targetName, campaignName, healExpression, damageExpression, damageTypes, saveType, wisModifier, channelDivinityCharges, playerStats, onClose }) {
+function DivineSparkModal({ featureName, attackerName, targetName, campaignName, healExpression, damageExpression, damageTypes, saveType, channelDivinityCharges, playerStats, onClose }) {
     const [mode, setMode] = useState(null);
     const [damageType, setDamageType] = useState(damageTypes[0] || 'Radiant');
     const [rolling, setRolling] = useState(false);
@@ -258,7 +282,15 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
         }
 
         const damageAmount = rollResult.total;
-        const saveDc = resolveSparkSaveDc(playerStats, wisModifier);
+        // Corrupt-row refusal (the resolver console.errors — W13-A console-only,
+        // NO refusal-log row): BEFORE the save prompt arms and the charge spend
+        // — zero writes, no fabricated DC reaches the target's save verdict.
+        const saveDc = resolveSparkSaveDc(playerStats);
+        if (saveDc === null) {
+            setResult({ type: 'refused', reason: `${featureName} could not be used — the Wisdom modifier or proficiency bonus is invalid. Nothing was spent.` });
+            setRolling(false);
+            return;
+        }
 
         // CLA-063: Corona of Light — enemies in the bright light have
         // Disadvantage on saves vs Fire/Radiant; the prompt payload flag is

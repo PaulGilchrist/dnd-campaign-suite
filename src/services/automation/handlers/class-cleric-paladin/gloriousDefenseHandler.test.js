@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 10:44:27
 // Deterministic contract tests for gloriousDefenseHandler: guard popups, the
 // CHA-adjusted hit/miss verdict, counterattack side effects (rollback, uses
 // decrement, log), and the hasGloriousDefenseActive predicate.
@@ -153,6 +153,36 @@ describe('gloriousDefenseHandler.handle — guards', () => {
                 stored,
             );
             expect(findLastAttack).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    // Class A (modifier-laundering family) regression: the retired `?.bonus || 0` tail
+    // launders a corrupt/missing Charisma row into a fabricated 0 — the verdict-feeding
+    // chaMod (max(1, 0) = +1 AC) flips the block verdict AND the uses pool is
+    // fabricated. The guard sits BEFORE the uses gate (chaBonus feeds its usesMax
+    // default leg): defect-naming popup, ZERO writes, NO attack lookup, NO refusal row
+    // (W13-A — a corrupt row is NOT an exhaustion face). Rules-true 0/negative CHA is
+    // finite and rides the max(1, CHA) floor unchanged (the still-hits + uses-default
+    // tests own those faces).
+    it.each([
+        ['missing Charisma row', []],
+        ['non-numeric Charisma bonus', [{ name: 'Charisma', bonus: 'abc' }]],
+    ])('denies with %s: loud refusal, no attack lookup, no writes, no refusal row', async (_label, abilities) => {
+        mockLastAttack(); // a healthy attack record exists — the CHA guard must fire FIRST
+        const action = makeAction();
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, makePlayerStats({ abilities }), campaignName, null);
+
+            expect(result).toEqual(popupFor('Glorious Defense', "Glorious Defense could not be used — the character's Charisma modifier is invalid. Nothing was spent.", action.automation));
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[gloriousDefenseHandler] Refusing Glorious Defense — Charisma modifier is missing or corrupt');
+            expect(findLastAttack).not.toHaveBeenCalled();
+            expect(rollbackDamage).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
         } finally {
@@ -379,13 +409,16 @@ describe('gloriousDefenseHandler.handle — block and counterattack', () => {
         expect(rollbackDamage).toHaveBeenCalledWith('Unknown creature', playerName, campaignName, 'Glorious Defense');
     });
 
-    it('defaults uses to max(1, CHA) when the runtime key is unset — also without Charisma', async () => {
+    it('defaults uses to max(1, CHA) when the runtime key is unset — rule-true 0 CHA floors to 1 use', async () => {
         rollbackDamage.mockResolvedValue(10);
-        // Uses unset: CHA +3 → 3 uses → drops to 2. No Charisma → floors to 1 use → drops to 0
-        // (and chaMod floors to +1, so d20(9)+7=16 vs AC 17 still flips to a miss).
+        // Uses unset: CHA +3 → 3 uses → drops to 2. Rule-true 0 CHA (score 9-10) →
+        // floors to 1 use → drops to 0 (and chaMod floors to +1, so d20(9)+7=16 vs
+        // AC 17 still flips to a miss). The corrupt/missing-row face is the refusal
+        // regression above — the retired `|| 0` tail's laundered-0 shape is dead
+        // (no-legacy fixture migration: the rule-true 0 row carries the floor face).
         const cases = [
             { abilities: [{ name: 'Charisma', bonus: 3 }], usesAfter: 2 },
-            { abilities: [], usesAfter: 0 },
+            { abilities: [{ name: 'Charisma', bonus: 0 }], usesAfter: 0 },
         ];
         for (const { abilities, usesAfter } of cases) {
             vi.clearAllMocks();

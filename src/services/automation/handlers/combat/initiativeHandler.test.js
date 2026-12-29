@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 08:10:21
 // Deterministic unit lane for initiativeHandler.handle — the MANUAL initiative_action
 // execution lane (routed via automation/index.js). All collaborators are mocked at
 // module boundaries; pins the four effectHandlers contracts (classes.json-backed:
@@ -893,6 +893,72 @@ describe('initiativeHandler.handle', () => {
       await handle(action, ps, campaignName, null);
 
       expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual(expectedWrites);
+    });
+
+    // fixpass⚠#480 twin-family census (Class C — trackedResources
+    // resolveFocusPointsMax seed-seam twin): a corrupt-TRUTHY focus_points face
+    // launders through the `||` ladder into the `maxFP > 0` seed gate ('5' > 0,
+    // Infinity > 0) and was written RAW into the focusPoints bucket; 'abc'
+    // skipped the seed silently. Validate-first: non-finite → loud console.error
+    // + seed NOTHING — the heal itself is a separate guarded face and still
+    // commits. Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an infinite number', Infinity],
+    ])('refuses to seed focusPoints loudly (heal intact) when the class authors %s', async (_label, fp) => {
+      const ps = makeMonkStats({ class: { name: 'Monk', class_levels: [
+        { level: 1, martial_arts_die: 4 },
+        { level: 2, martial_arts_die: 4 },
+        { level: 3, martial_arts_die: 6, focus_points: fp },
+      ] } });
+      const action = makeAction({ effect: 'regain_focus_points_and_heal' });
+      setupRuntimeMocks({
+        'Bard:uncannyMetabolismUsed:TestCampaign': false,
+        'Bard:currentHitPoints:TestCampaign': 15,
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null);
+        // The heal (a separate guarded face) still commits — only the seed rung refuses.
+        expect(result.payload.type).toBe('healing');
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Bard', 'currentHitPoints', 24, campaignName);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[initiativeHandler] handleUncannyMetabolism: refusing to regain Focus Points — the level-matching class_levels entry authors a non-finite focus_points (character:',
+          'Bard', 'raw:', fp, ')',
+        );
+        // ZERO focusPoints seed — no corrupt value reaches the bucket.
+        expect(useRuntimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'focusPoints')).toEqual([]);
+        // The used-latch still rides the committed heal.
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Bard', 'uncannyMetabolismUsed', true, campaignName);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // The finite-numeric face stays honored (resolveFocusPointsMax stance:
+    // finiteness, not typeof) — but seeded NORMALIZED (Number('5') → 5), never
+    // the raw string.
+    it('seeds focusPoints normalized when the class authors a numeric string', async () => {
+      const ps = makeMonkStats({ class: { name: 'Monk', class_levels: [
+        { level: 1, martial_arts_die: 4 },
+        { level: 2, martial_arts_die: 4 },
+        { level: 3, martial_arts_die: 6, focus_points: '5' },
+      ] } });
+      const action = makeAction({ effect: 'regain_focus_points_and_heal' });
+      setupRuntimeMocks({
+        'Bard:uncannyMetabolismUsed:TestCampaign': false,
+        'Bard:currentHitPoints:TestCampaign': 15,
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await handle(action, ps, campaignName, null);
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Bard', 'focusPoints', 5, campaignName);
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('returns null when the dice roll is unavailable — no healing, no logs', async () => {

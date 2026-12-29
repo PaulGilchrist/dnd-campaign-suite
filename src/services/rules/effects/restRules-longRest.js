@@ -452,7 +452,18 @@ function resetBastionOfLaw(name, campaignName) {
 function resetArcaneWard(name, playerStats, campaignName) {
   const hasArcaneWard = (playerStats.automation?.passives ?? []).some(p => p.type === 'arcane_ward' || (p.type === 'passive_rule' && p.effect === 'arcane_ward'))
   if (!hasArcaneWard) return
-  const intMod = playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus || 0
+  // Class A (no-fallback law) + family direct-row shape: the hasArcaneWard gate above
+  // confirms the passive is present, so a non-finite here can ONLY be a corrupt/missing
+  // Intelligence row (the ward max 2*level + INT is a resolving long-rest pool write). The
+  // pre-fix `|| 0` tail FABRICATED a 0 INT term. Validate-first: non-finite → loud
+  // console.error + honest refusal, ZERO writes (the ward is left byte-untouched — never
+  // repaired, never given a fabricated max). Rules-true 0/negative INT is finite and folds
+  // into wardMax unchanged.
+  const intMod = Number(playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus)
+  if (!Number.isFinite(intMod)) {
+    console.error(`[restRules] resetArcaneWard: Intelligence modifier is missing or corrupt for ${name} — refusing to refresh the arcane ward with a fabricated max. No writes.`)
+    return
+  }
   const wardMax = (2 * playerStats.level) + intMod
   setRuntimeValue(name, 'arcaneWardActive', false, campaignName, true)
   setRuntimeValue(name, 'arcaneWardHp', wardMax, campaignName, true)

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 20:11:07
+// @maintained-by-ai 2026-12-29 00:12:27
 // Lane: encounterDeploy — PURE deploy planner (encounter-map-bindings Phase 3).
 // OWNED here: qty expansion, unique-name draws against existing tokens,
 // nearest-free clustering (the real findNearestValid BFS), the loud-refusal
@@ -108,16 +108,27 @@ describe('buildEncounterTokenRows — happy path', () => {
 });
 
 describe('buildEncounterTokenRows — loud refusals (no-fallback law: zero rows out)', () => {
-    it('throws loudly when the board cannot host every unit', () => {
+    it('throws loudly when the board cannot host every unit, with correct singular/plural copy', () => {
         const tokens = [];
         for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) tokens.push({ id: `t${x}${y}`, gridX: x, gridY: y });
+        // One unit → singular "1 token". The trailing ";" pins the singular:
+        // a bare "1 token" substring would also match the wrong plural
+        // "1 tokens".
         expectLoudThrow(baseArgs({
             gridSize: 3,
             gridX: 0,
             gridY: 0,
             existingTokens: tokens,
             roster: [{ name: 'Goblin', qty: 1 }],
-        }), 'the board cannot host 1 tokens');
+        }), 'the board cannot host 1 token;');
+        // Two units → plural "2 tokens".
+        expectLoudThrow(baseArgs({
+            gridSize: 3,
+            gridX: 0,
+            gridY: 0,
+            existingTokens: tokens,
+            roster: [{ name: 'Goblin', qty: 2 }],
+        }), 'the board cannot host 2 tokens;');
     });
 
     it.each([

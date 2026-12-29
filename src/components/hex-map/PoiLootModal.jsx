@@ -1,4 +1,3 @@
-// @maintained-by-ai
 // PoiLootModal — the OUTDOOR loot editor door (story-campaign-commands WS3).
 // The hex board's twin of the indoor chest dock: a GM-only dialog hosting the
 // SAME ChestLootControls editor + Award lane the indoor dock uses, pointed at

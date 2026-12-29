@@ -1,6 +1,6 @@
 ---
 name: test-coverage
-description: Analyze code coverage and spawn test-implementation subagents (up to 2 LOCAL + 1 REMOTE in flight) to improve coverage across the ranked queue.
+description: Analyze code coverage and spawn test-implementation subagents (up to the cap in `~/.config/opencode/orchestration-cap.md`) to improve coverage across the ranked queue.
 ---
 
 ## 1. Load the queue
@@ -9,7 +9,7 @@ Read `/tmp/coverage_files.json`. It is a JSON array of up to 100 objects, each `
 ## 2. Process the queue up to the concurrency cap
 NEVER batch multiple files into one subagent.
 
-For each file in order, spawn a SINGLE fresh subagent (subagent_type `general`) with this exact prompt (filling in the placeholders). One file per subagent; keep at most **2 LOCAL + 1 REMOTE** subagents in flight (the local oMLX engine allows 3 concurrent model requests TOTAL and the orchestrator occupies one → LOCAL HARD-CAPPED at 2; every REMOTE dispatch MUST pass `m5-64/Qwen4-35B-A3B-oQ4h-ngram-mtp` EXPLICITLY — no param = runs local; authority: `~/.config/opencode/orchestration-cap.md`; MEMORY-DOWNGRADE LADDER (owner 2026-12-27): a memory-guard abort at 2 LOCAL drops to 1 LOCAL + 1 REMOTE; a further abort at 1 LOCAL drops to 0 LOCAL + 1 REMOTE (REMOTE-only floor)). Concurrent subagents get DIFFERENT files — if two queue items would edit the same test file, run them serially:
+For each file in order, spawn a SINGLE fresh subagent (subagent_type `general`) with this exact prompt (filling in the placeholders). One file per subagent; keep no more subagents in flight than the parallelism cap in `~/.config/opencode/orchestration-cap.md` allows (READ that file FIRST — it is the SINGLE source for the cap, the REMOTE dispatch model string, the PROACTIVE context-length ladder, and the REACTIVE memory-downgrade ladder; do not restate its numbers here). Concurrent subagents get DIFFERENT files — if two queue items would edit the same test file, run them serially:
 
 ```
 # Task: Fully audit, plan, and IMPLEMENT the test for the file named '<PATH>' with coverage details needed for lines '<SCORE>% (<STATUS>)'.
@@ -33,7 +33,7 @@ For each file in order, spawn a SINGLE fresh subagent (subagent_type `general`) 
 - Ensure all lint and tests pass before returning to the orchestrator, including if the errors are not related to your changes
 ```
 
-- Launch the next file's subagent when a slot frees under the cap (2 LOCAL + 1 REMOTE); record each outcome as its subagent finishes.
+- Launch the next file's subagent when a slot frees under the cap in `~/.config/opencode/orchestration-cap.md`; record each outcome as its subagent finishes.
 - After each subagent finishes, record a 1-3 sentence outcome summary.
 - Do NOT stop for approval, planning review, or confirmation.
 - Continue automatically through the ENTIRE queue until it is complete or a blocking error occurs.

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 08:51:19
 // attackRiderHandler.handleShieldBash save-flow lane: save-prompt shape, the DC
 // resolution matrix (numeric passthrough / 'ability' delegate / formula default),
 // FT-082 ordered setRuntimeValue census (stash before the save; restore+clear on
@@ -128,6 +128,20 @@ const PROMPT_ROW = {
     timestamp: NOW,
 };
 
+// No-fallback law (B5-13 / charter Class A — PB-tail class-feature-DC family):
+// the defect-naming refusal popup the resolver's null contract produces (loud
+// console.error lives in the resolver; ZERO writes, NO refusal-log row —
+// refusalLog.js PP143 law: a corrupt character row is NOT a feature-refusal
+// row). Mirrors the landed family precedent's caller face (wrathOfTheSea).
+const CORRUPT_DC_REFUSAL = {
+    type: 'popup',
+    payload: {
+        type: 'automation_info',
+        name: 'Shield Bash',
+        description: 'Shield Bash: the save DC could not be resolved — Strength modifier or proficiency bonus is missing or corrupt on the character sheet. Nothing spent.',
+    },
+};
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('attackRiderHandler - Shield Bash save flow', () => {
@@ -252,30 +266,18 @@ describe('attackRiderHandler - Shield Bash save flow', () => {
         {
             description: "'ability' delegates to buildSaveDc",
             saveDc: 'ability',
-            dropStrength: false,
             expectedDc: 17,
             delegated: true,
         },
         {
             description: 'null with Strength present computes 8 + STR + proficiency',
             saveDc: null,
-            dropStrength: false,
             expectedDc: 13,
             delegated: false,
         },
-        {
-            description: 'null with missing Strength ability falls back to DC 11',
-            saveDc: null,
-            dropStrength: true,
-            expectedDc: 11,
-            delegated: false,
-        },
-    ])('DC resolution: $description', async ({ saveDc, dropStrength, expectedDc, delegated }) => {
+    ])('DC resolution: $description', async ({ saveDc, expectedDc, delegated }) => {
         vi.mocked(buildSaveDc).mockReturnValue(17);
         const stats = shieldStats();
-        if (dropStrength) {
-            stats.abilities = [{ name: 'Dexterity', bonus: 2 }];
-        }
         const action = makeShieldBashAction({ automation: { saveDc } });
         setupShieldBashMocks(SAVE_FAIL);
 
@@ -290,6 +292,61 @@ describe('attackRiderHandler - Shield Bash save flow', () => {
         }
         expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: expectedDc }));
         expect(result.payload.saveDc).toBe(expectedDc);
+    });
+
+    // No-fallback law (B5-13 / charter Class A — PB-tail class-feature-DC family):
+    // a corrupt/missing character row NEVER fabricates a lower DC. The resolver
+    // validates STR bonus (Number.isFinite) + proficiency (Number.isInteger, > 0)
+    // → loud console.error + null → handleShieldBash refuses with the
+    // defect-naming popup BEFORE the FT-082 stash, the save prompt, or any log
+    // row. ZERO writes, NO refusal-log row (PP143). The retired "falls back to
+    // DC 11" rung (missing STR → `|| 0` → 8+0+3) is STRUCK here — the same
+    // missing-Strength scenario now refuses loudly instead of laundering.
+    it.each([
+        {
+            description: 'missing Strength ability refuses instead of laundering to DC 11',
+            corruptStats: (stats) => { stats.abilities = [{ name: 'Dexterity', bonus: 2 }]; },
+        },
+        {
+            description: 'non-finite Strength bonus refuses',
+            corruptStats: (stats) => { stats.abilities = [{ name: 'Strength', bonus: 'two' }]; },
+        },
+        {
+            description: 'missing proficiency refuses',
+            corruptStats: (stats) => { delete stats.proficiency; },
+        },
+        {
+            description: 'zero proficiency refuses',
+            corruptStats: (stats) => { stats.proficiency = 0; },
+        },
+        {
+            description: 'non-integer proficiency refuses',
+            corruptStats: (stats) => { stats.proficiency = 2.5; },
+        },
+    ])('DC resolution corrupt row: $description', async ({ corruptStats }) => {
+        const stats = shieldStats();
+        corruptStats(stats);
+        const action = makeShieldBashAction({ automation: { saveDc: null } });
+        setupShieldBashMocks(SAVE_FAIL);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            const result = await handle(action, stats, CAMPAIGN, 'map');
+
+            // Loud defect-naming refusal — never a fabricated DC anywhere.
+            expect(result).toEqual(CORRUPT_DC_REFUSAL);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[attackRiderHandler] Refusing Shield Bash save DC — Strength bonus or proficiency missing/corrupt (corrupt character row; never fabricate):',
+                'TestHero',
+                expect.any(Object),
+            );
+            // Zero writes: no FT-082 stash, no save prompt, no log rows.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     it('oncePerTurn skip: returns the skip popup without prompting a save, stashing, or logging', async () => {
