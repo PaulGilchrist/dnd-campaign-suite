@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 09:13:09
+// @maintained-by-ai 2026-12-29 16:19:01
 // POI bind editor (map-campaign-weave §1) — the staged-draft contract: lanes
 // load on open (a rejected lane degrades to an empty list — the services
 // throw on fetch failure), the name-match assist one-clicks the
@@ -9,9 +9,13 @@
 // discard with zero writes. GM lanes (not board lanes) feed the pickers —
 // drafts included, the GM's choice. Mock shapes match production: quests
 // arrive as a bare array (loadQuests), the other five as {key: [...]}
-// bodies — both unwrap branches ride the load test.
+// bodies — both unwrap branches ride the load test. The dungeon/encounter
+// sections mirror the settlement section (single-select by name), so their
+// pick/unbind flows ride ONE parameterized lane test, not four near-identical
+// ones; the entity display name resolves label-first, then name (the
+// settlement-building row shape SettlementMap feeds the modal).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import POIBindModal from './POIBindModal.jsx';
 import { loadSettlements } from '../../services/campaign/settlementsService.js';
 
@@ -74,7 +78,31 @@ const renderModal = (props = {}) => {
 
 const waitLoaded = () => waitFor(() => expect(screen.getByTestId('poi-bind-settlement')).toBeInTheDocument());
 
-describe('POIBindModal — load + name-match assist', () => {
+// The single-select name-keyed lanes (dungeon + encounter) mirror the
+// settlement section's Bound/Unbind/pick shape — one parameterized flow pins
+// both lanes instead of four near-identical tests.
+const SINGLE_SELECT_LANES = [
+    {
+        lane: 'dungeon',
+        boundEntity: { ...POI, dungeonId: 'Undermountain' },
+        pickTestId: 'poi-bind-dungeon-Undermountain',
+        unbindTestId: 'poi-bind-dungeon-unbind',
+        key: 'dungeonId',
+        boundName: 'Undermountain',
+        meta: /underdark/,
+    },
+    {
+        lane: 'encounter',
+        boundEntity: { ...POI, encounterId: 'Goblin Ambush' },
+        pickTestId: 'poi-bind-encounter-Goblin Ambush',
+        unbindTestId: 'poi-bind-encounter-unbind',
+        key: 'encounterId',
+        boundName: 'Goblin Ambush',
+        meta: /300 XP/,
+    },
+];
+
+describe('POIBindModal — lane load, sections, name-match assist', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
@@ -138,6 +166,19 @@ describe('POIBindModal — load + name-match assist', () => {
         fireEvent.click(screen.getByTestId('poi-bind-apply'));
         expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: '' }));
     });
+
+    it('resolves the display name label-first, then name — settlement building rows carry name', async () => {
+        render(
+            <POIBindModal campaignName="test-campaign" entity={{ id: 'b-1', name: 'Waterwheel Mill' }} onClose={vi.fn()} onApply={vi.fn()} />,
+        );
+        await waitLoaded();
+
+        // The header title AND the dialog's accessible name fall back to
+        // `name` when the row carries no `label` (the SettlementMap building
+        // shape — the generalized entity law).
+        expect(screen.getByText('Waterwheel Mill')).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toHaveAttribute('aria-label', 'Bind story links to Waterwheel Mill');
+    });
 });
 
 describe('POIBindModal — search, toggles, apply/cancel', () => {
@@ -160,56 +201,28 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
         expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ settlementId: 'Riverwood' }));
     });
 
-    it('the dungeon section lists the loaded dungeons and selecting one stages the draft (dungeons-lane plan Phase 2)', async () => {
-        const { onApply } = renderModal();
+    it.each(SINGLE_SELECT_LANES)('the $lane section is single-select by name: Unbind clears the bound row to absence and a pick re-stages the draft for Apply', async ({ boundEntity, pickTestId, unbindTestId, key, boundName, meta }) => {
+        const { onApply } = renderModal({ entity: boundEntity });
         await waitLoaded();
 
-        // The Dungeon section renders with the GM-only lane's rows.
-        expect(screen.getByTestId('poi-bind-dungeon')).toBeInTheDocument();
-        expect(screen.getByTestId('poi-bind-dungeon-Undermountain')).toBeInTheDocument();
+        // The bound row renders with the lane's meta readout (tags / XP) on
+        // its pick row.
+        expect(within(screen.getByText(/Bound:/)).getByText(boundName)).toBeInTheDocument();
+        expect(screen.getByText(meta)).toBeInTheDocument();
 
-        // Selecting a dungeon stages the draft; Apply carries it.
-        fireEvent.click(screen.getByTestId('poi-bind-dungeon-Undermountain'));
+        // Unbind clears the draft — the Bound row retires; Apply carries the
+        // absence (absence-is-unbound).
+        fireEvent.click(screen.getByTestId(unbindTestId));
+        expect(screen.queryByText(/Bound:/)).not.toBeInTheDocument();
         fireEvent.click(screen.getByTestId('poi-bind-apply'));
-        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ dungeonId: 'Undermountain' }));
-    });
+        expect(onApply).toHaveBeenNthCalledWith(1, 'poi-1', expect.objectContaining({ [key]: '' }));
 
-    it('a bound dungeon stages into the draft and Unbind clears it (absence-is-unbound)', async () => {
-        const { onApply } = renderModal({ entity: { ...POI, dungeonId: 'Undermountain' } });
-        await waitLoaded();
-
-        // The bound row shows its Unbind action.
-        expect(screen.getByTestId('poi-bind-dungeon-unbind')).toBeInTheDocument();
-        fireEvent.click(screen.getByTestId('poi-bind-dungeon-unbind'));
+        // A pick re-stages the draft — the Bound row returns; Apply carries
+        // the name.
+        fireEvent.click(screen.getByTestId(pickTestId));
+        expect(within(screen.getByText(/Bound:/)).getByText(boundName)).toBeInTheDocument();
         fireEvent.click(screen.getByTestId('poi-bind-apply'));
-        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ dungeonId: '' }));
-    });
-
-    it('the encounter section lists the loaded encounters and selecting one stages the draft (encounter-map-bindings Phase 2)', async () => {
-        const { onApply } = renderModal();
-        await waitLoaded();
-
-        // The Encounter section renders with the GM-only lane's rows (the
-        // XP readout rides the list row's effectiveXP).
-        expect(screen.getByTestId('poi-bind-encounter')).toBeInTheDocument();
-        expect(screen.getByTestId('poi-bind-encounter-Goblin Ambush')).toBeInTheDocument();
-        expect(screen.getByText(/300 XP/)).toBeInTheDocument();
-
-        // Selecting an encounter stages the draft; Apply carries it.
-        fireEvent.click(screen.getByTestId('poi-bind-encounter-Goblin Ambush'));
-        fireEvent.click(screen.getByTestId('poi-bind-apply'));
-        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ encounterId: 'Goblin Ambush' }));
-    });
-
-    it('a bound encounter stages into the draft and Unbind clears it (absence-is-unbound)', async () => {
-        const { onApply } = renderModal({ entity: { ...POI, encounterId: 'Goblin Ambush' } });
-        await waitLoaded();
-
-        // The bound row shows its Unbind action.
-        expect(screen.getByTestId('poi-bind-encounter-unbind')).toBeInTheDocument();
-        fireEvent.click(screen.getByTestId('poi-bind-encounter-unbind'));
-        fireEvent.click(screen.getByTestId('poi-bind-apply'));
-        expect(onApply).toHaveBeenCalledWith('poi-1', expect.objectContaining({ encounterId: '' }));
+        expect(onApply).toHaveBeenNthCalledWith(2, 'poi-1', expect.objectContaining({ [key]: boundName }));
     });
 
     it('checkboxes pre-check existing bindings, toggles edit the draft, and Apply carries the full toggled draft', async () => {

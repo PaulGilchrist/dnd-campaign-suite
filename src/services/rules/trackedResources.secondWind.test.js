@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 10:56:05
+// @maintained-by-ai 2026-12-29 16:32:18
 // Regression pin for bug-5e-fighter-extra-attacks-second-wind-zeroed: the
 // Second Wind max resolver (computeSecondWindMax) and its seed site
 // (computeTrackedResources.addMartialResources). The 2024 table carries a
@@ -19,6 +19,18 @@
 //     pins all 20 disk rows through the resolver, and the 5e seed leg pins
 //     the seed wiring end-to-end — every mutation the removed leg caught
 //     flips one of those three.
+// Re-maintained 2026-12-29 (6 -> 6 its, two strengthenings — every assertion
+//   re-verified against trackedResources.js computeSecondWindMax +
+//   addMartialResources and the sibling charters):
+//   • Corrupt-row leg GAINED a null-face row (second_wind: null): the
+//     resolver's `== null` check treats null as an absent face — pinning it
+//     closes the `=== undefined` simplification mutant, which no sibling
+//     catches (the twin's corrupt row is undefined-shaped only).
+//   • Class-gate leg GAINED a 2024-Monk row + a NEGATIVE console.error spy:
+//     computeTrackedResources calls the resolver for EVERY character, so the
+//     class gate must fire BEFORE the 2024 table branch — a reordered gate
+//     would log the Fighter-only corrupt-row error on every non-Fighter
+//     load. The 0 values cannot distinguish the order; only the spy can.
 // Lane scope: resolver + seed only. UI wiring lives in
 // CharClassFeatures.fighter.test.jsx (which defers here), the
 // classRules2024.getSecondWind twin in classRules2024.test.js, the
@@ -34,8 +46,9 @@ import classes5e from '../../../public/data/classes.json';
 // null for every Fighter fixture here — the mock changes nothing for the
 // lane under test. The Ranger leg below would otherwise trip the real
 // getFavoredEnemy corrupt-row console.error on empty class_levels (noise
-// unrelated to secondWind). The corrupt-row leg below owns this file's one
-// console.error spy (the twin's paired-pin shape; restored in `finally`).
+// unrelated to secondWind). The corrupt-row leg below owns this file's
+// positive console.error spy (the twin's paired-pin shape) and the class-gate
+// leg the negative one; both are restored in `finally`.
 vi.mock('../character/classFeatures.js', () => ({
   getClassFeatures: () => ({}),
 }));
@@ -74,13 +87,17 @@ describe('computeSecondWindMax', () => {
     // fixpass#18 family twin shape paired pin (classRules2024.test.js
     // getSecondWind): the 2024 disk authors second_wind on EVERY Fighter row
     // (20/20, starting at 2 — never 0), so an absent face — no matching level
-    // row, or a row missing the face — is a CORRUPT row: loud console.error +
-    // honest zero, never the old silent `|| 0` fold.
+    // row, or a row missing/nulling the face — is a CORRUPT row: loud
+    // console.error + honest zero, never the old silent `|| 0` fold.
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect(computeSecondWindMax(fighter(5, '2024', []))).toBe(0);
       expect(computeSecondWindMax(fighter(5, '2024', [{ level: 5 }]))).toBe(0);
-      expect(errSpy).toHaveBeenCalledTimes(2);
+      // null is an absent face too — the resolver's `== null` (not
+      // `=== undefined`) IS the contract; a simplification to `=== undefined`
+      // would silently return null instead of the honest zero.
+      expect(computeSecondWindMax(fighter(5, '2024', [{ level: 5, second_wind: null }]))).toBe(0);
+      expect(errSpy).toHaveBeenCalledTimes(3);
       for (const [first] of errSpy.mock.calls) {
         expect(first).toContain('[trackedResources] computeSecondWindMax: refusing to fabricate');
       }
@@ -89,11 +106,24 @@ describe('computeSecondWindMax', () => {
     }
   });
 
-  it('non-Fighters and missing shapes resolve to 0 (the class-name gate is rules-independent)', () => {
-    const monk = { ...fighter(5, '5e', []), class: { name: 'Monk', class_levels: [] } };
-    expect(computeSecondWindMax(monk)).toBe(0);
-    expect(computeSecondWindMax(undefined)).toBe(0);
-    expect(computeSecondWindMax({ level: 5 })).toBe(0);
+  it('non-Fighters and missing shapes resolve to 0 silently (the class gate fires before the 2024 table branch)', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // Rules-independent: the gate short-circuits on BOTH rulesets.
+      for (const rules of ['5e', '2024']) {
+        const monk = { ...fighter(5, rules, []), class: { name: 'Monk', class_levels: [] } };
+        expect(computeSecondWindMax(monk)).toBe(0);
+      }
+      expect(computeSecondWindMax(undefined)).toBe(0);
+      expect(computeSecondWindMax({ level: 5 })).toBe(0);
+      // The corrupt-row error is Fighter-only: computeTrackedResources calls
+      // the resolver for EVERY character, so a gate reordered after the 2024
+      // branch would log a false-alarm error on every non-Fighter load. The
+      // 0 values above cannot distinguish the order — only this spy can.
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });
 

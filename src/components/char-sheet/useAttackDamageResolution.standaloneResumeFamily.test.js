@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 06:57:52
+// @maintained-by-ai 2026-12-29 15:50:34
 // #38 (owner-ordered W-BUILDS resume-wiring — the B4-8 FACET-1 DEFERRED resume
 // family): the tacticalMaster / shieldBash pause subclasses now JOIN the
 // pause/resume flow on the standalone damage seam (resolveAttackDamageStandalone)
@@ -21,7 +21,8 @@
 // marker merged at the pause. A reverted routePauseState branch (the stranding
 // mutant) fails the routing pins; a dropped resume leg fails the downstream pins;
 // a post-resume re-route fails the close-once pins. The Topple lane pins BOTH
-// save outcomes (Prone + outcome rows on failure only).
+// save outcomes (Prone + outcome rows on failure only); the Riposte face pins
+// the addition-mode claim row (the isReplaceMode branch).
 // The seam mechanics mirror the hook lane's WM-003/FT-074 twins
 // (useAttackDamageResolution.tacticalMaster.test.js / .shieldBashResume.test.js).
 //
@@ -289,6 +290,32 @@ describe('#38 standalone seam — tacticalMaster resume pause (the weapon-OA / R
       type: 'ability_use',
       abilityName: 'Tactical Master',
       description: 'Thorin used Tactical Master on Longsword against Goblin 1 — changed mastery from Nick to Push',
+      targetName: 'Goblin 1',
+    }));
+    expect(applyMasteryEffect).toHaveBeenCalledWith('Push', playerStats, CAMPAIGN, 'Goblin 1');
+    expect(setModalState).toHaveBeenCalledWith({ tacticalMasterPending: null });
+    expect(setModalState).toHaveBeenCalledTimes(2); // route + close, no re-open
+    expect(globalThis.__RF_DOWNSTREAM__).toBe(true);
+  });
+
+  // The addition-mode face (the CharSpecialActions Riposte reachability): a
+  // named featureName grant logs the ADDITION-mode claim ("applied ... in
+  // addition to ..."), not the replace-mode "changed mastery from ..." row —
+  // the isReplaceMode branch of applyTacticalMasterChoice's claim description.
+  it('onConfirm with a named featureName (the Riposte face) logs the addition-mode claim — applied mastery in addition to the base', async () => {
+    globalThis.__RF_PAUSE__ = {
+      data: { _tacticalMasterPending: true },
+      modal: { type: 'tacticalMaster', props: { ...TACTICAL_PROPS, featureName: 'Riposte' } },
+    };
+    await run(setModalState, rollDamage);
+    const payload = routedPayload(setModalState, 'tacticalMasterPending');
+
+    await payload.onConfirm('Push');
+
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+      type: 'ability_use',
+      abilityName: 'Riposte',
+      description: 'Thorin used Riposte on Longsword against Goblin 1 — applied Push mastery in addition to Nick',
       targetName: 'Goblin 1',
     }));
     expect(applyMasteryEffect).toHaveBeenCalledWith('Push', playerStats, CAMPAIGN, 'Goblin 1');

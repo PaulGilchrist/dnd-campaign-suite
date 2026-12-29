@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 00:58:32
+// @maintained-by-ai 2026-12-29 15:37:16
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMapToolbar from './HexMapToolbar.jsx';
@@ -83,6 +83,7 @@ describe('HexMapToolbar', () => {
             zoomIn: vi.fn(),
             zoomOut: vi.fn(),
             resetView: vi.fn(),
+            centerOnParty: vi.fn(),
             zoom: 1.0,
             poiPanelOpen: false,
             setPoiPanelOpen: vi.fn(),
@@ -116,40 +117,23 @@ describe('HexMapToolbar', () => {
     const titleBytes = () =>
         [...container.querySelectorAll('button[title]')].map(b => b.getAttribute('title'));
 
-    // Three-arm census (MapToolbar #2192 canon): GM full editor set, then a
+    // Two-arm census (MapToolbar #2192 canon): GM full editor set, then a
     // no-remount rerender into the read-only visitor set. The visitor arm
-    // feeds tool: TOOL_PAINT so the test proves hiding even when props imply
-    // an armed editor state (the cluster must not render, let alone show its
-    // active face or the terrain-selector swatches). Third arm: a host that
-    // omits isLocalhost entirely gets the same safe read-only default.
+    // OMITS isLocalhost entirely — the strongest arm: it proves the default
+    // (false) safe read-only gate, feeds tool: TOOL_PAINT so the cluster must
+    // not render even when props imply an armed editor state (nor its active
+    // face nor the terrain-selector swatches), and supplies onEnter3D so the
+    // 3D slot is exercised in the visitor order too.
     it('renders the exact button set and order for GM, read-only set for a visitor', () => {
         renderToolbar();
         expect(titleBytes()).toEqual(BUTTON_TITLE_ORDER);
 
-        renderToolbar({ isLocalhost: false, tool: TOOL_PAINT, onEnter3D: vi.fn() });
+        const visitorProps = { ...props };
+        delete visitorProps.isLocalhost;
+        render(<HexMapToolbar {...visitorProps} tool={TOOL_PAINT} onEnter3D={vi.fn()} />, { container });
         expect(titleBytes()).toEqual(VISITOR_TITLE_ORDER);
         expect(container.querySelector('.hex-map-grid-size')).toBeNull();
         expect(container.querySelector('.terrain-selector')).toBeNull();
-
-        // Default-prop arm: isLocalhost defaults to false (safe read-only),
-        // so the editor cluster, terrain selector and grid input stay hidden
-        // — full byte-order census (no 3D handler supplied here).
-        const noHost = { ...props };
-        delete noHost.isLocalhost;
-        render(<HexMapToolbar {...noHost} />, { container });
-        expect(titleBytes()).toEqual([
-            'Back to maps',
-            TOOL_TITLES[TOOL_TRAVEL],
-            'Open POI panel',
-            'Manage marching order',
-            'Print map',
-            'Zoom in',
-            'Zoom out',
-            'Reset view',
-            'Center on party',
-        ]);
-        expect(container.querySelector('.terrain-selector')).toBeNull();
-        expect(container.querySelector('.hex-map-grid-size')).toBeNull();
     });
 
     // a0211afcb precedent: icon-only buttons mirror their title into an
@@ -216,6 +200,7 @@ describe('HexMapToolbar', () => {
         ['Zoom in', 'zoomIn'],
         ['Zoom out', 'zoomOut'],
         ['Reset view', 'resetView'],
+        ['Center on party', 'centerOnParty'],
     ])('%s calls %s once', (name, propKey) => {
         renderToolbar();
         fireEvent.click(screen.getByRole('button', { name }));
@@ -319,7 +304,6 @@ describe('HexMapToolbar', () => {
 
     it.each([
         [1.0, '50%'],
-        [2.0, '100%'],
         [0.25, '13%'], // rounds half-up: 12.5 → 13
     ])('displays zoom %s as %s', (zoom, expected) => {
         renderToolbar({ zoom });

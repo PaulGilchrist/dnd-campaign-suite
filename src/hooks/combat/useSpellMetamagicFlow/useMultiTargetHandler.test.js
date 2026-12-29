@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 01:18:33
+// @maintained-by-ai 2026-12-29 16:13:46
 // useMultiTargetHandler direct-harness lane — S193/#1218 spellLevel sibling-tail
 // census belt (Charter Class A / B5-13): the retired `pending.spellLevel || 0`
 // tail launders a pending with NO spellLevel into a fabricated level-0 cast row.
@@ -17,7 +17,13 @@
 // through the validate-first gate (handleMultiTargetGate, useSpellMetamagicGates.js
 // — pinned in ../useSpellMetamagicFlow.spellConfirm.test.js), so a corrupt pending
 // can only reach these handlers via a shape no production arm site can build —
-// injectable only through this direct harness. The HEALTHY multi-target contract
+// injectable only through this direct harness.
+// GRID PRINCIPLE (minimum-count): each belt is ONE shared function called from
+// BOTH seams (no-duplication law), so the full corrupt-shape grid runs at
+// handleConfirm; one handleSkip row per belt pins that handleSkip CALLS the
+// belt and honors the refusal contract there. Do not re-mirror every shape at
+// the skip seam — a seam-DIVERGENT belt refactor would itself violate the
+// no-duplication law and must revisit this table. The HEALTHY multi-target contract
 // (roster row bytes at the pending's level, metaCtx.multiTarget threading and its
 // absence without secondTarget, skip's own log face, clears, no-pending guards)
 // is owned by ../useSpellMetamagicFlow.spellConfirm.test.js, which exercises THIS
@@ -69,16 +75,17 @@ describe('useMultiTargetHandler — corrupt pending (missing spellLevel) — S19
     vi.clearAllMocks()
   })
 
-  // Both missing forms of the field: the belt's `== null` check must catch
-  // `undefined` (the common "absent" shape) as well as `null` — an `=== null`
-  // refactor would silently re-open the laundering tail this belt exists to
-  // close. Per-row failure locality is kept by the table (vitest reports each
-  // row separately).
+  // Both missing forms of the field at the confirm seam: the belt's `== null`
+  // check must catch `undefined` (the common "absent" shape) as well as
+  // `null` — an `=== null`/`=== undefined` refactor would silently re-open the
+  // laundering tail this belt exists to close. Per-row failure locality is kept
+  // by the table (vitest reports each row separately). The single skip row
+  // pins that handleSkip calls the shared belt and refuses on it (grid
+  // principle above — belt-function shapes are seam-independent).
   it.each([
     ['handleConfirm', 'spellLevel null', { spellLevel: null }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
     ['handleConfirm', 'spellLevel undefined', { spellLevel: undefined }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
-    ['handleSkip', 'spellLevel null', { spellLevel: null }, (r) => r.handleSkip()],
-    ['handleSkip', 'spellLevel undefined', { spellLevel: undefined }, (r) => r.handleSkip()],
+    ['handleSkip', 'spellLevel undefined (absent)', { spellLevel: undefined }, (r) => r.handleSkip()],
   ])('%s refuses a corrupt pending (%s) LOUDLY — no row, no execute, pending stays armed', (seam, shapeLabel, overrides, invoke) => {
     const { result, onExecute, wasCleared } = renderMT(makePending(overrides))
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -108,7 +115,12 @@ describe('useMultiTargetHandler — corrupt pending (invalid creatureTargets ros
   // un-armable corruption. Each must be refused LOUDLY before the clear + the
   // row: NO fabricated targets: [] / targetName: null chronicle row, no execute,
   // pending stays armed, zero writes. The empty-string/non-name entry rows pin
-  // the retired `targetName: targets[0] || null` laundering face.
+  // the retired `targetName: targets[0] || null` laundering face. Confirm seam
+  // carries the full shape grid (each row pins a distinct belt check:
+  // Array.isArray, the length-0 check, the non-name-entry check incl. the
+  // `t === ''` face and the whole-roster some() scan); the single skip row pins
+  // that handleSkip calls the shared belt and refuses on it (grid principle in
+  // the header — belt-function shapes are seam-independent).
   it.each([
     ['handleConfirm', 'roster undefined (absent)', { creatureTargets: undefined }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
     ['handleConfirm', 'roster null', { creatureTargets: null }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
@@ -117,11 +129,6 @@ describe('useMultiTargetHandler — corrupt pending (invalid creatureTargets ros
     ['handleConfirm', 'empty-string first target (|| null face)', { creatureTargets: ['', TARGET_B] }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
     ['handleConfirm', 'non-name entry', { creatureTargets: [42] }, (r) => r.handleConfirm({ secondTarget: TARGET_B })],
     ['handleSkip', 'roster undefined (absent)', { creatureTargets: undefined }, (r) => r.handleSkip()],
-    ['handleSkip', 'roster null', { creatureTargets: null }, (r) => r.handleSkip()],
-    ['handleSkip', 'roster empty (arm-site refused shape)', { creatureTargets: [] }, (r) => r.handleSkip()],
-    ['handleSkip', 'roster non-array', { creatureTargets: 'Goblin A' }, (r) => r.handleSkip()],
-    ['handleSkip', 'empty-string first target (|| null face)', { creatureTargets: ['', TARGET_B] }, (r) => r.handleSkip()],
-    ['handleSkip', 'non-name entry', { creatureTargets: [42] }, (r) => r.handleSkip()],
   ])('%s refuses a corrupt pending (%s) LOUDLY — no fabricated row, no execute, pending stays armed', (seam, shapeLabel, overrides, invoke) => {
     const { result, onExecute, wasCleared } = renderMT(makePending(overrides))
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 07:22:09
+// @maintained-by-ai 2026-12-29 16:07:48
 // attacks-vs-ally lane over reactionDebuffHandler.js — effect
 // 'disadvantage_on_attacks_vs_ally': the Protection fighting-style Reaction
 // (live from rules-fightingStyles.js, 5e + 2024), dispatched via
@@ -563,6 +563,23 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
         ],
         reachedRangeGate: false,
       },
+      {
+        // The matcher's EFFECT conjunct discriminates: a DIFFERENT registry te
+        // on the SAME defender ('no_reactions' — Defensive group) is never
+        // clobbered by the protection upsert. A target-only matcher would
+        // silently overwrite it (data loss); the Orc case above catches an
+        // effect-only matcher, this case catches a target-only one — both
+        // conjuncts of the write predicate are now pinned.
+        title: 'unrelated-effect te on the same defender is kept and the new te is appended',
+        options: {
+          effects: [{ effect: 'no_reactions', target: 'Goblin', source: 'Other', duration: 'until_end_of_next_turn', timestamp: EARLIER }],
+        },
+        expected: [
+          { effect: 'no_reactions', target: 'Goblin', source: 'Other', duration: 'until_end_of_next_turn', timestamp: EARLIER },
+          protectionTe(),
+        ],
+        reachedRangeGate: false,
+      },
     ])(
       'writes one targetEffects array — $title',
       async ({ options, expected, reachedRangeGate }) => {
@@ -609,6 +626,11 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
       ['campaign', 'targetEffects', [protectionTe()], campaignName],
       ['Paladin', 'blessedDefenderUses', 0, campaignName],
     ]);
+    // This route commits ONLY through setRuntimeValue (te write + spendUse) —
+    // no bardic-style latch/stamp object writes leak into this lane (the
+    // refusal table already censuses setRuntimeObject empty; this completes
+    // the success leg's write-channel census).
+    expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
 
     expect(result).toEqual({
       type: 'popup',

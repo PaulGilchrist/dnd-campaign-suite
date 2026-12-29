@@ -1,7 +1,8 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 05:11:47
+// @maintained-by-ai 2026-12-29 15:49:18
 // Stone's Endurance steady-state lane at the direct entry (handleStonesEnduranceDirect
-// via giantAncestryHandler.js). Three pins, one per steady-state behavior:
+// via giantAncestryHandler.js). Five blocks — three steady-state pins plus the
+// CON-guard pair:
 //   1. the heal body, end-to-end on the honest default fixtures (roll 5 + CON 2,
 //      damage 15 → heal 7): the 1d12 roll, the min(roll+CON, damage) boundary, the
 //      use spend, and exactly the ability_use + sourceName healing rows;
@@ -10,7 +11,11 @@
 //      runs before any roll/spend (family convention: one wiring pin per lane —
 //      stormsThunder pins its byte-identical twin the same way);
 //   3. the shared ancestryNoUsesPopup zero-uses refusal — the Long-Rest popup +
-//      the no_uses_remaining row, with the trigger never probed.
+//      the no_uses_remaining row, with the trigger never probed (family precedent:
+//      each lane owns its own handler's zero face — firesBurn / cloudsJaunt /
+//      hillsTumble pin theirs);
+//   4. the Class A corrupt-CON guard — loud validate-first refusal, zero writes;
+//   5. the rules-true counterpart — a finite 0/negative CON folds signed unchanged.
 // NOT pinned here (sibling/shared ownership): the round latch (stamp, re-arm, refire
 // refusal, cap texts) and the committed-use `resolved: true` marker — owned by
 // giantAncestry-stonesEndurance.refire.test.js (makeUsesMock here never sets
@@ -192,12 +197,16 @@ describe("Stone's Endurance steady-state lane", () => {
     // uses/latch/damage gates above prove the feature is live, so a non-finite
     // CON is CORRUPT — validate-first refuses LOUDLY (defect-naming popup, the
     // corrupt-latch idiom), BEFORE the roll/spend (zero writes), no refusal row
-    // (W13-A — ancestryInfoPopup is pure). Rules-true 0/negative CON is finite
-    // and folds signed unchanged (the faces below pin the pass-through; the
-    // CON 2 steady-state body is the first pin above).
+    // (W13-A — ancestryInfoPopup is pure). One case per distinct read leg into
+    // `Number(conRow?.bonus)`: the missing-row face (the `?.` short-circuit leg)
+    // and a non-numeric bonus (the String→Number coercion leg). A row WITHOUT a
+    // bonus field is bit-identical at the guard to the missing row — both fold an
+    // undefined bonus to NaN — so it was trimmed (the refire sibling's
+    // bit-identical-at-the-guard trim precedent). Rules-true 0/negative CON is
+    // finite and folds signed unchanged (the faces below pin the pass-through;
+    // the CON 2 steady-state body is the first pin above).
     it.each([
         ['missing Constitution row', []],
-        ['Constitution row without bonus', [{ name: 'Constitution' }]],
         ['non-numeric Constitution bonus', [{ name: 'Constitution', bonus: 'abc' }]],
     ])('refuses with %s: loud defect-naming popup, zero writes, no row', async (_label, abilities) => {
         makeUsesMock('stonesEnduranceUses', 3);

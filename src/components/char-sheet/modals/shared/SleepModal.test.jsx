@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 23:39:21
+// @maintained-by-ai 2026-12-29 16:11:57
 // S247 FACE 2 (owner ruling 2026-12-23) — the SleepModal TWO-FACE wiring. The
 // hpPool payload flag (set by handleSleep's 5e no-dc branch) discriminates the
 // 5e HP-pool face from the 2024 save face. This lane owns the MOUNT/WIRING
@@ -197,6 +197,7 @@ describe('SleepModal — two-face wiring (S247 FACE 2)', () => {
         );
 
         await lastPickerProps().onConfirm(['Goblin']);
+        expect(addEntry).toHaveBeenCalledTimes(1);
         const entry = addEntry.mock.calls[0][1];
         // The row mirrors the saveType the render honors — CON, not a hardcoded WIS.
         expect(entry.description).toContain('for CON save (DC 15)');

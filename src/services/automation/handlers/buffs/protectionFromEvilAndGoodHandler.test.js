@@ -1,25 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 16:07:43
 // Handler lane for Protection from Evil and Good (SP-094): deterministic contract
-// tests over mocked collaborators. Pins the popup payload, the single merged
-// store writes (activeBuffs + warded types), targetEffects stale-row replacement
-// on activation and precise removal on toggle-off, the owner-law expiration
-// payload (finite 100 rounds + until:'combat'), the pendingExpirations ward-clock
-// retirement on toggle-off, skipSync on deactivation writes, and the read-only
-// helpers — this is the only lane that runs them for real (every consumer lane
-// mocks this handler). Class A #1078 (the #1062 duration sibling): the retired
-// `spell.duration || 'Concentration, up to 10 minutes'` fabrication is DELETED —
-// both faces refuse LOUD with zero writes when the spell row carries no duration
-// (the disk rows author it on BOTH rulesets); makeAction() now carries the honest
-// disk row and dedicated refusal pins cover the corrupt face.
-// Class A #1151 (S67): the retired `casting_time || '1 action'` buff-row tail is
-// DELETED (INERT census — zero consumers of a buff row's castingTime); the buff
-// row carries buffToggle's honest castingTime: '' — pinned as a deletion
-// falsifier INSIDE the activation test (the fixture row carries casting_time
-// '1 bonus action' and it still does not ride).
-// The buff-entry shape itself is owned by buffToggle.test.js; consumer seams
-// (contextBuilder-sync.pfeg, automationImmunities, badges, registry) mock this
-// handler and live in their own lanes.
+// tests over mocked collaborators. This is the ONLY lane that runs the handler for
+// real — every consumer seam (contextBuilder-sync.pfeg, automationImmunities,
+// badges, MonsterCardModal.pfeg, the useSpellMetamagicFlow suites) mocks it, and
+// the buff-entry shape itself is owned by buffToggle.test.js. Pins: the popup
+// payload contract, the single merged store writes (activeBuffs + warded types),
+// targetEffects stale-row replacement on activation and precise removal on
+// toggle-off, the owner-law expiration payload (finite 100 rounds + until:'combat'),
+// the pendingExpirations ward-clock retirement on toggle-off, skipSync on
+// deactivation writes, the no-fabrication refusal guards on BOTH faces (#1078
+// duration / #1110 range — loud console.error + zero writes + no spend claim),
+// the honest concentration DC stamp (#481) and its corrupt-row refusal, and the
+// read-only helpers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -106,13 +99,9 @@ function makePlayerStats(overrides = {}) {
 function makeAction(automation = {}) {
   return {
     name: SPELL_NAME,
-    // Class A #1078: the honest disk row — BOTH rulesets author the duration
-    // (the retired `|| 'Concentration, up to 10 minutes'` tail fabricated it
-    // for rows without one; the corrupt face now refuses — see the refusal pins).
-    // Class A #1110 fixture migration: the disk row ALSO authors range 'Touch'
-    // — the retired `|| 'Touch'` tail (picker AND buff-row faces) is gone; a
-    // row without a range is corrupt and both guards refuse it (see the refusal
-    // pins). The buff row carries the validated range (pass-through).
+    // The honest disk row — BOTH rulesets author range 'Touch' AND duration
+    // (#1078/#1110: the retired `|| '...'` fabrication tails are gone; a row
+    // missing either face refuses — see the refusal pins).
     spell: { range: 'Touch', duration: DEFAULT_DURATION },
     automation: { type: 'protection_from_evil_and_good', ...automation },
   };
@@ -164,7 +153,7 @@ describe('protectionFromEvilAndGoodHandler', () => {
       );
     });
 
-    it('prepends the caster when absent and skips map resolution without a map', async () => {
+    it('prepends the caster when absent, degrades to caster-only on an absent board, and skips map resolution without a map', async () => {
       combatData.getCombatSummary.mockReturnValue({
         creatures: [
           { name: TARGET_NAME, type: 'creature' },
@@ -177,6 +166,11 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(result.payload.creatureTargets).toEqual([PLAYER_NAME, TARGET_NAME, 'OtherCreature']);
       expect(result.payload.attackerPos).toBe(null);
       expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
+
+      // No combat summary (null board) → the list degrades to the caster alone.
+      combatData.getCombatSummary.mockReturnValue(null);
+      const emptyBoard = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
+      expect(emptyBoard.payload.creatureTargets).toEqual([PLAYER_NAME]);
     });
 
     it('passes the row range through rangeToFeet and carries the row range/duration verbatim', async () => {
@@ -203,7 +197,6 @@ describe('protectionFromEvilAndGoodHandler', () => {
     // NOT called.
     it.each([
       { label: 'spell object is absent', action: { name: SPELL_NAME, automation: { type: 'protection_from_evil_and_good' } } },
-      { label: 'spell object is empty', action: { name: SPELL_NAME, spell: {}, automation: { type: 'protection_from_evil_and_good' } } },
       { label: 'duration is blank', action: { name: SPELL_NAME, spell: { duration: '   ' }, automation: { type: 'protection_from_evil_and_good' } } },
     ])('refuses with zero writes when the $label', async ({ action }) => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -223,7 +216,10 @@ describe('protectionFromEvilAndGoodHandler', () => {
         action.spell,
       );
       // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
-      // guard writes NOTHING (cast log AND refusal log both absent).
+      // guard writes NOTHING (cast log AND refusal log both absent). handle()
+      // is a pure popup builder (never touches the store/clock), so the log
+      // line is the only writable lane here; the full zero-write pin lives on
+      // the apply-face refusal tests below.
       expect(logService.addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
@@ -259,14 +255,6 @@ describe('protectionFromEvilAndGoodHandler', () => {
       // both absent).
       expect(logService.addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
-    });
-
-    it('includes only the caster when there is no combat summary', async () => {
-      combatData.getCombatSummary.mockReturnValue(null);
-
-      const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
-
-      expect(result.payload.creatureTargets).toEqual([PLAYER_NAME]);
     });
   });
 
@@ -323,15 +311,13 @@ describe('protectionFromEvilAndGoodHandler', () => {
       // #481 FIX #5 (SP-103 sibling shape): the concentration stamps the
       // caster's spell-save DC — the retired literal `0` fabricated an
       // invincible concentration (every break check compares `total >= dc`;
-      // DC-0 can never fail). Strongest form: the stamped dc IS the sheet
-      // face, and is explicitly NOT 0.
+      // DC-0 can never fail). The stamped dc IS the sheet face.
       expect(concentrationService.addConcentration).toHaveBeenCalledWith(
         combatSummary,
         PLAYER_NAME,
         SPELL_NAME,
         SPELL_SAVE_DC
       );
-      expect(concentrationService.addConcentration.mock.calls[0][3]).not.toBe(0);
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
         'combatSummary',

@@ -1,31 +1,6 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 08:57:44 — deterministic full-mock lane over the stable
-// handle() trigger-dispatch table, the generic save / no-save paths, the generic
-// damage-application envelope (save-prompt + save-result wiring), resource-cost
-// validation (Focus Points + uses), Physicians' Touch poison fail-rider, Energy
-// Redirection, CLA-297 Retaliation, and the fixpass#398/#399/#402 + PP173
-// trigger gates (Mage Slayer / Sentinel Guardian). Test-trim audit 2026-12-25
-// (95→81 cases): dropped the Mage Slayer 'monster utility cast' twin (the gate
-// legs carry NO creature-kind branch — identical execution of the utility-cast
-// fire pin), the cast-event-leg 'not adjacent' refusal (shared adjacency loop —
-// the gate-order it.each row pins the out_of_range face), the 'holder cast does
-// not mask' leg (same candidate self-exclusion as the holder-own-cast refusal,
-// and it passed under the mutation it named), the Guardian gate-order 'attack
-// missed' row (same hit !== true branch + copy as the stronger production
-// save-stamp row), and the FP-exhaustion 'unset' row (indistinguishable from
-// stored-0 here — maxFocus is 0 with no class row). Corrupt-latch families
-// (Retaliation / Mage Slayer / Guardian) cut 4→2 rows: the old bare values ALL
-// lost `.round` (undefined → NaN), ONE identical execution that never exercised
-// the documented "finiteness, not typeof" law — the new pair (bare scalar;
-// {round: Infinity}) discriminates the `.round` read and the isFinite guard.
-// Resource NaN-GATE families cut 4→2 rows on the same equivalence-class logic
-// ('abc' → NaN coercion; Infinity → the typeof-number non-finite face).
-// STRENGTHENED: the Mage Slayer weapon-stamp + cast-event test now carries a
-// DISTINCT attacker (Orc 2) on the weapon stamp, so a broken spell-origin
-// filter would fire against it and redden the target assertion; the FP 'unset
-// bucket' face became a real default-ladder pin (unset store + non-zero class
-// max → charges max−1, prompt arms — previously unpinned anywhere).
-//
+// @maintained-by-ai 2026-12-29 16:38:15
+
 // TRIO MAP on reactionDamageHandler.js (test-trim audit 2026-10-15):
 // - THIS file owns the generic save-type/no-save paths, Energy Redirection
 //   (damage_taken_of_chosen_resistance_type — sole handler home, verified),
@@ -102,10 +77,6 @@ vi.mock('../../../rules/combat/applyDamage.js', () => ({
     computeDamageAfterSave: vi.fn(),
 }));
 
-vi.mock('../../../shared/abilityLookup.js', () => ({
-    getAbilityModifier: vi.fn(),
-}));
-
 vi.mock('../../../combat/baseCombatActions.js', () => ({
     MELEE_REACH_FEET: 5,
 }));
@@ -130,7 +101,6 @@ const { getCombatContext } = await import('../../../rules/combat/damageUtils.js'
 const { findLastAttack } = await import('../../common/damageRollback.js');
 const { evaluateAutoExpression } = await import('../../../combat/automation/automationService.js');
 const { applyDamageToTarget, computeDamageAfterSave } = await import('../../../rules/combat/applyDamage.js');
-const { getAbilityModifier } = await import('../../../shared/abilityLookup.js');
 const { rollExpression } = await import('../../../dice/diceRoller.js');
 const { isWithinRange } = await import('../../../rules/combat/rangeCheck.js');
 const { isPolearmWeapon } = await import('../../common/polearmUtils.js');
@@ -158,7 +128,6 @@ beforeEach(() => {
     getCombatContext.mockResolvedValue({ round: 1, creatures: [] });
     findLastAttack.mockResolvedValue({ attackEvent: null, attackerName: null, targetName: null, totalDamage: 0, damageTypes: [] });
     evaluateAutoExpression.mockImplementation((expr) => expr);
-    getAbilityModifier.mockImplementation((_abilities, ability) => (ability === 'CON' ? 2 : 0));
     isPolearmWeapon.mockResolvedValue(true);
     isWithinRange.mockResolvedValue(true);
 });

@@ -1,9 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 15:34:36
-// HexMap container lane — rendering/loading transition, toolbar wiring (name/back/panels/
-// viewport buttons), tool-conditional SVG pointer·context routing, background-click cleanup,
-// delete-dialog lifecycle, exact child prop forwarding + layer paint order, and
-// POI drag-and-drop.
+// @maintained-by-ai 2026-12-29 16:04:53
+// HexMap container lane — rendering/loading transition + document-scale legend, toolbar wiring
+// (name/back/panels/viewport buttons), tool-conditional SVG pointer·context routing,
+// background-click cleanup, delete-dialog lifecycle, exact child prop forwarding + SSE funnel
+// (map-data delegation + resize adoption) + layer paint order, the party-marker ring law,
+// POI drag-and-drop, and the encounter-chip drop ROUTING (the canonical placement row shape,
+// the hidden default and the empty-payload refusal live in hooks/usePlacedEncounterActions.test
+// .js's drop-door suite — not restated here).
 // Travel-tool hex-click step/advisor branching + step logging live in
 // HexMap.travel.test.jsx and event-dialog dispatch, camp/weather commands, POI linked-map validation,
 // TravelPanel flag forwarding, and weather-overlay visibility live in HexMap.additional.test.jsx (#792 split).
@@ -136,6 +139,9 @@ function makeMapLoader(overrides = {}) {
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
+        // Resize-convergence seam (map-resize plan): the SSE funnel's separate
+        // map-resized frame adopts the shifted travelState through this.
+        adoptResizedTravelState: vi.fn(),
         // Journey-trail contract fields (map-campaign-weave §4): the step seam
         // appends through appendJourneyTrail — the fixture must model the
         // loader's real return shape or handleStep throws on a mocked hook.
@@ -288,8 +294,10 @@ describe('HexMap', () => {
         useMapLoader.mockReturnValue(makeMapLoader({ mapData: { description: '**frozen** pass' } }));
         renderMap();
 
-        const panel = screen.getByTestId('map-description-panel');
-        expect(panel.querySelector('.map-description-panel-body strong')?.textContent).toBe('frozen');
+        // The panel's own markdown rendering is pinned in ../common/MapDescriptionPanel
+        // .test.jsx — the container lane proves only that the LOADED document's
+        // description reached the panel (no coupling to the panel's inner DOM).
+        expect(screen.getByTestId('map-description-panel')).toHaveTextContent('frozen');
     });
 
     // ── POI delete dialog tier (backlog 2026-11-01 BA) ──
@@ -542,6 +550,11 @@ describe('HexMap', () => {
         const sseEvent = { key: 'map-data-test-test-map', data: {} };
         childProps.subscriber.handleEvent(sseEvent);
         expect(sse.handleSSEEvent).toHaveBeenCalledWith(sseEvent);
+        // Resize convergence (plan map-resize.md): the SEPARATE map-resized frame
+        // routes the shifted travelState into the loader's adoption seam, so the
+        // autosave settle converges instead of writing pre-resize trip bytes back.
+        childProps.subscriber.handleEvent({ key: 'map-resized-test-test-map', data: { travelState: { mode: 'traveling' } } });
+        expect(ml.adoptResizedTravelState).toHaveBeenCalledWith({ mode: 'traveling' });
 
         // Owner law 2026-12-10 (river-water occlusion): the water fill must paint
         // ABOVE the river layer so a river entering a lake is occluded at the
@@ -623,6 +636,8 @@ describe('HexMap', () => {
             const drop = (data) => fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => data) } });
             expect(drop('not-a-poi-type')).toBe(false);  // unknown drag data
             expect(drop('city')).toBe(false);              // hex already occupied by existing POI
+            getHex.mockReturnValue(null);                  // dropped outside any hex (margin/toolbar)
+            expect(drop('city')).toBe(false);
             getHex.mockReturnValue({ col: 10, row: 999 });     // outside hexRows bound
             expect(drop('tower')).toBe(false);
             expect(ml.setPois).not.toHaveBeenCalled();
@@ -630,54 +645,29 @@ describe('HexMap', () => {
         });
     });
 
-    // Encounter chip drops (encounter-map-bindings Phase 1): the map-side
-    // placement door the retired builder modal used to own — `encounter:<name>`
-    // appends a placedEncounters row, HIDDEN by default (owner ruling
-    // 2026-12-28), through the same whole-doc envelope lane.
-    describe('encounter chip drop', () => {
-        it('appends a hidden placement row with the exact canonical shape', () => {
-            const ml = makeMapLoader();
-            useMapLoader.mockReturnValue(ml);
-            useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: vi.fn(() => ({ col: 4, row: 6 })) }));
-            renderMap();
+    // Encounter chip drops (encounter-map-bindings Phase 1): the container lane
+    // pins only the ROUTING — the drop event reaches the placement hook with the
+    // drop-point hex, the handled payload stops before the POI branch, and the
+    // appended row is an INDEPENDENT one (no occupancy rule; the hook test only
+    // pins append-on-empty, so the non-empty merge is proven here). The canonical
+    // row shape + hidden default + empty-payload refusal live in
+    // hooks/usePlacedEncounterActions.test.js's drop-door suite; the out-of-bounds
+    // guard is the shared drop-lane bound check pinned in the POI negative test.
+    it('routes an encounter chip drop to the placement hook, appending an independent row before the POI branch', () => {
+        const existing = [{ id: 'p0', encounterId: 'wolf-trail', col: 4, row: 6, repeat: false, visible: false }];
+        const ml = makeMapLoader({ placedEncounters: existing });
+        useMapLoader.mockReturnValue(ml);
+        useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: vi.fn(() => ({ col: 4, row: 6 })) }));
+        renderMap();
 
-            const allowed = fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:goblin-ambush') } });
+        const allowed = fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:goblin-ambush') } });
 
-            expect(allowed).toBe(false); // handleDrop always calls preventDefault
-            expect(ml.setPlacedEncounters).toHaveBeenCalledTimes(1);
-            expect(ml.setPlacedEncounters.mock.calls[0][0]([])).toEqual([
-                { id: expect.any(String), encounterId: 'goblin-ambush', col: 4, row: 6, repeat: false, visible: false },
-            ]);
-            expect(ml.setPois).not.toHaveBeenCalled();
-        });
-
-        it('appends alongside existing placements (independent rows, no occupancy rule)', () => {
-            const existing = [{ id: 'p0', encounterId: 'wolf-trail', col: 4, row: 6, repeat: false, visible: false }];
-            const ml = makeMapLoader({ placedEncounters: existing });
-            useMapLoader.mockReturnValue(ml);
-            useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: vi.fn(() => ({ col: 4, row: 6 })) }));
-            renderMap();
-
-            fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:goblin-ambush') } });
-
-            const merged = ml.setPlacedEncounters.mock.calls[0][0](existing);
-            expect(merged).toHaveLength(2);
-            expect(merged[0]).toEqual(existing[0]);
-            expect(merged[1]).toMatchObject({ encounterId: 'goblin-ambush', col: 4, row: 6 });
-        });
-
-        it('ignores an empty encounter payload and an out-of-bounds hex', () => {
-            const ml = makeMapLoader();
-            useMapLoader.mockReturnValue(ml);
-            const getHex = vi.fn(() => ({ col: 4, row: 6 }));
-            useHexHover.mockReturnValue(makeHexHover({ getHexFromEvent: getHex }));
-            renderMap();
-
-            fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:') } });
-            getHex.mockReturnValue({ col: 4, row: 999 });
-            fireEvent.drop(mapSvg(), { dataTransfer: { getData: vi.fn(() => 'encounter:goblin-ambush') } });
-
-            expect(ml.setPlacedEncounters).not.toHaveBeenCalled();
-        });
+        expect(allowed).toBe(false); // handleDrop always calls preventDefault
+        expect(ml.setPlacedEncounters).toHaveBeenCalledTimes(1);
+        const merged = ml.setPlacedEncounters.mock.calls[0][0](existing);
+        expect(merged).toHaveLength(2);
+        expect(merged[0]).toEqual(existing[0]);
+        expect(merged[1]).toMatchObject({ encounterId: 'goblin-ambush', col: 4, row: 6 });
+        expect(ml.setPois).not.toHaveBeenCalled();
     });
 });

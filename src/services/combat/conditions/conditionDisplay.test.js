@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 12:41:08
+// @maintained-by-ai 2026-12-29 16:34:59
 // Canon for the shared badge/tone DISPLAY helpers (roadmap Item 6): the
 // label capitalization contract (moved from gm-screen/partyRowData.js), the
 // invisible-as-buff condition tone law and the registry-cls semantic fold
@@ -27,11 +27,11 @@ describe('resolveEffectTone', () => {
     // 'effect-stealth-attack' is one of them: the fold entry was DEAD (no
     // producer anywhere — the Stealth Attack badge builder hardcodes
     // cls: 'effect-neutral' directly) and was deleted; it must NOT fold.
-    for (const cls of ['effect-stealth-attack', 'effect-buff', 'effect-debuff', 'effect-neutral', 'effect-condition',
-      'effect-disadvantage', 'effect-target-adv', 'effect-bless', 'effect-auto-crit',
-      'effect-summoned', 'effect-charm']) {
-      expect(resolveEffectTone(cls)).toBe(cls);
-    }
+    // Array-vs-array comparison keeps failure attribution on regression.
+    const passthrough = ['effect-stealth-attack', 'effect-buff', 'effect-debuff', 'effect-neutral',
+      'effect-condition', 'effect-disadvantage', 'effect-target-adv', 'effect-bless',
+      'effect-auto-crit', 'effect-summoned', 'effect-charm'];
+    expect(passthrough.map(resolveEffectTone)).toEqual(passthrough);
     expect(resolveEffectTone(undefined)).toBe(undefined);
   });
 });

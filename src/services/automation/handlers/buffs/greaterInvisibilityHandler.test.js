@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 07:08:44
+// @maintained-by-ai 2026-12-29 16:05:46
 // Greater Invisibility handler: thin adapter over invisibilityShared.js.
 // This suite pins ONLY the greater-specific contract: popup type, the
 // 'GreaterInvisibility' buff identity, the '_activeGreaterInvisibility_'
@@ -26,6 +26,14 @@
 // identity + {10,'combat'} arm are pinned by the full-stamp test below. The
 // isGreaterInvisibilityActive true/false faces consolidated into one it.each
 // (sibling-lane precedent). Do not re-add the trimmed shapes here.
+// Trim notes (2026-12-29): the attacker-position it.each's mapName-ABSENT face
+// was REDUNDANT with the picker test (same mapName-null scenario, same pinned
+// output) — its unique assertion (resolveMapPositions NOT called) folded into
+// the picker test; the provided face stands alone with the resolver
+// call-argument pin. The empty-summary test now also pins the picker contract
+// survives a null combat summary. The full-stamp buff pin includes
+// effect: 'invisible' — the isGreaterInvisibilityActive read key (write→read
+// loop closed in-lane). Do not re-add the removed face here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -118,6 +126,9 @@ describe('greaterInvisibilityHandler.handle', () => {
         expect(result.payload.range).toBe('Touch');
         expect(result.payload.rangeFt).toBe(5);
         expect(result.payload.attackerPos).toBeNull();
+        // mapName null ⇒ the position resolver is NEVER consulted (theater-of-
+        // the-mind: no map, no resolution) — this is the mapName-ABSENT face.
+        expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
     });
 
     // Class A #1078 → S98/#1163 (FLIPPED pin — the retired `|| 'Concentration,
@@ -192,20 +203,23 @@ describe('greaterInvisibilityHandler.handle', () => {
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+        // A null summary degrades the LIST, never the picker contract itself.
+        expect(result.payload.type).toBe('greater_invisibility_target_selection');
         expect(result.payload.creatureTargets).toEqual([]);
     });
 
-    it.each([
-        { label: 'provided', mapName: mapName },
-        { label: 'absent', mapName: null },
-    ])('resolves attacker position only when mapName is $label', async ({ mapName: map }) => {
+    // The mapName-ABSENT face is pinned by the picker test above (mapName null
+    // ⇒ resolver NOT called + attackerPos null — trimmed 2026-12-29); only the
+    // provided face needs its own run.
+    it('resolves the attacker position exactly once and rides it when mapName is provided', async () => {
         combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'Ally1' }] });
         targetResolver.resolveMapPositions.mockResolvedValue({ attackerPos: { x: 1, y: 2 } });
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, map);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
-        expect(targetResolver.resolveMapPositions).toHaveBeenCalledTimes(map ? 1 : 0);
-        expect(result.payload.attackerPos).toEqual(map ? { x: 1, y: 2 } : null);
+        expect(targetResolver.resolveMapPositions).toHaveBeenCalledTimes(1);
+        expect(targetResolver.resolveMapPositions).toHaveBeenCalledWith(campaignName, mapName, 'TestWizard');
+        expect(result.payload.attackerPos).toEqual({ x: 1, y: 2 });
     });
 });
 
@@ -253,6 +267,9 @@ describe('greaterInvisibilityHandler.applyGreaterInvisibility', () => {
             expect.arrayContaining([
                 expect.objectContaining({
                     name: 'GreaterInvisibility',
+                    // effect is the isGreaterInvisibilityActive read key (the
+                    // write→read loop closes in-lane: stamp it, read it back).
+                    effect: 'invisible',
                     duration: 'Up to 1 minute',
                     sourceCharacter: 'TestWizard',
                 }),

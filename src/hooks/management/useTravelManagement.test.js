@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 09:15:03
+// @maintained-by-ai 2026-12-29 16:22:03
 // Deterministic state-machine contract tests for useTravelManagement. All services
 // and the runtime store are fully mocked, so this suite stays green across app churn
 // unless the hook's own observable contract changes. THIS file owns the core travel
@@ -402,14 +402,22 @@ describe('useTravelManagement', () => {
       expect(result.current.boat).toBe(false);
     });
 
-    it('a water step unmounted carries NO transport flag (actual rides, flags stay absent)', () => {
+    // The other half of R10: water is the VESSEL'S valid context — the
+    // exclusion only beaches a boat on LAND. A water step must never touch
+    // the boat byte (a mutation that beaches on water would silently kill
+    // boat mode's core use), and the unmounted footed rate stands (the
+    // horseback divisor is mounted-only). The flag-free result shape is
+    // already pinned by every plain step's exact equality.
+    it('a water step ABOARD keeps the vessel — no flag rides and the byte stays set', () => {
       getHexMoveCost.mockImplementation((terrainType) => (terrainType === 'water' ? 4 : 1));
       const { result } = renderHook(() => useTravelManagement({
         ...baseArgs,
         terrain: { '1,0': 'water', '2,0': 'plains' },
       }));
+      act(() => { result.current.setBoat(true); });
       const res = armAndStep(result, { col: 1, row: 0 });
       expect(res).toEqual({ moved: true, actual: { col: 1, row: 0 } });
+      expect(result.current.boat).toBe(true);
       expect(result.current.accruedCost).toBe(4);
     });
   });
@@ -1069,11 +1077,11 @@ describe('useTravelManagement', () => {
       expect(pickTravelEvent).toHaveBeenCalledTimes(4);
     });
 
-    it('maps the hex terrain to generator environments and attaches the chosen roster', () => {
-      // The roster-driven prose rewrite itself is owned by
-      // combat-event-prose.test.js; the unowned seams here are the
-      // terrain→environment mapping handed to the suggestion generator and
-      // the encounter payload riding the returned event.
+    it('hands the suggestion generator the terrain-mapped environments and the party roster', () => {
+      // The roster-driven prose rewrite AND the encounter payload riding the
+      // event/pendingEvent bytes are owned by combat-event-prose.test.js; the
+      // unowned seam here is ONLY the terrain→environment mapping + party
+      // roster handed to the suggestion generator.
       shouldTriggerEvent.mockReturnValue(true);
       pickTravelEvent.mockReturnValue({ instance: { type: 'combat', title: 'Hill Giant', description: 'A lone hill giant lumbers over a ridge.' }, reskinned: false });
       generateEncounterSuggestions.mockReturnValue([{
@@ -1085,7 +1093,7 @@ describe('useTravelManagement', () => {
         ...baseArgs,
         monsters: [{ name: 'Goblin' }],
       }));
-      const res = stepIntoEvent(result);
+      stepIntoEvent(result);
 
       // Seam contract: plains terrain at { col: 1, row: 0 } maps to
       // grassland/desert environments for the generator.
@@ -1094,11 +1102,6 @@ describe('useTravelManagement', () => {
         playerLevels: baseArgs.playerLevels,
         environments: ['grassland', 'desert'],
       }));
-      expect(res.event.encounter).toEqual({
-        monsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
-        difficultyLabel: 'Easy',
-        totalXP: 50,
-      });
     });
   });
 });

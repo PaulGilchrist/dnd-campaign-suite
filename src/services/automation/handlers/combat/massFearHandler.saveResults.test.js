@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 23:09:06
+// @maintained-by-ai 2026-12-29 16:10:39
 // Lane: save-prompt emission config + saveResults processing (condition writes
 // incl. dedupe, expiration write shape, mixed results) for resolveMassFear,
 // PLUS the fixpass#1100 (S8) ruling #34(i) per-target condition-immunity gate
@@ -164,17 +164,16 @@ describe('massFearHandler.resolveMassFear - save prompts', () => {
   });
 
   // Option → save-listener config passthrough. Defaulted config (WIS/frightened)
-  // is pinned above.
-  it.each([
-    ['saveType', { saveType: 'CON' }, 'CON', 'frightened'],
-    ['condition', { condition: 'charmed' }, 'WIS', 'charmed'],
-  ])('passes custom %s through to save listener config', async (_field, override, saveType, condition) => {
+  // is pinned above. Both custom fields ride in ONE option: a single run pins
+  // both passthrough legs (a hardcoded saveType or condition in the listener
+  // config fails this).
+  it('passes custom saveType and condition through to the save listener config', async () => {
     damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
 
-    await resolve(override);
+    await resolve({ saveType: 'CON', condition: 'charmed' });
 
     expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin', saveType, saveDc: 14, dcSuccess: 'none', condition,
+      targetName: 'Goblin', saveType: 'CON', saveDc: 14, dcSuccess: 'none', condition: 'charmed',
     });
   });
 });
@@ -182,9 +181,14 @@ describe('massFearHandler.resolveMassFear - save prompts', () => {
 describe('massFearHandler.resolveMassFear - save results (failed saves)', () => {
   beforeEach(() => armMocks(false));
 
+  // Two rows, one per distinct guard leg: the undefined row falsifies the
+  // missing-stored `|| []` default (the common first-application path — a
+  // bare stored.filter would crash); the dedupe row falsifies the
+  // filter-remove/filter-keep/re-append logic (blinded survives the filter,
+  // frightened is stripped and re-appended last). An "unrelated conditions
+  // appended" row is the same filter-keep leg and is not re-pinned.
   it.each([
     ['no stored conditions', undefined, ['frightened']],
-    ['unrelated stored conditions', ['prone', 'blinded'], ['prone', 'blinded', 'frightened']],
     ['frightened already stored (dedupe, re-append last)', ['frightened', 'blinded'], ['blinded', 'frightened']],
   ])('writes frightened to activeConditions with %s', async (_label, stored, expected) => {
     damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
@@ -192,6 +196,9 @@ describe('massFearHandler.resolveMassFear - save results (failed saves)', () => 
 
     await resolve({ saveType: 'WIS' });
 
+    // Exactly one condition write for the single failed target (a
+    // double-apply with the same value would slip past the value pin alone).
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Goblin', 'activeConditions', expected, campaignName,
     );
@@ -339,16 +346,15 @@ describe('massFearHandler.resolveMassFear - condition immunity (ruling #34(i))',
   // A caller without a roster (the stalkersFlurry pipeline face — face (c)
   // threading is owner-scale) must degrade through the oracle's pinned
   // roster-miss face: the roster rides through AS-IS (no normalization, no
-  // fabricated immunity) and the save lane proceeds.
-  it.each([
-    ['an empty roster is threaded as-is', []],
-    ['an undefined roster (the stalkersFlurry pipeline face) is consulted as undefined', undefined],
-  ])('roster miss degrades through the oracle — %s, the save lane proceeds (no fabricated immunity)', async (_label, roster) => {
+  // fabricated immunity) and the save lane proceeds. The undefined face is
+  // the strictly stronger pin of the two roster-miss shapes — a `characters
+  // ?? []` normalization would still pass an empty roster, but fails this.
+  it('roster miss degrades through the oracle — an undefined roster is consulted as undefined, the save lane proceeds (no fabricated immunity)', async () => {
     damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
 
-    await resolve({ saveType: 'WIS' }, roster);
+    await resolve({ saveType: 'WIS' }, undefined);
 
-    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, roster, 'frightened');
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, undefined, 'frightened');
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
   });
 });
@@ -364,14 +370,18 @@ describe('massFearHandler.resolveMassFear - condition immunity (ruling #34(i))',
 describe('massFearHandler.resolveMassFear - corrupt-range refusal (Class A #1115)', () => {
   beforeEach(() => armMocks(false));
 
+  // Two rows, one per distinct guard return in resolveMassFearRange: the
+  // undefined row falsifies the non-string leg; the 'abc' row falsifies the
+  // NaN leg. The empty-string row is NOT a distinct falsifier — parseInt('')
+  // is NaN, so it refuses through the SAME return even with the trim check
+  // removed — and 'feet_ft' is an identical instance of the NaN leg. Neither
+  // is re-pinned here.
   it.each([
     ['the option carries no range', { range: undefined }],
-    ['the option range is an empty string', { range: '' }],
-    // Gated item 16: non-numeric strings pass the old string check and
-    // parseInt'd to NaN — the guard now returns null for them too, so the
-    // NaN radius never reaches isWithinRange ("No targets" fabrication).
+    // Gated item 16: a fully non-numeric range string is a valid string that
+    // parseInt'd to NaN — the guard returns null for it too, so the NaN
+    // radius never reaches isWithinRange ("No targets" fabrication).
     ['the option range is fully non-numeric', { range: 'abc' }],
-    ['the option range is still NaN after the _ft strip', { range: 'feet_ft' }],
   ])('%s: refuses with popup (console-only, NO row), zero prompts and zero writes', async (_label, optionOverride) => {
     // The guard is LOUD by contract (console.error + popup). Class C W13-A
     // alignment (owner ruling 2026-12-29): a corrupt option range is a

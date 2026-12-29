@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 00:49:36
+// @maintained-by-ai 2026-12-29 15:36:08
 // TravelPanel × journey route choices (travel-route-choices plan §3): the
 // panel-level WIRING the card/component files cannot see — the GM-only picker
 // section (travel-route-picker + one card per candidate, each paired with its
@@ -36,9 +36,9 @@ const makeProps = (overrides = {}) => ({
     onReRollWeather: vi.fn(),
     onSetEventFrequency: vi.fn(),
     horseback: false,
-    onToggleHorseback: vi.fn(),
+    onSetHorseback: vi.fn(),
     boat: false,
-    onToggleBoat: vi.fn(),
+    onSetBoat: vi.fn(),
     forcedMarchHours: 0,
     partyHasMaxExhaustion: false,
     ...overrides,
@@ -98,16 +98,22 @@ describe('TravelPanel — route picker (GM only)', () => {
         expect(screen.queryByTestId('travel-route-option-direct')).not.toBeInTheDocument();
     });
 
-    it('committing dispatches the candidate route up the lane', () => {
+    it('each picker card dispatches its OWN candidate route up the lane', () => {
         const onCommitRoute = vi.fn();
-        const candidate = makeCandidate('direct', 'Bleak Expanse');
+        const direct = makeCandidate('direct', 'Bleak Expanse');
+        const wary = makeCandidate('wary', 'Open Verge');
         render(<TravelPanel {...makeProps({
             isLocalhost: true,
-            routeCandidates: [candidate, makeCandidate('wary', 'Open Verge')],
+            routeCandidates: [direct, wary],
             onCommitRoute,
         })} />);
-        fireEvent.click(screen.getAllByRole('button', { name: /Take this route/i })[0]);
-        expect(onCommitRoute).toHaveBeenCalledWith(candidate);
+        // BOTH commit buttons, not just the first: a wiring bug that maps every
+        // card to the same candidate passes a single-click assertion.
+        const commitButtons = screen.getAllByRole('button', { name: /Take this route/i });
+        fireEvent.click(commitButtons[0]);
+        fireEvent.click(commitButtons[1]);
+        expect(onCommitRoute).toHaveBeenNthCalledWith(1, direct);
+        expect(onCommitRoute).toHaveBeenNthCalledWith(2, wary);
     });
 
     it('a pre-commit knowledge roll dispatches the candidate id + hook index', () => {

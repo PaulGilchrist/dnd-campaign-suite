@@ -1,8 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 00:07:55
+// @maintained-by-ai 2026-12-29 15:30:55
 /*
  * TravelPanel — stale zero-budget FM refusal gate (improve 2026-12-09 run CI;
- * trimmed 2026-12-27: 6 tests → 3, same behavioral coverage).
+ * trimmed 2026-12-27: 6 tests → 3, same behavioral coverage;
+ * 2026-12-29: fixture transport props modernized to the R10 set names the
+ * component actually destructures (onSetHorseback/onSetBoat — the old toggle
+ * names were dead noise), stale-suppression now also asserts whole-document
+ * absence, and the sibling-lane loop narrowed 5 → 3 distinct near-miss
+ * producer bytes — one per over-broad-gate theory, generic strings dropped).
  *
  * The forced-march refusal sentence rides travel-lastMessage, but the
  * condition that produced it is the travel-dailyBudget BYTE. Under the
@@ -18,7 +23,7 @@
  * Leaf-lane rig: real child render, vi.fn callbacks, zero module mocks
  * (TravelPanel.proposed-by.test.jsx precedent).
  */
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
 import { FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
@@ -47,9 +52,9 @@ const makeProps = (overrides = {}) => ({
   onReRollWeather: vi.fn(),
   onSetEventFrequency: vi.fn(),
   horseback: false,
-  onToggleHorseback: vi.fn(),
+  onSetHorseback: vi.fn(),
   boat: false,
-  onToggleBoat: vi.fn(),
+  onSetBoat: vi.fn(),
   forcedMarchHours: 2,
   partyHasMaxExhaustion: false,
   ...overrides,
@@ -76,17 +81,25 @@ describe('TravelPanel — stale zero-budget FM refusal gate', () => {
     // lazy-getter case covers resolveInitialTravelState parking a getter in
     // the synced value; the gate must resolve it before comparing.
     render(<TravelPanel {...makeProps({ lastMessage: FM_ZERO_BUDGET_MESSAGE, dailyBudget })} />);
+    // The gate suppresses the ROW — and the stale sentence must not resurface
+    // anywhere else in the panel either.
     expect(messageRow()).toBeNull();
+    expect(screen.queryByText(FM_ZERO_BUDGET_REFUSAL)).not.toBeInTheDocument();
   });
 
   it('gates ONLY the zero-budget refusal byte — sibling message lanes unaffected', () => {
-    // The max-exhaustion refusal keys off the party, not the budget, so a
-    // positive budget must never suppress it; success/event prose likewise.
+    // One lane per over-broad-gate theory, each a REAL producer byte
+    // (useTravelManagement): the gate's byte-mismatch early-return is shared
+    // by every non-refusal string, so generic success/event prose added no
+    // distinct path and was dropped (2026-12-29 trim).
     const lanes = [
+      // "suppress ALL refusals at budget > 0" — the max-exhaustion refusal
+      // keys off the party, never the budget.
       FM_MAX_REFUSAL,
+      // "suppress FM-related prose at budget > 0" — the success face.
       'Forced march — 1 exhaustion added to all party members. Daily budget reduced from 3 to 2 hexes.',
-      'A new day dawns. Travel budget refreshed.',
-      '⚡ Ambush on the road',
+      // "suppress budget-adjacent prose at budget > 0" — this prompt is NOT
+      // the zero-budget refusal byte.
       'The party has exhausted their travel budget for the day. Camp for the night or push into forced march?',
     ];
     lanes.forEach((text) => {

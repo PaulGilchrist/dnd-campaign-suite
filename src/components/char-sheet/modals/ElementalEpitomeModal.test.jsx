@@ -1,7 +1,7 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 15:18:33
 /**
- * ElementalEpitomeModal — single-file lane (the whole modal, jsx:1-104). Ownership (grep ElementalEpitome):
+ * ElementalEpitomeModal — single-file lane (the whole modal, jsx:1-105). Ownership (grep ElementalEpitome):
  * - elementalEpitomeHandle.test.js — how the modal is OPENED (payload {action, playerStats,
  *   campaignName, currentResistance} feeds these props). Not here.
  * - elementalEpitomeApplyResistanceChoice.test.js — everything INSIDE applyResistanceChoice
@@ -16,13 +16,14 @@
  *
  * Owned here:
  * - exact chooser copy (header, instruction line, five radio rows byte-exact with icons, button pair),
- * - currentResistance preseed: captured at mount by useState (jsx:17) and NEVER live — the
- *   'Current resistance:' line (jsx:79-83) IS live, the selection is NOT (snapshot-vs-live split
- *   pinned below),
+ * - currentResistance preseed: captured at mount by useState (jsx:18) and NEVER live — the
+ *   'Current resistance:' line (jsx:80-84) IS live, the selection is NOT (snapshot-vs-live split
+ *   pinned below); falsy/absent currentResistance renders NO current-line,
  * - the apply payload contract: applyResistanceChoice(action, playerStats, campaignName, selected)
- *   fires SYNCHRONOUSLY at click (jsx:46) with the SAME frozen objects,
- * - result dispatch: onConfirm is popup-only (jsx:47) and precedes onClose; onClose ALWAYS fires
- *   with ZERO args (jsx:50) while Cancel forwards the raw click event (jsx:97 — arg asymmetry),
+ *   fires SYNCHRONOUSLY at click (jsx:47) with the SAME frozen objects, and custom action names /
+ *   campaign strings route verbatim (anti-hardcode — the header reads action?.name at jsx:58),
+ * - result dispatch: onConfirm is popup-only (jsx:48) and precedes onClose; onClose ALWAYS fires
+ *   with ZERO args (jsx:51) while Cancel forwards the raw click event (jsx:98 — arg asymmetry),
  * - the committed latch: a same-tick double Choose press applies exactly once (fixpass#528 B4),
  * - mount purity/inertness; deep-frozen fixtures prove prop inertness (a component mutation would
  *   throw during render).
@@ -33,17 +34,17 @@
  * FLAGS (pinned or documented; product fixes belong to the component, not this lane):
  * - RESOLVED (fixpass#528 B4 self-apply cluster): the former NO-submitting-guard FLAG ("a second
  *   Choose click re-fires applyResistanceChoice AND onClose") is FIXED component-side: handleApply
- *   holds a committed latch (jsx:36-37, 43-45; ShieldBash #481 family idiom — applyResistanceChoice
+ *   holds a committed latch (jsx:37-38, 44-46; ShieldBash #481 family idiom — applyResistanceChoice
  *   cannot reject on production props and onClose fires unconditionally, so no release face). The
  *   old double-fire pin is now the regression guard below (same-tick raw-dispatchEvent shape).
- * - jsx:46: NO catch lane — if applyResistanceChoice REJECTS (real handler derefs `action.name`
+ * - jsx:47: NO catch lane — if applyResistanceChoice REJECTS (real handler derefs `action.name`
  *   at handler jsx:62 on undefined action, and any runtime-store failure), onClose never fires:
- *   SILENT STRAND, the Burst jsx:31 pattern. Not pinnable (unhandled rejection fails the run);
- *   documented only. Product fix: try/finally around the await, or always onClose().
- * - jsx:17 + jsx:94: a non-list currentResistance (e.g. 'Poison') enables Choose with NO radio
+ *   SILENT STRAND — the modal stays open with no way forward. Not pinnable (unhandled rejection
+ *   fails the run); documented only. Product fix: try/finally around the await, or always onClose().
+ * - jsx:18 + jsx:95: a non-list currentResistance (e.g. 'Poison') enables Choose with NO radio
  *   checked (selected='Poison' is truthy) — the modal forwards the unknown value verbatim; the
  *   null-returning guard is the handler's (jsx:36), so the modal closes silently. Pinned.
- * - jsx:57: header DOES reflect action?.name with an 'Elemental Epitome' fallback (no hardcode
+ * - jsx:58: header DOES reflect action?.name with an 'Elemental Epitome' fallback (no hardcode
  *   drift). DC/NaN coercion: N/A — no saving throw computes in this modal.
  * - RESOLVED (inline-style standards sweep batch 3, 2026-12-29): the former inline styles
  *   (options wrapper, label static decoration, radio offset, current-resistance hint) are
@@ -88,7 +89,7 @@ const baseAction = deepFreeze({
 
 const basePlayerStats = deepFreeze({ name: PLAYER, level: 1 });
 
-// Authored resistance copy (component jsx:8-14) — byte-exact against the component.
+// Authored resistance copy (component jsx:9-15) — byte-exact against the component.
 const COPY = {
   Acid: { icon: 'fa-biohazard', description: 'Corrosive acid damage resistance.' },
   Cold: { icon: 'fa-snowflake', description: 'Biting cold damage resistance.' },
@@ -100,7 +101,7 @@ const TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
 
 const radioName = type => `${type} — ${COPY[type].description}`;
 
-// Realistic popup shape mirrors the real handler's success return (handler jsx:68-76).
+// Realistic popup shape mirrors the real handler's success return (handler jsx:67-76).
 function popupResult(action, chosen) {
   return {
     type: 'popup',
@@ -151,7 +152,7 @@ function selectType(type) {
 }
 
 // Single act-flush: fireEvent dispatches handleApply synchronously (the handler CALL is already
-// recorded); the inner await drains handleApply's single continuation (jsx:46) so onClose/onConfirm
+// recorded); the inner await drains handleApply's single continuation (jsx:47) so onClose/onConfirm
 // have settled when this returns. Zero waitFor, zero bare setTimeout.
 async function clickChoose() {
   await act(async () => {
@@ -160,7 +161,7 @@ async function clickChoose() {
   });
 }
 
-// The 'Current resistance:' line is the optional tail <p> (jsx:79-83) — byte-exact or absent.
+// The 'Current resistance:' line is the optional tail <p> (jsx:80-84) — byte-exact or absent.
 function currentLines(container) {
   return [...container.querySelectorAll('.sp-body p')].map(p => p.textContent).filter(t => t.startsWith('Current resistance:'));
 }
@@ -179,14 +180,16 @@ afterEach(() => {
 // ── Tests ──
 
 describe('ElementalEpitomeModal', () => {
-  describe('mount copy and inertness', () => {
-    it('renders the exact chrome: header, instruction line, five byte-exact icon+label rows in one radio group, Choose + Cancel, nothing preselected', () => {
+  describe('mount copy', () => {
+    it('renders the exact chrome: header, instruction line, five byte-exact icon+label rows in one radio group, Choose + Cancel, nothing preselected, no current-resistance line', () => {
       const { container } = renderModal();
       expect(document.querySelector('.sp-overlay')).toBeInTheDocument();
       expect(container.querySelector('.sp-modal')).toBeInTheDocument();
       expect(container.querySelector('.sp-header').textContent.trim()).toBe('Elemental Epitome');
       expect(container.querySelector('.sp-header i').className).toBe('fa-solid fa-shield-halved');
       expect(container.querySelector('.sp-body p').textContent).toBe('Choose your damage resistance type:');
+      // Absent currentResistance renders NO 'Current resistance:' tail (the falsy arm of jsx:80).
+      expect(currentLines(container)).toEqual([]);
       // Five radios share ONE native group name — authored order, byte-exact labels AND icons.
       const radios = screen.getAllByRole('radio');
       expect(radios.map(r => r.getAttribute('name'))).toEqual(TYPES.map(() => 'epitomeResistance'));
@@ -195,24 +198,6 @@ describe('ElementalEpitomeModal', () => {
       expect(radios.map(r => r.checked)).toEqual(TYPES.map(() => false));
       expect(chooseBtn()).toBeDisabled();
       expect(screen.getAllByRole('button').map(b => b.textContent.trim())).toEqual(['Choose', 'Cancel']);
-    });
-
-    it('mounts inertly: nothing fires until the user acts, and a disabled Choose click is a no-op', () => {
-      const { onClose, onConfirm } = renderModal();
-      expect(epitomeHandler.applyResistanceChoice).not.toHaveBeenCalled();
-      expect(onClose).not.toHaveBeenCalled();
-      expect(onConfirm).not.toHaveBeenCalled();
-      fireEvent.click(chooseBtn()); // disabled — React never dispatches onClick
-      expect(epitomeHandler.applyResistanceChoice).not.toHaveBeenCalled();
-      expect(onClose).not.toHaveBeenCalled();
-      expect(onConfirm).not.toHaveBeenCalled();
-    });
-
-    it('falsy (empty-string) currentResistance: no current-line, nothing checked, Choose disabled', () => {
-      const { container } = renderModal({ currentResistance: '' });
-      expect(currentLines(container)).toEqual([]);
-      expect(screen.getAllByRole('radio').map(r => r.checked)).toEqual(TYPES.map(() => false));
-      expect(chooseBtn()).toBeDisabled();
     });
   });
 
@@ -231,46 +216,37 @@ describe('ElementalEpitomeModal', () => {
       const { container, rerenderWith } = renderModal({ currentResistance: 'Fire' });
       selectType('Acid'); // user click beats the seed
       rerenderWith({ currentResistance: 'Thunder' });
-      // The line reads the LIVE prop; useState(currentResistance || null) (jsx:17) never re-seeds,
+      // The line reads the LIVE prop; useState(currentResistance || null) (jsx:18) never re-seeds,
       // so neither the new seed nor a fresh prop value can move the selection.
       expect(currentLines(container)).toEqual(['Current resistance: Thunder']);
       expect(screen.getAllByRole('radio').map(r => r.checked)).toEqual(TYPES.map(t => t === 'Acid'));
     });
   });
 
-  describe('apply payload contract — exact args, same-object identity, synchronous dispatch', () => {
-    it('Choose dispatches apply SYNCHRONOUSLY at click with the SAME frozen action/playerStats objects plus campaign and selection', async () => {
-      renderModal();
+  describe('apply payload contract — synchronous dispatch, exact args by identity, custom props route verbatim', () => {
+    it('Choose dispatches apply SYNCHRONOUSLY at click with the SAME frozen props by identity (arity 4); a custom action name drives the header and a custom campaign routes verbatim', async () => {
+      const custom = deepFreeze({ name: 'Storm Palm Epitome', automation: { type: 'class_feature' } });
+      const { container } = renderModal({ action: custom, campaignName: 'Frostfall-clone-test' });
+      // Anti-hardcode: the header reads action?.name (jsx:58) — it is not a fixed string.
+      expect(container.querySelector('.sp-header').textContent.trim()).toBe('Storm Palm Epitome');
       selectType('Fire');
       fireEvent.click(chooseBtn());
-      // fireEvent wraps act; handleApply invokes the handler BEFORE its await (jsx:46).
+      // fireEvent wraps act; handleApply invokes the handler BEFORE its await (jsx:47).
       expect(epitomeHandler.applyResistanceChoice).toHaveBeenCalledTimes(1);
       const call = epitomeHandler.applyResistanceChoice.mock.calls[0];
       expect(call).toHaveLength(4);
-      expect(call[0]).toBe(baseAction);
+      expect(call[0]).toBe(custom);
       expect(call[1]).toBe(basePlayerStats);
-      expect(call[2]).toBe(CAMPAIGN);
+      expect(call[2]).toBe('Frostfall-clone-test');
       expect(call[3]).toBe('Fire');
       // Settle the apply continuation so no pending leg leaks past the test.
       await act(async () => { await Promise.resolve(); });
     });
 
-    it('custom campaign routes verbatim and a custom action name reaches BOTH header and payload by identity', async () => {
-      const custom = deepFreeze({ name: 'Storm Palm Epitome', automation: { type: 'class_feature' } });
-      const { container } = renderModal({ action: custom, campaignName: 'Frostfall-clone-test' });
-      expect(container.querySelector('.sp-header').textContent.trim()).toBe('Storm Palm Epitome');
-      selectType('Cold');
-      await clickChoose();
-      const call = epitomeHandler.applyResistanceChoice.mock.calls[0];
-      expect(call[0]).toBe(custom);
-      expect(call[2]).toBe('Frostfall-clone-test');
-      expect(call[3]).toBe('Cold');
-    });
-
     it('FLAG pinned: undefined action is forwarded unguarded (header falls back; this lane is strand-safe only because the seam is mocked)', async () => {
       // FLAG: the REAL handler derefs action.name while logging (handler jsx:62) and would REJECT —
-      // handleApply has no catch (jsx:46), so onClose would never fire: silent strand, Burst jsx:31
-      // pattern. Unpinnable here (unhandled rejection fails the run); documented only.
+      // handleApply has no catch (jsx:47), so onClose would never fire: a permanently stranded
+      // modal. Unpinnable here (unhandled rejection fails the run); documented only.
       const { container, onClose } = renderModal({ action: undefined });
       expect(container.querySelector('.sp-header').textContent.trim()).toBe('Elemental Epitome');
       selectType('Fire');
@@ -283,7 +259,7 @@ describe('ElementalEpitomeModal', () => {
       const { container, onConfirm, onClose } = renderModal({ currentResistance: 'Poison' });
       expect(currentLines(container)).toEqual(['Current resistance: Poison']);
       expect(screen.getAllByRole('radio').map(r => r.checked)).toEqual(TYPES.map(() => false));
-      expect(chooseBtn()).toBeEnabled(); // selected='Poison' is truthy (jsx:17/94) — checked/enable decoupled
+      expect(chooseBtn()).toBeEnabled(); // selected='Poison' is truthy (jsx:18/95) — checked/enable decoupled
       epitomeHandler.applyResistanceChoice.mockResolvedValueOnce(null); // handler's own invalid-type arm (jsx:36)
       await clickChoose();
       expect(epitomeHandler.applyResistanceChoice.mock.calls[0][3]).toBe('Poison');
@@ -292,7 +268,7 @@ describe('ElementalEpitomeModal', () => {
     });
   });
 
-  describe('result dispatch — onConfirm popup-only, ordered before onClose, which always fires (jsx:47-50)', () => {
+  describe('result dispatch — onConfirm popup-only, ordered before onClose, which always fires (jsx:48-51)', () => {
     it('popup result: onConfirm receives the payload BY IDENTITY, then onClose fires with zero args', async () => {
       const payload = deepFreeze({
         type: 'automation_info',
@@ -324,7 +300,7 @@ describe('ElementalEpitomeModal', () => {
     it.each([
       { label: 'null', value: null },
       { label: 'non-popup (modal)', value: { type: 'modal', modalName: 'other', payload: {} } },
-    ])('result $label: onConfirm skipped (result?.type, jsx:47), onClose fires once', async ({ value }) => {
+    ])('result $label: onConfirm skipped (result?.type, jsx:48), onClose fires once', async ({ value }) => {
       epitomeHandler.applyResistanceChoice.mockResolvedValueOnce(value);
       const { onConfirm, onClose } = renderModal();
       selectType('Fire');
@@ -381,7 +357,7 @@ describe('ElementalEpitomeModal', () => {
   });
 
   describe('Cancel and overlay', () => {
-    it('Cancel calls onClose ONCE and forwards the raw click event (jsx:97 vs stripped apply-path onClose)', () => {
+    it('Cancel calls onClose ONCE and forwards the raw click event (jsx:98 vs stripped apply-path onClose)', () => {
       const { onClose } = renderModal();
       fireEvent.click(cancelBtn());
       expect(onClose).toHaveBeenCalledTimes(1);

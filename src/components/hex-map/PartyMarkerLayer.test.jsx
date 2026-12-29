@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 04:24:19
+// @maintained-by-ai 2026-12-29 15:45:09
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import PartyMarkerLayer from './PartyMarkerLayer.jsx';
@@ -113,46 +113,27 @@ describe('PartyMarkerLayer', () => {
             }
         });
 
-        it('Start Encounter invokes onEncounter with the marker position', () => {
-            const { props, container } = renderMarker({ contextMenuOpen: true, travelMode: 'inactive', position: { col: 5, row: 3 } });
-            fireEvent.click(container.querySelector('.party-menu-hit'));
-            expect(props.onEncounter).toHaveBeenCalledWith(5, 3);
-        });
-
-        it('a rejecting onEncounter is caught: one loud console.error, the rejection handled, the menu stays usable', async () => {
+        it('Start Encounter fires the async onEncounter hook at the marker position and catches its rejection loudly; the menu stays usable', async () => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             const boom = new Error('generator exploded');
-            // Handler-attachment tracker: shadow .then on the EXACT rejected
-            // promise the mock returns, proving in-process that the COMPONENT
-            // attached a rejection handler. Deliberately NOT a vi.fn: vitest 5's
-            // mock wrapper attaches its own fulfillment/rejection tracking
-            // handlers to every returned Promise (the settledResult lane in
-            // vitest's spy chunk), which would mask the component's own
-            // attachment. And window/process 'unhandledrejection' listeners
-            // never fire from test code (separate realm — the same constraint
-            // ElementalAttunementModal.error-handling.test.jsx documents for
-            // its guard), so the tracker is the only in-test proof.
+            // onEncounter is the ASYNC encounter-generator hook (HexMap passes
+            // useEncounterGeneration's handleStartEncounter): a throw REJECTS the
+            // returned promise. The component must catch it with a loud
+            // console.error — regression pin for the dropped unhandled rejection
+            // (test-maintain-backlog run2#3446).
             const onEncounterCalls = [];
-            let rejectionHandlerAttached = false;
-            const nativeThen = Promise.prototype.then;
-            const rejected = Promise.reject(boom);
-            rejected.then = function (onFulfilled, onRejected) {
-                if (typeof onRejected === 'function') rejectionHandlerAttached = true;
-                return nativeThen.call(this, onFulfilled, onRejected);
-            };
             const onEncounter = (...args) => {
                 onEncounterCalls.push(args);
-                return rejected;
+                return Promise.reject(boom);
             };
             const { container } = renderMarker({ contextMenuOpen: true, travelMode: 'inactive', position: { col: 5, row: 3 }, onEncounter });
 
             fireEvent.click(container.querySelector('.party-menu-hit'));
 
-            // The call rides the marker position, and the rejection handler is
-            // attached synchronously inside the click lane.
+            // The call rides the marker position; the fired console.error IS the
+            // proof the rejection handler ran (a dropped rejection would leave
+            // the spy silent and the rejection unhandled — both fail this test).
             expect(onEncounterCalls).toEqual([[5, 3]]);
-            expect(rejectionHandlerAttached).toBe(true);
-            // The catch lane logs loudly with the exact rejection reason.
             await vi.waitFor(() => expect(errSpy).toHaveBeenCalledTimes(1));
             expect(errSpy.mock.calls[0][0]).toContain('[PartyMarkerLayer]');
             expect(errSpy.mock.calls[0][1]).toBe(boom);
@@ -199,7 +180,7 @@ describe('PartyMarkerLayer', () => {
             expect(document.querySelector('.party-marker-ghost')).toBeNull();
         });
 
-        it('renders the actual hex as a dashed GM ghost at the ghost position', () => {
+        it('renders the actual hex as a dashed, display-only GM ghost at the ghost position', () => {
             renderMarker({ position: { col: 2, row: 3 }, ghostPosition: { col: 3, row: 3 } });
             const ghost = document.querySelector('.party-marker-ghost');
             expect(ghost).not.toBeNull();
@@ -214,11 +195,8 @@ describe('PartyMarkerLayer', () => {
             const believed = hexToPixel(2, 3, HEX_SIZE);
             const mainPath = document.querySelector('.party-marker-layer > path');
             expect(mainPath.getAttribute('d')).toBe(hexToSVGPath(believed.x, believed.y, HEX_SIZE));
-        });
-
-        it('the ghost is display-only — no pointer handlers on the ghost group', () => {
-            renderMarker({ position: { col: 0, row: 0 }, ghostPosition: { col: 1, row: 0 } });
-            const ghost = document.querySelector('.party-marker-ghost');
+            // Display-only: the ghost must never intercept pointer events aimed
+            // at the believed marker underneath.
             expect(ghost.getAttribute('pointer-events')).toBe('none');
         });
     });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 10:20:58
+// @maintained-by-ai 2026-12-29 16:28:30
 // QA backlog 2026-11-24 (improve party-inventory-qty-silent-normalize): #pi-item-qty
 // silently rewrote invalid input — 0/−3/1.5/blank became 1 at the keystroke AND again
 // before the POST, so the user typed a number and stored a different one with zero
@@ -98,7 +98,7 @@ beforeEach(() => {
 });
 
 describe('PartyInventory item-quantity Save gate (no silent normalization)', () => {
-  it('Add Item: every invalid qty keeps the field VERBATIM, disables Save, and clicking it posts nothing', async () => {
+  it('Add Item: invalid qty keeps the field VERBATIM with Save disabled and posts nothing; a whole number ≥ 1 re-enables Save and posts the EXACT typed integer as a number', async () => {
     await renderReady();
     const { qty, name, save } = await openAddEditor();
     fireEvent.change(name, { target: { value: 'QA Gate Probe' } });
@@ -112,14 +112,6 @@ describe('PartyInventory item-quantity Save gate (no silent normalization)', () 
       fireEvent.click(save);
       expect(mockApplyItemIntent).not.toHaveBeenCalled();
     }
-  });
-
-  it('Add Item: a whole number ≥ 1 re-enables Save and posts the EXACT typed integer as a number', async () => {
-    await renderReady();
-    const { qty, name, save } = await openAddEditor();
-    fireEvent.change(name, { target: { value: 'QA Gate Probe' } });
-    fireEvent.change(qty, { target: { value: '0' } });
-    expect(save.disabled).toBe(true);
 
     fireEvent.change(qty, { target: { value: '3' } });
     expect(qty.value).toBe('3');
@@ -133,7 +125,7 @@ describe('PartyInventory item-quantity Save gate (no silent normalization)', () 
     });
   });
 
-  it('Add Item: the mirrored blank-name half of the gate still holds (control)', async () => {
+  it('Add Item: the blank-name half of the gate holds — Save stays disabled until the name is non-blank', async () => {
     await renderReady();
     const { qty, name, save } = await openAddEditor();
     // qty valid, name blank/whitespace-only → Save stays disabled (same idiom).
@@ -145,20 +137,21 @@ describe('PartyInventory item-quantity Save gate (no silent normalization)', () 
     expect(save.disabled).toBe(false);
   });
 
-  it('Edit item: identical gate on the same field — invalid qty posts nothing, a valid one updates the row', async () => {
+  it('Edit item: the gate is wired on the edit instance — the seeded valid row opens Save ENABLED; an invalid change disables it, a valid one posts the update keyed by row id', async () => {
     await renderReady();
     const { qty, save } = await openEditEditor();
-    // Seeded from the row as the number 1; the field reads back intact and the
-    // >= 1 floor means the untouched valid row opens with Save ENABLED.
+    // Seeded from the row as the NUMBER 1 (not a typed string): the field reads back
+    // intact and the >= 1 floor means the untouched valid row opens with Save ENABLED.
     expect(qty.value).toBe('1');
     expect(save.disabled).toBe(false);
 
-    for (const bad of ['0', '-3', '1.5', '']) {
-      fireEvent.change(qty, { target: { value: bad } });
-      expect(qty.value).toBe(bad);
-      expect(save.disabled).toBe(true);
-      fireEvent.click(save);
-    }
+    // Add and Edit share ONE ItemEditModal/canSave gate, so the full invalid matrix is
+    // pinned by the Add test above — one representative invalid value proves the gate
+    // is wired on this instance (no silent rewrite, no POST).
+    fireEvent.change(qty, { target: { value: '0' } });
+    expect(qty.value).toBe('0');
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
     expect(mockApplyItemIntent).not.toHaveBeenCalled();
 
     fireEvent.change(qty, { target: { value: '4' } });
@@ -241,10 +234,10 @@ describe('PartyInventory move-modal quantity gate (family extension of the item-
     expect(move.disabled).toBe(false);
     fireEvent.click(move);
 
-    // The staged confirm names the typed qty; the POST waits for the Yes click.
+    // The staged confirm arms the transfer; Yes POSTs the NUMBER the gate validated,
+    // never the raw string. (Confirm copy tracking + POST-waits-for-Yes are pinned by
+    // PartyInventory.move-confirmation.test.jsx — this test owns the gate + coercion.)
     const dialog = await screen.findByRole('dialog', { name: 'Move to Player' });
-    expect(dialog).toHaveTextContent('Move 2 × Torch Bundle to War Cleric?');
-    expect(mockTransferInventory).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: /Yes, / }));
     await waitFor(() => {
       expect(mockTransferInventory).toHaveBeenCalledWith('test-campaign', {

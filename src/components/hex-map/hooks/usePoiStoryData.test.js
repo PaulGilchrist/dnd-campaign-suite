@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 09:14:22
+// @maintained-by-ai 2026-12-29 16:22:42
 // usePoiStoryData — the board-lane loader contract: mount load of all
 // whitelisted lanes, `<kind>-list` SSE frame → refetch-the-changed-lane
 // liveness (QuestBoard precedent — refetch, never merge the frame row),
@@ -126,25 +126,41 @@ describe('usePoiStoryData — campaign switch', () => {
 });
 
 // What each lane's refetch resolves to — distinct per lane so the frame's
-// target lane is the only one whose rows can change.
+// target lane is the only one whose rows can change. The four visitor-open
+// loaders resolve the rows directly; the GM-only dungeons/encounters loaders
+// resolve their { dungeons|encounters: [...] } envelopes, which the hook
+// unwraps into the lane rows (they ride the same liveness under the default
+// GM host that beforeEach sets).
 const REFRESHED_ROWS = {
     settlements: [{ name: 'Steelmarsh' }],
     npcs: [{ name: 'Marta', attitude: 'hostile' }],
     quests: [{ id: 'q-1', status: 'completed' }],
     factions: [{ id: 'f-1', name: 'Consortium', standing: -1 }],
+    dungeons: [{ id: 'd-2', name: 'Web Deep' }],
+    encounters: [{ name: 'Bridge Toll', effectiveXP: 0 }],
+};
+
+const REFRESH_RESOLVES = {
+    ...REFRESHED_ROWS,
+    dungeons: { dungeons: REFRESHED_ROWS.dungeons },
+    encounters: { encounters: REFRESHED_ROWS.encounters },
+};
+
+const ALL_LANE_LOADERS = {
+    settlements: loadSettlementBoard, npcs: loadNpcBoard,
+    quests: loadQuestBoard, factions: loadFactionStandings,
+    dungeons: loadDungeons, encounters: loadEncounters,
 };
 
 describe('usePoiStoryData — SSE lane-frame liveness', () => {
-    it.each([
-        ['settlements', loadSettlementBoard],
-        ['npcs', loadNpcBoard],
-        ['quests', loadQuestBoard],
-        ['factions', loadFactionStandings],
-    ])('a %s-list frame re-fetches ONLY that lane (the QuestBoard refetch precedent)', async (lane, loader) => {
+    it.each(Object.entries(ALL_LANE_LOADERS))('a %s-list frame re-fetches ONLY that lane (the QuestBoard refetch precedent)', async (lane, loader) => {
         const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
-        await waitFor(() => expect(result.current.lanes[lane]).toHaveLength(1));
+        // The mount allSettled applies ALL lanes in one shot, so the quests
+        // lane landing is the sync point for every lane — including the
+        // GM-only dungeons/encounters lanes, which mount EMPTY by default.
+        await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
         vi.clearAllMocks();
-        loader.mockResolvedValueOnce(REFRESHED_ROWS[lane]);
+        loader.mockResolvedValueOnce(REFRESH_RESOLVES[lane]);
 
         result.current.handleLaneFrame({ key: `${lane}-list-${CAMPAIGN}` });
 
@@ -154,27 +170,9 @@ describe('usePoiStoryData — SSE lane-frame liveness', () => {
         expect(loader).toHaveBeenCalledTimes(1);
         expect(loader).toHaveBeenCalledWith(CAMPAIGN);
         // The other lanes are untouched by the frame.
-        for (const [other, otherLoader] of Object.entries({
-            settlements: loadSettlementBoard, npcs: loadNpcBoard,
-            quests: loadQuestBoard, factions: loadFactionStandings,
-        })) {
+        for (const [other, otherLoader] of Object.entries(ALL_LANE_LOADERS)) {
             if (other !== lane) expect(otherLoader).not.toHaveBeenCalled();
         }
-    });
-
-    it('an encounters-list frame re-fetches the encounters lane (the GM-only lane rides the same liveness)', async () => {
-        const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
-        await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
-        vi.clearAllMocks();
-        loadEncounters.mockResolvedValueOnce({ encounters: [{ name: 'Bridge Toll', effectiveXP: 0 }] });
-
-        result.current.handleLaneFrame({ key: `encounters-list-${CAMPAIGN}` });
-
-        // The changed lane's new rows land through a refetch — the frame row
-        // is never merged in directly.
-        await waitFor(() => expect(result.current.lanes.encounters).toEqual([{ name: 'Bridge Toll', effectiveXP: 0 }]));
-        expect(loadEncounters).toHaveBeenCalledTimes(1);
-        expect(loadEncounters).toHaveBeenCalledWith(CAMPAIGN);
     });
 
     it('frames for other campaigns / other lanes / non-list keys are inert', async () => {
@@ -182,7 +180,7 @@ describe('usePoiStoryData — SSE lane-frame liveness', () => {
         await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
         vi.clearAllMocks();
 
-        result.current.handleLaneFrame({ key: `quests-list-other-campaign` });
+        result.current.handleLaneFrame({ key: 'quests-list-other-campaign' });
         result.current.handleLaneFrame({ key: `map-data-${CAMPAIGN}-test-map` });
         result.current.handleLaneFrame(null);
         result.current.handleLaneFrame({});

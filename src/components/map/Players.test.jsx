@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 04:33:01
+// @maintained-by-ai 2026-12-29 15:44:44
 // ─── Lane: Players — core token face ──────────────────────────────────────────
 // Owned here: token count/geometry, portrait-vs-initial rendering, the image
 // URL law, selection + drag state chrome, the fog cull law (visitor hides,
@@ -108,33 +108,47 @@ describe('Players', () => {
         });
     });
 
-    it('shows the campaign portrait matched by name, clipped to the token', () => {
+    // The ONE image-URL law (getPlayerImage): relative paths take the campaign
+    // prefix, http(s) URLs pass through unchanged, and every token clips its
+    // portrait to its OWN clip path.
+    it('paints the campaign portrait matched by NAME: relative paths take the campaign prefix, http(s) URLs pass through, each image clipped to its own token', () => {
+        // Phase 1 — relative paths: Thorin's portrait is matched by NAME
+        // (Gimli is deliberately listed FIRST in the roster), prefixed with
+        // the campaign, and each of two tokens clips to its own clip path
+        // (no cross-token clip bleed).
         const characters = [
             makeCharacter({ name: 'Gimli', imagePath: 'images/gimli.png' }),
             makeCharacter(),
         ];
-        const { container } = renderComponent({}, [makePlayer()], characters);
-        const image = container.querySelector('image.creature-image');
+        const players = [
+            makePlayer({ id: 'pa', name: 'Thorin', gridX: 2, gridY: 3 }),
+            makePlayer({ id: 'pb', name: 'Gimli', gridX: 6, gridY: 7 }),
+        ];
+        const { container } = renderComponent({}, players, characters);
+        const images = container.querySelectorAll('image.creature-image');
+        expect(images.length).toBe(2);
+        const [thorin, gimli] = images;
         const cx = gridCenterX(2);
         const cy = gridCenterY(3);
-        expect(image).toHaveAttribute('xlink:href', 'campaigns/test-campaign/images/thorin.png');
-        expect(image).toHaveAttribute('x', String(cx - RADIUS + 2));
-        expect(image).toHaveAttribute('y', String(cy - RADIUS + 2));
-        expect(image).toHaveAttribute('width', String(RADIUS * 2 - 4));
-        expect(image).toHaveAttribute('height', String(RADIUS * 2 - 4));
-        expect(image).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice');
-        expect(image).toHaveAttribute('clip-path', 'url(#creature-clip-player-1)');
+        expect(thorin).toHaveAttribute('xlink:href', 'campaigns/test-campaign/images/thorin.png');
+        expect(thorin).toHaveAttribute('x', String(cx - RADIUS + 2));
+        expect(thorin).toHaveAttribute('y', String(cy - RADIUS + 2));
+        expect(thorin).toHaveAttribute('width', String(RADIUS * 2 - 4));
+        expect(thorin).toHaveAttribute('height', String(RADIUS * 2 - 4));
+        expect(thorin).toHaveAttribute('preserveAspectRatio', 'xMidYMid slice');
+        expect(thorin).toHaveAttribute('clip-path', 'url(#creature-clip-pa)');
+        expect(gimli).toHaveAttribute('xlink:href', 'campaigns/test-campaign/images/gimli.png');
+        expect(gimli).toHaveAttribute('clip-path', 'url(#creature-clip-pb)');
         expect(container.querySelector('text.creature-initial')).toBeNull();
-    });
 
-    it('passes http(s) image URLs through unchanged (no campaign prefix)', () => {
+        // Phase 2 — http(s) URLs pass through unchanged (no campaign prefix).
         for (const url of ['https://example.com/thorin.png', 'http://example.com/thorin.png']) {
-            const { container, unmount } = renderComponent(
+            const { container: remote, unmount } = renderComponent(
                 {},
                 [makePlayer()],
                 [makeCharacter({ imagePath: url })]
             );
-            expect(container.querySelector('image.creature-image')).toHaveAttribute('xlink:href', url);
+            expect(remote.querySelector('image.creature-image'), url).toHaveAttribute('xlink:href', url);
             unmount();
         }
     });

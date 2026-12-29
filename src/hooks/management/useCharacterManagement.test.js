@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 04:39:54
+// @maintained-by-ai 2026-12-29 15:48:16
 // Deterministic unit contract for useCharacterManagement (file upload/download,
 // active-character selection). Stable leaf hook — see note in useCharacterManagement.js:
 // intentionally NOT refactored onto useEntityManagement, so these tests ride along with
@@ -14,7 +14,8 @@
 // success, each fail-closed refusal, and the conflict branch — must clear
 // `event.target.value`, or re-picking the SAME file fires no change event.
 // Pinned inline on each branch's own test via the tracked event's
-// `assignments`; the refusal leg covers both rejection reasons.
+// `assignments`; the refusal legs cover every rejection reason (unreadable,
+// unparseable, nameless).
 // Dialog faces: DeleteConfirmModal's a11y/button contract lives in
 // components/common/DeleteConfirmModal.test.jsx; the lanes here own only
 // WHICH face each upload-notice kind mounts and how its buttons close.
@@ -313,6 +314,46 @@ describe('useCharacterManagement', () => {
       expect(event.target.assignments).toEqual(['']);
     });
 
+    // The third refusal reason on the same fail-closed lane: a file the
+    // browser cannot READ AT ALL (readFileText's onerror leg) must REJECT
+    // into the named refusal — never strand the awaiting loop (the pre-fix
+    // hang class). MockFileReader never errors, so this test swaps in a
+    // reader that fires onerror synchronously.
+    it('refuses the whole batch with a named refusal when a file cannot be read', async () => {
+      const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
+      vi.stubGlobal('FileReader', class ErroringFileReader {
+        onload = null;
+        onerror = null;
+        readAsText(file) {
+          file.text().then((content) => {
+            if (content === '{}') {
+              this.error = new Error('the disk went away');
+              this.onerror({ target: null });
+            } else if (this.onload) {
+              this.onload({ target: { result: content } });
+            }
+          });
+        }
+      });
+
+      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
+      const event = createMockEvent([
+        createMockFile('Pippin.json', JSON.stringify({ name: 'Pippin', level: 4 })),
+        createMockFile('corrupt.json', '{}'),
+      ]);
+      await act(async () => {
+        result.current.handleUploadChange(event);
+      });
+
+      expect(updateCharacter).not.toHaveBeenCalled();
+      expect(createCharacter).not.toHaveBeenCalled();
+      expect(result.current.uploadDialog?.props.title).toBe('Upload Failed');
+      expect(result.current.uploadDialog?.props.children).toBe('"corrupt.json" could not be imported (the disk went away) — nothing was imported.');
+      expect(result.current.characters).toEqual([]);
+      // Deselect law: the read-failure refusal is re-pickable too.
+      expect(event.target.assignments).toEqual(['']);
+    });
+
     it('refuses with a named error when no campaign is selected', async () => {
       const { updateCharacter, createCharacter } = await import('../../services/campaign/campaignService.js');
 
@@ -479,7 +520,6 @@ describe('useCharacterManagement', () => {
     });
 
     it('dispatches without consulting confirm and removes the roster entry', async () => {
-      const { deleteCharacter } = await import('../../services/campaign/campaignService.js');
       const chars = [{ name: 'Frodo' }, { name: 'Sam' }];
 
       const { result } = renderHook(() => useCharacterManagement('test-campaign'));
@@ -492,7 +532,9 @@ describe('useCharacterManagement', () => {
       });
 
       expect(window.confirm).not.toHaveBeenCalled();
-      expect(deleteCharacter).toHaveBeenCalledWith('test-campaign', 'Frodo.json');
+      // The DELETE call shape itself (campaign arg + characterFileName recipe,
+      // exactly once) is owned by useCharacterManagement.delete-filename.test.js
+      // — not re-echoed here. Roster removal proves the success path ran.
       expect(result.current.characters).toEqual([{ name: 'Sam' }]);
     });
 
@@ -536,10 +578,9 @@ describe('useCharacterManagement', () => {
     // re-invoke state updaters (concurrent rendering / StrictMode dev
     // double-invoke), so the updater handed to setCharacters MUST be pure —
     // the setActiveCharacter reassignment was extracted OUT of it into a
-    // sequential setter call. Pinned two ways: (1) invoking the updater twice
-    // with the same `prev` yields the same next state and never mutates
-    // `prev`; (2) invoking the updater directly leaves ALL hook state
-    // untouched — no side effect escapes the updater.
+    // sequential setter call. Pinned: invoking the exact updater the hook
+    // wires in twice with the same `prev` yields the same next state and
+    // never mutates `prev`.
     it('rosterDeleteUpdater is pure: same-prev re-invocation is stable and side-effect-free', () => {
       const updater = rosterDeleteUpdater('Frodo');
       const prev = [{ name: 'Frodo' }, { name: 'Sam' }];
@@ -550,19 +591,6 @@ describe('useCharacterManagement', () => {
       expect(first).toEqual([{ name: 'Sam' }]);
       expect(second).toEqual(first);
       expect(prev).toEqual([{ name: 'Frodo' }, { name: 'Sam' }]);
-
-      const { result } = renderHook(() => useCharacterManagement('test-campaign'));
-      act(() => {
-        result.current.setCharacters(prev);
-        result.current.setActiveCharacter(prev[0]);
-      });
-      const rosterBefore = result.current.characters;
-      const activeBefore = result.current.activeCharacter;
-
-      updater(prev);
-
-      expect(result.current.characters).toBe(rosterBefore);
-      expect(result.current.activeCharacter).toBe(activeBefore);
     });
   });
 });

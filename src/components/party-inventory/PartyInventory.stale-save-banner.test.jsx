@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 10:25:46
+// @maintained-by-ai 2026-12-29 16:32:00
 // Stale-save (409) face for the item EDIT lane (QA backlog 2026-11-24: the
 // native alert "…was deleted elsewhere — this window now shows the current
 // list; your edit was NOT saved." is retired onto an IN-MODAL error banner
@@ -65,9 +65,11 @@ describe('PartyInventory stale-save 409 → in-modal banner (Quests-planner idio
     mockLoadInventory.mockReset().mockResolvedValue({ currency: { ...CURRENCY }, items: [{ ...lantern }] });
     mockApplyItemIntent.mockReset().mockImplementation(async () => {
       // Tab B already deleted the row: the server refuses the update with a
-      // 409 carrying its CURRENT merged doc (the lantern is gone).
+      // 409 carrying its CURRENT merged doc (the lantern is gone). The message
+      // is the server's verbatim copy (inventory.js itemConflict) — keep it in
+      // sync so the simulation matches what production throws.
       const error = new Error(
-        'Party item "QA Ghost Lantern" was deleted in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.'
+        'Party item "QA Ghost Lantern" was deleted in another tab or session since you loaded it — this response body carries the current merged document — it was NOT saved.'
       );
       error.status = 409;
       error.inventory = { currency: { ...CURRENCY }, items: [] };

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 22:40:57
+// @maintained-by-ai 2026-12-29 15:30:35
 // Improve (From-Players currency `To Party` amount entry, QA backlog 2026-12-05 run BD):
 // the currency button used to be FIXED-amount — it force-moved the character's ENTIRE
 // purse (`Move 60 gp from <char> to party inventory`), so contributing a partial sum was
@@ -12,9 +12,14 @@
 // Trim 2026-12-26: the confirm-copy / Cancel / Yes legs consolidated into ONE
 // CURRENCIES-order execution path; the two clamp legs into one; party amounts now
 // resolve by row LABEL (the modal-background sibling's "never row order" law) instead
-// of DOM position. Sibling coverage map: read-back rows + audit dedup live in
-// .player-currency.test.jsx, Give-modal background/dismiss laws in
-// .modal-background.test.jsx — this file owns the amount-modal lane only.
+// of DOM position. Trim 2026-12-29: 7 → 5 tests. The open-state and CTA-gate legs
+// merged into ONE inert-open law; the single-coin and multi-coin execution legs
+// merged into ONE verbatim-sum law (CTA-enable on the first non-zero coin, sp
+// entered before gp, Cancel-keeps-draft, Yes exact-sum POST, and the party-chip
+// read-back 205+30 / 20+5 with exactly one POST). Sibling coverage map: read-back
+// rows + audit dedup live in .player-currency.test.jsx, Give-modal background/
+// dismiss laws in .modal-background.test.jsx — this file owns the amount-modal
+// lane only (including its leg of the shared inert-background flag).
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -132,19 +137,14 @@ const confirmYes = (dialog) => fireEvent.click(within(dialog).getByRole('button'
 const confirmCancel = (dialog) => fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
 describe('From-Players currency To Party amount modal', () => {
-  it('opens with every currency input at 0 — never the purse balance', async () => {
+  it('opens inert: every currency input at 0 (never the purse), and the CTA stays disabled at zero — a click moves nothing', async () => {
     await renderReady();
     const modal = openMoveModal();
     expect(moveInputs(modal).map(i => i.value)).toEqual(['0', '0', '0', '0']);
     // The purse context is LABELLED, not prefilled (Give's default-0 law).
     expect(modal.textContent).toContain('FixtureFighter5e has 60');
-  });
-
-  it('keeps the CTA disabled while every amount is 0/blank — a click moves nothing', async () => {
-    await renderReady();
-    const modal = openMoveModal();
     expect(submitButton(modal).disabled).toBe(true);
-    // A blank draft parses to 0, never the purse.
+    // A blank draft parses to 0, never the purse — and a click at all-zero moves nothing.
     fireEvent.change(moveInputs(modal)[1], { target: { value: '' } });
     expect(submitButton(modal).disabled).toBe(true);
     fireEvent.click(submitButton(modal));
@@ -153,34 +153,15 @@ describe('From-Players currency To Party amount modal', () => {
     expect(mockTransferInventory).not.toHaveBeenCalled();
   });
 
-  it('a partial amount enables the CTA and moves ONLY that sum, never the whole purse', async () => {
-    await renderReady();
-    const modal = openMoveModal();
-    const gp = moveInputs(modal)[1];
-    fireEvent.change(gp, { target: { value: '20' } });
-    expect(submitButton(modal).disabled).toBe(false);
-    fireEvent.click(submitButton(modal));
-    openMoveConfirm('Move 20 gp from FixtureFighter5e to party inventory?');
-    confirmYes(screen.getByRole('dialog', { name: 'Move to Party' }));
-    await waitFor(() => {
-      expect(mockTransferInventory).toHaveBeenCalledWith('test-campaign', {
-        direction: 'player-to-party',
-        playerName: 'FixtureFighter5e',
-        currency: { gp: 20 },
-      });
-    });
-    // Party chip rose 205 → 225; no other coin moved; exactly one transfer POST.
-    await waitFor(() => expect(purseByLabel()).toEqual({ Platinum: '1', Gold: '225', Silver: '20', Copper: '50' }));
-    expect(mockTransferInventory).toHaveBeenCalledTimes(1);
-  });
-
-  it('the confirm names every non-zero coin verbatim in CURRENCIES order; Cancel keeps the draft, Yes POSTs exactly the sum', async () => {
+  it('the confirm names every non-zero coin verbatim in CURRENCIES order; Cancel keeps the draft, Yes moves ONLY that sum onto the party pool', async () => {
     await renderReady();
     const modal = openMoveModal();
     const inputs = moveInputs(modal);
     // sp is entered FIRST, gp second — the confirm must still name gp before
-    // sp (CURRENCIES order, never input order).
+    // sp (CURRENCIES order, never input order), and the first non-zero coin
+    // alone enables the CTA.
     fireEvent.change(inputs[2], { target: { value: '5' } });
+    expect(submitButton(modal).disabled).toBe(false);
     fireEvent.change(inputs[1], { target: { value: '30' } });
     fireEvent.click(submitButton(modal));
     const dialog = openMoveConfirm('Move 30 gp, 5 sp from FixtureFighter5e to party inventory?');
@@ -199,6 +180,10 @@ describe('From-Players currency To Party amount modal', () => {
         currency: { gp: 30, sp: 5 },
       });
     });
+    // Party chips rose by EXACTLY the entered sum (205 → 235 gp, 20 → 25 sp) —
+    // never the whole purse, no other coin moved, exactly one transfer POST.
+    await waitFor(() => expect(purseByLabel()).toEqual({ Platinum: '1', Gold: '235', Silver: '25', Copper: '50' }));
+    expect(mockTransferInventory).toHaveBeenCalledTimes(1);
   });
 
   it('amounts clamp to the purse at the input: over-balance and zero-max coins are un-enterable, and the confirm tells the truth', async () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 15:19:07
 // Ownership — this file owns ElementalAffinityModal in isolation: the chooser
 // shell (apply disabled until selection, Cancel-only close), header title
 // fallback, intro copy + radio options per healthy action face (new choice /
@@ -116,6 +116,7 @@ function optionTexts(container) {
 
 describe('ElementalAffinityModal', () => {
   let rejectionGuard = null;
+  let errorSpy = null;
 
   beforeEach(() => {
     applyTypeChoice.mockResolvedValue(NORMAL_POPUP);
@@ -125,6 +126,12 @@ describe('ElementalAffinityModal', () => {
     if (rejectionGuard) {
       process.off('unhandledRejection', rejectionGuard);
       rejectionGuard = null;
+    }
+    // Restored here (not inline) so a mid-test assertion failure cannot leak
+    // the console.error spy into later tests.
+    if (errorSpy) {
+      errorSpy.mockRestore();
+      errorSpy = null;
     }
     // Per-mock reset (no resetAllMocks): the seam clears its resolved-value
     // config between tests; onClose is fresh per makeProps.
@@ -192,15 +199,18 @@ describe('ElementalAffinityModal', () => {
     { label: 'empty-string entry', action: makeAction({ automation: Object.freeze({ type: 'elemental_affinity', damageTypes: ['Fire', ''] }) }) },
     { label: 'non-string entry', action: makeAction({ automation: Object.freeze({ type: 'elemental_affinity', damageTypes: ['Fire', 42] }) }) },
   ])('refuses a corrupt chooser action ($label) — no fabricated menu, loud console.error, Close only', ({ action }) => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { container } = render(<ElementalAffinityModal {...makeProps({ action })} />);
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onClose = vi.fn();
+    const { container } = render(<ElementalAffinityModal {...makeProps({ action, onClose })} />);
     expect(radios(container)).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Choose Damage Type' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change Damage Type' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
     expect(screen.getByText(/no usable damageTypes/)).toBeInTheDocument();
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('[ElementalAffinityModal]'), action);
-    errorSpy.mockRestore();
+    // Close is the refusal face's only action — it must close (hosts unmount via onClose).
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   // ── Selection + '(current)' marker quirk ──
@@ -353,8 +363,9 @@ describe('ElementalAffinityModal', () => {
   // buttons, so the ref latch is the only guard in the window; WITHOUT it the
   // second dispatch re-fires applyTypeChoice (times(2): double chosenType
   // write + double ability_use row). The pre-flush committed face (both
-  // footer faces inert + the family note) pins the user-facing contract; the
-  // post-flush re-click leg proves the held latch survives the settle flush.
+  // footer faces inert + the family note) plus the pending-window re-click
+  // pin the user-facing contract; the post-resolve leg proves the result view
+  // swaps with exactly one dispatch for the whole cycle.
   it('same-tick double-press on apply dispatches once, commits both footer faces inert, and holds through the settle', async () => {
     let resolveApply;
     applyTypeChoice.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));

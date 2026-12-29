@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 09:15:36
+// @maintained-by-ai 2026-12-29 16:24:51
 // poiStory read helpers (map-campaign-weave §1-3) — the binding-level test
 // (hasAnyBinding) and the story index every weave surface renders from
 // (buildPoiStory → usePoiWeave → POIPopover/QuestPinLayer/trail): resolution
@@ -149,16 +149,17 @@ describe('poiStory — rowWithBindings', () => {
     it('writes every binding key the draft carries onto a COPY of the row', () => {
         const row = { id: 'b1', type: 'inn', name: 'Inn', linkedMap: null };
         const next = rowWithBindings(row, FULL_DRAFT);
-        expect(next.settlementId).toBe('Ironhaven');
-        expect(next.dungeonId).toBe('Undermountain');
-        expect(next.encounterId).toBe('Goblin Ambush');
-        expect(next.questIds).toEqual(['q-1', 'q-2']);
-        expect(next.npcIds).toEqual(['Marta']);
-        expect(next.factionTags).toEqual(['f-1']);
+        // The ONE exact-shape pin (these pins ARE the shared contract): every
+        // draft key written onto the row, nothing else added or altered.
+        expect(next).toStrictEqual({
+            id: 'b1', type: 'inn', name: 'Inn', linkedMap: null,
+            settlementId: 'Ironhaven', dungeonId: 'Undermountain', encounterId: 'Goblin Ambush',
+            questIds: ['q-1', 'q-2'], npcIds: ['Marta'], factionTags: ['f-1'],
+        });
         // The source row is untouched (the merge copies, never mutates)…
-        expect(row.settlementId).toBeUndefined();
+        expect(row).toStrictEqual({ id: 'b1', type: 'inn', name: 'Inn', linkedMap: null });
         // …and the list fields are fresh arrays (the draft's arrays are not
-        // aliased into the document).
+        // aliased into the document — deep-equality pins cannot catch aliasing).
         expect(next.questIds).not.toBe(FULL_DRAFT.questIds);
     });
 
@@ -170,18 +171,12 @@ describe('poiStory — rowWithBindings', () => {
         const next = rowWithBindings(bound, {
             settlementId: 'Phandalin', questIds: [], npcIds: [], factionTags: [],
         });
-        // Set-on-presence: the filled draft key overwrites the row's old value.
-        expect(next.settlementId).toBe('Phandalin');
-        // DELETE-on-absence: every empty draft key vanishes from the stored row
-        // (the draft carries no dungeonId/encounterId, so the row's old links
-        // are deleted too).
-        expect('questIds' in next).toBe(false);
-        expect('npcIds' in next).toBe(false);
-        expect('factionTags' in next).toBe(false);
-        expect('dungeonId' in next).toBe(false);
-        expect('encounterId' in next).toBe(false);
-        // Non-binding fields ride through byte-identical.
-        expect(next.id).toBe('b1');
-        expect(next.name).toBe('Inn');
+        // The ONE exact-shape pin: the filled draft key overwrites the row's old
+        // value, and every key the draft leaves empty OR omits is DELETED (the
+        // draft carries no dungeonId/encounterId, so the row's old links go
+        // too) — the canonical unbound shape is absence, never a second "empty"
+        // value. Non-binding fields ride through byte-identical. toStrictEqual
+        // (not toEqual) so an undefined-valued residue would still fail the pin.
+        expect(next).toStrictEqual({ id: 'b1', name: 'Inn', settlementId: 'Phandalin' });
     });
 });

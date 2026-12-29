@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 03:12:40
+// @maintained-by-ai 2026-12-29 15:41:38
 import { describe, it, expect } from 'vitest';
 import {
   TERRAIN_MOVE_COST,
@@ -197,18 +197,18 @@ describe('travelService', () => {
 
   // formatMoveCost (hex-crawl-travel-rework R11/R12): the step-cost badges and
   // the panel's hover preview show the SAME budget-unit number in the SAME
-  // form — the sibling display law of formatTravelTime.
+  // form — the sibling display law of formatTravelTime. One contract, one test:
+  // trim trailing zeros, keep exact two-decimal costs, and the no-fallback law
+  // (non-finite reads as an honest '?' — the component-level pin of that law
+  // lives in HexStepCostBadges.test.jsx).
   describe('formatMoveCost', () => {
-    it('trims trailing zeros and keeps exact two-decimal costs intact', () => {
+    it('should trim trailing zeros, keep exact two-decimal costs, and read non-finite as an honest question mark', () => {
       expect(formatMoveCost(1)).toBe('1');
       expect(formatMoveCost(3)).toBe('3');
       expect(formatMoveCost(1.25)).toBe('1.25');
       expect(formatMoveCost(1.75)).toBe('1.75');
-      expect(formatMoveCost(4)).toBe('4');
       expect(formatMoveCost(0.5)).toBe('0.5');
-    });
-
-    it('reads a non-finite cost as an honest question mark, never a fabricated number', () => {
+      // no-fallback law: never a fabricated figure.
       expect(formatMoveCost(NaN)).toBe('?');
       expect(formatMoveCost(Infinity)).toBe('?');
       expect(formatMoveCost(undefined)).toBe('?');

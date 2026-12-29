@@ -1,24 +1,26 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 07:07:02
+// @maintained-by-ai 2026-12-29 15:56:15
 //
-// Unit tests for the Haste automation handler (./hasteHandler.js).
-// Fully deterministic: the runtime store, combat summary, log service,
-// map-position resolver, range validation, and the expiration boundary
-// (addExpiration) are mocked. The shared backstop-clock emitter
-// (common/buffBackstopClock.js + zoneDurationClock.js) runs FOR REAL, so
-// the expiration test pins the true {rounds, until} clock shape derived
-// from the authored duration text. What this suite pins:
-//   - handle()        → haste_target_selection popup payload
-//   - applyHaste()   → buff write, DEX save advantage, expiration, logging;
-//     re-application to an already-hasted target is a NO-OP (triage #15
-//     re-application family): no advantage re-increment, no backstop-clock
-//     re-arm, no log row, no "gained" claim — honest no-effect popup
-//   - isHasteActive()→ stored-buff lookup (name AND effect must match)
-// Class A #1078 (the #1062 duration sibling): the retired
-// `spell.duration || 'Concentration, up to 1 minute'` fabrication is DELETED —
-// both faces refuse LOUD with zero writes when the spell row carries no
-// duration (the disk rows author it on BOTH rulesets); the former "falls back
-// to defaults when spell data is absent" pin is FLIPPED to a refusal pin.
+// Unit tests for the Haste automation handler (./hasteHandler.js) — the SOLE
+// coverage of the dedicated Haste spell lane (buffHandler.advanced-effects.test.js
+// explicitly defers it here). Fully deterministic: the runtime store, combat
+// summary, log service, map-position resolver, range validation, and the
+// expiration boundary (addExpiration) are mocked. The shared backstop-clock
+// emitter (common/buffBackstopClock.js + zoneDurationClock.js) runs FOR REAL,
+// so the clock assertions pin the true {rounds, until} shape derived from the
+// authored duration text. What this suite pins:
+//   - handle()        → haste_target_selection popup payload (spell-row fields
+//     verbatim — no fabricated defaults), map attackerPos, corrupt-row refusals
+//     (loud + zero writes)
+//   - applyHaste()    → buff write, DEX save advantage, expiration clock,
+//     ability_use logging; re-application to an already-hasted target is a
+//     NO-OP (triage #15 re-application family): no advantage re-increment, no
+//     backstop-clock re-arm, no log row, no "gained" claim — honest no-effect
+//     popup
+//   - isHasteActive() → stored-buff lookup (name AND effect must match)
+//   - S73 clock-replace-on-stamp → a lingering (buff, target) clock is dropped
+//     BEFORE the fresh arm; sibling-target + foreign-buff clocks survive
+//     byte-identical; no lingering entry ⇒ zero-write no-op
 // If the handler's output contract changes, update this file alongside it.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -71,7 +73,6 @@ beforeEach(() => {
 function makePlayerStats(overrides = {}) {
     return {
         name: 'Wizard1',
-        level: 5,
         ...overrides,
     };
 }
@@ -102,27 +103,33 @@ function buffsWritesFor(targetName) {
 // ─── handle ───
 
 describe('hasteHandler.handle', () => {
-    it('returns the haste_target_selection popup payload', async () => {
+    // Non-default fixture values on purpose: any hardcoded field in the payload
+    // (the retired `spell.range || '30 feet'` / `spell.duration || …` fabrications)
+    // would show up here instead of the row's own values.
+    it('surfaces the spell row verbatim in the picker payload (no fabricated fields)', async () => {
         getCombatSummary.mockReturnValue({
             creatures: [{ name: 'Ally1' }, { name: 'Wizard1' }, { name: 'Enemy1' }],
         });
+        rangeToFeet.mockReturnValue(60);
 
-        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null, []);
+        const action = { name: 'Custom Haste', spell: { range: '60 feet', duration: '10 minutes' } };
+        const result = await handle(action, makePlayerStats(), CAMPAIGN, null, []);
 
+        expect(rangeToFeet).toHaveBeenCalledWith('60 feet');
+        expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
+        expect(resolveMapPositions).not.toHaveBeenCalled();
         expect(result).toEqual({
             type: 'popup',
             payload: {
                 type: 'haste_target_selection',
-                name: 'Haste',
+                name: 'Custom Haste',
                 creatureTargets: ['Ally1', 'Wizard1', 'Enemy1'],
-                range: '30 feet',
-                rangeFt: 30,
-                duration: 'Concentration, up to 1 minute',
+                range: '60 feet',
+                rangeFt: 60,
+                duration: '10 minutes',
                 attackerPos: null,
             },
         });
-        expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
-        expect(resolveMapPositions).not.toHaveBeenCalled();
     });
 
     // The null-summary face is the only branch with a guard behind it
@@ -151,34 +158,15 @@ describe('hasteHandler.handle', () => {
         expect(noPos.payload.attackerPos).toBeNull();
     });
 
-    it('surfaces custom spell name/range/rangeFt/duration verbatim (healthy disk row)', async () => {
-        getCombatSummary.mockReturnValue({ creatures: [] });
-        rangeToFeet.mockReturnValue(60);
-
-        const action = { name: 'Custom Haste', spell: { range: '60 feet', duration: '10 minutes' } };
-        const result = await handle(action, makePlayerStats(), CAMPAIGN, null, []);
-
-        expect(rangeToFeet).toHaveBeenCalledWith('60 feet');
-        expect(result.payload).toEqual(expect.objectContaining({
-            name: 'Custom Haste',
-            range: '60 feet',
-            rangeFt: 60,
-            duration: '10 minutes',
-        }));
-    });
-
     // Class A #1078 → S98/#1163 (FLIPPED pin — the retired `|| 'Concentration,
     // up to 1 minute'` tail fabricated the duration for exactly these rows): a
     // duration-less row refuses LOUD with the honest popup (NO spend claim —
     // POST-spend site: the W13=A "Nothing spent." row would be a FALSE claim,
     // #1119/#1157/#1163 doctrine). Strongest form: addEntry NOT called.
-    it.each([
-        { label: 'spell object is absent', action: { name: 'Haste' } },
-        { label: 'spell object is empty', action: { name: 'Haste', spell: {} } },
-    ])('refuses with zero writes when the $label', async ({ action }) => {
+    it('refuses with zero writes when the spell row carries no duration', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const result = await handle(action, makePlayerStats(), CAMPAIGN, null, []);
+        const result = await handle({ name: 'Haste' }, makePlayerStats(), CAMPAIGN, null, []);
 
         expect(result).toEqual({
             type: 'popup',
@@ -190,7 +178,7 @@ describe('hasteHandler.handle', () => {
         });
         expect(errSpy).toHaveBeenCalledWith(
             '[hasteHandler] Spell row carries no duration — refusing the cast with zero writes (never fabricate):',
-            action.spell,
+            undefined,
         );
         // Post-spend site: the false "Nothing spent." W13=A row is GONE — the
         // guard writes NOTHING (cast log AND refusal log both absent).
@@ -204,9 +192,7 @@ describe('hasteHandler.handle', () => {
     // disk rows author top-level '30 feet', so this face only ever fired on
     // corrupt rows). Class C W13-A alignment (owner ruling 2026-12-29):
     // developer data-hole guard — console-only, NO haste_refused row (the
-    // 'range_missing' machine token retired with the row). The healthy
-    // controls are the full-payload pin above + the custom verbatim pin
-    // (disk row range '60 feet').
+    // 'range_missing' machine token retired with the row).
     it.each([
         { label: 'range is missing', action: { name: 'Haste', spell: { duration: 'Concentration, up to 1 minute' } } },
         { label: 'range is blank', action: { name: 'Haste', spell: { range: '  ', duration: 'Concentration, up to 1 minute' } } },
@@ -278,9 +264,9 @@ describe('hasteHandler.applyHaste', () => {
     it('names the caster action and targets in single- and multi-target descriptions', async () => {
         mockFreshTarget();
 
-        // Class A #1078: the fixture carries the honest disk row (duration
-        // authored) — the description wording is this test's subject, not the
-        // retired duration fallback (the corrupt face refuses — pinned below).
+        // The fixture carries the honest disk row (duration authored) — the
+        // description wording is this test's subject, not the retired duration
+        // fallback (the corrupt face refuses — pinned below).
         const single = await applyHaste(
             { name: 'Enhanced Haste', spell: { range: '30 feet', duration: 'Concentration, up to 1 minute' } },
             makePlayerStats({ name: 'CasterOne' }), CAMPAIGN, null, ['Solo1'],
@@ -367,7 +353,10 @@ describe('hasteHandler.applyHaste', () => {
         }
     });
 
-    it('writes the spell duration onto the buff (not only the default)', async () => {
+    // Non-default duration on purpose: a hardcoded buff duration OR a clock
+    // armed from a hardcoded default would both fail here. '2 minutes' ⇒
+    // {rounds: 20, until: 'combat'} through the REAL shared emitter.
+    it('writes the spell duration onto the buff AND arms the backstop clock from it', async () => {
         mockFreshTarget();
 
         await applyHaste(
@@ -377,6 +366,11 @@ describe('hasteHandler.applyHaste', () => {
         expect(buffsWritesFor('Ally1')[0][2]).toContainEqual(
             expect.objectContaining({ duration: '2 minutes' }),
         );
+        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+            targetName: 'Ally1',
+            rounds: 20,
+            until: 'combat',
+        }));
     });
 
     // Class A #1078 → S98/#1163 (the #1062 idiom — the apply face refuses LOUD

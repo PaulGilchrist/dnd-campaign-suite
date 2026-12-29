@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 00:17:30
+// @maintained-by-ai 2026-12-29 15:29:57
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -18,10 +18,15 @@ import PartyMarkerLayer from './PartyMarkerLayer.jsx';
 // CONTRACT the fix relies on: right-presses on the marker never reach the svg
 // root's pointerdown/capture seam, the full gesture mounts the menu through
 // HexMap's own contextMenuOpen wiring, and the mounted menu's actions fire.
+// A liveness control proves the negative assertions are meaningful: a press
+// on BARE canvas DOES reach the root and capture.
 //
-// NOT duplicated here (owned elsewhere): menu-visibility per travelMode and
-// the Start Encounter click (PartyMarkerLayer.test.jsx), right-button pan at
-// the svg root (HexMap.test.jsx "routes map pointer events by active tool").
+// NOT duplicated here (owned elsewhere): menu-visibility per travelMode, the
+// Start Encounter click, and the drag lane's hex reporting
+// (PartyMarkerLayer.test.jsx); right-button pan at the svg root
+// (HexMap.test.jsx "routes map pointer events by active tool"). Every
+// HexMap.* test mocks PartyMarkerLayer, so the real-marker gesture lives only
+// here.
 
 const POSITION = { col: 4, row: 5 };
 
@@ -54,15 +59,16 @@ describe('PartyMarkerLayer — right-click menu vs svg pointer capture', () => {
         captureSpy = vi.fn();
         rootDown = vi.fn();
         rootContextMenu = vi.fn();
-        // jsdom has no pointer-capture implementation; stub it permissively
-        // (mirrors POILayer.enter-click.test.jsx).
+        // jsdom has no pointer-capture implementation; the harness's root
+        // handler captures through this stub, so captureSpy counts real
+        // setPointerCapture calls (mirrors POILayer.enter-click.test.jsx).
         Element.prototype.setPointerCapture = captureSpy;
-        Element.prototype.releasePointerCapture = vi.fn();
     });
 
     // Harness mirrors HexMap.jsx's svg root: EVERY pointerdown that reaches it
-    // captures the pointer (the live behaviour that stole the gesture), and
-    // the menu opens only when the root state matches the marker position.
+    // runs the pan lane and captures the pointer (the live behaviour that stole
+    // the gesture), and the menu opens only when the root state matches the
+    // marker position.
     function renderInHexMapShell(props) {
         function Harness() {
             const [menu, setMenu] = useState(null);
@@ -71,7 +77,9 @@ describe('PartyMarkerLayer — right-click menu vs svg pointer capture', () => {
                     data-testid="hex-svg"
                     onPointerDown={(e) => {
                         rootDown(e);
-                        captureSpy(e.pointerId);
+                        // The live seam, verbatim: HexMap.jsx calls
+                        // setPointerCapture on the svg in its root onPointerDown.
+                        e.currentTarget.setPointerCapture(e.pointerId);
                     }}
                     onContextMenu={(e) => {
                         rootContextMenu(e);
@@ -125,15 +133,28 @@ describe('PartyMarkerLayer — right-click menu vs svg pointer capture', () => {
         expect(menu.textContent).toContain('Camp Here');
         expect(menu.textContent).toContain('End Travel');
 
-        // The gesture-mounted menu is live: both trip actions fire.
-        const hits = container.querySelectorAll('.party-menu-hit');
-        fireEvent.click(hits[0]);
+        // The gesture-mounted menu is live: each LABELLED row fires its own
+        // trip action — bound by label, not DOM-index luck (each hit rect sits
+        // immediately before its label text).
+        const hitForLabel = (label) =>
+            [...container.querySelectorAll('.party-menu-text')]
+                .find((text) => text.textContent === label)
+                .previousElementSibling;
+        fireEvent.click(hitForLabel('Camp Here'));
         expect(props.onCamp).toHaveBeenCalledTimes(1);
-        fireEvent.click(hits[1]);
+        fireEvent.click(hitForLabel('End Travel'));
         expect(props.onCancelTravel).toHaveBeenCalledTimes(1);
+
+        // Liveness control (house pattern, POILayer.enter-click.test.jsx): a
+        // pointerdown on BARE canvas DOES reach the root and capture — proving
+        // the negative assertions above are meaningful, not vacuous.
+        container.querySelector('[data-testid="hex-svg"]')
+            .dispatchEvent(new PointerEvent('pointerdown', { pointerId: 3, button: 0, bubbles: true, cancelable: true, clientX: 100, clientY: 100 }));
+        expect(rootDown).toHaveBeenCalledTimes(1);
+        expect(captureSpy).toHaveBeenCalledWith(3);
     });
 
-    it('left-press on the marker keeps owning its own drag lane (never reaches the svg capture seam)', () => {
+    it('a left-press on the marker never reaches the svg capture seam either — the pan lane cannot steal its drag', () => {
         const props = makeProps();
         const { container } = renderInHexMapShell(props);
         const path = container.querySelector('g.party-marker-layer path');

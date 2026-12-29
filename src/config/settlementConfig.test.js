@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 02:01:43
+// @maintained-by-ai 2026-12-29 15:38:17
 // Settlement config invariants (settlement-maps plan §2.2/§2.3): the building
 // registry is the ONE vocabulary every surface reads (palette, guards, render,
 // generator), so its shape laws are pinned here — unique ids, the owner's
@@ -27,7 +27,7 @@ import {
 } from './settlementConfig.js';
 
 describe('BUILDING_TYPES registry', () => {
-    it('carries the owner’s requirement vocabulary plus the 2026-12-27 POI expansion (21 bullets → 23 ids, + 6 expansion ids = 29), no duplicates', () => {
+    it('the id list is EXACTLY the owner’s 29-entry vocabulary (requirement bullets + 2026-12-27 POI expansion) — no strays, no duplicates', () => {
         // The two double-named bullets split into paired ids sharing one
         // archetype (plan §2.3) — every requirement bullet must resolve. The
         // expansion batch (arena/bank/fountain/library/seat_of_power/well,
@@ -120,15 +120,20 @@ describe('scale + road enums', () => {
         expect(DEFAULT_SETTLEMENT_GRID_SIZE).toBe(60);
     });
 
-    it('road widths/surfaces are closed enums with a color per surface', () => {
+    it('road widths/surfaces are closed enums with exactly one color per surface', () => {
         expect(ROAD_WIDTHS).toEqual([1, 1.5, 2]);
         expect(ROAD_SURFACES).toEqual(['dirt', 'cobble']);
+        // Closed in BOTH directions: every surface has a color, no orphan colors.
+        expect(Object.keys(ROAD_SURFACE_COLORS).sort()).toEqual([...ROAD_SURFACES].sort());
         for (const surface of ROAD_SURFACES) {
             expect(ROAD_SURFACE_COLORS[surface]).toBeDefined();
         }
     });
 
-    it('rotation steps divide 360 (the snap grid tiles the circle)', () => {
+    it('rotation step is 45° and divides 360 (the snap grid tiles the circle)', () => {
+        // SettlementBuildingInspector's rotate buttons hardcode "Rotate 45°"
+        // in their labels/titles — the constant and the copy must agree.
+        expect(ROTATION_STEP_DEGREES).toBe(45);
         expect(360 % ROTATION_STEP_DEGREES).toBe(0);
     });
 });

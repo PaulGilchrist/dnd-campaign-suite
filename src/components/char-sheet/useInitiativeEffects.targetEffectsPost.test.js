@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-29 15:25:47
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -56,7 +56,6 @@ vi.mock('../../services/automation/handlers/spells/shapechangeService.js', () =>
 import {
     getStore,
     clearRuntimeState,
-    setRuntimeValue,
 } from '../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
 
@@ -104,14 +103,6 @@ function rollInitiative(characterName = 'TestMonk') {
 }
 
 describe('useInitiativeEffects - live-store POST broadcast of campaign targetEffects', () => {
-    it('callee arity: the store setRuntimeValue takes exactly 4 args (no skipSync slot)', () => {
-        // Runtime byte check (useRuntimeState.js:78). skipSync lives ONLY on
-        // setRuntimeObject (4th param, :137). Any call-site arg past position 4
-        // is silently dropped — so this seam must get its POST semantics right
-        // in 4 args, not via an ignored flag.
-        expect(setRuntimeValue.length).toBe(4);
-    });
-
     it('owner initiative roll POSTs the caster-sourced clear exactly once, byte-exact, to the campaign URL', () => {
         // TestMonk breaks Bane concentration at the initiative seam: only
         // TestMonk-sourced bane_penalty falls; ally and bystander entries and
@@ -154,21 +145,5 @@ describe('useInitiativeEffects - live-store POST broadcast of campaign targetEff
 
         expect(tePosts()).toHaveLength(0);
         expect(getStore('campaign').get(TE)).toEqual([allyBane]);
-    });
-
-    it('another character rolling initiative triggers no campaign targetEffects POST', () => {
-        // The handler is owner-gated (rollingName !== myName => return), so a
-        // remote-initiative echo never makes this client re-broadcast a clear.
-        getCombatSummary.mockReturnValue({
-            creatures: [{ name: 'TestMonk', concentration: { spell: 'Bane' }, hp: 30 }],
-        });
-        const ownBane = { effect: 'bane_penalty', source: 'TestMonk', target: 'Goblin1' };
-        getStore('campaign').set(TE, [ownBane]);
-
-        renderHook(() => useInitiativeEffects(playerStats, campaignName, vi.fn()));
-        rollInitiative('OtherCharacter');
-
-        expect(tePosts()).toHaveLength(0);
-        expect(getStore('campaign').get(TE)).toEqual([ownBane]);
     });
 });

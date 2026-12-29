@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 09:32:36
+// @maintained-by-ai 2026-12-29 16:26:24
 // Shared bestiary search/filter/cap helpers (moved verbatim out of
 // EncounterBuilder.jsx by the quick-monster-spawn feature). These are the ONE
 // narrowing lane both the Encounter Builder table and the tracker's
@@ -31,7 +31,10 @@ describe('filterMonsters', () => {
     expect(filterMonsters(MONSTERS, { searchQuery: 'TRIB' }).map(m => m.index)).toEqual(['goblin']);
   });
 
-  it('filters environment and type case-insensitively; size excludes mismatches but never un-sized rows', () => {
+  it('filters type and size case-insensitively; environment matches the data vocabulary value exactly; size never excludes un-sized rows', () => {
+    // Environment options are derived from the same data values they filter
+    // (exact `.includes` in the source — no case folding), so the contract is
+    // exact-value matching; type/size fold case because users type them.
     expect(filterMonsters(MONSTERS, { environmentFilter: 'underdark' }).map(m => m.index)).toEqual(['kobold']);
     expect(filterMonsters(MONSTERS, { typeFilter: 'Humanoid' }).map(m => m.index)).toEqual(['goblin', 'kobold', 'orc']);
     // Real data authors capitalized sizes ('Medium'); matching folds case.
@@ -53,7 +56,8 @@ describe('filterMonsters', () => {
 
   it('excludes CR "None" rows from any CR-bounded query but keeps them unfiltered', () => {
     expect(filterMonsters(MONSTERS, { crMin: '0' }).map(m => m.index)).toEqual(['goblin', 'kobold', 'orc', 'rat']);
-    expect(filterMonsters(MONSTERS, {}).map(m => m.index)).toContain('cloud');
+    // No CR bounds at all: every row passes, 'None' rows included.
+    expect(filterMonsters(MONSTERS, {}).map(m => m.index)).toEqual(MONSTERS.map(m => m.index));
   });
 
   it('returns [] for a missing bestiary (data still loading)', () => {

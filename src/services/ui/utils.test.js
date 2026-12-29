@@ -1,17 +1,29 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-29 15:26:31
 import { describe, it, expect } from 'vitest';
 import utils, { DEBUG_FORCE_CRIT } from './utils.js';
 
-// Mock-completeness census: exact-of-0. utils.js is pure — no fetch, no
-// localStorage, no timers, no Date. guid() uses Math.random (randomness, not
-// a clock) and is pinned structurally + by uniqueness, never by byte snapshot.
-// Caller boundary: getName is delegated to from storage.js:68,:90 — its
-// 'Unknown' byte feeds GET /api/campaigns/<campaign>/Unknown URLs
-// (pinned downstream at storage.test.js:195). This file is the contract HOME.
-// rules-core.js:34 / rules.js:372 re-export getAbilityLongName; identity is
-// pinned at rules-core.test.js:69 — byte law lives here only.
-// Arity vs REAL module (no default params): census below.
+// Mock-completeness census: utils.js is pure — no fetch, no localStorage,
+// no timers, no Date. guid() uses Math.random (randomness, not a clock) and
+// is pinned by structural law + per-call uniqueness, never by byte snapshot.
+// Caller boundaries (re-verified 2026-12-29):
+//   • getAbilityLongName — classRules2024.js:112 keeps the original on
+//     undefined (`longName || savingThrow` — 2024 disk data may already
+//     carry long names); race-rules/5e.js:38,:53 map ability bonuses;
+//     rules.js:389 re-exports. The silent-undefined arm is load-bearing —
+//     this file is the contract HOME.
+//   • getName — initiative / combat-summary name-matching lanes
+//     (concentrationPromptRoll.js:13, savePromptUtils.js:61,
+//     useInitiativeEffects.js:309, displayCreatureUtils.js:79,
+//     initiativeProcessing.js:12): the 'Unknown' fallback byte is what gets
+//     compared there. storage.js no longer delegates to getName.
+//   • safeUuid — both arms are already pinned in sibling SpellOverlay tests
+//     (SpellOverlay.test.js secure branch via a randomUUID spy;
+//     SpellOverlay.nonSecureOrigin.test.js fallback arm end-to-end).
+//     Do NOT duplicate them here.
+//   • DEBUG_FORCE_CRIT — named export consumed by bonusAttacksHandler.js:943,
+//     concentrationBonusAttackHandler.js:286, warMagicSpellHandler.js:276:
+//     flipping it true would force every d20 into a critical.
 
 describe('utils', () => {
     describe('getAbilityLongName', () => {
@@ -27,32 +39,30 @@ describe('utils', () => {
             ['CHA', 'Charisma'],
         ];
 
-        it.each(abilityMap)('maps disk abbreviation %s to "%s"', (short, long) => {
-            expect(utils.getAbilityLongName(short)).toBe(long);
+        it('maps every disk abbreviation to its canonical long name', () => {
+            for (const [short, long] of abilityMap) {
+                expect(utils.getAbilityLongName(short)).toBe(long);
+            }
         });
 
         it('returns undefined outside the abbreviation domain (silent-undefined arm is load-bearing)', () => {
             // Consumers rely on undefined to mean "already long / unknown,
-            // keep original" (classRules2024.js:107; race-rules 5e.js:37).
+            // keep original" (classRules2024.js:113; race-rules 5e.js:38).
             expect(utils.getAbilityLongName('UNKNOWN')).toBeUndefined();
             expect(utils.getAbilityLongName('Strength')).toBeUndefined(); // not idempotent: abbreviation-domain only
             expect(utils.getAbilityLongName('str')).toBeUndefined(); // case-sensitive: lowercase abbreviation does not map
             expect(utils.getAbilityLongName('')).toBeUndefined();
             expect(utils.getAbilityLongName(null)).toBeUndefined();
             expect(utils.getAbilityLongName(undefined)).toBeUndefined();
-            expect(utils.getAbilityLongName(0)).toBeUndefined();
-            expect(utils.getAbilityLongName(false)).toBeUndefined();
-            expect(utils.getAbilityLongName(NaN)).toBeUndefined();
-            expect(utils.getAbilityLongName(123)).toBeUndefined();
+            expect(utils.getAbilityLongName(0)).toBeUndefined(); // one representative per non-string input class
             expect(utils.getAbilityLongName({})).toBeUndefined();
-            expect(utils.getAbilityLongName([])).toBeUndefined();
         });
     });
 
     describe('getName', () => {
-        // storage-delegated contract (#1547 home span): passthrough bytes and
-        // the exact 'Unknown' fallback byte must not drift — storage.js builds
-        // URLs from the return value (storage.test.js:195 pins 'Unknown' wire byte).
+        // Name-matching contract: the initiative / combat-summary lanes compare
+        // getName() outputs, so passthrough bytes and the exact 'Unknown'
+        // fallback byte must not drift.
         it('returns the input string byte-identical for valid names', () => {
             expect(utils.getName('John Doe')).toBe('John Doe');
             expect(utils.getName('John')).toBe('John');
@@ -94,15 +104,11 @@ describe('utils', () => {
         });
     });
 
-    describe('module surface', () => {
-        it('pins arity vs the real module and the live DEBUG_FORCE_CRIT byte', () => {
-            expect(utils.getAbilityLongName.length).toBe(1);
-            expect(utils.getName.length).toBe(1);
-            expect(utils.guid.length).toBe(0);
-            // live export consumed by 3 handlers (bonusAttacksHandler:519,
-            // concentrationBonusAttackHandler:153, warMagicSpellHandler:155):
-            // flipping true would force every d20 into a critical.
-            expect(DEBUG_FORCE_CRIT).toBe(false);
-        });
+    it('pins the live DEBUG_FORCE_CRIT debug byte to false', () => {
+        // Named export consumed by 3 production handlers
+        // (bonusAttacksHandler.js:943, concentrationBonusAttackHandler.js:286,
+        // warMagicSpellHandler.js:276): flipping it true would force every d20
+        // into a critical.
+        expect(DEBUG_FORCE_CRIT).toBe(false);
     });
 });

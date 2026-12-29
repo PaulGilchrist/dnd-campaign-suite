@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 00:30:46
+// @maintained-by-ai 2026-12-29 15:34:12
 // useTravelManagement × travel-route (travel-route-choices plan §3): the
 // committed-route lane — commitRoute's ONE batched campaign-bucket write (the
 // route identity { id, name, archetype, danger, knowledge, journeyChallenge }
@@ -8,9 +8,8 @@
 // read, the refusal guards, the plain-commit retire/quiet faces,
 // rollRouteKnowledge's stamp legs + nothing-to-roll guards, the archetype bias
 // feeding the STEP event rolls (null when no route — the journeyChoices-off
-// face), and the CANCEL exit's committed-route DELETE census (probe-first: a
-// committed route DELETEs alongside the carried destination; a route-less trip
-// never 404s a second key).
+// face), and the CANCEL exit's committed-route DELETE census (a committed
+// route DELETEs alongside the carried destination).
 //
 // HEX-CRAWL REWORK (owner ruling 2026-12-27): ARRIVAL is GONE — travel ends
 // only by closing the panel. The arrival-exit census test is deleted with the
@@ -19,8 +18,9 @@
 // so the cancel census is the carried destination + any live probe-first key.
 //
 // Ownership map — do NOT re-add duplicates here:
-// - the cancel census for destination-only trips + the parked idle faces:
-//   useTravelManagement.quiet-cancel.test.js.
+// - the cancel census for ROUTE-LESS trips (its exact-match carried-key census
+//   already pins that an absent travel-route never 404s) + the parked idle
+//   faces: useTravelManagement.quiet-cancel.test.js.
 //
 // Same rig as the quiet-cancel/quiet-arming siblings (module-level store
 // stand-ins; travelSession.js REAL; diceRoller mocked for determinism).
@@ -204,7 +204,6 @@ const deleteCensus = () => fetchSpy.mock.calls
 // are GONE). A committed route rides as a probe-first key (DELETE only when
 // the store carries a LIVE value).
 const DESTINATION_DELETE = 'DELETE /api/campaigns/test-campaign/travel-destination';
-const BELIEVED_DELETE = 'DELETE /api/campaigns/test-campaign/travel-believedPosition';
 const ROUTE_DELETE = 'DELETE /api/campaigns/test-campaign/travel-route';
 
 describe('useTravelManagement — commitRoute', () => {
@@ -233,9 +232,6 @@ describe('useTravelManagement — commitRoute', () => {
       knowledge: makeRoute().knowledge,
       journeyChallenge: null,
     });
-    expect(Object.keys(store.get('travel-route'))).toEqual(
-      ['id', 'name', 'archetype', 'danger', 'knowledge', 'journeyChallenge'],
-    );
     // No path bytes ride the commit.
     expect(store.has('travel-path')).toBe(false);
     expect(store.has('travel-pathIndex')).toBe(false);
@@ -267,12 +263,15 @@ describe('useTravelManagement — commitRoute', () => {
   });
 
   it.each([
-    ['null', null],
-    ['a non-object', 'shadowed-marches'],
-    ['hexes missing', { id: 'direct', name: 'X', archetype: ARCHETYPE, danger: 2 }],
-    ['hexes too short', { ...makeRoute(), hexes: [{ col: 1, row: 4 }] }],
-  ])('refuses %s with false and writes nothing', (_label, route) => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
+    ['null', null, baseArgs],
+    ['a non-object', 'shadowed-marches', baseArgs],
+    ['hexes missing', { id: 'direct', name: 'X', archetype: ARCHETYPE, danger: 2 }, baseArgs],
+    ['hexes too short', { ...makeRoute(), hexes: [{ col: 1, row: 4 }] }, baseArgs],
+    // The position precondition (the same guard setDestination carries, pinned
+    // here for the commit lane): no party position → no commit.
+    ['no party position', makeRoute(), { ...baseArgs, partyPosition: null }],
+  ])('refuses %s with false and writes nothing', (_label, route, args) => {
+    const { result } = renderHook(() => useTravelManagement(args));
     let ok;
     act(() => { ok = result.current.commitRoute(route); });
     expect(ok).toBe(false);
@@ -283,7 +282,8 @@ describe('useTravelManagement — commitRoute', () => {
 
 describe('useTravelManagement — rollRouteKnowledge', () => {
   it.each([
-    [14, true],  // ≥ dc 13 → success
+    [14, true],  // > dc 13 → success
+    [13, true],  // == dc 13 → success (the >= boundary)
     [4, false],  // < dc 13 → an honest failure stamp
   ])('a d20 of %i stamps success %s into travel-route and returns the audit legs', (roll, expected) => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
@@ -352,9 +352,9 @@ describe('useTravelManagement — the archetype bias reaches the rolls', () => {
 
 describe('useTravelManagement — trip exits retire travel-route', () => {
   // The CANCEL exit is the SOLE trip exit now (arrival is GONE — its census
-  // test is deleted with the feature). These pins are the committed-route exit
-  // CENSUSES (the destination-only face + the parked idle face live in
-  // quiet-cancel.test.js).
+  // test is deleted with the feature). This pin is the COMMITTED-ROUTE exit
+  // census; the route-less face (an absent travel-route must never 404) +
+  // the parked idle faces live in quiet-cancel.test.js.
 
   it('cancel with a committed route DELETEs travel-route alongside the carried destination (exact order)', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
@@ -369,20 +369,5 @@ describe('useTravelManagement — trip exits retire travel-route', () => {
     // The local store parks the idle face (travel-route null until the
     // DELETE echo removes the key).
     expect(getStore('campaign').get('travel-route')).toBeNull();
-  });
-
-  it('a route-less trip (destination committed, route never) — cancel DELETEs the carried keys but never travel-route (no 404 noise)', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestination({ col: 2, row: 4 }); });
-    fetchSpy.mockClear();
-
-    act(() => { result.current.cancelTravel(); });
-
-    // The exit's probe is VALUE-aware: an absent travel-route key must not
-    // mint a DELETE (changedata honesty law 2026-10-30-AO). The carried keys
-    // are the destination AND the arm-stamped believed position (R5, Phase 2
-    // — every armed trip carries it, so it retires with the trip).
-    expect(deleteCensus()).toEqual([DESTINATION_DELETE, BELIEVED_DELETE]);
   });
 });

@@ -1,12 +1,18 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 08:48:33
+// @maintained-by-ai 2026-12-29 16:16:06
 /*
  * useTravelManagement — day-pool guard CYCLE across the arm/cancel seam
  * (re-maintained 2026-12-25: trimmed to the cycle's unique lane — the
  * press-#1 batch CENSUS and the budget VALUE law are owned by the siblings
  * named below, so this file no longer re-pins them; re-maintained
  * 2026-12-28: strengthened the re-press believed-position re-stamp with its
- * VALUE assertion and corrected the stale lane-map owners).
+ * VALUE assertion and corrected the stale lane-map owners; re-maintained
+ * 2026-12-29: corrected the stale re-press batch contract in the pinned
+ * contract below (the re-arm carries believed-position + the rations pool
+ * alongside mode/owner — owner report 2026-12-28) and pinned that the
+ * re-press is NETWORK-SILENT: removeCompletedTripKeys rides fetch and never
+ * touches the local store, so a resurrected DELETE call would slip past the
+ * store reads while wiping the server-side day).
  *
  * The one flow NO sibling pins end-to-end: the documented "same-day re-press
  * after cancel." The arm batch's OWN budget stamp is the carry the next
@@ -33,8 +39,10 @@
  *   in the store mirror the same tick;
  * - cancelTravel → the budget key survives the exit; the panel still reads it;
  * - press #2 → the guard sees press #1's own stamp: the batch is exactly
- *   [travel-mode, proposer stamp] with NO budget byte and ZERO per-key
- *   budget writes — store and panel still read 4 (a spent day stays spent).
+ *   [travel-mode, proposer stamp, believed position, rations pool] with NO
+ *   budget byte, ZERO per-key budget writes and ZERO network traffic —
+ *   store and panel still read 4 (a spent day stays spent, and nothing
+ *   deletes it).
  *
  * Same rig as useTravelManagement.first-roll-budget.test.js (module-level
  * store stand-ins; travelSession.js REAL, so the stamp bytes are genuine).
@@ -189,6 +197,8 @@ describe('useTravelManagement — day-pool guard cycle across the arm/cancel sea
     // re-press census.)
     setRuntimeObject.mockClear();
     setRuntimeValue.mockClear();
+    // The cancel's retirement DELETEs must not pollute the re-press census.
+    global.fetch.mockClear();
     act(() => { result.current.startPlanning(); });
     expect(armWrites()).toHaveLength(1);
     const [, pressTwo] = armWrites()[0];
@@ -201,6 +211,11 @@ describe('useTravelManagement — day-pool guard cycle across the arm/cancel sea
     expect(pressTwo['travel-believedPosition']).toEqual({ col: 0, row: 0 });
     expect(pressTwo['travel-partyRations']).toBe(0); // Hero carries none; the stash is empty
     expect(budgetWrites()).toEqual([]);
+    // The re-press is network-silent: no DELETE lane may resurrect on the
+    // arm path and quietly un-spend the day (removeCompletedTripKeys rides
+    // fetch WITHOUT touching the local store — the store reads below would
+    // still pass while the server-side day vanishes).
+    expect(global.fetch).not.toHaveBeenCalled();
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
     expect(result.current.dailyBudget).toBe(4);
   });

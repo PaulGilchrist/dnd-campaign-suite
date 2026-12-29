@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 02:33:12
+// @maintained-by-ai 2026-12-29 15:41:44
 // SettlementMap Phase-0 render laws (settlement-maps plan §3.1): the board
 // renders straight off the document — grid, smoothed road ribbons, rotated
 // building footprints with counter-rotated name labels — behind the shared
@@ -12,6 +12,15 @@
 // inspector (rename/rotate/delete), road select→delete, palette arm→place,
 // and the road paint stroke→commit lane (the CTM-stub idiom the indoor hook
 // tests ship with drives the pointer math in jsdom).
+//
+// COVERAGE SPLIT — do not re-add: the overlap-law CHOKE POINTS (place/drag/
+// resize/transform refusals, snap back) live at the hook level in
+// useSettlementBuildingEditing.test.js, and the Enter law (confirmed-missing
+// self-heal, visitor own-token adjacency, failed re-check) in
+// useSettlementWeave.test.js; the shared bind modal's sections/cancel and the
+// Enter button's render gate live in hex-map/POIBindModal.test.jsx and
+// POIPopover.test.jsx. This file pins the BOARD's wiring and faces — never
+// the same law twice.
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as mapsService from '../../services/maps/mapsService.js';
@@ -155,13 +164,17 @@ beforeEach(() => {
 });
 
 describe('SettlementMap — board render', () => {
-    it('mounts the shared map-editor testid, the title and the scale readout', async () => {
-        await renderMap();
+    it('mounts the shared map-editor chrome — testid, title, scale readout and the honest back button', async () => {
+        const { onBack } = await renderMap();
 
         expect(screen.getByTestId('map-editor')).toBeTruthy();
         expect(screen.getByTestId('settlement-map-title').textContent).toBe('Phandalin');
         expect(screen.getByTestId('settlement-map-scale').textContent).toContain('60×60');
         expect(screen.getByTestId('settlement-map-scale').textContent).toContain('10 ft/cell');
+        // The history label law: the back button names its destination and fires.
+        const back = screen.getByLabelText('Back to The Wilds');
+        fireEvent.click(back);
+        expect(onBack).toHaveBeenCalledTimes(1);
     });
 
     it('renders the grid, the smoothed road ribbon and the building names', async () => {
@@ -193,14 +206,6 @@ describe('SettlementMap — board render', () => {
         // Center of a 4×3 footprint anchored (10,26) = (12,27.5) cells × 40px.
         expect(inn.getAttribute('transform')).toContain('translate(480.00, 1100.00)');
         expect(inn.getAttribute('transform')).toContain('rotate(32)');
-    });
-
-    it('keeps the back button honest about its destination (the history label law)', async () => {
-        const { onBack } = await renderMap();
-
-        const back = screen.getByLabelText('Back to The Wilds');
-        fireEvent.click(back);
-        expect(onBack).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -317,7 +322,7 @@ describe('SettlementMap — Phase-2 toolbar + visitor gate', () => {
         expect(screen.queryByTestId('settlement-view-only')).toBeNull();
     });
 
-    it('a visitor sees the read-only face: camera only, honest chip, no tools', async () => {
+    it('a visitor sees the read-only face: camera only, honest chip, no tools, clicks never reach GM details', async () => {
         await renderMap({ isLocalhost: false });
 
         expect(screen.getByTestId('settlement-view-only').textContent).toContain('View only');
@@ -326,17 +331,13 @@ describe('SettlementMap — Phase-2 toolbar + visitor gate', () => {
         expect(screen.queryByTestId('tool-buildings')).toBeNull();
         // the camera stays — viewing is allowed, authoring is not
         expect(screen.getByTestId('zoom-in')).toBeTruthy();
-    });
 
-    it('ruling 13 (2026-12-16): names are signage — a visitor sees the visible building names, and clicks never reach GM details', async () => {
-        await renderMap({ isLocalhost: false });
-        // The store sign is public: every visible row's name renders.
-        expect(screen.getByText('The Prancing Pony')).toBeTruthy();
-        // The click lane stays dead for visitors — no popover, no inspector.
-        const svg = screen.getByTestId('settlement-map-board');
-        stubBoardPointer(svg);
+        // Ruling 13 (2026-12-16): names are signage — the visible rows render
+        // for visitors too (pinned by the player hidden-building test) — but
+        // the click lane stays dead: no inspector. (The story popover's
+        // content gate is pinned in its own suite below.)
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
         fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
-        expect(screen.queryByTestId('settlement-building-popover')).toBeNull();
         expect(screen.queryByTestId('settlement-inspector')).toBeNull();
     });
 });
@@ -747,8 +748,9 @@ describe('SettlementMap — Phase-3 token menus', () => {
 // ── Phase 4 weave lanes (settlement-maps plan §4 items 5.2–5.4) ─────────────
 // The "Part of" chip, the building inspector's link + bindings doors, the
 // read-only story popover on BOTH click faces (the GM's pure click alongside
-// the selection; the visitor's content-gated click), and the Enter law's
-// render face (GM free; the confirmed-missing self-heal + the notice).
+// the selection; the visitor's content-gated click), and the Enter door's
+// render face (the GM click → the shared history chain). The Enter law's
+// self-heal / visitor-adjacency branches live in useSettlementWeave.test.js.
 
 const DUNGEON_ROW = { name: 'Dungeon Vault', slug: 'dungeon-vault', type: 'indoor' };
 
@@ -799,15 +801,24 @@ describe('SettlementMap — Phase-4 inspector link + bindings doors', () => {
         return svg;
     };
 
-    it('the link picker offers the indoor maps and writes the row (null = unlink)', async () => {
+    it('the link picker offers the INDOOR maps only and the row reads — None — until linked', async () => {
         await selectBuilding(
             {},
             TOWN,
-            vi.fn().mockResolvedValue({ maps: [DUNGEON_ROW] }),
+            vi.fn().mockResolvedValue({
+                maps: [DUNGEON_ROW, { name: 'The Wilds', slug: 'the-wilds', type: 'outdoor' }],
+            }),
         );
 
         const select = screen.getByTestId('inspector-linked-map');
+        // The unlinked row opens on — None —; the picker offers the indoor
+        // map as an option and filters the outdoor one out (the hook's
+        // indoor-only list reaches the DOM).
         expect(select.value).toBe('');
+        const options = [...select.querySelectorAll('option')].map((o) => o.value);
+        expect(options).toContain('Dungeon Vault');
+        expect(options).not.toContain('The Wilds');
+        // The choice follows the select, and null = unlink reads back — None —.
         fireEvent.change(select, { target: { value: 'Dungeon Vault' } });
         expect(select.value).toBe('Dungeon Vault');
         fireEvent.change(select, { target: { value: '' } });
@@ -828,26 +839,18 @@ describe('SettlementMap — Phase-4 inspector link + bindings doors', () => {
         expect(screen.getByText('Ghost Map (no longer exists)')).toBeTruthy();
     });
 
-    it('the Story bindings button opens the shared bind modal for the row', async () => {
-        await selectBuilding();
-        fireEvent.click(screen.getByTestId('inspector-bind'));
-
-        expect(await screen.findByTestId('poi-bind-modal')).toBeTruthy();
-        // Cancel dismisses with zero writes (the modal-family law).
-        fireEvent.click(screen.getByTestId('poi-bind-cancel'));
-        await waitFor(() => expect(screen.queryByTestId('poi-bind-modal')).toBeNull());
-    });
-
-    it('the building bind modal carries the Encounter section (encounter-map-bindings Phase 2)', async () => {
+    it('the Story bindings button opens the shared bind modal — Encounter section included — and cancel dismisses with zero writes', async () => {
         loadEncounters.mockResolvedValue({ encounters: [{ name: 'goblin-ambush', effectiveXP: 300 }] });
         await selectBuilding();
         fireEvent.click(screen.getByTestId('inspector-bind'));
 
-        // The shared modal's Encounter section lists the GM-only lane's rows
-        // (the building row's bind surface IS the shared modal — one canonical
-        // bind editor, no second inline picker).
-        expect(await screen.findByTestId('poi-bind-encounter')).toBeTruthy();
+        // One canonical bind editor: the building row's bind surface IS the
+        // shared modal (no second inline picker), and it carries the
+        // encounter lane's rows.
+        expect(await screen.findByTestId('poi-bind-modal')).toBeTruthy();
+        expect(screen.getByTestId('poi-bind-encounter')).toBeTruthy();
         expect(screen.getByTestId('poi-bind-encounter-goblin-ambush')).toBeTruthy();
+        // Cancel dismisses with zero writes (the modal-family law).
         fireEvent.click(screen.getByTestId('poi-bind-cancel'));
         await waitFor(() => expect(screen.queryByTestId('poi-bind-modal')).toBeNull());
     });
@@ -896,32 +899,6 @@ describe('SettlementMap — Phase-4 story popover faces', () => {
         fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
         expect(screen.queryByTestId('settlement-building-popover')).toBeNull();
     });
-
-    it('the visitor popover carries the Enter lane only with a valid adjacent link', async () => {
-        // The link probe is VALID (the interior resolves) so the ONLY gate left
-        // is adjacency: a visitor with NO token on the doorstep gets no Enter.
-        // (Isolates the visitor-specific gate — the GM Enter face is pinned
-        // below, and the hook's positive/negative pair lives in useSettlementWeave.)
-        mapsService.loadMapData.mockImplementation((campaign, name) => (
-            name === 'phandalin' ? Promise.resolve(LINKED_TOWN) : Promise.resolve(null)
-        ));
-        mapsService.loadMaps.mockResolvedValue({ maps: [] });
-        render(
-            <SettlementMap
-                campaignName="test-campaign"
-                mapName="phandalin"
-                parentDisplayName="Phandalin"
-                onBack={vi.fn()}
-                isLocalhost={false}
-                localCharacterName="Thorin"
-            />,
-        );
-        await waitFor(() => expect(screen.getByTestId('settlement-map-board')).toBeTruthy());
-        stubBoardPointer(screen.getByTestId('settlement-map-board'));
-        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
-        expect(screen.getByTestId('settlement-building-popover')).toBeTruthy();
-        expect(screen.queryByTestId('settlement-building-enter')).toBeNull();
-    });
 });
 
 describe('SettlementMap — Phase-4 Enter law (render face)', () => {
@@ -938,32 +915,6 @@ describe('SettlementMap — Phase-4 Enter law (render face)', () => {
 
         fireEvent.click(screen.getByTestId('settlement-building-enter'));
         await waitFor(() => expect(onPoiEntered).toHaveBeenCalledWith('Dungeon Vault'));
-    });
-
-    it('a confirmed-missing target self-heals the row (GM) with the named notice', async () => {
-        const onPoiEntered = vi.fn();
-        const loadMapsFn = vi.fn()
-            .mockResolvedValueOnce({ maps: [DUNGEON_ROW] })  // the picker list
-            .mockResolvedValue({ maps: [] });                 // the re-check: gone
-        // The probe snapshot says VALID (loadMapData resolves for any name),
-        // so the Enter button arms — and the click's re-check is the honest
-        // last line: confirmed missing ⇒ refuse + unlink + name it.
-        await renderMap({ onPoiEntered }, LINKED_TOWN, loadMapsFn);
-
-        stubBoardPointer(screen.getByTestId('settlement-map-board'));
-        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
-        fireEvent.pointerUp(screen.getByTestId('settlement-map-board'), { pointerId: 1 });
-        fireEvent.click(screen.getByTestId('settlement-building-enter'));
-
-        await waitFor(() => expect(screen.getByTestId('settlement-map-notice').textContent)
-            .toContain('no longer exists'));
-        expect(onPoiEntered).not.toHaveBeenCalled();
-        // The self-heal: the row's linkedMap is null — the popover's Enter
-        // retires at once and the inspector's picker reads "— None —".
-        expect(screen.queryByTestId('settlement-building-enter')).toBeNull();
-        fireEvent.click(screen.getByTestId('settlement-building-popover-close'));
-        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
-        expect(screen.getByTestId('inspector-linked-map').value).toBe('');
     });
 });
 
@@ -992,7 +943,7 @@ const openBuildingPopover = async (props = {}, doc = ENCOUNTER_TOWN) => {
 };
 
 describe('SettlementMap — encounter popover + start door', () => {
-    it('the GM popover resolves the bound encounter (formatted name + XP) and offers Start', async () => {
+    it('the GM popover resolves the bound encounter (formatted name + XP); Start arms the named confirm, confirming runs the shared engine and toasts the result', async () => {
         loadEncounters.mockResolvedValue({ encounters: [ENCOUNTER_ROW] });
         await openBuildingPopover();
 
@@ -1001,12 +952,6 @@ describe('SettlementMap — encounter popover + start door', () => {
         // The display name is formatEncounterName(raw lane name) — not the key.
         expect(screen.getByText('Goblin Ambush')).toBeTruthy();
         expect(screen.getByText(/300/)).toBeTruthy();
-        expect(screen.getByTestId('poi-popover-start-encounter')).toBeTruthy();
-    });
-
-    it('Start arms the named confirm; confirming runs the shared engine and toasts the result', async () => {
-        loadEncounters.mockResolvedValue({ encounters: [ENCOUNTER_ROW] });
-        await openBuildingPopover();
 
         fireEvent.click(screen.getByTestId('poi-popover-start-encounter'));
         // One modal surface at a time: the popover retires, the confirm arms.
@@ -1121,18 +1066,6 @@ describe('SettlementMap — the overlap law (plan §9.14)', () => {
         expect(notice.textContent).toContain('Market Square');
     });
 
-    it('placing on clear ground still commits (the law refuses overlaps, not placement)', async () => {
-        await renderMap({}, OVERLAP_TOWN);
-        armBakery();
-        const svg = screen.getByTestId('settlement-map-board');
-        const state = stubBoardPointer(svg);
-        state.x = 1700;
-        state.y = 1700;
-        fireEvent.pointerDown(svg, { pointerId: 1 });
-        expect(svg.querySelectorAll('g.settlement-building').length).toBe(3);
-        expect(screen.queryByTestId('settlement-map-notice')).toBeNull();
-    });
-
     it('dragging onto an occupied footprint tints the preview red and SNAPS BACK on release', async () => {
         await renderMap({}, OVERLAP_TOWN);
         const svg = screen.getByTestId('settlement-map-board');
@@ -1171,8 +1104,10 @@ vi.mock('./Settlement3D/Settlement3D.jsx', () => ({
 }));
 
 describe('SettlementMap — Phase 5 3D stage swap', () => {
-    it('the toolbar carries the 3D button and the swap mounts the diorama', async () => {
+    it('the toolbar 3D button swaps the whole authoring subtree for the diorama; exit restores it — zero document writes', async () => {
         await renderMap();
+        const savesBefore = mapsService.saveMapData.mock.calls.length;
+
         fireEvent.click(screen.getByTestId('tool-3d'));
         const stage = screen.getByTestId('settlement3d-stub');
         expect(stage).toBeTruthy();
@@ -1181,12 +1116,7 @@ describe('SettlementMap — Phase 5 3D stage swap', () => {
         expect(screen.getByTestId('settlement3d-title').textContent).toBe('Phandalin');
         expect(screen.queryByTestId('settlement-map-board')).toBeNull();
         expect(screen.queryByTestId('settlement-map-toolbar')).toBeNull();
-    });
 
-    it('the exit button restores the 2D board and the swap never writes the document', async () => {
-        await renderMap();
-        const savesBefore = mapsService.saveMapData.mock.calls.length;
-        fireEvent.click(screen.getByTestId('tool-3d'));
         fireEvent.click(screen.getByTestId('settlement3d-exit'));
         expect(screen.getByTestId('settlement-map-board')).toBeTruthy();
         expect(screen.getByTestId('settlement-map-toolbar')).toBeTruthy();

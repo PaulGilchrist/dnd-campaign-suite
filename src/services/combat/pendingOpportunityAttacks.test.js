@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 14:32:10
+// @maintained-by-ai 2026-12-29 16:36:50
 // Marker lifecycle (create/consume/drop buckets) for the pending opportunity-
 // attack registry (bug-monster-oa-resolution-auto-missed-by-melee-range-gate).
 // Storage doctrine mirrors pendingSavePrompts: campaign-level object keyed by
@@ -183,17 +183,12 @@ describe('prunePendingOas (mover-left-encounter eviction)', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('empty bucket ⇒ zero writes, zero count', () => {
-        primeBucket(null);
-        expect(prunePendingOas(CAMPAIGN, { creatures: [{ name: 'Hero' }] })).toBe(0);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(deleteRuntimeKey).not.toHaveBeenCalled();
-    });
-
-    it('nothing stale ⇒ zero writes (turn seams never churn the broadcast)', () => {
-        const mark = { defender: 'Goblin', mover: 'Hero', promptId: 'p1' };
-        primeBucket({ Goblin: mark });
-        expect(prunePendingOas(CAMPAIGN, { creatures: [{ name: 'Hero', currentHp: 3 }] })).toBe(0);
+    it.each([
+        ['empty bucket', null, { creatures: [{ name: 'Hero' }] }],
+        ['nothing stale (turn seams never churn the broadcast)', { Goblin: { defender: 'Goblin', mover: 'Hero', promptId: 'p1' } }, { creatures: [{ name: 'Hero', currentHp: 3 }] }],
+    ])('%s ⇒ zero writes, zero count', (_desc, bucket, summary) => {
+        primeBucket(bucket);
+        expect(prunePendingOas(CAMPAIGN, summary)).toBe(0);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(deleteRuntimeKey).not.toHaveBeenCalled();
     });

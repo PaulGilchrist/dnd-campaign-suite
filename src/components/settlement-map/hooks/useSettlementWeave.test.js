@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 02:38:22
+// @maintained-by-ai 2026-12-29 15:39:59
 // useSettlementWeave (settlement-maps plan §4 items 5.2/5.4) — the board's
 // story/link/bind subsystem contract: the indoor picker list + the validity
 // probe (the hex stale-gate twins — a live probe arms the Enter lane, a dead
@@ -162,8 +162,12 @@ describe('useSettlementWeave — the Enter law', () => {
         await waitFor(() => expect(far.result.current.validLinkedBuildings.has('Dungeon Vault')).toBe(true));
         act(() => { far.result.current.openPopover(BUILDING); });
         expect(far.result.current.popoverEnterable).toBe(false);
+        const callsBefore = mapsService.loadMaps.mock.calls.length;
         await act(async () => { far.result.current.handleEnterBuilding(BUILDING); });
         expect(far.onEnterBuilding).not.toHaveBeenCalled();
+        // ZERO wire: the far refusal never even reaches the re-check — the
+        // count is unchanged by the click.
+        expect(mapsService.loadMaps).toHaveBeenCalledTimes(callsBefore);
 
         // …and so is a STRANGER's token (the name gate): Thorin's adjacency
         // does not lend its doorstep to another identity.

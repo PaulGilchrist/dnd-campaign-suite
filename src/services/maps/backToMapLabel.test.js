@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 14:13:56
+// @maintained-by-ai 2026-12-29 16:33:48
 /**
  * backToMapLabel.test.js — unit pin for the shared dynamic Back-button label
  * source (backlog 2026-11-11 JV). Both board toolbars (indoor MapToolbar.jsx,
@@ -19,8 +19,14 @@ import { backToMapLabel } from './backToMapLabel.js';
 
 describe('backToMapLabel (dynamic back-button label)', () => {
   it('byte-identical "Back to maps" for an empty stack / legacy hosts', () => {
-    // both guard clauses: no target at all, and a target without a usable mapName
-    for (const target of [undefined, null, {}, { mapName: '' }, { mapName: null }]) {
+    // both guard clauses: no target at all, and a target without a usable
+    // mapName — a displayName alone does NOT arm the label (the press could
+    // not pop a named map, so naming one would lie like the static label did)
+    for (const target of [
+      undefined, null, {},
+      { mapName: '' }, { mapName: null },
+      { mapName: null, mapDisplayName: 'Ghost Map' },
+    ]) {
       expect(backToMapLabel(target)).toBe('Back to maps');
     }
   });

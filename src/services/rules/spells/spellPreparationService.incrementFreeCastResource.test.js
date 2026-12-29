@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 05:03:01
+// @maintained-by-ai 2026-12-29 15:54:55
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 
@@ -33,7 +33,8 @@ import { readFileSync } from 'fs';
 //     disk fey_reinforcements row carries no featureLevel); the uncovered
 //     sibling's dedup header has always delegated it to this file
 //   spellPreparationService.mysticArcanum.test.js -> arcanum rollback KEY
-//     SELECT (lv7-vs-lv6) + membership/case gate (zero writes AND zero reads)
+//     SELECT (lv7-vs-lv6, incl. the spent-0 -> 1 live-refund bytes) +
+//     membership/case gate (zero writes AND zero reads)
 //   spellPreparationService.shadowArts.test.js -> restorePerSpellFreeCastCounter
 //     0->1 + fresh-null no-refund (phantasmal_creatures: same function/prefix)
 //   spellPreparationService.shadowTouched.test.js -> FT-070 perSpellTracking
@@ -42,13 +43,15 @@ import { readFileSync } from 'fs';
 //     get/setRuntimeValue call site in the source file carries campaignName
 //     (subsumes runtime read-arity pins here)
 //
-// MOCK CENSUS (exact-of-9 source imports; same mock shape as the uncovered
+// MOCK CENSUS (exact-of-10 source imports; same mock shape as the uncovered
 // sibling): MOCKED 5 (useRuntimeState, combatData, concentrationService,
 // storage, logService) — useRuntimeState is the seam under test, the other 4
-// are import-side-effect isolation only; REAL 4 collaborators (metamagicRules,
-// castingTimeUtils, classFeatures, subraceSpellGrants — never mock the
-// unit-under-test's collaborators; only subraceSpellGrants is reachable on this
-// lane's graph, via the race-grant restore leg). getRuntimeValue/
+// are import-side-effect isolation only; REAL 5 collaborators (metamagicRules,
+// castingTimeUtils, classFeatures, subraceSpellGrants, fiendishLegacyHandler —
+// never mock the unit-under-test's collaborators; NONE is invoked on this
+// lane's graph with these fixtures — the race-grant restore leg is the only
+// one that could reach subraceSpellGrants/fiendishLegacyHandler, and every
+// fixture here carries no race and empty specialActions). getRuntimeValue/
 // setRuntimeValue are the only exports this lane reads/writes. Campaign
 // lockdown: 'test-campaign'.
 // ---------------------------------------------------------------------------
@@ -167,17 +170,12 @@ describe('incrementFreeCastResource — restore lane (rollback twin of the deple
 
   it('Mystic Arcanum ledger: caps at 1, coalesces explicit-null/absent LR batch to full, gates level 6..9', () => {
     const stats = makePlayerStats({ class: { name: 'Warlock', arcanums: ['Finger of Death', 'Power Word Kill'] } });
-    // write rows: spent latch (0) restores to exactly 1; level boundary 9 inclusive
-    // (membership/case gate is pinned zero-write+zero-read in mysticArcanum.test.js)
-    const writes = [
-      ['Finger of Death', 7, { mysticArcanumLevel7: 0 }, ['mysticArcanumLevel7', 1]],
-      ['Power Word Kill', 9, { mysticArcanumLevel9: 0 }, ['mysticArcanumLevel9', 1]],
-    ];
-    for (const [spell, lv, store, [key, val]] of writes) {
-      vi.clearAllMocks(); seed(store);
-      incrementFreeCastResource(PLAYER, spell, lv, stats, CAMPAIGN);
-      expect(setRuntimeValue.mock.calls).toEqual([[PLAYER, key, val, CAMPAIGN]]);
-    }
+    // write face: the level-9 INCLUSIVE boundary — a spent latch restores to
+    // exactly 1 (the spent-0 -> 1 live-refund bytes + membership/case gate are
+    // pinned in mysticArcanum.test.js rollback key-select, zero-write+zero-read)
+    vi.clearAllMocks(); seed({ mysticArcanumLevel9: 0 });
+    incrementFreeCastResource(PLAYER, 'Power Word Kill', 9, stats, CAMPAIGN);
+    expect(setRuntimeValue.mock.calls).toEqual([[PLAYER, 'mysticArcanumLevel9', 1, CAMPAIGN]]);
     // no-write rows: at-cap clamp, explicit null, absent, level gate both ends
     const inert = [
       ['Finger of Death', 7, { mysticArcanumLevel7: 1 }, 'at cap 1'],
@@ -229,11 +227,14 @@ describe('incrementFreeCastResource — restore lane (rollback twin of the deple
     // corrupt byte: LOUD refusal, zero writes (no-fallbacks law)
     vi.clearAllMocks(); seed({ favoredEnemyUses: 'two' });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    incrementFreeCastResource(PLAYER, 'Hunter\'s Mark', 1, stats, CAMPAIGN);
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    const refused = errSpy.mock.calls.filter(c => String(c[0]).includes('Favored Enemy restore refused'));
-    expect(refused.length).toBe(1); // exact-of-1, never silent
-    errSpy.mockRestore();
+    try {
+      incrementFreeCastResource(PLAYER, 'Hunter\'s Mark', 1, stats, CAMPAIGN);
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      const refused = errSpy.mock.calls.filter(c => String(c[0]).includes('Favored Enemy restore refused'));
+      expect(refused.length).toBe(1); // exact-of-1, never silent
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   // gated.md item 8 twin (favored_enemy schema-aware gate): the restore cap read

@@ -1,10 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-29 15:16:34
 // Lane: DeleteConfirmModal — the shared in-app named-delete dialog extracted
 // VERBATIM from MapsManager's Delete-map modal (backlog 2026-11-01 AZ2 improve
 // "two delete-confirm idioms"). OWNED here: the a11y tier every named-delete
 // lane inherits — role="dialog" + aria-modal + labelled heading, initial focus
-// inside (Cancel), the two-way Tab trap, and the Cancel/confirm callbacks.
+// inside (Cancel), the two-way Tab trap, the Cancel/confirm callbacks, and the
+// neutral modal-shell chrome family (incl. the maps-manager style-bleed
+// absence guard below, which every consumer of the dialog inherits).
 // MapsManager-side behavior through this dialog stays pinned by
 // MapsManager.delete-a11y.test.jsx; map-lane copy + write semantics are pinned
 // by DeleteFromMapModal.test.jsx and PlacedItems.delete.test.jsx.
@@ -178,9 +180,12 @@ describe('DeleteConfirmModal', () => {
             'Campaign name did not match. Deletion cancelled.'
         );
         // The error keeps the dialog open with its buttons live — the host
-        // owns the close; the modal only surfaces the copy inline.
-        expect(screen.getByRole('button', { name: 'Yes, Delete' })).toBeEnabled();
-        expect(onConfirm).not.toHaveBeenCalled();
+        // owns the close; the modal only surfaces the copy inline and never
+        // intercepts the action lane.
+        const confirm = screen.getByRole('button', { name: 'Yes, Delete' });
+        expect(confirm).toBeEnabled();
+        fireEvent.click(confirm);
+        expect(onConfirm).toHaveBeenCalledTimes(1);
     });
 
     it('routes Cancel and Confirm to their callbacks without invoking window.confirm', () => {
@@ -224,7 +229,7 @@ describe('DeleteConfirmModal', () => {
     // the DOM at all. onCancel still owns the Escape/backdrop dismiss lanes,
     // and initial focus moves to the lone confirm button. Consumers that
     // omit the prop keep the two-button row (every face above re-pins that).
-    it('hideCancel renders a single-button notice: no Cancel in the DOM, confirm still closes', () => {
+    it('hideCancel renders a single-button notice: confirm closes, dismiss lanes intact', () => {
         const onCancel = vi.fn();
         const onConfirm = vi.fn();
         const { container } = renderModal({ hideCancel: true, onCancel, onConfirm });
@@ -236,23 +241,18 @@ describe('DeleteConfirmModal', () => {
         expect(confirm).toBeEnabled();
         expect(confirm).toHaveFocus(); // initial focus lands on the lone button
 
-        fireEvent.click(confirm);
-        expect(onConfirm).toHaveBeenCalledTimes(1);
-        expect(onCancel).not.toHaveBeenCalled();
-    });
-
-    it('hideCancel still routes Escape and a pure backdrop click to onCancel', () => {
-        const onCancel = vi.fn();
-        const onConfirm = vi.fn();
-        renderModal({ hideCancel: true, onCancel, onConfirm });
-
+        // With no Cancel to fall back on, Escape and a pure backdrop click are
+        // the ONLY way out — a single-CTA notice must never trap the table open.
         fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
         expect(onCancel).toHaveBeenCalledTimes(1);
-
         const overlay = document.querySelector('.modal-shell-overlay');
         fireEvent.mouseDown(overlay);
         fireEvent.click(overlay);
         expect(onCancel).toHaveBeenCalledTimes(2);
         expect(onConfirm).not.toHaveBeenCalled();
+
+        // Confirm still closes.
+        fireEvent.click(confirm);
+        expect(onConfirm).toHaveBeenCalledTimes(1);
     });
 });

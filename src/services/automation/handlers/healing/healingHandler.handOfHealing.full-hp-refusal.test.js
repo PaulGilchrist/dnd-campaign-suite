@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 09:22:23
+// @maintained-by-ai 2026-12-29 16:32:46
 //
 // ── HoH pre-spend-at-full-HP improve — REFUSE PRE-SPEND (owner decision) ──
 // SUBJECT: performMonkHeal's confirm-time capacity + Focus gates in
@@ -18,8 +18,6 @@
 //     stale damaged row cannot stale-enable the spend
 //   - inverse stale face: damaged bucket under a full cs row → NOT refused
 //     (bucket-first, no false refusals) — the commit proceeds through the choke
-//   - damaged leg unchanged: spend (storedFP − 1), choke heal, honest
-//     ability_use row, modal payload
 //   - pool drained while the picker dwelt open → zero-spend refusal
 //   - out-of-combat self lanes (cs null): full → popup refusal; damaged →
 //     CLA-092 applyHealingDirectly fallback intact
@@ -42,6 +40,17 @@
 // stale-snapshot-apply-leg. The combatData live-cache read is mocked null here
 // so the no-cache-adopted precondition is a DECLARED fixture, not implicit
 // real-module state (sibling convention).
+//
+// 2026-12-29 trim (test-maintain): REMOVED the "damaged leg unchanged"
+// picker→commit test — cla159 pins the same path stronger twice (CLA-160
+// armed-ally full census + picker-skip damaged-self exact payload/row/census)
+// and applyMonkHeal branches on BOARD MEMBERSHIP, not self/ally, so
+// picker→damaged-ally has no unique execution path (the gate-open contrast
+// stays here as the inverse-stale face). CONSOLIDATED the funded-ladder pair
+// (2024 focus_points / 5e ki) and the NaN-guard pair (stored bucket / class
+// ladder) into it.each faces — identical assertion shapes, per-face fixtures;
+// the NaN union census gains the logHealingToSSE silence the class-face leg
+// previously omitted.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -221,22 +230,6 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('damaged leg unchanged: spends 1 Focus at commit, heals via the choke, logs the ability_use row', async () => {
-    const payload = await openPicker({ creatures: [monkCsRow, rogueCsRow] });
-
-    const result = await payload.confirmHeal('Fighting_Rogue');
-
-    expect(result.refusal).toBeUndefined();
-    expect(result.targetName).toBe('Fighting_Rogue');
-    expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 2, campaignName);
-    expect(applyHealing.applyHealingToTarget).toHaveBeenCalled();
-    expect(healingRoll.logHealingToSSE).toHaveBeenCalled();
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'ability_use',
-      description: expect.stringContaining('expended 1 Focus Point to use Hand of Healing on Fighting_Rogue'),
-    }));
-  });
-
   it('out-of-combat self at max is refused before any spend; damaged self keeps the CLA-092 direct-write fallback', async () => {
     targetResolver.resolveTarget.mockResolvedValue(null);
     damageUtils.getCombatContext.mockResolvedValue(null);
@@ -282,12 +275,27 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
       damageUtils.getCombatContext.mockResolvedValue(null);
     };
 
-    it('2024 authored face honored: the level-matching focus_points ladder funds the commit (5 → spend 4), silent', async () => {
+    // The two FUNDED-rung faces share one assertion shape — one
+    // parameterized test, per-face fixtures. These pin that each ruleset's
+    // canonical rung actually PAYS (5 → spend 4), silent; the laundering
+    // discrimination lives in the 0/absent faces below.
+    it.each([
+      {
+        label: '2024 authored focus_points rung honored',
+        features: { martialArtsDie: 12 },
+        playerStats: { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 5 }] } },
+      },
+      {
+        label: '5e rule-true absence (ki lives in class_specific) falls silent to the ki ladder — parity: a 5e monk is never disadvantaged',
+        features: { martialArtsDie: 12, maxFocusPoints: 5 },
+        playerStats: { ...monkStats, rules: '5e', class: { name: 'Monk', class_levels: [{ level: 20 }] } },
+      },
+    ])('funded ladder face — $label funds the commit (5 → spend 4), silent', async ({ features, playerStats }) => {
       openSelfLadder();
+      classFeatures.getClassFeatures.mockReturnValue(features);
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const ps = { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 5 }] } };
 
-      const result = await handle(hohAction, ps, campaignName, null, []);
+      const result = await handle(hohAction, playerStats, campaignName, null, []);
 
       expect(result.type).toBe('modal');
       expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 4, campaignName);
@@ -338,23 +346,6 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
       expect(addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });
-
-    it('5e rule-true absence stays SILENT — the focus_points rung is 5e-dead, the ki ladder (getClassFeatures maxFocusPoints) funds the commit', async () => {
-      openSelfLadder();
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      // 5e Monk rows carry NO focus_points (ki lives in class_specific) — the
-      // absence is rule-true, so the loud gate must NOT fire (parity: a 5e
-      // monk is never disadvantaged) and the ki ladder rung still resolves.
-      classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 12, maxFocusPoints: 5 });
-      const ps = { ...monkStats, rules: '5e', class: { name: 'Monk', class_levels: [{ level: 20 }] } };
-
-      const result = await handle(hohAction, ps, campaignName, null, []);
-
-      expect(result.type).toBe('modal');
-      expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', 4, campaignName);
-      expect(errSpy).not.toHaveBeenCalled();
-      errSpy.mockRestore();
-    });
   });
 
   // ── fixpass⚠#480 (NaN-GATE family, B5-13) — commit-gate finiteness guard:
@@ -371,57 +362,52 @@ describe('HoH confirm-time full-HP refusal (REFUSE PRE-SPEND)', () => {
       damageUtils.getCombatContext.mockResolvedValue(null);
     };
 
-    it('corrupt-TRUTHY stored focusPoints bucket → LOUD refusal, ZERO writes, zero roll/heal (the :411 stored-bucket face)', async () => {
+    // Both corrupt rungs funnel into the SAME gate — one parameterized face,
+    // per-face fixtures; the only observable difference is the value the guard
+    // must NAME:
+    //  - stored bucket: 'abc' → Number('abc') = NaN — `NaN <= 0` is FALSE,
+    //    the retired gate PASSED and wrote NaN−1 (the :411 face).
+    //  - class ladder: authored 'abc' passes the `== null` gate raw. The
+    //    laundering target is FUNDED (maxFocusPoints 5): a regressed `||`
+    //    read would silently spend 4 from the next rung instead of refusing —
+    //    the face only discriminates when the rung it must NOT fall through
+    //    to can pay (the :429 item-14 face).
+    it.each([
+      {
+        label: 'corrupt stored bucket — Number("abc") → NaN (the :411 face)',
+        corrupt: NaN,
+        playerStats: monkStats,
+        setup: () => {
+          getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 'abc' : null));
+        },
+      },
+      {
+        label: 'corrupt-TRUTHY class focus_points — raw "abc" through the == null gate, no || laundering to the funded rung (the :429 item-14 face)',
+        corrupt: 'abc',
+        playerStats: { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 'abc' }] } },
+        setup: () => {
+          getRuntimeValue.mockReturnValue(null);
+          classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 12, maxFocusPoints: 5 });
+        },
+      },
+    ])('$label → LOUD refusal, ZERO writes — no NaN spend, zero roll/heal/rows', async ({ corrupt, playerStats, setup }) => {
       openSelf();
-      // Bucket 'abc' → Number('abc') = NaN; `NaN <= 0` is FALSE — the retired
-      // gate PASSED and wrote NaN−1. The guard refuses before the spend.
-      getRuntimeValue.mockImplementation((_name, key) => (key === 'focusPoints' ? 'abc' : null));
+      setup();
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-      const result = await handle(hohAction, monkStats, campaignName, null, []);
+      const result = await handle(hohAction, playerStats, campaignName, null, []);
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toBe('Hand of Healing could not be used — its focus counter is invalid. Nothing was spent.');
       expect(errSpy).toHaveBeenCalledTimes(1);
       expect(errSpy).toHaveBeenCalledWith(
         '[healingHandler] Refusing monk heal — resolved focusPoints is not a finite number:',
-        'Disciplined_Monk', NaN,
+        'Disciplined_Monk', corrupt,
       );
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
       expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      errSpy.mockRestore();
-    });
-
-    it('corrupt-TRUTHY class focus_points → LOUD refusal, ZERO writes — no NaN spend, no `||` laundering to the funded rung (the :429 item-14 face)', async () => {
-      openSelf();
-      // Bucket unset on every key → the resolver falls to the class ladder.
-      getRuntimeValue.mockReturnValue(null);
-      // The laundering target is FUNDED (maxFocusPoints 5): a regressed `||`
-      // read would silently spend 4 from the next rung instead of refusing the
-      // corrupt 'abc' — the face only discriminates when the rung it must NOT
-      // fall through to can actually pay.
-      classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 12, maxFocusPoints: 5 });
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      // The level-matching row authors a corrupt-TRUTHY focus_points — the
-      // `== null` gate passed it through silently (raw), and the spend would
-      // have written 'abc' − 1 = NaN.
-      const ps = { ...monkStats, class: { name: 'Monk', class_levels: [{ level: 20, focus_points: 'abc' }] } };
-
-      const result = await handle(hohAction, ps, campaignName, null, []);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toBe('Hand of Healing could not be used — its focus counter is invalid. Nothing was spent.');
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        '[healingHandler] Refusing monk heal — resolved focusPoints is not a finite number:',
-        'Disciplined_Monk', 'abc',
-      );
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
       errSpy.mockRestore();
     });

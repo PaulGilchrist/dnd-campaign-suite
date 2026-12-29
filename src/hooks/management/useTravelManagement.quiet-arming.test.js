@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 09:04:17
+// @maintained-by-ai 2026-12-29 16:18:13
 /*
  * useTravelManagement — quiet arming + deferred resets (improve 2026-12-05
  * run-AY backlog; re-maintained 2026-12-25: 5 tests, trims — the plan-commit
@@ -13,6 +13,12 @@
  * are gone with the manual-step model — a no-legacy pin, not a behavior),
  * and the cancel-face test injects a surviving prose frame so its retirement
  * assertions are non-vacuous (lastMessage was null-by-default in that flow).
+ * re-maintained 2026-12-29: 5 tests → 4 — the surviving-prose (KEY-PRESENT)
+ * and plan-commit tests consolidated into ONE continuous arm→commit flow
+ * (they are two phases of the same deferred-reset contract, and the flow now
+ * also pins the retire landing on the store + panel faces); the arm census,
+ * cancel-face, and proposedBy tests were verified non-duplicate against the
+ * sibling ownership maps and kept.
  *
  * HEX-CRAWL REWORK (owner ruling 2026-12-27): the manual-step model retired
  * travel-path/travel-pathIndex — the deferred reset set is now just
@@ -199,15 +205,13 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(result.current.destination).toBeNull();
   });
 
-  it('arming leaves a surviving lastMessage prose untouched — it rides until the plan commit retires it', async () => {
-    // A surviving lastMessage prose rides the store (e.g. persisted from a
-    // prior trip's header the exit did not retire). Arming must leave it
-    // UNTOUCHED — the null reset is DEFERRED to the plan commit (the source
-    // documents this: lastMessage null stays deferred to setDestination/
-    // commitRoute, where fresh prose bytes replace it anyway). The plan
-    // commit's exact batch is censused in the next test; this one owns the
-    // KEY-PRESENT store state (the arm census above runs on a fresh store
-    // where the key never existed).
+  it('a surviving lastMessage prose rides arming untouched, then the plan commit retires it in ONE batch', async () => {
+    // One continuous flow over the deferred-reset contract's two phases:
+    // (1) arming never re-POSTs or nulls a surviving prose — it rides until
+    // the plan commit; (2) the plan commit lands the deferred null WITH the
+    // real advisor target in ONE batched write. (The arm batch CENSUS on a
+    // FRESH store — reset keys absent, not even parked on null — is the test
+    // above; this one owns the KEY-PRESENT face.)
     const store = getStore('campaign');
     store.set('travel-mode', 'inactive');
     const SURVIVING_MESSAGE = '⚡ A travel event the panel header still shows';
@@ -217,29 +221,22 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     await act(async () => { await Promise.resolve(); });
     act(() => { result.current.startPlanning(); });
 
-    // Exactly one write, no null reset of travel-lastMessage anywhere, and
-    // the surviving prose stays UNTOUCHED (neither re-POSTed nor nulled)…
+    // Arming: exactly one write, the surviving prose is UNTOUCHED (neither
+    // re-POSTed nor nulled) and the panel keeps showing it…
     expect(setRuntimeObject).toHaveBeenCalledTimes(1);
     expect(setRuntimeObject.mock.calls[0][1]).not.toHaveProperty('travel-lastMessage');
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(store.get('travel-lastMessage')).toBe(SURVIVING_MESSAGE);
-    // …and the panel keeps showing it while armed.
     expect(result.current.lastMessage).toBe(SURVIVING_MESSAGE);
-  });
 
-  it('the plan commit lands the deferred resets in ONE batched write with real values', async () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-    await act(async () => { await Promise.resolve(); });
-    act(() => { result.current.startPlanning(); });
+    // …until the plan commit, whose ONE batch carries the deferred resets
+    // with the real advisor target + the honest prose retire. (The hook face
+    // of the destination itself is pinned in useTravelManagement.test.js
+    // "sets the destination and arms planning without generating any path".)
     setRuntimeObject.mockClear();
-
     const to = { col: 1, row: 0 };
     act(() => { result.current.setDestination(to); });
 
-    // The deferred resets (never touched at arm time) land HERE, once, with
-    // the real advisor target + the honest prose retire. (The hook face
-    // itself — destination/mode — is pinned in useTravelManagement.test.js
-    // "sets the destination and arms planning without generating any path".)
     expect(setRuntimeObject).toHaveBeenCalledTimes(1);
     const [who, properties] = setRuntimeObject.mock.calls[0];
     expect(who).toBe('campaign');
@@ -250,6 +247,10 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     });
     // No stray per-key writes alongside the batch.
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    // The retire lands on the store + panel faces too — the prose is GONE
+    // after the commit (it survived the arm, so this is a real transition).
+    expect(store.get('travel-lastMessage')).toBeNull();
+    expect(result.current.lastMessage).toBeNull();
   });
 
   it('cancel retires the armed+planned trip on the hook face too', async () => {

@@ -1,14 +1,20 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-29 15:24:07
 /**
  * Regression lock for improvement-2026-10-26-C: the '__campaign__' force-stamp
  * re-ran on every activeMapName dep change (campaign-select stamp + map-open
  * re-stamp = two value-identical POSTs per session). The stamp is now gated on
  * the value ACTUALLY changing, via a module-level last-stamped cache mirroring
- * the __map__ transition gate. Locks: identical value ⇒ second POST suppressed;
- * changed campaign ⇒ re-stamp; __map__ lane unchanged (one POST per null→map
- * transition, re-opens included); fresh module cache (SPA re-init) ⇒ re-stamp;
- * a failed stamp does not poison the cache.
+ * the __map__ transition gate. Locks: identical value ⇒ second POST suppressed
+ * while the skipSync local mirror still runs per transition; changed campaign ⇒
+ * re-stamp; __map__ lane unchanged (one POST per null→map transition, re-opens
+ * included); a failed stamp does not poison the cache.
+ *
+ * Deliberately NOT pinned: fresh-module-cache re-stamp (SPA re-init). A page
+ * reload gives every module fresh state for free, and the _resetForTests seam
+ * is already exercised by every test's beforeEach (fresh cache ⇒ first mount
+ * stamps) — a dedicated re-stamp-after-reset test would only test the seam
+ * against itself, not production behavior.
  */
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -46,7 +52,7 @@ describe('MapContextSync — __campaign__ value-unchanged dedupe', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
-  it('map-open dep-change with an UNCHANGED campaign posts no second __campaign__', () => {
+  it('map-open dep-change with an UNCHANGED campaign posts no second __campaign__ (local mirror still runs per transition)', () => {
     const { rerender } = render(
       <MapContextSync campaignName="test-campaign" activeMapName={null} />,
     );
@@ -60,6 +66,12 @@ describe('MapContextSync — __campaign__ value-unchanged dedupe', () => {
     const mapStamps = stampsFor(fetchMock, '__map__');
     expect(mapStamps).toHaveLength(1);
     expect(mapStamps[0].value).toEqual({ activeMapName: 'battle-arena' });
+    // POST suppression does not silence the local mirror: the skipSync=true
+    // store write runs on EVERY transition (campaign-mirror cadence lock).
+    expect(storeCallsFor('__campaign__')).toEqual([
+      ['__campaign__', { campaignName: 'test-campaign' }, 'test-campaign', true],
+      ['__campaign__', { campaignName: 'test-campaign' }, 'test-campaign', true],
+    ]);
   });
 
   it('campaign switch (value actually changes) re-stamps __campaign__', () => {
@@ -91,30 +103,7 @@ describe('MapContextSync — __campaign__ value-unchanged dedupe', () => {
     expect(stampsFor(fetchMock, '__campaign__')).toHaveLength(1);
   });
 
-  it('fresh module cache (SPA re-init) stamps again for the same campaign', () => {
-    const { unmount } = render(
-      <MapContextSync campaignName="test-campaign" activeMapName={null} />,
-    );
-    unmount();
-    _resetForTests(); // module reload = empty cache
-    render(<MapContextSync campaignName="test-campaign" activeMapName={null} />);
-
-    expect(stampsFor(fetchMock, '__campaign__')).toHaveLength(2);
-  });
-
-  it('local __campaign__ mirror (skipSync) still runs on every transition when the POST is suppressed', () => {
-    const { rerender } = render(
-      <MapContextSync campaignName="test-campaign" activeMapName={null} />,
-    );
-    rerender(<MapContextSync campaignName="test-campaign" activeMapName="battle-arena.json" />);
-
-    expect(storeCallsFor('__campaign__')).toEqual([
-      ['__campaign__', { campaignName: 'test-campaign' }, 'test-campaign', true],
-      ['__campaign__', { campaignName: 'test-campaign' }, 'test-campaign', true],
-    ]);
-  });
-
-  it('a failed __campaign__ stamp clears the cache so the next transition retries', async () => {
+  it('failed __campaign__ stamp clears the cache so the next transition retries', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchMock.mockRejectedValue(new Error('network down'));
 

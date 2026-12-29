@@ -1,9 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24 — deterministic pins over the patient_defense handler contract (sole FP writer,
-// CLA-247): branch wording, exact FP arithmetic, Dodge toggle/expiration delegation, tempHp max-merge
-// with dice stubbed, popup/log payload composition, the Disengage-event census call-sites, and the
-// B4-7 no_opportunity_attacks state rider on all four branch faces. Stable unless the handler's own
-// composition changes.
+// @maintained-by-ai 2026-12-29 15:23:13
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -86,6 +82,51 @@ function stubRolls(rawValues) {
     randomSpy = vi.spyOn(Math, 'random').mockImplementation(() => rawValues[i++] ?? 0.5);
 }
 
+// Owner-rider B4-7 (adjudicated 2026-12-20, fixpass#839 follow-on): BOTH
+// Patient Defense branches grant the Disengage action, so BOTH stamp the
+// self-target no_opportunity_attacks te row through the canonical bucket seam
+// (byte-mirror of the verified bonusActionChoiceHandler.grantDisengage lane;
+// the rig's getter returns undefined → the bucket starts empty) + the single
+// until-start-of-next-turn expiry clock (round-seam channel — the lifetime
+// follows the duration policy, no game timers). RAW OA enforcement consumes
+// the te (opportunityTrigger / CharReactions buildProtectedRefusal), so after
+// a PD disengage the enforcement sees the state. Pinned on ALL FOUR faces —
+// base/heightened × spend/refusal — via the three branch contract tests.
+function expectNoOaRider(sourceName) {
+    // Face 1 — the canonical self-target te row appended through the
+    // canonical bucket seam, read from the campaign bucket first.
+    expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+    expect(targetEffectsBucket.writeTargetEffectsBucket).toHaveBeenCalledWith([
+        { target: 'TestMonk', source: sourceName, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+    ], campaignName);
+    // Face 2 — the single expiry clock: remove_target_effect at turn start.
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: 'TestMonk',
+        targetName: 'TestMonk',
+        effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: sourceName, target: 'TestMonk' }],
+        campaignName,
+        rounds: undefined,
+        expireOnCreatureName: 'TestMonk',
+    });
+}
+
+// Census extension (owner ruling 2026-12-19): Patient Defense grants the
+// Disengage action on BOTH branches ("Take Disengage as Bonus Action, or
+// expend 1 Focus Point for Disengage + Dodge") — each branch stamps the
+// campaign-level lastDisengageAction event ALONGSIDE the branch's state writes
+// (common/disengageEvent.js; the record shape itself is pinned in
+// disengageEvent.test.js — these pins verify the handler's call-sites). Real
+// combatData cache is cold → round 1, the sibling-lane idiom. sourceName is
+// the action's own name (passthrough — the heightened faces pin it for the
+// 'Heightened Patient Defense' variant).
+function expectDisengageStamp(sourceName) {
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'campaign', 'lastDisengageAction',
+        expect.objectContaining({ creatureName: 'TestMonk', sourceName, round: 1 }),
+        campaignName,
+    );
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     buffToggle.isBuffActive.mockReturnValue(false);
@@ -115,7 +156,7 @@ describe('patientDefenseHandler — insufficient focus (plain Disengage refusal)
             popup: 'TestMonk used Heightened Patient Defense: Disengage as a bonus action. (No Focus Points available for Dodge + Temporary Hit Points. 0/1 Focus Points)',
             logDesc: 'TestMonk used Heightened Patient Defense to Disengage as a bonus action (no Focus Points available for Dodge).',
         },
-    ])('$label refusal: popup Disengage-only, zero FP writes, no Dodge buff', async ({ actionName, stats, popup, logDesc }) => {
+    ])('$label refusal: popup Disengage-only, zero FP writes, no Dodge buff, census + state rider ride', async ({ actionName, stats, popup, logDesc }) => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:test-campaign': 0,
         });
@@ -137,12 +178,16 @@ describe('patientDefenseHandler — insufficient focus (plain Disengage refusal)
         expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
         // Owner-rider B4-7 (2026-12-20): the refusal branch STILL grants the
         // Disengage action, so its no_opportunity_attacks expiry clock rides
-        // (pinned in the B4-7 section below) — the pin's intent is NO DODGE
-        // expiration (the branch grants no Dodge), so filter by effect type.
+        // (pinned below) — the pin's intent is NO DODGE expiration (the
+        // branch grants no Dodge), so filter by effect type.
         const dodgeExpirations = expirations.addExpiration.mock.calls.filter(
             call => call[0].effects.some(e => e.type === 'remove_active_buff'),
         );
         expect(dodgeExpirations).toHaveLength(0);
+        // The Disengage grant rides BOTH faces: the census event + the
+        // no_opportunity_attacks state rider (helpers above).
+        expectDisengageStamp(actionName);
+        expectNoOaRider(actionName);
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'ability_use',
             characterName: 'TestMonk',
@@ -156,11 +201,15 @@ describe('patientDefenseHandler — insufficient focus (plain Disengage refusal)
 
 describe('patientDefenseHandler — base Patient Defense (spend 1 FP)', () => {
 
-    it('spends 1 FP, toggles Dodge + expiration, exact popup and log, no dice rolled', async () => {
+    it('full contract: spends 1 FP once, toggles Dodge + expiration, census + rider + UI event, exact popup and log, no dice rolled', async () => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:test-campaign': 2,
         });
         stubRolls([]);
+        // UI refresh bus: the FP spend dispatches focus-points-updated
+        // (consumed by useTrackedResource's re-read handler).
+        const eventListener = vi.fn();
+        window.addEventListener('focus-points-updated', eventListener);
 
         const result = await handle(makeAction(), makePlayerStats(2, 2), campaignName);
 
@@ -189,6 +238,12 @@ describe('patientDefenseHandler — base Patient Defense (spend 1 FP)', () => {
             abilityName: 'Patient Defense',
             description: 'TestMonk used Patient Defense to Disengage and Dodge',
         });
+        // Census + state rider ride the spend branch too (helpers above).
+        expectDisengageStamp('Patient Defense');
+        expectNoOaRider('Patient Defense');
+        // UI event fires exactly once for the spend.
+        expect(eventListener).toHaveBeenCalledTimes(1);
+        window.removeEventListener('focus-points-updated', eventListener);
         // Base branch grants no temp HP — must not roll dice.
         expect(randomSpy).not.toHaveBeenCalled();
     });
@@ -205,7 +260,7 @@ describe('patientDefenseHandler — base Patient Defense (spend 1 FP)', () => {
         // Owner-rider B4-7 (2026-12-20): the pin's intent is NO DODGE buff
         // expiration re-add — the no_opportunity_attacks te clock still rides
         // (the Disengage grant is unconditional, independent of the Dodge
-        // buff), pinned in the B4-7 section below.
+        // buff), pinned via the branch contract tests above.
         const dodgeExpirations = expirations.addExpiration.mock.calls.filter(
             call => call[0].effects.some(e => e.type === 'remove_active_buff'),
         );
@@ -229,7 +284,7 @@ describe('patientDefenseHandler — base Patient Defense (spend 1 FP)', () => {
 
 describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () => {
 
-    it('spends exactly 1 FP once (CLA-247 sole writer), rolls 2d6 for temp HP, exact popup + log rows', async () => {
+    it('full contract: spends exactly 1 FP once (CLA-247 sole writer), rolls 2d6 for temp HP, census + rider, exact popup + log rows', async () => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:test-campaign': 2,
             'TestMonk:tempHp:test-campaign': 0,
@@ -275,6 +330,9 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
             sourceName: 'Heightened Patient Defense',
             description: 'TestMonk gains 11 temporary hit points from Heightened Patient Defense (2 × 6-sided die).',
         });
+        // Census + state rider ride the heightened spend face too (helpers above).
+        expectDisengageStamp('Heightened Patient Defense');
+        expectNoOaRider('Heightened Patient Defense');
     });
 
     it.each([
@@ -348,125 +406,30 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
     });
 });
 
-// ── UI event: the FP refresh bus ───────────────────────────────
-
-describe('patientDefenseHandler — focus-points-updated UI event', () => {
-
-    it('dispatches focus-points-updated after spending FP', async () => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': 5,
-        });
-        const listener = vi.fn();
-        window.addEventListener('focus-points-updated', listener);
-
-        await handle(makeAction(), makePlayerStats(2, 5), campaignName);
-
-        expect(listener).toHaveBeenCalledTimes(1);
-        window.removeEventListener('focus-points-updated', listener);
-    });
-});
-
-// ── Census extension (owner ruling 2026-12-19): the Disengage event ───────
-// Patient Defense grants the Disengage action on BOTH branches ("Take Disengage
-// as Bonus Action, or expend 1 Focus Point for Disengage + Dodge") — each branch
-// stamps the campaign-level lastDisengageAction event ALONGSIDE the branch's
-// existing state writes (common/disengageEvent.js; the record shape itself is
-// pinned in disengageEvent.test.js — these pins verify the handler's two
-// CALL-SITES). Real combatData cache is cold → round 1, the sibling-lane idiom.
-// sourceName is the action's own name (passthrough — the heightened row pins it
-// for the 'Heightened Patient Defense' variant).
-
-describe('patientDefenseHandler — Disengage event census extension (owner ruling 2026-12-19)', () => {
-
-    it.each([
-        { label: 'spend branch (FP≥cost)', actionName: 'Patient Defense', stats: makePlayerStats(2, 2), fp: 2, spendWrites: 1 },
-        { label: 'refusal branch (FP<cost)', actionName: 'Patient Defense', stats: makePlayerStats(2, 0), fp: 0, spendWrites: 0 },
-        { label: 'heightened spend branch', actionName: 'Heightened Patient Defense', stats: makePlayerStats(10, 2, 6), fp: 2, spendWrites: 1 },
-    ])('census: $label stamps lastDisengageAction alongside the branch state', async ({ actionName, stats, fp, spendWrites }) => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': fp,
-            'TestMonk:tempHp:test-campaign': 0,
-        });
-        stubRolls([0.9, 0.8]); // d6 rolls: 6 + 5 = 11 (heightened spend row only)
-
-        await handle(makeAction({ name: actionName }), stats, campaignName);
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'campaign', 'lastDisengageAction',
-            expect.objectContaining({ creatureName: 'TestMonk', sourceName: actionName, round: 1 }),
-            campaignName,
-        );
-        // Alongside, never replacing: the branch's spend invariant holds.
-        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
-            call => call[1] === 'focusPoints',
-        );
-        expect(focusWrites).toHaveLength(spendWrites);
-    });
-});
-
-// ── Owner-rider B4-7 (adjudicated 2026-12-20): the no_opportunity_attacks STATE ───
-// The #839 base-click rider shape extended to BOTH Patient Defense branches:
-// the self-target te row through writeTargetEffectsBucket (the rig's getter
-// returns undefined → the bucket starts empty) + the single
-// until-start-of-next-turn expiry clock (round-seam channel — the lifetime
-// follows the duration policy, no game timers). RAW OA enforcement consumes
-// the te (opportunityTrigger / CharReactions buildProtectedRefusal), so after
-// a PD disengage the enforcement sees the state. Byte-shape per the verified
-// bonusActionChoiceHandler.grantDisengage lane. The rider code is duplicated in
-// BOTH branch functions — all four faces pin both copies.
-
-describe('patientDefenseHandler — B4-7 no_opportunity_attacks state rider (all four faces)', () => {
-
-    function expectNoOaRider(sourceName) {
-        // Face 1 — the canonical self-target te row appended through the
-        // canonical bucket seam, read from the campaign bucket first.
-        expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
-        expect(targetEffectsBucket.writeTargetEffectsBucket).toHaveBeenCalledWith([
-            { target: 'TestMonk', source: sourceName, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
-        ], campaignName);
-        // Face 2 — the single expiry clock: remove_target_effect at turn start.
-        expect(expirations.addExpiration).toHaveBeenCalledWith({
-            attackerName: 'TestMonk',
-            targetName: 'TestMonk',
-            effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: sourceName, target: 'TestMonk' }],
-            campaignName,
-            rounds: undefined,
-            expireOnCreatureName: 'TestMonk',
-        });
-    }
-
-    it.each([
-        { label: 'base spend', actionName: 'Patient Defense', fp: 2, stats: makePlayerStats(2, 2) },
-        { label: 'heightened spend', actionName: 'Heightened Patient Defense', fp: 2, stats: makePlayerStats(10, 2, 6) },
-        { label: 'base refusal', actionName: 'Patient Defense', fp: 0, stats: makePlayerStats(2, 0) },
-        { label: 'heightened refusal', actionName: 'Heightened Patient Defense', fp: 0, stats: makePlayerStats(10, 0, 6) },
-    ])('$label writes the state rider', async ({ actionName, fp, stats }) => {
-        setupRuntimeMocks({
-            'TestMonk:focusPoints:test-campaign': fp,
-            'TestMonk:tempHp:test-campaign': 0,
-        });
-        stubRolls([0.9, 0.8]); // d6 rolls: 6 + 5 = 11 (heightened spend row only)
-
-        await handle(makeAction({ name: actionName }), stats, campaignName);
-
-        expectNoOaRider(actionName);
-    });
-});
-
 // ── Resilience ─────────────────────────────────────────────────
 
 describe('patientDefenseHandler — resilience', () => {
 
-    it('does not throw when addEntry rejects — popup still returned', async () => {
+    it('does not throw when addEntry rejects — popup still returned and the failure is logged loudly', async () => {
         setupRuntimeMocks({
             'TestMonk:focusPoints:test-campaign': 2,
         });
         logService.addEntry.mockRejectedValueOnce(new Error('log error'));
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(2, 2), campaignName);
 
-        const result = await handle(makeAction(), makePlayerStats(2, 2), campaignName);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('1 Focus Points remaining');
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('1 Focus Points remaining');
+            // No-fallback law: the swallowed log rejection is surfaced loudly
+            // via the handler's catch — never silent.
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[patientDefenseHandler:log-error]',
+                expect.any(Error),
+            );
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 });
 

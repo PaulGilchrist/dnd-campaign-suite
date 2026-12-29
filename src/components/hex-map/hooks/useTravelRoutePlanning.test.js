@@ -1,11 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 00:49:00
+// @maintained-by-ai 2026-12-29 15:35:48
 // useTravelRoutePlanning (travel-route-choices plan §3): the destination-click
 // branching contract — feature OFF → today's plain advisor target (setDestination,
 // no pathfinding — the manual-step model); visitor origin
 // → named refusal toast + one advisory audit row (owner ruling: route choice
 // is GM-only); GM → generate, then 0 candidates → today's commit / 1 →
-// auto-commit (today's behavior, route identity attached) / 2–3 → the picker.
+// auto-commit (today's behavior, route identity attached; the live board +
+// party seed inputs ride the generator) / 2–3 → the picker.
 // Plus the commit leg (write + route_committed row + picker clear; a refused
 // commit leaves the picker open), the trip-death clear (travel inactive →
 // candidates die), the knowledge-roll legs (pre-commit candidate stamp /
@@ -115,11 +116,26 @@ describe('planRouteChoice — the branching contract', () => {
     expect(travelMgmt.commitRoute).not.toHaveBeenCalled();
   });
 
-  it('GM + one candidate: auto-commits it (today\'s behavior, route identity attached)', async () => {
+  it('GM + one candidate: auto-commits it — the live board inputs ride the generator, route identity attached', async () => {
     const only = makeCandidate('direct');
     generateRouteCandidates.mockReturnValue([only]);
-    const { result, travelMgmt, addEntry } = setup();
+    const { result, travelMgmt, addEntry } = setup({ tmOverrides: { travelPace: 'fast', horseback: true } });
     await act(async () => { await result.current.planRouteChoice(DEST); });
+    // The seed inputs are the live board + party state — pace/horseback ride
+    // through, and the warmed content pools feed the generator.
+    expect(generateRouteCandidates).toHaveBeenCalledWith(expect.objectContaining({
+      start: PARTY,
+      end: DEST,
+      hexCols: 30,
+      hexRows: 30,
+      boardId: 'test-map',
+      pace: 'fast',
+      horseback: true,
+      terrain: {},
+      pois: [],
+      archetypes: [{ id: 'arch' }],
+      knowledgePool: [{ id: 'hook' }],
+    }));
     expect(travelMgmt.commitRoute).toHaveBeenCalledWith(only);
     expect(travelMgmt.setDestination).not.toHaveBeenCalled();
     expect(result.current.routeCandidates).toEqual([]);
@@ -138,22 +154,6 @@ describe('planRouteChoice — the branching contract', () => {
     expect(travelMgmt.commitRoute).not.toHaveBeenCalled();
     expect(travelMgmt.setDestination).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('feeds the generator the live board + party inputs (seed inputs are stable)', async () => {
-    const { result } = setup({ tmOverrides: { travelPace: 'fast', horseback: true } });
-    await act(async () => { await result.current.planRouteChoice(DEST); });
-    expect(generateRouteCandidates).toHaveBeenCalledWith(expect.objectContaining({
-      start: PARTY,
-      end: DEST,
-      hexCols: 30,
-      hexRows: 30,
-      boardId: 'test-map',
-      pace: 'fast',
-      horseback: true,
-      terrain: {},
-      pois: [],
-    }));
   });
 });
 
@@ -235,6 +235,9 @@ describe('knowledge rolls', () => {
   it('one roll per hook: a second press on a rolled hook changes nothing', async () => {
     const candidates = [makeCandidate('direct'), makeCandidate('wary')];
     generateRouteCandidates.mockReturnValue(candidates);
+    // First roll lands 15 (a success on DC 13); any re-roll would land 7
+    // (a failure) — the stamped hook must not move.
+    rollD20.mockReturnValueOnce(15).mockReturnValue(7);
     const { result, addEntry } = setup();
     await act(async () => { await result.current.planRouteChoice(DEST); });
 
@@ -242,7 +245,9 @@ describe('knowledge rolls', () => {
     const callsAfterFirst = addEntry.mock.calls.length;
     act(() => { result.current.rollCandidateKnowledge('direct', 0); });
     expect(addEntry.mock.calls.length).toBe(callsAfterFirst);
-    expect(result.current.routeCandidates.find(c => c.id === 'direct').knowledge[0].roll).toBe(15);
+    const stamped = result.current.routeCandidates.find(c => c.id === 'direct').knowledge[0];
+    expect(stamped.roll).toBe(15);
+    expect(stamped.success).toBe(true);
   });
 
   it('post-commit: rolls through the synced key and logs the group check', async () => {
