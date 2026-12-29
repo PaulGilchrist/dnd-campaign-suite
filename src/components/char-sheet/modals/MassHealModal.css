@@ -1,0 +1,138 @@
+/* Scoped styles for MassHealModal.jsx (inline-style standards sweep batch 1,
+   2026-12-29): exact-value migration of the former static inline styles at
+   :115/:117/:121/:137-144(static part)/:146-154/:164/:171-178/:183/:193-202/
+   :211/:215/:222/:225-era (ShieldBashChoiceModal / WarMagicSpellModal fix#313
+   recipe). Two runtime-computed binds INTENTIONALLY stay inline: the target
+   card's selected background/borderColor ternary (:142-143-era) and the
+   confirm button's disabled-opacity ternary (:245-era) — a dynamic value
+   cannot be a pre-defined class. The allocation button size overrides ride
+   COMPOUND selectors (.sp-dismiss-btn.mass-heal-allocation-btn, 0,2,0) so
+   they outrank the family button padding/font-size regardless of CSS file
+   order — the inline style used to win unconditionally; the
+   WarpingImplosionModal.css descendant-override is the same order-proof
+   shape. Family tokens sp-* are reused from the globally-mounted sp-* family
+   (../../common/SavePromptModal.css) — not duplicated here. */
+
+/* Pool summary bar — was style={{ display: 'flex', justifyContent:
+   'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.05)',
+   borderRadius: '4px', marginBottom: '12px', fontSize: '0.9em',
+   color: 'var(--color-header)' }} (:115-era) */
+.mass-heal-pool-summary {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+    margin-bottom: 12px;
+    font-size: 0.9em;
+    color: var(--color-header);
+}
+
+/* Allocated counter — was style={{ color: '#999' }} (:117-era) */
+.mass-heal-pool-allocated {
+    color: #999;
+}
+
+/* Remaining counter — was style={{ color: '#f0ad4e', fontWeight: 'bold' }}
+   (:121-era) */
+.mass-heal-pool-remaining {
+    color: #f0ad4e;
+    font-weight: bold;
+}
+
+/* Target card — static part of the former inline card style (:137-144-era);
+   the selected background/borderColor ternary stays inline on the element. */
+.mass-heal-target-card {
+    border: 1px solid var(--border-color-light);
+    border-radius: 6px;
+    margin-bottom: 6px;
+    overflow: hidden;
+}
+
+/* Target label row — was style={{ display: 'flex', alignItems: 'center',
+   gap: '8px', padding: '8px 12px', cursor: 'pointer', margin: 0,
+   color: 'var(--color-header)' }} (:146-154-era) */
+.mass-heal-target-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+    margin: 0;
+    color: var(--color-header);
+}
+
+/* HP info span — was style={{ fontSize: '0.85em', opacity: 0.7,
+   marginLeft: '4px' }} (:164-era) */
+.mass-heal-target-hp {
+    font-size: 0.85em;
+    opacity: 0.7;
+    margin-left: 4px;
+}
+
+/* Allocation row — was style={{ display: 'flex', alignItems: 'center',
+   gap: '6px', padding: '8px 12px 10px', borderTop: '1px solid
+   var(--border-color-light)', color: 'var(--color-header)' }}
+   (:171-178-era) */
+.mass-heal-allocation-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--border-color-light);
+    color: var(--color-header);
+}
+
+/* Allocation +/- buttons — were style={{ padding: '4px 8px', fontSize:
+   '0.85em' }} (:183/:211-era); the compound selectors outrank the family
+   button padding/font-size regardless of CSS file order. */
+.sp-dismiss-btn.mass-heal-allocation-btn,
+.sp-roll-btn.mass-heal-allocation-btn {
+    padding: 4px 8px;
+    font-size: 0.85em;
+}
+
+/* Allocation number input — was style={{ width: '60px', textAlign: 'center',
+   background: 'transparent', border: '1px solid var(--border-color-light)',
+   borderRadius: '4px', color: 'var(--color-header)', padding: '4px',
+   fontSize: '0.9em' }} (:193-202-era) */
+.mass-heal-allocation-input {
+    width: 60px;
+    text-align: center;
+    background: transparent;
+    border: 1px solid var(--border-color-light);
+    border-radius: 4px;
+    color: var(--color-header);
+    padding: 4px;
+    font-size: 0.9em;
+}
+
+/* "HP" unit label — was style={{ fontSize: '0.85em', opacity: 0.7 }}
+   (:215-era) */
+.mass-heal-allocation-unit {
+    font-size: 0.85em;
+    opacity: 0.7;
+}
+
+/* No-targets note — was style={{ fontStyle: 'italic', opacity: 0.7 }}
+   (:222-era). Cascade note: .sp-body p { margin: 8px 0 } (specificity 0-1-1)
+   beats this single-class p rule, but the former inline set NO margin (the
+   8px 0 always applied), so computed values are identical before and after
+   the migration (SaveAttackHealModal.css cascade-note precedent). */
+.mass-heal-empty-note {
+    font-style: italic;
+    opacity: 0.7;
+}
+
+/* Unallocated-HP note — was style={{ fontSize: '0.85em', opacity: 0.7,
+   fontStyle: 'italic', marginTop: '8px' }} (:225-era). Cascade note:
+   .sp-body p { margin: 8px 0 } (0-1-1) beats this single-class p rule, but
+   the migrated margin-top is exactly 8px — the same value the global rule
+   always produced — so computed values are identical (SaveAttackHealModal.css
+   cascade-note precedent). */
+.mass-heal-unallocated-note {
+    font-size: 0.85em;
+    opacity: 0.7;
+    font-style: italic;
+    margin-top: 8px;
+}

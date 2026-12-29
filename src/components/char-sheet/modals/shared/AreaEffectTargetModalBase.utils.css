@@ -1,7 +1,9 @@
 /* AreaEffectTargetModalBase.utils.jsx — scoped styles for the shared
    abjure-target-* picker rows. The row/selected markup hooks previously
-   carried no CSS (default label rendering); this file adds ONLY the
-   cap-reached disabled state so an over-cap refusal is never silent.
+   carried no CSS (default label rendering); this file adds the cap-reached
+   disabled state so an over-cap refusal is never silent, plus (inline-style
+   tidy batch 7, 2026-12-29) the three static faces migrated off their former
+   inline style objects — per-rule cascade notes below.
    Values mirror the sibling pickers' disabled vocabulary:
    SecondaryTargetModal.css .secondary-target-disabled (:25-28) and
    MultiResistanceSelectionModal.css .multi-resistance-option.capped
@@ -13,4 +15,47 @@
 .abjure-target-row.abjure-target-disabled {
     opacity: 0.5;
     cursor: not-allowed;
+}
+
+/* Careful Spell protection note — was inline
+   style={{ fontSize: '0.85em', color: '#4ade80' }} on the sp-note
+   (batch 7, 2026-12-29). Compound selector mirroring the
+   .sp-note.sp-note-danger family precedent (SavePromptModal.css:104):
+   wins order-independently against the .sp-note base it extends. Cascade:
+   .sp-note (0-1-0) sets only font-style/opacity — disjoint properties —
+   and no other rule matches the span (index.css has no span/label element
+   rules; .sp-body p matches <p> only), so the compound is belt-and-braces
+   per the family's compound-selector doctrine. */
+.sp-note.sp-note-careful {
+    font-size: 0.85em;
+    color: #4ade80;
+}
+
+/* Heightened Spell radio option — was inline
+   style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex',
+   alignItems: 'center', gap: '4px' }} (all static; the radio input inside
+   is untouched). Single class competes with NOTHING: the element carried no
+   class before, no global span/label element rule exists (index.css's only
+   element rules are html/b/body/button/hr/table cells), and inherited
+   font-size/color from the row label lose to any direct declaration. */
+.abjure-heighten-option {
+    font-size: 0.85em;
+    color: #60a5fa;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* All-targets-resolved note — was inline style={{ marginTop: '8px' }} on
+   the sp-note. Cascade: .sp-body p { margin: 8px 0 } (0-1-1,
+   SavePromptModal.css:87) would beat this single-class p rule when the note
+   renders inside .sp-body, but the migrated margin-top is exactly 8px — the
+   family's own value — so computed values are identical before and after
+   the migration either way (the SaveAttackHealModal.css:7-9 precedent made
+   the same call for the identical face shape). margin-bottom is NOT
+   declared: .sp-body p keeps supplying 0 inside .sp-body and the UA default
+   applies outside it, exactly as the former inline style left it (the
+   inline set only margin-top). */
+.abjure-resolved-note {
+    margin-top: 8px;
 }

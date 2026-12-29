@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { confirmWarMagicCantrip } from '../../../services/automation/handlers/class-fighter-rogue/warMagicCantripHandler.js';
 import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import '../CharSheet.css';
+import './WarMagicCantripModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function WarMagicCantripModal({ action, playerStats, campaignName, options, optionDetails, onClose }) {
@@ -72,23 +73,20 @@ function WarMagicCantripModal({ action, playerStats, campaignName, options, opti
                 </div>
                 <div className="sp-body">
                     <p>Replace one attack with a Wizard cantrip (casting time: action):</p>
-                    <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                    <div className="war-magic-cantrip-list">
                         {options.map(name => (
                             <div
                                 key={name}
+                                className="war-magic-cantrip-option"
                                 style={{
-                                    padding: '8px 12px',
-                                    margin: '4px 0',
-                                    cursor: 'pointer',
                                     border: selected === name ? '2px solid #007bff' : '1px solid #ccc',
-                                    borderRadius: '4px',
                                     backgroundColor: selected === name ? '#e8f0fe' : '#fff',
                                 }}
                                 onClick={() => setSelected(name)}
                             >
                                 <strong>{name}</strong>
                                 {optionDetails[name]?.casting_time && (
-                                    <span style={{ marginLeft: '8px', color: '#666' }}>({optionDetails[name].casting_time})</span>
+                                    <span className="war-magic-cantrip-casting-time">({optionDetails[name].casting_time})</span>
                                 )}
                             </div>
                         ))}

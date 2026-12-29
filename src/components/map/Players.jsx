@@ -138,11 +138,13 @@ function PlayerToken({ player, characters, gridCenterX, gridCenterY, isLocalhost
     const canOpenMenu = isLocalhost || isOwnedHere;
 
     return (
+        // Grab cursor: Map.css's `.map .creature-group` family rule owns it
+        // (batch-8 inline-style sweep — the redundant inline `cursor: grab`
+        // was removed; the family rule + its :active `grabbing` state win).
         <g
             onPointerDown={(e) => handlePointerDown(e, player.id)}
             className={tokenGroupClass({ stack, selectArmed })}
             transform={stack}
-            style={{ cursor: 'grab' }}
         >
             {/* First child = the group's accessible name/tooltip
               (SVG <title> idiom) while Select is armed. */}

@@ -45,8 +45,11 @@
  *   null-returning guard is the handler's (jsx:36), so the modal closes silently. Pinned.
  * - jsx:57: header DOES reflect action?.name with an 'Elemental Epitome' fallback (no hardcode
  *   drift). DC/NaN coercion: N/A — no saving throw computes in this modal.
- * - jsx:61/66/72/80: inline styles (violates the no-inline-styles house rule). Not a test defect;
- *   flagged for the component owner. This lane's render helpers use NO inline styles.
+ * - RESOLVED (inline-style standards sweep batch 3, 2026-12-29): the former inline styles
+ *   (options wrapper, label static decoration, radio offset, current-resistance hint) are
+ *   class-owned in the co-located ElementalEpitomeModal.css; only the label's dynamic
+ *   selection-state background/border ternaries remain inline (dynamic-data exception,
+ *   fix#313). This lane's render helpers use NO inline styles.
  *
  * Anti-vacuity: fixtures deep-frozen; call-args pinned by IDENTITY (toBe), not echo; exact
  * full-line text everywhere; role-scoped queries; fresh vi.fn onClose/onConfirm per makeProps;

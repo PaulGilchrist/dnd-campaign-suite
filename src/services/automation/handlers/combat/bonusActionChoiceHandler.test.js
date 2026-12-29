@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 13:40:14
 // Canonical lane for bonusActionChoiceHandler (Cunning Action via bonus_action_choice,
 // PLUS the live apply-side for Fast Hands: fastHandsHandler.handle opens the shared
 // bonusActionChoice modal whose Apply calls applyBonusActionChoice — applyFastHands has
@@ -232,7 +232,11 @@ describe('applyBonusActionChoice — known options', () => {
     it.each([
         { action: makeAction(), option: 'Dash', expected: 'Dash selected: You take the Dash bonus action. Speed doubled 30 → 60 ft until the end of the turn.' },
         { action: makeAction(), option: 'Disengage', expected: 'Disengage selected: You take the Disengage bonus action. Your movement doesn\'t provoke opportunity attacks until the end of the turn.' },
-        { action: makeAction(), option: 'Hide', expected: 'Hide selected: Hide failed! Dexterity (Stealth) check undefined (d20: ? + 0) vs Passive Wisdom (Perception) — no observer beaten; you remain visible.' },
+        // Hide with the DEFAULT (null lastAttack) mock: no prior roll AND no fresh
+        // roll this dispatch → the stale-read tie refuses honestly instead of the
+        // former dishonest "check undefined" failure copy (a verdict must never run
+        // against a roll this dispatch did not produce).
+        { action: makeAction(), option: 'Hide', expected: 'Hide selected: Hide refused: no fresh Dexterity (Stealth) check could be rolled for TestRogue — no Stealth skill, or the last roll is stale. Nothing was granted.' },
         { action: makeFastHandsAction(), option: 'Sleight of Hand', expected: 'Sleight of Hand selected: You use Fast Hands to make a Dexterity (Sleight of Hand) check — pick pocket, palming a small object, hiding a small item, etc.' },
         { action: makeFastHandsAction(), option: 'Thieves\' Tools', expected: 'Thieves\' Tools selected: You use Fast Hands to use thieves\' tools to pick a lock or disarm a trap.' },
         { action: makeFastHandsAction(), option: 'Use an Object', expected: 'Use an Object selected: You use Fast Hands to use an object. Using a magic item that requires an action uses the Utilize action. Normal objects use the standard Action.' },
@@ -252,7 +256,7 @@ describe('applyBonusActionChoice — known options', () => {
     it('2024 Hide success: dispatches the stealth-check lane, reports the roll breakdown vs DC 15, and stamps Invisible + reveal marker', async () => {
         const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
         const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { total: 25, d20: 14 } : null));
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 25, d20: 14 } : null));
 
         const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
 
@@ -277,7 +281,7 @@ describe('applyBonusActionChoice — known options', () => {
     // (registerTargetEffect → the campaign targetEffects bucket) + the buff.
     it('2014 Hide writes the per-observer hidden te when the stealth check beats the observer Passive Perception', async () => {
         const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
-        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { total: 25, d20: 14 } : null));
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 25, d20: 14 } : null));
 
         const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
 
@@ -303,7 +307,7 @@ describe('applyBonusActionChoice — known options', () => {
         const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
         const blessing = { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: '1 hour' };
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'lastAttack') return { total: 25, d20: 14 };
+            if (key === 'lastAttack') return { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 25, d20: 14 };
             if (key === 'activeBuffs') return [blessing];
             return null;
         });
@@ -326,7 +330,7 @@ describe('applyBonusActionChoice — known options', () => {
     it('2014 Hide over a pre-existing Invisible condition writes the hidden te but WITHHOLDS the reveal marker (S310)', async () => {
         const ps = makePlayerStats({ abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'lastAttack') return { total: 25, d20: 14 };
+            if (key === 'lastAttack') return { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 25, d20: 14 };
             if (key === 'activeConditions') return ['invisible'];
             return null;
         });
@@ -355,7 +359,7 @@ describe('applyBonusActionChoice — known options', () => {
             creatures: [{ name: 'TestRogue', type: 'player' }, { name: 'Ally NPC', type: 'npc', attitude: 'friendly' }],
         });
         const ps = makePlayerStats();
-        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { total: 25, d20: 14 } : null));
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'lastAttack' ? { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 25, d20: 14 } : null));
 
         const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
 
@@ -530,7 +534,7 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
         const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
         const blessing = { name: 'Blessing of the Trickster', effect: 'advantage_on_stealth', duration: 'long_rest' };
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'lastAttack') return { total: 25, d20: 14 };
+            if (key === 'lastAttack') return { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 25, d20: 14 };
             if (key === 'activeBuffs') return [blessing];
             return null;
         });
@@ -551,7 +555,7 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
     it('2024 Hide over a pre-existing Invisible condition stamps NEITHER the condition nor the reveal marker (S309)', async () => {
         const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'lastAttack') return { total: 25, d20: 14 };
+            if (key === 'lastAttack') return { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 25, d20: 14 };
             if (key === 'activeConditions') return ['invisible'];
             return null;
         });
@@ -575,7 +579,7 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
     ])('stamps nothing and reports the $label failure face when the stealth check fails', async ({ rules, expected }) => {
         const ps = makePlayerStats(rules ? { rules } : {});
         useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'lastAttack') return { total: 10, d20: 2 };
+            if (key === 'lastAttack') return { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 10, d20: 2 };
             return null;
         });
 
@@ -588,6 +592,83 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             ps.name, 'activeBuffs', expect.anything(), campaignName,
         );
+    });
+});
+
+// ── applyBonusActionChoice: Hide stale-read tie (missing-row / stale roll) ──
+// Internal-consistency defect (a verdict read not tied to its own roll): grantHide
+// dispatched internal-skill-check and read campaign.lastAttack with NO freshness
+// tie. The CharAbilities listener is a SILENT NO-OP when the character has no
+// Stealth skill row (`if (skill) rollSkillCheck` — no else), so a missing-row face
+// judged the Hide check against a STALE prior roll: a false "Hide successful!" +
+// Invisible grant minted from an unrelated earlier roll, or undefined read for
+// dishonest "check undefined" copy. The verdict must refuse honestly when THIS
+// dispatch produced no fresh Stealth skill roll — strongest-form pin: the
+// missing-row / stale-roll face must NOT grant a false success.
+
+describe('applyBonusActionChoice — Hide stale-read tie (missing-row / stale roll)', () => {
+    // A single stale stamp captured once: every lastAttack read returns the SAME
+    // reference (no fresh stamp is produced by this dispatch — the listener no-ops
+    // on the missing Stealth row). It is an UNRELATED prior roll (an attack, total
+    // 25) that the stale-read verdict would mint a false Hide success from.
+    const staleUnrelatedRoll = { attackerName: 'TestRogue', checkName: 'Longsword', rollType: 'attack', total: 25, d20: 20 };
+
+    it.each([
+        { label: '2024 missing-row', rules: '2024' },
+        { label: '2014 missing-row', rules: undefined },
+    ])('refuses the $label Hide against a stale prior roll — no false success, no grant, loud', async ({ rules }) => {
+        const ps = makePlayerStats(rules ? { rules } : {}); // NO Stealth skill row
+        useRuntimeState.getRuntimeValue.mockImplementation(
+            (_name, key) => (key === 'lastAttack' ? staleUnrelatedRoll : null),
+        );
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+
+        // Honest refusal — never a false "Hide successful!".
+        expect(result.payload.description).not.toContain('Hide successful');
+        expect(result.payload.description).toContain('Hide refused');
+        // No Invisible / hidden state / buff granted off a stale roll.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+            ps.name, 'activeConditions', expect.anything(), campaignName,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+            ps.name, 'activeBuffs', expect.anything(), campaignName,
+        );
+        // Loud (validate-first / honest-refusal idiom — never a silent fallback).
+        expect(consoleSpy).toHaveBeenCalled();
+        consoleSpy.mockRestore();
+    });
+
+    // Stale-roll face — pins the FRESHNESS half of the gate, not just identity: a
+    // PRIOR Stealth roll by this character that is the SAME object reference (this
+    // dispatch produced no fresh stamp — e.g. the roll lane ran slower than the
+    // read window). The stale roll carries a VALID Stealth identity, so an
+    // identity-only guard (attackerName/checkName/rollType, the tacticalMind idiom)
+    // would PASS it and mint a false success off the stale total; only the
+    // re-stamp tie (lastAttack !== pre-dispatch snapshot) refuses it.
+    it('refuses a stale prior Stealth roll (same reference, valid identity) — the freshness tie, not just identity', async () => {
+        const ps = makePlayerStats({ rules: '2024', abilities: [{ name: 'Dexterity', bonus: 8, skills: [{ name: 'Stealth', bonus: 11 }] }] });
+        const staleStealthRoll = { attackerName: 'TestRogue', checkName: 'Stealth', rollType: 'skill', total: 25, d20: 14 };
+        // ONE captured object → every lastAttack read returns the SAME reference
+        // (no fresh stamp this dispatch), even though the identity is valid.
+        useRuntimeState.getRuntimeValue.mockImplementation(
+            (_name, key) => (key === 'lastAttack' ? staleStealthRoll : null),
+        );
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await applyBonusActionChoice(makeAction(), ps, campaignName, 'Hide');
+
+        expect(result.payload.description).not.toContain('Hide successful');
+        expect(result.payload.description).toContain('Hide refused');
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+            ps.name, 'activeConditions', expect.anything(), campaignName,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+            ps.name, 'activeBuffs', expect.anything(), campaignName,
+        );
+        expect(consoleSpy).toHaveBeenCalled();
+        consoleSpy.mockRestore();
     });
 });
 

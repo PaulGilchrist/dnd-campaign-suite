@@ -1,4 +1,4 @@
-// No component-specific CSS needed - uses shared wizard styles
+import './WizardStepSpecial.css';
 
 import PreviewToggle from '../common/PreviewToggle.jsx';
 
@@ -45,7 +45,7 @@ function WizardStepSpecial({ stepNumber, formData, onArrayFieldChange }) {
   };
 
   return (
-    <div className="wizard-step">
+    <div className="wizard-step wizard-step-special">
       <h2>Step {stepNumber}: Special Actions</h2>
       
       {/* Add new action form */}
@@ -79,25 +79,24 @@ function WizardStepSpecial({ stepNumber, formData, onArrayFieldChange }) {
       {normalizedActions && normalizedActions.length > 0 ? (
         <div className="form-group">
           <label>Custom Special Actions</label>
-          <ul style={{ listStyle: 'none', padding: 0, marginBottom: 0 }}>
+          <ul className="special-action-list">
             {normalizedActions.map((action, index) => (
-              <li key={index} style={{ borderBottom: '1px solid #ccc', padding: '10px 0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <li key={index} className="special-action-item">
+                <div className="special-action-row">
                   <strong>{action.name}</strong>
                   <button 
                     type="button" 
                     onClick={() => removeAction(index)}
-                    className="btn btn-danger"
-                    style={{ padding: '2px 8px', fontSize: '12px' }}
+                    className="btn btn-danger action-remove-btn"
                   >
                     Remove
                   </button>
                 </div>
                 {action.description && (
-                  <p style={{ marginBottom: '5px', color: '#666' }}>{action.description}</p>
+                  <p className="special-action-description">{action.description}</p>
                 )}
                 {action.details && (
-                  <p style={{ fontSize: '14px', fontStyle: 'italic', color: '#888' }}>{action.details}</p>
+                  <p className="special-action-details">{action.details}</p>
                 )}
               </li>
             ))}

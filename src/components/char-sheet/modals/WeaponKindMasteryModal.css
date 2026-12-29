@@ -1,0 +1,54 @@
+/* WeaponKindMasteryModal — scoped styles for WeaponKindMasteryModal.jsx.
+   Static declarations migrated verbatim from former inline styles (exact values);
+   the option label's selection-state values (cursor/background/border/opacity —
+   ternaries on isSelected/maxKinds) stay inline in JSX per the dynamic-data
+   exception (fix#313 precedent; RecklessAttackModal.css sibling). Unlike that
+   sibling, NO cursor declaration lives in the option class: this label's inline
+   style sets cursor in BOTH ternary branches, so a class-level cursor would be
+   a dead declaration. Family tokens sp-* are reused from
+   ../../common/SavePromptModal.css — not duplicated here. Cascade note:
+   .sp-body p { margin: 8px 0 } (specificity 0-1-1) beats this single-class p
+   rule, but the migrated margin-top is exactly 8px, so computed values are
+   identical before and after the migration (RecklessAttackModal.css /
+   SaveAttackHealModal.css precedent); the class declares no margin-bottom, so
+   .sp-body p keeps supplying it exactly as the former inline style did. */
+
+/* Weapon list scroll container — was
+   style={{ maxHeight: '400px', overflowY: 'auto', textAlign: 'left', marginTop: '12px' }} */
+.weapon-kind-mastery-list {
+  max-height: 400px;
+  overflow-y: auto;
+  text-align: left;
+  margin-top: 12px;
+}
+
+/* Weapon option row — static part of the former inline label styles.
+   Selection-state cursor/background/border/opacity stay inline in JSX
+   (dynamic-data exception — see file header). */
+.weapon-kind-mastery-option {
+  display: block;
+  padding: 6px 12px;
+  margin: 2px 0;
+  border-radius: 4px;
+}
+
+/* Checkbox offset — was style={{ marginRight: '8px' }} on the option input */
+.weapon-kind-mastery-input {
+  margin-right: 8px;
+}
+
+/* Category/range + mastery meta spans (two identical spans share this one
+   class) — was style={{ marginLeft: '8px', fontSize: '0.85em', opacity: 0.7 }} */
+.weapon-kind-mastery-meta {
+  margin-left: 8px;
+  font-size: 0.85em;
+  opacity: 0.7;
+}
+
+/* Selected-count line — was
+   style={{ opacity: 0.7, fontSize: '0.85em', marginTop: '8px' }} */
+.weapon-kind-mastery-count {
+  opacity: 0.7;
+  font-size: 0.85em;
+  margin-top: 8px;
+}

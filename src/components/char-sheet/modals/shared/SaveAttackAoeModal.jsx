@@ -40,6 +40,7 @@ import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntrance
 import { writeTargetEffectsBucket } from '../../../../services/combat/conditions/targetEffectsBucket.js'
 import { confirmSaveAttackPickerSpend, hasSaveAttackPickerSpendLane } from '../../../../services/automation/handlers/combat/saveAttackHandler.js';
 import { setApplyBusy } from './areaEffectModalInstances.js';
+import './SaveAttackAoeModal.css';
 
 // CLA-037: spell-origin school stamp for the Bewitching Magic manual gate.
 function resolveActionSpellSchool(action) {
@@ -2662,7 +2663,7 @@ function SaveAttackAoeModal({
                         ))}
                     </div>
                     {ctx.allResolved && !clearedExternally && (
-                        <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
+                        <p className="sp-note save-attack-aoe-resolved-note">All targets resolved.</p>
                     )}
                 </>
             );

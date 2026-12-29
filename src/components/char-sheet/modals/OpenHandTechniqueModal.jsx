@@ -4,6 +4,7 @@ import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import ChooserModalFooter from './shared/ChooserModalFooter.jsx';
 import { CHOOSER_FOOTER_LABELS } from './shared/chooserFooterLabels.js';
 import '../CharSheet.css';
+import './OpenHandTechniqueModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName, saveDc, characters, onClose, onConfirm }) {
@@ -167,7 +168,7 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
                         keeps the tag, strips hostile ones. Never return to a raw
                         dangerouslySetInnerHTML here (GM-authored-data face). */}
                     <p dangerouslySetInnerHTML={{ __html: sanitizeHtml(labelText) }}></p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="open-hand-options">
                         {options.map((opt, i) => {
                             const effects = [];
                             if (opt.effect === 'push_15ft') effects.push('Push 15 ft away (STR save)');
@@ -182,16 +183,16 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
                             // denial rides the addled label above, #1026).
                             const isSelected = selected === opt.name;
                             return (
-                                <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                <label key={i} className="open-hand-option" style={{ background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                                     <input
                                         type="radio"
                                         name="openHandOption"
                                         checked={isSelected}
                                         onChange={() => setSelected(opt.name)}
-                                        style={{ marginRight: '8px' }}
+                                        className="open-hand-option-input"
                                     />
                                     <strong>{opt.name}</strong>
-                                    {effects.length > 0 && <span style={{ opacity: 0.8, marginLeft: '8px' }}>— {effects.join(', ')}</span>}
+                                    {effects.length > 0 && <span className="open-hand-option-hint">— {effects.join(', ')}</span>}
                                 </label>
                             );
                         })}

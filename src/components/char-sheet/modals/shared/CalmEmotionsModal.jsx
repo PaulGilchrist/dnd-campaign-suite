@@ -24,6 +24,7 @@ import {
 import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 import Subscriber from '../../../common/Subscriber.jsx';
+import './CalmEmotionsModal.css';
 
 async function resolveCalmNpcSave(ctx, targetName, target) {
     const { campaignName, casterName, saveType, saveDc, isCarefulSpell, isCarefulAlly, choice } = ctx;
@@ -466,7 +467,7 @@ function CalmEmotionsModal({
                                     : null;
                                 return (
                                     <div key={name} className={`secondary-target-row ${isIncluded ? 'secondary-target-selected' : ''}`}>
-                                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', width: '100%' }}>
+                                        <label className="calm-emotions-target-label">
                                             <input
                                                 type="checkbox"
                                                 checked={isIncluded}
@@ -482,12 +483,12 @@ function CalmEmotionsModal({
                                                 )}
                                             </span>
                                             {target.carefulSpellProtected && (
-                                                <span style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }}>✓ Careful</span>
+                                                <span className="calm-emotions-careful-chip">✓ Careful</span>
                                             )}
                                         </label>
                                         {isIncluded && (
-                                            <div style={{ display: 'flex', gap: '8px', marginLeft: '24px', marginTop: '4px' }}>
-                                                <label style={{ fontSize: '0.9em', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                            <div className="calm-emotions-choice-row">
+                                                <label className="calm-emotions-choice-label">
                                                     <input
                                                         type="radio"
                                                         name={`choice-${name}`}
@@ -497,7 +498,7 @@ function CalmEmotionsModal({
                                                     />
                                                     Grant Immunity
                                                 </label>
-                                                <label style={{ fontSize: '0.9em', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                <label className="calm-emotions-choice-label">
                                                     <input
                                                         type="radio"
                                                         name={`choice-${name}`}
@@ -510,7 +511,7 @@ function CalmEmotionsModal({
                                             </div>
                                         )}
                                         {metamagicHeighten && (
-                                            <span style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '24px' }}>
+                                            <span className="calm-emotions-heighten">
                                                 <input
                                                     type="radio"
                                                     name="heightenTarget"

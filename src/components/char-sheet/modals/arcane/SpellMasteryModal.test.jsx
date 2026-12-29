@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 13:58
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SpellMasteryModal from './SpellMasteryModal.jsx';
@@ -14,9 +14,9 @@ import SpellMasteryModal from './SpellMasteryModal.jsx';
 // (automation.type 'spell_mastery' → this modal with payload) is owned by
 // CharSpecialActions.modals.test.jsx and the caller onClose wiring by
 // CharSpecialActions.modalOnClose.arcane.test.jsx — deliberately not re-tested
-// here. NOTE: the component uses inline styles (padding/opacity/width/margin) —
-// flagged here, not fixed from the test suite; move to a co-located CSS file
-// if touched.
+// here. NOTE: the component's former static inline styles (padding/opacity/
+// width/margin) were migrated to the co-located SpellMasteryModal.css
+// (inline-style standards sweep batch 2a, 2026-12-29) — no inline styles remain.
 
 // ── Test fixtures ──
 

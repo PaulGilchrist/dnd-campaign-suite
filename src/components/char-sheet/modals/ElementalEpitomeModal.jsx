@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { applyResistanceChoice } from '../../../services/automation/handlers/combat/elementalEpitomeHandler.js';
 import '../CharSheet.css';
+import './ElementalEpitomeModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 const RESISTANCE_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
@@ -58,18 +59,18 @@ function ElementalEpitomeModal({ action, playerStats, campaignName, currentResis
                 </div>
                 <div className="sp-body">
                     <p>Choose your damage resistance type:</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="elemental-epitome-types">
                         {RESISTANCE_TYPES.map((type, i) => {
                             const isSelected = selected === type;
                             const data = RESISTANCE_DATA[type];
                             return (
-                                <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                <label key={i} className="elemental-epitome-option" style={{ background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                                     <input
                                         type="radio"
                                         name="epitomeResistance"
                                         checked={isSelected}
                                         onChange={() => setSelected(type)}
-                                        style={{ marginRight: '8px' }}
+                                        className="elemental-epitome-input"
                                     />
                                     <i className={`fa-solid ${data.icon}`}></i> <strong>{type}</strong> — {data.description}
                                 </label>
@@ -77,7 +78,7 @@ function ElementalEpitomeModal({ action, playerStats, campaignName, currentResis
                         })}
                     </div>
                     {currentResistance && (
-                        <p style={{ fontSize: '0.85em', opacity: 0.7, marginTop: '8px' }}>
+                        <p className="elemental-epitome-current-resistance">
                             Current resistance: <strong>{currentResistance}</strong>
                         </p>
                     )}

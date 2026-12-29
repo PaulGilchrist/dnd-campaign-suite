@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { applyRevelationOptions } from '../../../services/automation/handlers/class-warlock/revelationInFleshHandler.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import '../CharSheet.css';
+import './RevelationInFleshModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function RevelationInFleshModal({ action, playerStats, campaignName, onClose }) {
@@ -81,19 +82,19 @@ function RevelationInFleshModal({ action, playerStats, campaignName, onClose }) 
                 </div>
                 <div className="sp-body">
                     <p>Choose bodily alterations (costs 1 Sorcery Point each):</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="revelation-flesh-options">
                         {options.map((opt, i) => {
                             const isSelected = selected.includes(opt.name);
                             return (
-                                <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                <label key={i} className="revelation-flesh-option" style={{ background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                                     <input
                                         type="checkbox"
                                         checked={isSelected}
                                         onChange={() => toggleOption(opt.name)}
-                                        style={{ marginRight: '8px' }}
+                                        className="revelation-flesh-option-input"
                                     />
                                     <strong>{opt.name}</strong>
-                                    {opt.description && <span style={{ opacity: 0.8, marginLeft: '8px' }}>— {opt.description}</span>}
+                                    {opt.description && <span className="revelation-flesh-option-hint">— {opt.description}</span>}
                                 </label>
                             );
                         })}

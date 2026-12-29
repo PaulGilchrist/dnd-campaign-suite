@@ -1,0 +1,50 @@
+/* Scoped styles for RevelationInFleshModal.jsx (inline-style standards sweep
+   batch 2g, 2026-12-29): exact-value migration of the former static inline
+   styles at :84/:93/:96-era PLUS the static part of the option-label style
+   (:88-era) — the TeleportModal / FiendishLegacyModal fix#313 recipe. The
+   selection face (background/border ternaries on isSelected) is
+   runtime-computed and INTENTIONALLY stays inline — a dynamic value cannot
+   be a pre-defined class; the static/dynamic split mirrors
+   FiendishLegacyModal.css .fiendish-legacy-option and TeleportModal.css
+   .teleport-range-option. Family tokens sp-overlay/sp-modal/sp-header/
+   sp-body/sp-actions/sp-note/sp-roll-btn/sp-dismiss-btn are reused from the
+   globally-mounted sp-* family (../../common/SavePromptModal.css) — not
+   duplicated here. */
+
+/* Options wrapper — was style={{ textAlign: 'left', marginTop: '12px' }}
+   (:84-era). text-align:left is LOAD-BEARING: it overrides the .sp-modal
+   text-align:center inheritance for the checkbox block — a directly-matching
+   class rule beats inheritance regardless of order or specificity. No global
+   rule sets margin-top on a plain div. */
+.revelation-flesh-options {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Option label — static part of the former inline label style (:88-era);
+   the dynamic selection face (background/border ternaries) stays inline on
+   the element. No global label rule competes for
+   display/padding/margin/border-radius/cursor; the inline border shorthand
+   and the class border-radius are disjoint properties (border shorthand
+   resets width/style/color, never radius). */
+.revelation-flesh-option {
+    display: block;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Checkbox input — was style={{ marginRight: '8px' }} (:93-era); the global
+   input[type="checkbox"] rule (index.css:213) sets accent-color/color only —
+   no margin competition. */
+.revelation-flesh-option-input {
+    margin-right: 8px;
+}
+
+/* Description hint — was style={{ opacity: 0.8, marginLeft: '8px' }}
+   (:96-era); no global span rule competes. */
+.revelation-flesh-option-hint {
+    opacity: 0.8;
+    margin-left: 8px;
+}

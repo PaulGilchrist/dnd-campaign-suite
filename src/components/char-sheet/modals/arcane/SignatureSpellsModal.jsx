@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import './SignatureSpellsModal.css';
 
 function SignatureSpellsModal({ payload, onConfirm, onClose }) {
     const { level3Options, selectedSpells } = payload;
@@ -43,17 +44,16 @@ function SignatureSpellsModal({ payload, onConfirm, onClose }) {
             onClose?.();
         }}>
             <div className="popup-modal">
-                <div style={{ padding: '16px' }}>
-                    <h3 style={{ marginTop: 0 }}>Signature Spells</h3>
+                <div className="signature-spells-body">
+                    <h3 className="signature-spells-title">Signature Spells</h3>
                     <p>Choose two level 3 spells in your spellbook as your signature spells. You always have these spells prepared, and you can cast each of them once at level 3 without expending a spell slot. Recharges on a Short or Long Rest.</p>
-                    {selectedSpells?.length > 0 && <p style={{ opacity: 0.7 }}>Current: <b>{selectedSpells[0]}</b> and <b>{selectedSpells[1]}</b></p>}
-                    <div style={{ marginBottom: '12px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontWeight: 'bold' }}>Signature spell 1:</label>
+                    {selectedSpells?.length > 0 && <p className="signature-spells-current">Current: <b>{selectedSpells[0]}</b> and <b>{selectedSpells[1]}</b></p>}
+                    <div className="signature-spells-group">
+                        <label className="signature-spells-label">Signature spell 1:</label>
                         <select
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn signature-spells-select"
                             value={selected1}
                             onChange={e => setSelected1(e.target.value)}
-                            style={{ width: '100%' }}
                         >
                             <option value="">-- Select a level 3 spell --</option>
                             {level3Options.map(s => (
@@ -61,13 +61,12 @@ function SignatureSpellsModal({ payload, onConfirm, onClose }) {
                             ))}
                         </select>
                     </div>
-                    <div style={{ marginBottom: '16px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontWeight: 'bold' }}>Signature spell 2:</label>
+                    <div className="signature-spells-group-last">
+                        <label className="signature-spells-label">Signature spell 2:</label>
                         <select
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn signature-spells-select"
                             value={selected2}
                             onChange={e => setSelected2(e.target.value)}
-                            style={{ width: '100%' }}
                         >
                             <option value="">-- Select a level 3 spell --</option>
                             {level3Options.map(s => (
@@ -76,19 +75,17 @@ function SignatureSpellsModal({ payload, onConfirm, onClose }) {
                         </select>
                     </div>
                     <button
-                        className="char-btn ct-btn ct-btn-primary"
+                        className="char-btn ct-btn ct-btn-primary signature-spells-confirm-btn"
                         onClick={handleConfirm}
                         disabled={!selected1 || !selected2 || selected1 === selected2 || dispatched}
-                        style={{ width: '100%', marginBottom: '8px' }}
                     >
                         Confirm Selection
                     </button>
                     {selectedSpells?.length > 0 && (
                         <button
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn signature-spells-clear-btn"
                             onClick={handleClear}
                             disabled={dispatched}
-                            style={{ width: '100%', opacity: 0.7 }}
                         >
                             Clear Selection
                         </button>

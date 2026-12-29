@@ -1,0 +1,79 @@
+/* AttackRiderModal — scoped styles for AttackRiderModal.jsx
+   (inline-style standards sweep batch 6, 2026-12-29). Static declarations
+   migrated verbatim from former inline styles (exact values); the option
+   label's selection-state background/border ternaries (isSelected — selected
+   tint rgba(255,255,255,0.15), border var(--color-link)) stay inline in JSX
+   per the dynamic-data exception (AttackRiderManeuverPrompt.css /
+   DestructiveStrideModal.css siblings — the same chooser family). CharSheet.css
+   .choice-* shared classes were NOT adopted: .choice-option's
+   background/border/transition declarations would compete with the inline
+   ternaries and add hover/transition behavior this modal never had
+   (DestructiveStrideModal.css header rationale). Family tokens sp-* are
+   reused from the globally-mounted sp-* family
+   (../../../common/SavePromptModal.css) — not duplicated here. Cascade notes:
+   - The options div, the option labels, the inputs, and the effect-hint span
+     compete with NOTHING: no global or family div/label/span rule exists
+     (index.css's only element rules are body/b/button/headings/hr; the
+     input[type="checkbox"] accent rule at index.css:213 (0-1-1) matches the
+     checkbox face but declares only accent-color/color — no overlap with the
+     migrated margin-right), and no family rule declares these properties on a
+     bare div/label/input/span (AspectOfTheWildsModal.css /
+     ElementalAffinityModal.css header audits — the same chooser family).
+   - .sp-modal { text-align: center } is INHERITED — the options div's direct
+     text-align: left declaration beats it, exactly as the inline style did
+     (LOAD-BEARING: it overrides the centered alignment for the option block).
+   - The selection-count <p> rides the .sp-body prefix (0-2-0) because
+     .sp-body p { margin: 8px 0 } (0-1-1, SavePromptModal.css:87) would beat
+     a single-class p rule — the inline style used to win unconditionally, so
+     the prefix keeps the migrated margin-top winning by specificity alone,
+     order-independently (.sp-body .combat-superiority-selection-count
+     precedent — that note's 4px DIFFERED from the family's 8px; this one
+     equals it today, so the computed value is identical either way, but the
+     prefix preserves the inline's win-unconditionally semantics). margin-bottom
+     is NOT declared: .sp-body p keeps supplying margin: 8px 0 exactly as the
+     former inline style left it (it set only margin-top). The <p> renders
+     exclusively inside .sp-body. */
+
+/* Rider-options wrapper — was style={{ textAlign: 'left', marginTop: '12px' }}
+   (:320-era). No global rule sets margin-top on a plain div. */
+.attack-rider-modal-options {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Option label — static part of the former inline label style (:330-era);
+   the dynamic selection face (background/border ternary on isSelected) stays
+   inline on the element. No global label rule competes. */
+.attack-rider-modal-option {
+    display: block;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Option input (radio or checkbox per multiSelect) — was
+   style={{ marginRight: '8px' }} (:337-era); no rule declares margin on a
+   bare input (the input[type="checkbox"] accent rule declares accent-color/
+   color only). */
+.attack-rider-modal-input {
+    margin-right: 8px;
+}
+
+/* Effect hint span — was style={{ opacity: 0.8, marginLeft: '8px' }}
+   (:340-era); no global span rule competes (.sp-note/.sp-source opacities
+   ride classes this element never carries). */
+.attack-rider-modal-effect-hint {
+    opacity: 0.8;
+    margin-left: 8px;
+}
+
+/* Selection counter — was style={{ opacity: 0.7, fontSize: '0.85em',
+   marginTop: '8px' }} (:346-era). Cascade note: .sp-body prefix per the
+   header (.sp-body p would otherwise own margin-top at 0-1-1). No other rule
+   sets opacity or font-size on this <p>. */
+.sp-body .attack-rider-modal-selection-count {
+    opacity: 0.7;
+    font-size: 0.85em;
+    margin-top: 8px;
+}

@@ -1,0 +1,63 @@
+/* Scoped styles for TeleportModal.jsx (inline-style standards sweep
+   batch 2b, 2026-12-29): exact-value migration of the former static inline
+   styles at :94/:101/:104/:113/:116/:126/:144-era PLUS the static parts of
+   the two range-option label styles (:95/:106-era) — the ShieldBashChoice-
+   Modal / WarMagicSpellModal fix#313 recipe. Two runtime-computed binds
+   INTENTIONALLY stay inline: the standard option's background/border
+   ternary (:95-era) and the extended option's cursor/background/border/
+   opacity ternary (:106-era) — a dynamic value cannot be a pre-defined
+   class; the static/dynamic split mirrors CombatSuperiorityModal.css
+   .combat-superiority-option-label (static part → class, selection face
+   stays inline). Family tokens sp-* are reused from the globally-mounted
+   sp-* family (../../common/SavePromptModal.css) — not duplicated here. */
+
+/* Range-options wrapper — was style={{ textAlign: 'left', marginTop:
+   '12px' }} (:94-era). text-align:left is LOAD-BEARING: it overrides the
+   .sp-modal text-align:center inheritance for the radio block — a
+   directly-matching class rule beats inheritance regardless of order or
+   specificity. No global rule sets margin-top on a plain div. */
+.teleport-range-options {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Range-option label — static part of the former inline label style
+   (:95/:106-era); the dynamic selection face stays inline on the element.
+   cursor:pointer is the shared default — the extended label's inline
+   cursor ternary (inline > class) narrows it to not-allowed when the
+   extended option is spent; the standard label takes the class default
+   exactly as its former inline cursor:'pointer' did. No global label
+   rule competes for margin/padding/border-radius. */
+.teleport-range-option {
+    display: block;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Radio input — was style={{ marginRight: '8px' }} (:101/:113-era); no
+   global input rule competes. */
+.teleport-range-radio {
+    margin-right: 8px;
+}
+
+/* Option hint — was style={{ opacity: 0.8, marginLeft: '8px' }}
+   (:104/:116-era); no global span rule competes. */
+.teleport-range-hint {
+    opacity: 0.8;
+    margin-left: 8px;
+}
+
+/* Quiet sub-note (bring-allies prose :126-era, moonlight-step advantage
+   copy :144-era) — was style={{ marginTop: '12px', opacity: 0.8 }}.
+   Cascade note: .sp-body p { margin: 8px 0 } (specificity 0-1-1,
+   SavePromptModal.css:87) would beat a single-class p rule — the inline
+   style used to win unconditionally — so the .sp-body prefix (0-2-0)
+   keeps the migrated 12px margin-top (CombatSuperiorityModal.css
+   .sp-body .combat-superiority-selection-count precedent). Both notes
+   render exclusively inside .sp-body (TeleportStandardView). */
+.sp-body .teleport-subnote {
+    margin-top: 12px;
+    opacity: 0.8;
+}

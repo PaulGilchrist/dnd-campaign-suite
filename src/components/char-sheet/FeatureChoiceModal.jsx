@@ -1,6 +1,7 @@
 import { sanitizeHtml } from '../../services/ui/sanitize.js';
 import { useOverlayEntranceFocus } from '../../hooks/ui/useOverlayEntranceFocus.js';
 import { useRef, useState } from 'react';
+import './FeatureChoiceModal.css';
 
 function FeatureChoiceModal({ featureChoiceModal, handleFeatureChoiceConfirm, handleFeatureChoiceSkip }) {
     // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
@@ -40,15 +41,14 @@ function FeatureChoiceModal({ featureChoiceModal, handleFeatureChoiceConfirm, ha
                 </div>
                 <div className="sp-body">
                     <p><b>Choose your option:</b></p>
-                    <p style={{ opacity: 0.8, fontSize: '0.9em' }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(featureChoiceModal.action.description) }}></p>
-                    <div style={{ textAlign: 'center', marginTop: '16px' }}>
+                    <p className="feature-choice-description" dangerouslySetInnerHTML={{ __html: sanitizeHtml(featureChoiceModal.action.description) }}></p>
+                    <div className="feature-choice-options">
                         {featureChoiceModal.options.map((opt, i) => {
                             const optName = typeof opt === 'string' ? opt : opt.name;
                             return (
                                 <button
                                     key={optName || i}
-                                    className="sp-roll-btn"
-                                    style={{ margin: '0 6px 8px 6px' }}
+                                    className="sp-roll-btn feature-choice-option-btn"
                                     onClick={() => handleOptionClick(optName)}
                                     disabled={dispatched}
                                 >

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 13:38:54
 // spellCastHandler .specialCases lane (#1971) — owns the named-feature special-case
 // intercepts + shared plumbing fall-throughs of spellCastHandler.js:
 // activateWarGodsBlessing (L142-157), the perSpellTracking reset block inside
@@ -21,11 +21,14 @@
 //     lives INSIDE handleChannelDivinity (needs resourceCost channel_divinity),
 //     and no CD row carries perSpellTracking. Live, reachable code — pinned
 //     below as a live-code contract on honestly-synthetic CD fixtures.
-//   • Fetch URL legs — LIVE on both arms: rules '2024' + Fey Magic verbatim
+//   • Fetch URL legs — LIVE on the '2024' arm: Fey Magic verbatim
 //     (2024/feats.json L1265: ['Misty Step'], no CD, no counters, length-1 →
-//     lookup, Misty Step absent from the sheet); rules '5e' + Favored Enemy
-//     automation verbatim (classes.json L8481: "Hunter's Mark", uses_expression
-//     but NO usesMax → both FREE_CAST_ROUTES miss, #1970 D3).
+//     lookup, Misty Step absent from the sheet); the rules '5e' arm's Favored
+//     Enemy fixture WAS verbatim disk automation (classes.json: "Hunter's
+//     Mark", uses_expression but NO usesMax → both FREE_CAST_ROUTES miss,
+//     #1970 D3) — the 5e disk block was DELETED (2014 PHB Favored Enemy
+//     grants no free casts; the 2024-retrofit row removed), so the fixture is
+//     now a synthetic pin of the D3 fall-through contract.
 //   • majesty reject leg — assigned HERE by the #1967 handoff ("specialCases
 //     #1971 owns the addEntry .catch path … happy-path log pin only there");
 //     fixture mirrors the prod Mantle of Majesty row (2024/classes.json L1970).
@@ -526,8 +529,10 @@ describe('spellCastHandler.specialCases - lookupSpellData FETCH branches (URL se
         found: [{ name: 'Misty Step', school: 'Conjuration' }],
       },
       {
-        // Verbatim automation (classes.json L8481) — #1970 D3 fall-through:
-        // uses_expression WITHOUT usesMax misses both counter routes → lookup.
+        // Was verbatim 5e Favored Enemy automation (classes.json — the 2024
+        // retrofit block was deleted; 2014 PHB grants no free casts), now a
+        // synthetic pin of the #1970 D3 fall-through: uses_expression WITHOUT
+        // usesMax misses both counter routes → lookup.
         label: "rules '5e' (prod Favored Enemy)",
         rules: '5e',
         action: {
@@ -586,8 +591,9 @@ describe('spellCastHandler.specialCases - lookupSpellData FETCH branches (URL se
       logService.addEntry.mockClear();
       globalThis.fetch = leg.fetchImpl;
 
-      // Favored Enemy verbatim: uses_expression WITHOUT usesMax misses both
-      // counter routes → lookup runs on the '5e' default URL.
+      // Favored Enemy (was verbatim disk automation — the 5e block is deleted;
+      // 2014 PHB grants no free casts): uses_expression WITHOUT usesMax misses
+      // both counter routes → lookup runs on the '5e' default URL.
       const result = await handle({
         name: 'Favored Enemy',
         automation: {

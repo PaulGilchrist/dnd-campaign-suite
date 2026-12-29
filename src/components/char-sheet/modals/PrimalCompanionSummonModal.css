@@ -1,0 +1,52 @@
+/* Scoped styles for PrimalCompanionSummonModal.jsx (inline-style standards
+   sweep batch 2e, 2026-12-29): exact-value migration of the former static
+   inline styles at :73/:81(static part)/:88/:91-era (WeaponMasteryChoiceModal /
+   TeleportModal fix#313 recipe). The companion label's selection border +
+   background (ternaries on selectedType) and the Summon button's opacity
+   (ternary on selectedType) are runtime-computed and INTENTIONALLY stay
+   inline — a dynamic value cannot be a pre-defined class; the static/dynamic
+   split mirrors TacticalMasterModal.css .tactical-master-option. Family
+   tokens sp-overlay/sp-modal/sp-header/sp-body/sp-actions/sp-note/sp-roll-btn/
+   sp-dismiss-btn are reused from the globally-mounted sp-* family
+   (../../common/SavePromptModal.css) — not duplicated here. */
+
+/* Companion-options wrapper — was style={{ marginTop: '12px' }} (:73-era).
+   No global rule sets margin-top on a plain div inside .sp-body — the single
+   class wins by absence of competition (InlineChoiceModals.css
+   .inline-choice-options precedent). */
+.primal-companion-options {
+    margin-top: 12px;
+}
+
+/* Companion label — static part of the former inline label style (:81-era);
+   the dynamic selection border/background (ternaries on selectedType) stay
+   inline on the element. No global label rule competes for
+   display/margin-bottom/padding/border-radius/cursor. */
+.primal-companion-option {
+    display: block;
+    margin-bottom: 16px;
+    padding: 8px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+/* Companion radio — was style={{ marginRight: '8px' }} (:88-era). The global
+   input[type="checkbox"] (0-1-1) does not match type=radio; no other input
+   rule competes (author rules beat the UA stylesheet). */
+.primal-companion-option-input {
+    margin-right: 8px;
+}
+
+/* Stat block — was style={{ marginTop: '4px', opacity: 0.8, fontSize:
+   '0.9em', lineHeight: '1.4' }} (:91-era). Cascade note: .sp-body (0-1-0,
+   SavePromptModal.css:82) declares line-height: 1.6, which this div
+   INHERITED — the inline lineHeight overrode it — and the migrated rule sets
+   line-height DIRECTLY on the element, where a directly-matching rule beats
+   inheritance regardless of specificity or order. No global div rule competes
+   for margin-top/opacity/font-size (.sp-body p matches <p> only). */
+.primal-companion-option-stats {
+    margin-top: 4px;
+    opacity: 0.8;
+    font-size: 0.9em;
+    line-height: 1.4;
+}

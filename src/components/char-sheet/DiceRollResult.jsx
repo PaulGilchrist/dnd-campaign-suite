@@ -50,7 +50,7 @@ function PsiBolsteredKnackPanel({ psiBolsteredKnack, psiBolsteredKnackDieSize, s
                     <div className="dice-roll-save-info">Check declared failed — Psionic Energy die is expended only if the boosted total succeeds.</div>
                 )}
                 {!psiKnackConsumed && (
-                    <div className="dice-roll-reroll" style={{ marginTop: '8px' }}>
+                    <div className="dice-roll-reroll dice-roll-psi-knack-actions">
                         <button className="dice-roll-reroll-btn" onClick={onSucceeded} type="button">
                             <i className="fa-solid fa-check"></i> Succeeded
                         </button>
@@ -385,7 +385,7 @@ function RollModeToggles({ props, state }) {
                    type="checkbox"
                    checked={mode === 'advantage'}
                    onChange={() => setMode(mode === 'advantage' ? 'normal' : 'advantage')}
-                    style={{ display: 'none' }}
+                   className="dice-roll-mode-input"
                 />
                 Advantage
             </label>
@@ -394,7 +394,7 @@ function RollModeToggles({ props, state }) {
                    type="checkbox"
                    checked={mode === 'disadvantage'}
                    onChange={() => setMode(mode === 'disadvantage' ? 'normal' : 'disadvantage')}
-                    style={{ display: 'none' }}
+                   className="dice-roll-mode-input"
                 />
                 Disadvantage
             </label>

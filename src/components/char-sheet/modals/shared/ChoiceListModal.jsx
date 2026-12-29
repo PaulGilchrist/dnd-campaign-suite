@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { sanitizeHtml } from '../../../../services/ui/sanitize.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
+import './ChoiceListModal.css';
 
 function toggleSelectionKey(prev, key, maxSelections) {
   if (prev.includes(key)) return prev.filter(k => k !== key);
@@ -111,7 +112,7 @@ function ChoiceListContent({
         <div className="sp-body">
           {description && <p>{description}</p>}
           {multiSelect && (
-            <p style={{ fontSize: '0.9em', opacity: 0.7, marginTop: '4px' }}>
+            <p className="choice-list-counter">
               Selected: {selected.length} / {maxSelections}
             </p>
           )}

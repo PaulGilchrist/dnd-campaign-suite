@@ -1,0 +1,16 @@
+/* SaveAttackAoeModal — scoped styles for SaveAttackAoeModal.jsx.
+   Static declarations migrated verbatim from former inline styles (exact values);
+   the option labels' selection-state background/border ternaries stay inline in
+   JSX per the dynamic-data exception (fix#313 precedent). Family tokens sp-*
+   (.sp-note etc.) are reused from ../../common/SavePromptModal.css — not
+   duplicated here. Cascade note: .sp-body p { margin: 8px 0 } (specificity
+   0-1-1, SavePromptModal.css:87) beats this single-class p rule, but the
+   migrated margin is exactly 8px — the same value the family rule always
+   produced — so computed values are identical before and after the migration
+   (SaveAttackHealModal.css cascade-note precedent — the same resolved note,
+   the same AreaEffectTargetModalBase .sp-body wrapper). */
+
+/* All-targets-resolved note — was style={{ marginTop: '8px' }} on the sp-note */
+.save-attack-aoe-resolved-note {
+  margin-top: 8px;
+}

@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import './PartyMarkerLayer.css';
 import { hexToPixel, pixelToHexSnapped, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 
 function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, hexRows, onPositionChange, svgRef, onEncounter, contextMenuOpen, onContextMenu, travelMode, onCamp, onCancelTravel }) {
@@ -117,7 +118,7 @@ function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, h
                         fontSize={HEX_SIZE * 0.55}
                         fontWeight="bold"
                         pointerEvents="none"
-                        style={{ textShadow: '0 0 6px rgba(0,0,0,0.9), 0 0 3px rgba(0,0,0,0.9)' }}
+                        className="party-marker-label"
                     >
                         GM
                     </text>
@@ -130,7 +131,7 @@ function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, h
                 stroke="#FFD700"
                 strokeWidth={3}
                 strokeDasharray="6 3"
-                style={{ cursor: 'grab' }}
+                className="party-marker-hex"
                 onPointerDown={handlePointerDown}
                 onContextMenu={handleContextMenu}
             />
@@ -143,7 +144,7 @@ function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, h
                 fontSize={HEX_SIZE * 0.8}
                 fontWeight="bold"
                 pointerEvents="none"
-                style={{ textShadow: '0 0 6px rgba(0,0,0,0.9), 0 0 3px rgba(0,0,0,0.9)' }}
+                className="party-marker-label"
             >
                 P
             </text>

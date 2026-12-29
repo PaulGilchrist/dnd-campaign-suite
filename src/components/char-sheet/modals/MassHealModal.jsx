@@ -1,6 +1,7 @@
 import { useRef, useState, useCallback } from 'react';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import './MassHealModal.css';
 
 export default function MassHealModal({
     creatureTargets,
@@ -112,13 +113,13 @@ export default function MassHealModal({
                 <div className="sp-body">
                     <p dangerouslySetInnerHTML={{ __html: description || `Choose up to ${maxTargets} allies to heal. Divide <b>${pool} HP</b> among them however you like.
                     Healed creatures are also cured of blinded, deafened, and poisoned conditions.` }} />
-                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', marginBottom: '12px', fontSize: '0.9em', color: 'var(--color-header)' }}>
+                    <div className="mass-heal-pool-summary">
                         <span>Pool: {pool} HP</span>
-                        <span style={{ color: '#999' }}>
+                        <span className="mass-heal-pool-allocated">
                             Allocated: {selectedAllocated} / {pool}
                         </span>
                         {remaining > 0 && (
-                            <span style={{ color: '#f0ad4e', fontWeight: 'bold' }}>
+                            <span className="mass-heal-pool-remaining">
                                 Remaining: {remaining}
                             </span>
                         )}
@@ -134,24 +135,13 @@ export default function MassHealModal({
                         return (
                             <div
                                 key={i}
+                                className="mass-heal-target-card"
                                 style={{
-                                    border: '1px solid var(--border-color-light)',
-                                    borderRadius: '6px',
-                                    marginBottom: '6px',
-                                    overflow: 'hidden',
                                     background: isSelected ? 'rgba(0,180,216,0.1)' : 'transparent',
                                     borderColor: isSelected ? 'var(--color-link)' : 'var(--border-color-light)',
                                 }}
                             >
-                                <label style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    padding: '8px 12px',
-                                    cursor: 'pointer',
-                                    margin: 0,
-                                    color: 'var(--color-header)',
-                                }}>
+                                <label className="mass-heal-target-label">
                                     <input
                                         type="checkbox"
                                         checked={isSelected}
@@ -161,26 +151,18 @@ export default function MassHealModal({
                                     <span>
                                         <strong>{name}</strong>
                                         {hpInfo && (
-                                            <span style={{ fontSize: '0.85em', opacity: 0.7, marginLeft: '4px' }}>
+                                            <span className="mass-heal-target-hp">
                                                 ({hpInfo.currentHp} / {hpInfo.maxHp} HP{hpPercent ? `, ${hpPercent}` : ''})
                                             </span>
                                         )}
                                     </span>
                                 </label>
                                 {isSelected && (
-                                    <div style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '6px',
-                                        padding: '8px 12px 10px',
-                                        borderTop: '1px solid var(--border-color-light)',
-                                        color: 'var(--color-header)',
-                                    }}>
+                                    <div className="mass-heal-allocation-row">
                                         <button
-                                            className="sp-dismiss-btn"
+                                            className="sp-dismiss-btn mass-heal-allocation-btn"
                                             onClick={() => adjustAllocation(name, -1)}
                                             type="button"
-                                            style={{ padding: '4px 8px', fontSize: '0.85em' }}
                                         >
                                             <i className="fa-solid fa-minus"></i>
                                         </button>
@@ -190,39 +172,29 @@ export default function MassHealModal({
                                             max={pool}
                                             value={amount}
                                             onChange={(e) => updateAllocation(name, e.target.value)}
-                                            style={{
-                                                width: '60px',
-                                                textAlign: 'center',
-                                                background: 'transparent',
-                                                border: '1px solid var(--border-color-light)',
-                                                borderRadius: '4px',
-                                                color: 'var(--color-header)',
-                                                padding: '4px',
-                                                fontSize: '0.9em',
-                                            }}
+                                            className="mass-heal-allocation-input"
                                         />
                                         <button
-                                            className="sp-roll-btn"
+                                            className="sp-roll-btn mass-heal-allocation-btn"
                                             onClick={() => {
                                                 const maxMissing = hpInfo ? Math.min(hpInfo.maxHp - hpInfo.currentHp, pool - selectedAllocated + amount) : pool;
                                                 setAllocations(prev => ({ ...prev, [name]: Math.max(0, maxMissing) }));
                                             }}
                                             type="button"
-                                            style={{ padding: '4px 8px', fontSize: '0.85em' }}
                                         >
                                             <i className="fa-solid fa-burst"></i>
                                         </button>
-                                        <span style={{ fontSize: '0.85em', opacity: 0.7 }}>HP</span>
+                                        <span className="mass-heal-allocation-unit">HP</span>
                                     </div>
                                 )}
                             </div>
                         );
                     })}
                     {selectedTargets.length === 0 && (
-                        <p style={{ fontStyle: 'italic', opacity: 0.7 }}>No targets available.</p>
+                        <p className="mass-heal-empty-note">No targets available.</p>
                     )}
                     {remaining > 0 && selectedAllocated > 0 && (
-                        <p style={{ fontSize: '0.85em', opacity: 0.7, fontStyle: 'italic', marginTop: '8px' }}>
+                        <p className="mass-heal-unallocated-note">
                             {remaining} HP unallocated — you may leave HP unused.
                         </p>
                     )}

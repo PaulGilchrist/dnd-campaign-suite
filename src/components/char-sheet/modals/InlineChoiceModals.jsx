@@ -2,6 +2,7 @@ import React from 'react';
 import { isInteractive } from '../../../services/ui/modalDismissUtils.js';
 import { confirmTeleport } from '../../../services/automation/handlers/class-warlock/tempTeleportHandler.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import './InlineChoiceModals.css';
 
 // Lane-level in-flight latch for the moonlight-step slot-fallback confirm
 // (fixpass#546, B-sev-1 member 2) — the #520 M5 carrier idiom
@@ -120,8 +121,8 @@ export default function InlineChoiceModals({
                         </div>
                         <div className="sp-body">
                             <p>Choose the damage type for this hit:</p>
-                            <div style={{ textAlign: 'center', marginTop: '16px' }}>
-                                <button className="sp-roll-btn" style={{ marginRight: '12px' }} onClick={() => handleDivineFuryDamageType('Necrotic')}>
+                            <div className="inline-choice-options">
+                                <button className="sp-roll-btn inline-choice-gap" onClick={() => handleDivineFuryDamageType('Necrotic')}>
                                     <i className="fa-solid fa-skull"></i> Necrotic
                                 </button>
                                 <button className="sp-roll-btn" onClick={() => handleDivineFuryDamageType('Radiant')}>
@@ -143,12 +144,11 @@ export default function InlineChoiceModals({
                         </div>
                         <div className="sp-body">
                             <p>Choose the damage type for this hit:</p>
-                            <div style={{ textAlign: 'center', marginTop: '16px' }}>
+                            <div className="inline-choice-options">
                                 {damageTypeChoice.types.map((type) => (
                                     <button
                                         key={type}
-                                        className="sp-roll-btn"
-                                        style={{ margin: '0 6px 8px 6px' }}
+                                        className="sp-roll-btn inline-choice-option"
                                         onClick={() => {
                                             if (pendingDamage?._attackRider) handleEnhancedUnarmedChoice(type);
                                             else if (pendingDamage?._damageTypeModifier) handleDamageTypeModifierChoice(type);
@@ -191,12 +191,11 @@ export default function InlineChoiceModals({
                         </div>
                         <div className="sp-body">
                             <p>Strike {flurryElementalChoice.attackNumber} of {flurryElementalChoice.numAttacks} — {flurryElementalChoice.targetName}: choose the damage type for this Unarmed Strike, or Skip for its normal damage type.</p>
-                            <div style={{ textAlign: 'center', marginTop: '16px' }}>
+                            <div className="inline-choice-options">
                                 {flurryElementalChoice.types.map((type) => (
                                     <button
                                         key={type}
-                                        className="sp-roll-btn"
-                                        style={{ margin: '0 6px 8px 6px' }}
+                                        className="sp-roll-btn inline-choice-option"
                                         onClick={() => handleFlurryElementalStrikesChoice(type)}
                                     >
                                         {type}
@@ -218,15 +217,14 @@ export default function InlineChoiceModals({
                         </div>
                         <div className="sp-body">
                             <p><b>Choose your option:</b></p>
-                            <p style={{ opacity: 0.8, fontSize: '0.9em' }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(featureChoice.action.description) }}></p>
-                            <div style={{ textAlign: 'center', marginTop: '16px' }}>
+                            <p className="inline-choice-desc" dangerouslySetInnerHTML={{ __html: sanitizeHtml(featureChoice.action.description) }}></p>
+                            <div className="inline-choice-options">
                                 {featureChoice.options.map((opt, i) => {
                                     const optName = typeof opt === 'string' ? opt : opt.name;
                                     return (
                                         <button
                                             key={optName || i}
-                                            className="sp-roll-btn"
-                                            style={{ margin: '0 6px 8px 6px' }}
+                                            className="sp-roll-btn inline-choice-option"
                                             onClick={() => handleFeatureChoiceConfirm(optName)}
                                         >
                                             {optName}

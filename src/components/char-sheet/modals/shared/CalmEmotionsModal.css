@@ -1,0 +1,62 @@
+/* CalmEmotionsModal — scoped styles for CalmEmotionsModal.jsx.
+   Static declarations migrated verbatim from former inline styles (exact values);
+   this component has NO dynamic inline-style sites. Family tokens sp-* are reused
+   from ../../common/SavePromptModal.css and the secondary-target-* row hooks from
+   ./SecondaryTargetModal.css — not duplicated here. Cascade audit: every converted
+   element is a label/div/span inside .secondary-target-row — no global rule
+   targets those element types within the sp-* or secondary-target-* families
+   (the only row-child rule is input[type=radio/checkbox] margin-right, which
+   this file does not touch), and .sp-body p (0-1-1) is irrelevant here (no <p>
+   conversions). The careful-chip values mirror AOEConditionModal's
+   .aoe-target-careful-note (sibling markup, same chip); a scoped copy per the
+   co-located-CSS convention rather than a cross-component import. */
+
+/* Target-row label (inclusion checkbox + name) — was
+   style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', width: '100%' }} */
+.calm-emotions-target-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  width: 100%;
+}
+
+/* Careful-Spell protected chip — was inline
+   style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }} */
+.calm-emotions-careful-chip {
+  font-size: 0.85em;
+  color: #4ade80;
+  margin-left: 4px;
+}
+
+/* Immunity/indifference choice radio row — was
+   style={{ display: 'flex', gap: '8px', marginLeft: '24px', marginTop: '4px' }} */
+.calm-emotions-choice-row {
+  display: flex;
+  gap: 8px;
+  margin-left: 24px;
+  margin-top: 4px;
+}
+
+/* Choice radio label (Grant Immunity / Become Indifferent — two identical
+   labels share this one class) — was
+   style={{ fontSize: '0.9em', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }} */
+.calm-emotions-choice-label {
+  font-size: 0.9em;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Heightened-Spell target radio — was inline
+   style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex',
+   alignItems: 'center', gap: '4px', marginLeft: '24px' }} */
+.calm-emotions-heighten {
+  font-size: 0.85em;
+  color: #60a5fa;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 24px;
+}

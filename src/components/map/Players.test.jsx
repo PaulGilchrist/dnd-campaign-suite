@@ -83,7 +83,13 @@ describe('Players', () => {
             const cx = gridCenterX(player.gridX);
             const cy = gridCenterY(player.gridY);
             const group = groups[i];
-            expect(group, player.name).toHaveAttribute('style', 'cursor: grab;');
+            // Batch-8 inline-style sweep: the grab cursor lives in Map.css's
+            // `.map .creature-group` family rule (the group ALWAYS carries
+            // creature-group), not an inline style. jsdom does not evaluate
+            // imported CSS, so the pin is the owning class + the absence of
+            // any inline style override on the group.
+            expect(group, player.name).toHaveClass('creature-group');
+            expect(group, player.name).not.toHaveAttribute('style');
             // The clip path is per-player-id and circles that player's cell.
             const clipCircle = group.querySelector(`clipPath[id="creature-clip-${player.id}"] circle`);
             expect(clipCircle, player.name).toBeInTheDocument();

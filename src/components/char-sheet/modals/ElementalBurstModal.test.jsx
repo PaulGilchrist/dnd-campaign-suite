@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-28 00:57:46
+// @maintained-by-ai 2026-12-29 14:09:55
 /**
  * ElementalBurstModal — single-file lane (jsx:1-128, the whole modal). No siblings: this is the
  * ONLY lane for ElementalBurst (elementalBurstHandler.test.js owns how the modal is OPENED;
@@ -171,8 +171,13 @@
  *   (`onClick={onClose}`, jsx:108) forwards the raw click event. Both arms pinned — the arg
  *   asymmetry is real. (The no-idempotency double-close flag is NOT pinned: unreachable in
  *   production — the parent unmounts on close, SecondaryModals.jsx:366.)
- * - jsx:84-99: inline styles (violates the no-inline-styles house rule). Not a test defect;
- *   flagged for the component owner. This lane's render helpers use NO inline styles.
+ * - The element-chooser block's inline styles (no-inline-styles house rule) —
+ *   MIGRATED 2026-12-29 (inline-style sweep batch 2f): all three static style
+ *   objects now live in ElementalBurstModal.css (elemental-burst-* classes,
+ *   compound .sp-roll-btn.elemental-burst-element-btn for the buttons); this
+ *   component ships ZERO inline styles. The icon className pin above gained the
+ *   migrated elemental-burst-element-icon class (strongest-form update, never
+ *   a deletion). This lane's render helpers use NO inline styles.
  *
  * Anti-vacuity: fixtures are deep-frozen (mutation attempts throw); payload action/playerStats
  * pinned by IDENTITY (toBe) inside a full-shape toEqual; Date.now frozen to FROZEN_TS — verified
@@ -348,7 +353,7 @@ describe('ElementalBurstModal', () => {
             expect(buttons.map(b => b.textContent.trim())).toEqual(['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder', 'Cancel']);
             for (const { name, icon } of DAMAGE_TYPES) {
                 const btn = screen.getByRole('button', { name });
-                expect(btn.querySelector('i').className).toBe(`fa-solid ${icon}`);
+                expect(btn.querySelector('i').className).toBe(`fa-solid ${icon} elemental-burst-element-icon`);
             }
         });
 

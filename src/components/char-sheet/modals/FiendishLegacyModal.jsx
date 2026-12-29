@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { confirmFiendishLegacy, LEGACY_SPELLCASTING_ABILITIES } from '../../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 import '../CharSheet.css';
+import './FiendishLegacyModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 const FIENDISH_LEGACIES = [
@@ -94,36 +95,36 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
                 <div className="sp-body">
                     {error && <p>{error}</p>}
                     <p>Choose a fiendish legacy (this determines your granted spells) and the spellcasting ability for those spells — Intelligence, Wisdom, or Charisma, chosen when you select the legacy:</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="fiendish-legacy-options">
                         {FIENDISH_LEGACIES.map((opt, i) => {
                             const isSelected = selected === opt.name;
                             return (
-                                <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                <label key={i} className="fiendish-legacy-option" style={{ background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                                     <input
                                         type="radio"
                                         name="fiendishLegacyOption"
                                         checked={isSelected}
                                         onChange={() => setSelected(opt.name)}
-                                        style={{ marginRight: '8px' }}
+                                        className="fiendish-legacy-option-input"
                                     />
                                     <strong><i className={`fa-solid ${opt.icon}`}></i> {opt.name}</strong>
-                                    <span style={{ opacity: 0.8, marginLeft: '8px' }}>— {opt.description}</span>
+                                    <span className="fiendish-legacy-option-hint">— {opt.description}</span>
                                 </label>
                             );
                         })}
                     </div>
-                    <p style={{ textAlign: 'left', marginTop: '12px' }}>Spellcasting ability:</p>
-                    <div style={{ textAlign: 'left' }}>
+                    <p className="fiendish-legacy-ability-prompt">Spellcasting ability:</p>
+                    <div className="fiendish-legacy-ability-options">
                         {LEGACY_SPELLCASTING_ABILITIES.map((abilityName) => {
                             const isAbilitySelected = ability === abilityName;
                             return (
-                                <label key={abilityName} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isAbilitySelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isAbilitySelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                <label key={abilityName} className="fiendish-legacy-option" style={{ background: isAbilitySelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isAbilitySelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                                     <input
                                         type="radio"
                                         name="fiendishLegacyAbility"
                                         checked={isAbilitySelected}
                                         onChange={() => setAbility(abilityName)}
-                                        style={{ marginRight: '8px' }}
+                                        className="fiendish-legacy-option-input"
                                     />
                                     <strong>{abilityName}</strong>
                                 </label>

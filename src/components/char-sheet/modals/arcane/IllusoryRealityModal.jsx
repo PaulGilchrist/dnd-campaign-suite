@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { confirmIllusoryReality } from '../../../../services/automation/handlers/class-wizard/illusoryRealityHandler.js';
 import { sanitizeHtml } from '../../../../services/ui/sanitize.js';
 import '../../CharSheet.css';
+import './IllusoryRealityModal.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function IllusoryRealityModal({ action, playerStats, campaignName, onClose }) {
@@ -69,24 +70,14 @@ function IllusoryRealityModal({ action, playerStats, campaignName, onClose }) {
                 </div>
                 <div className="sp-body">
                     <p>Choose one inanimate, nonmagical object that is part of an illusion spell you cast with a spell slot. The object becomes real for 1 minute.</p>
-                    <p style={{ fontSize: '0.85em', opacity: 0.7, marginTop: '4px' }}>The object cannot deal damage or impose any conditions.</p>
-                    <div style={{ marginTop: '12px' }}>
+                    <p className="illusory-reality-limit-hint">The object cannot deal damage or impose any conditions.</p>
+                    <div className="illusory-reality-input-group">
                         <input
                             type="text"
+                            className="illusory-reality-object-input"
                             placeholder="Enter object name (e.g., 'a 5-foot cube of stone')"
                             value={objectName}
                             onChange={e => setObjectName(e.target.value)}
-                            style={{
-                                width: '100%',
-                                padding: '8px 12px',
-                                fontSize: '0.95em',
-                                borderRadius: '6px',
-                                border: '1px solid rgba(255,255,255,0.2)',
-                                background: 'rgba(0,0,0,0.3)',
-                                color: '#fff',
-                                outline: 'none',
-                                boxSizing: 'border-box',
-                            }}
                         />
                     </div>
                     {/* Family committed-note (generic face): the committed

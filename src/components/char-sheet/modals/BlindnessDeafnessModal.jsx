@@ -387,7 +387,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
                     ))}
                 </div>
                 {ctx.allResolved && !clearedExternally && (
-                    <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
+                    <p className="sp-note blindness-deafness-resolved-note">All targets resolved.</p>
                 )}
             </>
         );

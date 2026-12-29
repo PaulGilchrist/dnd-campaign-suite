@@ -8,6 +8,7 @@ import SecondaryTargetModal from './SecondaryTargetModal.jsx';
 import ChooserModalFooter from './ChooserModalFooter.jsx';
 import { CHOOSER_FOOTER_LABELS } from './chooserFooterLabels.js';
 import '../../CharSheet.css';
+import './AttackRiderModal.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 const RIDER_EFFECT_LABELS = [
@@ -317,7 +318,7 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, chara
                         (sanitize.js:19) keeps the tag, strips hostile ones. Never return
                         to a raw dangerouslySetInnerHTML here (GM-authored-data face). */}
                     <p dangerouslySetInnerHTML={{ __html: sanitizeHtml(labelText) }}></p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="attack-rider-modal-options">
                         {options.map((opt, i) => {
                             const effects = describeRiderOptionEffects(opt);
                             const isSelected = multiSelect ? selectedMulti.includes(opt.name) : selected === opt.name;
@@ -327,23 +328,30 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, chara
                                 ? () => toggleMultiSelect(opt.name)
                                 : () => setSelected(opt.name);
                             return (
-                                <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                <label
+                                    key={i}
+                                    className="attack-rider-modal-option"
+                                    style={{
+                                        background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent',
+                                        border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
+                                    }}
+                                >
                                     <input
                                         type={inputType}
                                         name={multiSelect ? `riderOption_${i}` : 'riderOption'}
                                         aria-label={riderOptionAriaLabel(opt, targetName)}
                                         checked={inputChecked}
                                         onChange={handleChange}
-                                        style={{ marginRight: '8px' }}
+                                        className="attack-rider-modal-input"
                                     />
                                     <strong>{opt.name}</strong>
-                                    {effects.length > 0 && <span style={{ opacity: 0.8, marginLeft: '8px' }}>— {effects.join(', ')}</span>}
+                                    {effects.length > 0 && <span className="attack-rider-modal-effect-hint">— {effects.join(', ')}</span>}
                                 </label>
                             );
                         })}
                     </div>
                     {multiSelect && (
-                        <p style={{ opacity: 0.7, fontSize: '0.85em', marginTop: '8px' }}>
+                        <p className="attack-rider-modal-selection-count">
                             {selectedMulti.length}/{maxEffects} selected
                         </p>
                     )}

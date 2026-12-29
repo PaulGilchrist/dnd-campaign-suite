@@ -1,0 +1,27 @@
+/* PartyMarkerLayer — scoped styles for PartyMarkerLayer.jsx (the hex-map SVG
+   party marker). Static declarations migrated verbatim from former inline
+   styles (exact values); SVG presentation attributes (fill/stroke/strokeWidth/
+   fontSize/fontWeight) and dynamic geometry stay as attributes/JSX per the
+   dynamic-data exception. The layer's family rules live in ./HexMap.css
+   (.party-marker-layer, .party-marker-layer path/text — pointer-events only,
+   disjoint from these rules' cursor/text-shadow, so no import-order
+   dependency) — a co-located file per the batch convention rather than an
+   append to the shared stylesheet. Cascade audit: the root svg's cursor
+   modifiers (.hex-svg.hex-cursor-*, HexMap.css) declare cursor on the ROOT
+   and cursor is an inherited property — a direct declaration on the path
+   beats inheritance at any specificity, exactly as the inline it replaces
+   did; no bare path/text element rule exists in the hex-map CSS and the only
+   text-shadow rules (.hex-map-legend-text, .travel-budget-text) target
+   unrelated classes. */
+
+/* Draggable party hex path — was inline style={{ cursor: 'grab' }} */
+.party-marker-hex {
+  cursor: grab;
+}
+
+/* Party + GM-ghost hex labels — was inline
+   style={{ textShadow: '0 0 6px rgba(0,0,0,0.9), 0 0 3px rgba(0,0,0,0.9)' }}
+   on both <text> nodes (the believed-marker "P" and the GM ghost "GM"). */
+.party-marker-label {
+  text-shadow: 0 0 6px rgba(0,0,0,0.9), 0 0 3px rgba(0,0,0,0.9);
+}

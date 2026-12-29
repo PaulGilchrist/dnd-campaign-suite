@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 12:35:40
+// @maintained-by-ai 2026-12-29 13:29:54
 // ── contextBuilder MAP lane: buildAttackContext with a mapName ─────────
 // Owns the whole map lane of contextBuilder-map.js: sync delegation,
 // map/NPC loading, target-position resolution, range + improved-illusion
@@ -63,6 +63,7 @@ import {
   rangeToFeet,
 } from '../rules/combat/rangeValidation.js';
 import { computeCover } from '../rules/combat/coverService.js';
+import { isWithinRange } from '../rules/combat/rangeCheck.js';
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { getInnateSorceryBonus } from '../combat/buffs/buffService.js';
 import { getWolfAdvantageAgainst } from '../combat/auras/wolfAuraUtils.js';
@@ -92,7 +93,14 @@ vi.mock('../combat/auras/wolfAuraUtils.js', () => ({ getWolfAdvantageAgainst: vi
 vi.mock('../combat/auras/duplicityAuraUtils.js', () => ({ getDuplicityAdvantageAgainst: vi.fn() }));
 vi.mock('../combat/auras/lionAuraUtils.js', () => ({ getLionDisadvantageAgainst: vi.fn() }));
 vi.mock('../combat/auras/coronaAuraUtils.js', () => ({ getCoronaSaveDisadvantage: vi.fn() }));
-vi.mock('../combat/auras/auraOfProtection.js', () => ({ hasAuraOfProtection: vi.fn() }));
+vi.mock('../combat/auras/auraOfProtection.js', async (importOriginal) => {
+  // Partial mock: keep the REAL canonical getAuraRangeFromStats (pure — reads
+  // playerStats.automation.passives; Aura Expansion → 30 ft, else 10 ft) so the
+  // aura-range pins below exercise the single-source-of-truth resolver end-to-end,
+  // while hasAuraOfProtection stays a controllable vi.fn for the aura-source gate.
+  const actual = await importOriginal();
+  return { ...actual, hasAuraOfProtection: vi.fn() };
+});
 vi.mock('./handlers/class-cleric-paladin/avengingAngelHandler.js', () => ({
   isActive: vi.fn(), isAuraTarget: vi.fn(), handle: vi.fn(),
 }));
@@ -528,6 +536,31 @@ describe('contextBuilder: buildAttackContext (map-based)', () => {
       expect(result.coverLevel).toBe(expectedCoverLevel);
       // Furniture-less bonus faces carry no coverReason.
       expect(result.coverReason).toBeUndefined();
+    });
+  });
+
+  // ── Smite of Protection aura RANGE: Aura Expansion → 30 ft, else 10 ft ──
+  // bug-contextbuilder-map-aura-range-wrong-passive: checkInAuraOfProtection used
+  // to compute `hasAuraOfProtection ? 30 : 10` — the WRONG passive (the 30-ft
+  // radius belongs to Aura Expansion, paladin lv18) AND provably always 30 (the
+  // aura-source gate already requires Aura of Protection), over-granting a base
+  // paladin (Aura of Protection + Smite of Protection lv15, NO Aura Expansion lv18)
+  // 30 ft of cover instead of the book's 10 ft. The lane now delegates to the
+  // canonical getAuraRangeFromStats. The distance check itself is mocked (always
+  // in range), so the range ARGUMENT fed to isWithinRange is the ONLY observable
+  // seam for the 10-vs-30 decision — pin it for BOTH faces (strongest form).
+  describe('Smite of Protection aura range (Aura Expansion → 30 ft, else 10 ft)', () => {
+    it.each([
+      ['base paladin — Aura of Protection, NO Aura Expansion', [{ name: 'Aura of Protection' }], 10],
+      ['Aura Expansion paladin — Aura of Protection + Aura Expansion', [{ name: 'Aura of Protection' }, { name: 'Aura Expansion' }], 30],
+    ])('%s → measures the %i ft aura', async (_label, passives, expectedRange) => {
+      setupTargetOnMap();
+      computeCover.mockReturnValue({ level: 'none', acBonus: 0 });
+      hasAuraOfProtection.mockReturnValue(true);
+      mockRuntimeKeys({ 'Fighter1:smiteOfProtectionActive': true });
+      const result = await buildAttack(mockRangedAttack, statsWith(passives));
+      expect(result.coverReason).toBe('Smite of Protection');
+      expect(isWithinRange).toHaveBeenCalledWith('Fighter1', 'Orc', expectedRange);
     });
   });
 

@@ -1,0 +1,54 @@
+/* ElementalEpitomeModal — scoped styles for ElementalEpitomeModal.jsx.
+   Static declarations migrated verbatim from former inline styles (exact
+   values); the option label's selection-state background/border ternaries
+   stay inline in JSX per the dynamic-data exception (fix#313 precedent;
+   SingleResistanceSelectionModal.css sibling — the same chooser family; that
+   family's CharSheet.css .choice-* shared classes were NOT adopted: their
+   background/border/transition declarations would compete with the inline
+   ternaries and add hover/transition behavior this modal never had). Family
+   tokens sp-* are reused from ../../common/SavePromptModal.css — not
+   duplicated here. Cascade notes:
+   - The option-group div, the labels, and the radio inputs compete with
+     NOTHING: no global or family div/label rule exists (index.css's only
+     element rules are button/b/headings/tables; the
+     input[type="checkbox"] accent rule at index.css:213 does not match the
+     radio inputs).
+   - The current-resistance <p> is a single class WITHOUT the .sp-body
+     prefix: .sp-body p { margin: 8px 0 } (0-1-1, SavePromptModal.css:87)
+     beats a 0-1-0 rule, but the migrated margin-top is exactly 8px, so
+     computed values are identical before and after the migration
+     (WeaponKindMasteryModal.css .weapon-kind-mastery-count precedent — the
+     same font-size/opacity/margin-top shape). margin-bottom is NOT declared:
+     .sp-body p keeps supplying 8px exactly as the former inline style left
+     it (it set only margin-top).
+   - .sp-modal { text-align: center } is INHERITED — the div's direct
+     text-align: left declaration beats it, exactly as the inline style did. */
+
+/* Resistance-type list container — was style={{ textAlign: 'left', marginTop: '12px' }} */
+.elemental-epitome-types {
+  text-align: left;
+  margin-top: 12px;
+}
+
+/* Radio option row — static part of the former inline label styles.
+   Selected-state background/border stay inline in JSX (dynamic-data exception). */
+.elemental-epitome-option {
+  display: block;
+  padding: 8px 12px;
+  margin: 4px 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* Radio input offset — was style={{ marginRight: '8px' }} */
+.elemental-epitome-input {
+  margin-right: 8px;
+}
+
+/* Current-resistance hint — was
+   style={{ fontSize: '0.85em', opacity: 0.7, marginTop: '8px' }} */
+.elemental-epitome-current-resistance {
+  font-size: 0.85em;
+  opacity: 0.7;
+  margin-top: 8px;
+}

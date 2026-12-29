@@ -1,0 +1,46 @@
+/* CreatureSelectionModal — scoped styles for CreatureSelectionModal.jsx (the
+   shared multi-select creature picker). Static declarations migrated verbatim
+   from former inline styles (exact values); the dynamic className template
+   literals (selected/disabled row state) stay inline in JSX per the
+   dynamic-data exception. Family tokens sp-* (.sp-note) are reused from
+   ../../common/SavePromptModal.css — not duplicated here. Cascade audit: all
+   three converted spans sit inside .secondary-target-row within .sp-body —
+   .sp-body p (0-1-1) is irrelevant here (no <p> conversions), no bare span
+   element rule exists anywhere in src CSS, and the only row-child rule is
+   input[type=radio/checkbox] margin-right (untouched); .sp-note (0-1-0) sets
+   only italic/opacity — disjoint from these rules' font-size/color/margin-left
+   — so each converted span's migrated properties have a single declaring
+   source (the inline they replace). The careful-chip values mirror
+   AOEConditionModal's .aoe-target-careful-note and CalmEmotionsModal's
+   .calm-emotions-careful-chip (same chip face); a scoped copy per the
+   co-located-CSS convention rather than a cross-component import. */
+
+/* Careful-Spell protected chip — was inline
+   style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }} on the
+   sp-note (sp-* family token kept; no-inline-styles conversion). */
+.creature-selection-careful-note {
+  font-size: 0.85em;
+  color: #4ade80;
+  margin-left: 4px;
+}
+
+/* Heighten option wrapper — was inline
+   style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex',
+   alignItems: 'center', gap: '4px', marginLeft: '8px' }}
+   (no-inline-styles conversion). */
+.creature-selection-heighten {
+  font-size: 0.85em;
+  color: #60a5fa;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+}
+
+/* Heighten disadvantage hint — was inline
+   style={{ fontSize: '0.8em', marginLeft: '4px' }} on the sp-note
+   (no-inline-styles conversion). */
+.creature-selection-heighten-hint {
+  font-size: 0.8em;
+  margin-left: 4px;
+}

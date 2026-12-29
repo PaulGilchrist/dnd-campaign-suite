@@ -30,6 +30,16 @@
     border-color: var(--color-primary, #3b7dd8);
 }
 
+/* Batch-8 inline-style sweep: the Advantage/Disadvantage checkbox inputs
+   carried `style={{ display: 'none' }}` inline (the label is the visual
+   toggle). No author rule anywhere sets display on these inputs — only the
+   UA checkbox default, which ANY author class outranks — so a plain
+   component-prefixed class wins with zero competition. Computed behavior
+   byte-identical to the removed inline style. */
+.dice-roll-mode-input {
+    display: none;
+}
+
 .forced-mode-badge {
     font-size: 0.7rem;
     padding: 3px 8px;
@@ -191,6 +201,18 @@
 .dice-roll-reroll {
     text-align: center;
     margin: 10px 0;
+}
+
+/* Batch-8 inline-style sweep: the Psi-Bolstered Knack answer row carried
+   `style={{ marginTop: '8px' }}` inline (8px rhythm inside the amber
+   .dice-roll-reroll-result box). The family `.dice-roll-reroll` rule above
+   sets `margin: 10px 0` at (0,1,0); a descendant selector would wrongly
+   restyle the sibling reroll rows (Tactical Mind / Savage Attacker, also
+   .dice-roll-reroll inside .dice-roll-reroll-result) that keep 10px, so the
+   override rides a second class on THIS site only — (0,2,0) wins by
+   specificity alone, margin-top only (the inline never touched the bottom). */
+.dice-roll-reroll.dice-roll-psi-knack-actions {
+    margin-top: 8px;
 }
 
 .dice-roll-reroll-btn {

@@ -11,6 +11,7 @@ import { applyDamageToTarget } from '../../../../services/rules/combat/applyDama
 import { getCombatContext } from '../../../../services/rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../../services/rules/combat/rangeCheck.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
+import './DivineSparkModal.css';
 
 // Validate-first guard (charter Class A no-fallback law — the PB-tail
 // class-feature-DC family; canonical resolvers resolvePoisonSaveDc /
@@ -429,28 +430,28 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
                     {!mode && !rolling && !result && (
                         <>
                             <p>Channel divine energy at <strong>{targetName}</strong>.</p>
-                            <div className="sp-actions" style={{ flexDirection: 'column', gap: '8px', marginTop: '12px' }}>
+                            <div className="sp-actions divine-spark-branch-stack">
                                 <button className="sp-roll-btn" onClick={handleHeal} type="button">
                                     <i className="fa-solid fa-heart"></i> Heal ({healExpression})
                                 </button>
                                 {damageTypes.length > 1 && (
-                                    <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '8px' }}>
+                                    <div className="divine-spark-type-row">
                                         {damageTypes.map(dt => (
-                                            <label key={dt} style={{ cursor: 'pointer', padding: '4px 8px', border: damageType === dt ? '2px solid #e8b84b' : '1px solid #555', borderRadius: '4px' }}>
+                                            <label key={dt} className="divine-spark-type-label" style={{ border: damageType === dt ? '2px solid #e8b84b' : '1px solid #555' }}>
                                                 <input
                                                     type="radio"
                                                     name="damageType"
                                                     value={dt}
                                                     checked={damageType === dt}
                                                     onChange={() => setDamageType(dt)}
-                                                    style={{ marginRight: '4px' }}
+                                                    className="divine-spark-type-radio"
                                                 />
                                                 {dt}
                                             </label>
                                         ))}
                                     </div>
                                 )}
-                                <button className="sp-roll-btn" onClick={handleHarm} type="button" style={{ marginTop: '8px' }}>
+                                <button className="sp-roll-btn divine-spark-harm-btn" onClick={handleHarm} type="button">
                                     <i className="fa-solid fa-bolt"></i> Harm ({damageExpression} {damageType || damageTypes[0]}, {saveType} save)
                                 </button>
                             </div>

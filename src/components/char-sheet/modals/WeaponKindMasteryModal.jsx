@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from 'react';
 import { applyWeaponKindMastery } from '../../../services/automation/index.js';
 import '../CharSheet.css';
+import './WeaponKindMasteryModal.css';
 import { loadWeapons } from './weapon-kind-mastery-cache.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -103,36 +104,41 @@ function WeaponKindMasteryModal({ action, playerStats, campaignName, meleeOnly, 
                 </div>
                 <div className="sp-body">
                     <p>Choose up to <b>{maxKinds}</b> weapon{maxKinds > 1 ? 's' : ''} to apply Weapon Mastery{meleeOnly ? ' (Melee only)' : ''}:</p>
-                    <div style={{ maxHeight: '400px', overflowY: 'auto', textAlign: 'left', marginTop: '12px' }}>
+                    <div className="weapon-kind-mastery-list">
                         {weapons.map((weapon, i) => {
                             const isSelected = selected.includes(weapon.name);
                             return (
-                                <label key={i} style={{
-                                    display: 'block', padding: '6px 12px', margin: '2px 0',
-                                    borderRadius: '4px', cursor: selected.length >= maxKinds && !isSelected ? 'not-allowed' : 'pointer',
-                                    background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent',
-                                    border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
-                                    opacity: selected.length >= maxKinds && !isSelected ? 0.5 : 1,
-                                }}>
+                                <label
+                                    key={i}
+                                    className="weapon-kind-mastery-option"
+                                    /* cursor/background/border/opacity are dynamic (ternaries on
+                                       isSelected/maxKinds) — dynamic-data exception, stays inline */
+                                    style={{
+                                        cursor: selected.length >= maxKinds && !isSelected ? 'not-allowed' : 'pointer',
+                                        background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent',
+                                        border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
+                                        opacity: selected.length >= maxKinds && !isSelected ? 0.5 : 1,
+                                    }}
+                                >
                                     <input
                                         type="checkbox"
                                         checked={isSelected}
                                         onChange={() => toggleWeapon(weapon.name)}
                                         disabled={selected.length >= maxKinds && !isSelected}
-                                        style={{ marginRight: '8px' }}
+                                        className="weapon-kind-mastery-input"
                                     />
                                     <strong>{weapon.name}</strong>
-                                    <span style={{ marginLeft: '8px', fontSize: '0.85em', opacity: 0.7 }}>
+                                    <span className="weapon-kind-mastery-meta">
                                         [{weapon.weapon_category} {weapon.weapon_range}]
                                     </span>
-                                    <span style={{ marginLeft: '8px', fontSize: '0.85em', opacity: 0.7 }}>
+                                    <span className="weapon-kind-mastery-meta">
                                         Mastery: {weapon.mastery || '—'}
                                     </span>
                                 </label>
                             );
                         })}
                     </div>
-                    <p style={{ opacity: 0.7, fontSize: '0.85em', marginTop: '8px' }}>
+                    <p className="weapon-kind-mastery-count">
                         Selected: {selected.length}/{maxKinds}
                     </p>
                     {/* Family committed-note (generic face): the committed

@@ -1,0 +1,50 @@
+/* GnomishLineageModal — scoped styles for GnomishLineageModal.jsx
+   (inline-style standards sweep batch 4, 2026-12-29). Static declarations
+   migrated verbatim from former inline styles (exact values). Family tokens
+   sp-* are reused from ../../common/SavePromptModal.css — not duplicated
+   here. CharSheet.css .choice-* shared classes were NOT adopted
+   (DestructiveStrideModal.css header rationale — the same chooser family).
+   Cascade notes:
+   - The description <p> is a single class WITHOUT the .sp-body prefix: the
+     migration declares only opacity/font-size — it touches no margin, so
+     .sp-body p { margin: 8px 0 } (0-1-1, SavePromptModal.css:87) never
+     competes on a migrated property and keeps supplying 8px 0 exactly as
+     the former inline style left it (ElementalEpitomeModal.css
+     .elemental-epitome-current-resistance precedent — the same
+     font-size/opacity shape). No other rule sets opacity or font-size on
+     this <p> (.sp-note's opacity rides a class this element never carries).
+   - The option-group div competes with NOTHING (no global/family div rule);
+     .sp-modal { text-align: center } is INHERITED — the div's direct
+     text-align: center declaration beats it, exactly as the inline style
+     did (same value, declared directly: faithful migration).
+   - The option buttons ride the COMPOUND
+     .sp-roll-btn.gnomish-lineage-option-btn (0-2-0) per the
+     ElementalBurstModal.css fix#313 compound-selector doctrine: the
+     migrated margin beats the global button rule (index.css:139, 0-0-1)
+     and .sp-roll-btn (0-1-0) by specificity alone, order-independently —
+     preserving the former inline style's win-unconditionally semantics
+     against any future margin addition to either rule (neither declares
+     margin today; the compound tier makes the win order-independent rather
+     than order-contingent). The phone-face rule .sp-actions .sp-roll-btn
+     (0-2-0, SavePromptModal.css:250) does NOT match these buttons (they
+     live in .sp-body, not .sp-actions) and declares only min-height/flex —
+     no overlap with the migrated declaration even if it did. */
+
+/* Lineage description — was style={{ opacity: 0.8, fontSize: '0.9em' }}
+   (content rides dangerouslySetInnerHTML — unchanged by this migration) */
+.gnomish-lineage-description {
+  opacity: 0.8;
+  font-size: 0.9em;
+}
+
+/* Lineage-option button row — was style={{ textAlign: 'center', marginTop: '16px' }} */
+.gnomish-lineage-options {
+  text-align: center;
+  margin-top: 16px;
+}
+
+/* Lineage option button margin — was style={{ margin: '0 6px 8px 6px' }} on
+   the .sp-roll-btn face (compound per the doctrine in the header note) */
+.sp-roll-btn.gnomish-lineage-option-btn {
+  margin: 0 6px 8px 6px;
+}

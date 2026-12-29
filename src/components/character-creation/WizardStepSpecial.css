@@ -1,0 +1,63 @@
+/* ============================================
+   WIZARD STEP SPECIAL - COMPONENT STYLES
+   ============================================
+   Static declarations migrated verbatim from former inline styles (exact
+   values). Cascade notes:
+   - The Remove button's size override rides a 0-3-0 compound
+     (.wizard-step-special .btn.action-remove-btn) so it outranks BOTH the
+     global bare `button` rule (index.css, 0-0-1) and the wizard family
+     `.character-creation-wizard .btn` (0-2-0) by specificity alone —
+     order-independent (batch-1 button doctrine). `.btn-danger` itself has no
+     CSS rules anywhere in the repo; the family .btn + bare button rule are
+     the only competitors, and the compound leaves every other family/bare
+     declaration (border, radius, cursor, transition) applying exactly as the
+     former inline style did (which overrode only padding + font-size).
+   - The two <p> rules declare only what the former inline styles declared
+     (margin-bottom/color, font-size/style/color); the UA p margin-top (1em)
+     keeps applying exactly as before — no wizard-scoped or global p rule
+     competes inside .form-group.
+   - The list/item rules mirror the former inline values exactly; the UA ul
+     margin-top (1em) keeps applying as before (the inline style declared
+     only margin-bottom). */
+
+/* Custom-actions list — was style={{ listStyle: 'none', padding: 0, marginBottom: 0 }} */
+.wizard-step-special .special-action-list {
+  list-style: none;
+  padding: 0;
+  margin-bottom: 0;
+}
+
+/* List item row separator — was style={{ borderBottom: '1px solid #ccc', padding: '10px 0' }} */
+.wizard-step-special .special-action-item {
+  border-bottom: 1px solid #ccc;
+  padding: 10px 0;
+}
+
+/* Name + Remove button row — was
+   style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} */
+.wizard-step-special .special-action-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* Remove button size override — was style={{ padding: '2px 8px', fontSize: '12px' }}.
+   0-3-0 compound per the file-header cascade note. */
+.wizard-step-special .btn.action-remove-btn {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+/* Description line — was style={{ marginBottom: '5px', color: '#666' }} */
+.wizard-step-special .special-action-description {
+  margin-bottom: 5px;
+  color: #666;
+}
+
+/* Details line — was
+   style={{ fontSize: '14px', fontStyle: 'italic', color: '#888' }} */
+.wizard-step-special .special-action-details {
+  font-size: 14px;
+  font-style: italic;
+  color: #888;
+}

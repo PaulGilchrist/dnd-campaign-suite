@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-27 21:02:40
+// @maintained-by-ai 2026-12-29 15:04:55
 // Lane: SetConditionModal base render / selection / confirm — header & instruction text,
 // target rows & counter, NPC auto-roll vs player-prompt result rows, and save-result
 // resolution. Side effects (immunity denial, Channel Divinity spend, roll/condition/expiry
@@ -249,7 +249,14 @@ describe('SetConditionModal', () => {
     expect(diceRoller.rollD20).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/Failed — Frightened! \(Roll: 5 = 5\)/)).toBeInTheDocument();
     expect(screen.getByText(/Saved — unaffected \(Roll: 20 \+2 = 22\)/)).toBeInTheDocument();
-    expect(screen.getByText(/All targets resolved/)).toBeInTheDocument();
+    // fix#313 recipe pin: the former style={{ marginTop: '8px' }} static on the
+    // resolved note is now .set-condition-resolved-note in SetConditionModal.css
+    // (computed margin identical — .sp-body p's 8px 0 already supplied it).
+    const resolvedNote = screen.getByText(/All targets resolved/);
+    expect(resolvedNote).toBeInTheDocument();
+    expect(resolvedNote.classList.contains('sp-note')).toBe(true);
+    expect(resolvedNote.classList.contains('set-condition-resolved-note')).toBe(true);
+    expect(resolvedNote.getAttribute('style')).toBeNull();
   });
 
   it('uses STR save bonuses (lowercase keys) and Restrained for Nature\'s Wrath', () => {

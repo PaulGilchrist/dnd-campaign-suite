@@ -7,7 +7,7 @@ import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { getWolfAdvantageAgainst } from '../combat/auras/wolfAuraUtils.js';
 import { getDuplicityAdvantageAgainst } from '../combat/auras/duplicityAuraUtils.js';
 import { getLionDisadvantageAgainst } from '../combat/auras/lionAuraUtils.js';
-import { hasAuraOfProtection } from '../combat/auras/auraOfProtection.js';
+import { hasAuraOfProtection, getAuraRangeFromStats } from '../combat/auras/auraOfProtection.js';
 import { isWithinRange } from '../rules/combat/rangeCheck.js';
 import { resolveMeleeReachBonus } from '../character/featRangeService.js';
 import { consumeDeclaredManeuverReach, isMeleeWeaponAttack } from './handlers/class-fighter-rogue/maneuverDeclarationStore.js';
@@ -157,7 +157,15 @@ function getAuraSourceForSmiteCover(playerStats, mapData) {
 }
 
 async function checkInAuraOfProtection(auraSource, targetName, playerStats) {
-    const auraRange = hasAuraOfProtection(playerStats) ? 30 : 10;
+    // The aura's RANGE belongs to Aura Expansion (paladin lv18: "Your Auras are now
+    // a 30-foot Emanation"; base 10 ft) — NOT Aura of Protection. Delegate to the
+    // canonical resolver getAuraRangeFromStats (combat/auras/auraOfProtection.js),
+    // mirroring the book-true MonsterCardModal sibling (Aura Expansion ? 30 : 10).
+    // The old `hasAuraOfProtection ? 30 : 10` checked the WRONG passive AND was
+    // provably always 30 — the aura-source gate above already requires Aura of
+    // Protection — so a base paladin (Aura of Protection + Smite of Protection lv15,
+    // no Aura Expansion lv18) was over-granted 30 ft of cover instead of 10 ft.
+    const auraRange = getAuraRangeFromStats(playerStats);
     return await isWithinRange(auraSource.name, targetName, auraRange);
 }
 

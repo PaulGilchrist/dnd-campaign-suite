@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 14:14:27
 // Owns the modal's OWN behavior via its own props: option description rendering
 // per isTwinkled, the happy path (Choose applies once via the module-default
 // applier, onConfirm, result-view swap, Done onClose), the committed latch on
@@ -18,10 +18,14 @@
 // called, and result view + Done close. Those host-side cases are deliberately
 // NOT duplicated here; this file drives the modal directly with its own props.
 //
-// Flagged, not fixed: the component renders inline styles on the options
-// wrapper (L59), option buttons (L79-87), and the description span (L91).
-// Selection state is expressed only through those inline styles, so selection
-// is pinned behaviorally (Choose enabled state + applier args), never through
+// Style note (inline-style standards sweep batch 2g, 2026-12-29 — replaces the
+// former "Flagged, not fixed" inline-style note): the STATIC inline styles are
+// MIGRATED to scoped CSS (ConstellationSelectionModal.css — .constellation-options
+// wrapper, .sp-roll-btn.constellation-option button base, .constellation-option-effects
+// span). The selection face (background/border ternaries on isSelected) is
+// runtime-computed and INTENTIONALLY stays inline — a dynamic value cannot be a
+// pre-defined class — so selection is STILL expressed through inline styles only,
+// and is pinned behaviorally (Choose enabled state + applier args), never through
 // style-attribute selectors.
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import './AttackRiderManeuverPrompt.css';
 
 function AttackRiderManeuverPrompt({ maneuvers, attack, popupHtml, onUse, onSkip, isMiss }) {
     const [selected, setSelected] = useState(null);
@@ -100,15 +101,14 @@ function AttackRiderManeuverPrompt({ maneuvers, attack, popupHtml, onUse, onSkip
                 </div>
                 <div className="sp-body">
                     <p>{bodyText}</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="attack-rider-maneuver-options">
                         {maneuvers.map((m, i) => {
                             const isSelected = selected === m.name;
                             return (
                                 <label
                                     key={i}
+                                    className="attack-rider-maneuver-option"
                                     style={{
-                                        display: 'block', padding: '8px 12px', margin: '4px 0',
-                                        borderRadius: '6px', cursor: 'pointer',
                                         background: isSelected ? 'rgba(255,255,255,0.12)' : 'transparent',
                                         border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
                                     }}
@@ -118,12 +118,12 @@ function AttackRiderManeuverPrompt({ maneuvers, attack, popupHtml, onUse, onSkip
                                         name="attackRiderManeuver"
                                         checked={isSelected}
                                         onChange={() => setSelected(m.name)}
-                                        style={{ marginRight: '8px' }}
+                                        className="attack-rider-maneuver-input"
                                     />
                                     <strong>{m.name}</strong>
-                                    {m.effect === 'attack_roll_bonus' && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— adds superiority die to attack roll</span>}
-                                    {m.damageBonus && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— adds superiority die to damage</span>}
-                                    {m.saveType && <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>— {m.saveType} save</span>}
+                                    {m.effect === 'attack_roll_bonus' && <span className="attack-rider-maneuver-hint">— adds superiority die to attack roll</span>}
+                                    {m.damageBonus && <span className="attack-rider-maneuver-hint">— adds superiority die to damage</span>}
+                                    {m.saveType && <span className="attack-rider-maneuver-hint">— {m.saveType} save</span>}
                                 </label>
                             );
                         })}

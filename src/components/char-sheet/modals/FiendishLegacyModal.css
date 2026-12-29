@@ -1,0 +1,67 @@
+/* Scoped styles for FiendishLegacyModal.jsx (inline-style standards sweep
+   batch 2d, 2026-12-29): exact-value migration of the former static inline
+   styles at :97/:101(static part)/:107/:110/:115/:116/:120(static part)/
+   :126-era (WeaponMasteryChoiceModal / TeleportModal fix#313 recipe). The
+   selection faces on the two option-label styles (background/border ternaries
+   on isSelected) are runtime-computed and INTENTIONALLY stay inline — a
+   dynamic value cannot be a pre-defined class; the static/dynamic split
+   mirrors CombatSuperiorityModal.css .combat-superiority-option-label and
+   TeleportModal.css .teleport-range-option. Family tokens sp-overlay/sp-modal/
+   sp-header/sp-body/sp-actions/sp-note/sp-roll-btn/sp-dismiss-btn are reused
+   from the globally-mounted sp-* family (../../common/SavePromptModal.css) —
+   not duplicated here. */
+
+/* Legacy-options wrapper — was style={{ textAlign: 'left', marginTop:
+   '12px' }} (:97-era). text-align:left is LOAD-BEARING: it overrides the
+   .sp-modal text-align:center inheritance for the radio block — a
+   directly-matching class rule beats inheritance regardless of order or
+   specificity. No global rule sets margin-top on a plain div. */
+.fiendish-legacy-options {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Option label (legacy row + ability row) — static part of the former inline
+   label style (:101/:120-era); the dynamic selection face (background/border
+   ternaries) stays inline on the element. No global label rule competes for
+   display/padding/margin/border-radius/cursor. */
+.fiendish-legacy-option {
+    display: block;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Radio input — was style={{ marginRight: '8px' }} (:107/:126-era); no
+   global input rule competes. */
+.fiendish-legacy-option-input {
+    margin-right: 8px;
+}
+
+/* Legacy description hint — was style={{ opacity: 0.8, marginLeft: '8px' }}
+   (:110-era); no global span rule competes. */
+.fiendish-legacy-option-hint {
+    opacity: 0.8;
+    margin-left: 8px;
+}
+
+/* "Spellcasting ability:" group prompt — was style={{ textAlign: 'left',
+   marginTop: '12px' }} (:115-era). Cascade note: .sp-body p { margin: 8px 0 }
+   (specificity 0-1-1, SavePromptModal.css:87) would beat a single-class p
+   rule — the inline style used to win unconditionally — so the .sp-body
+   prefix (0-2-0) keeps the migrated 12px margin-top (TeleportModal.css
+   .sp-body .teleport-subnote precedent). The prompt renders exclusively
+   inside .sp-body; text-align:left overrides the .sp-modal center
+   inheritance for the ability radio block. */
+.sp-body .fiendish-legacy-ability-prompt {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Ability-options wrapper — was style={{ textAlign: 'left' }} (:116-era);
+   text-align:left is LOAD-BEARING against the .sp-modal center inheritance;
+   no global rule sets margin on a plain div. */
+.fiendish-legacy-ability-options {
+    text-align: left;
+}

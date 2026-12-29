@@ -15,6 +15,7 @@ import { renderTargetList, logSaveEntry, persistAndNotify } from './AreaEffectTa
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { confirmSaveAttackPickerSpend, hasSaveAttackPickerSpendLane } from '../../../../services/automation/handlers/combat/saveAttackHandler.js';
 import { setApplyBusy } from './areaEffectModalInstances.js';
+import './SetConditionModal.css';
 
 // OWNER DURATION LAW (AGENTS.md, 1 round = 6 seconds): the pre-commit picker
 // copy renders the payload's REAL clock, never a literal. Every producer of
@@ -427,7 +428,7 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
                     ))}
                 </div>
                 {ctx.allResolved && !clearedExternally && (
-                    <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
+                    <p className="sp-note set-condition-resolved-note">All targets resolved.</p>
                 )}
             </>
         );

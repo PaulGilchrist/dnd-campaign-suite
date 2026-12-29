@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { confirmTeleport, isExtendedAvailable } from '../../../services/automation/handlers/class-warlock/tempTeleportHandler.js';
 import '../CharSheet.css';
+import './TeleportModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function TeleportShell({ children }) {
@@ -91,29 +92,29 @@ function TeleportSwapView({ action, auto, handleConfirm, dispatched, onClose }) 
 
 function TeleportRangeOptions({ useExtended, extendedAvailable, setUseExtended, standardDistance, extendedDistance }) {
     return (
-        <div style={{ textAlign: 'left', marginTop: '12px' }}>
-            <label style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: !useExtended ? 'rgba(255,255,255,0.15)' : 'transparent', border: !useExtended ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+        <div className="teleport-range-options">
+            <label className="teleport-range-option" style={{ background: !useExtended ? 'rgba(255,255,255,0.15)' : 'transparent', border: !useExtended ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                 <input
                     type="radio"
+                    className="teleport-range-radio"
                     name="teleportRange"
                     checked={!useExtended}
                     onChange={() => setUseExtended(false)}
-                    style={{ marginRight: '8px' }}
                 />
                 <strong>{standardDistance}</strong>
-                <span style={{ opacity: 0.8, marginLeft: '8px' }}>— Standard teleport</span>
+                <span className="teleport-range-hint">— Standard teleport</span>
             </label>
-            <label style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: extendedAvailable ? 'pointer' : 'not-allowed', background: useExtended ? 'rgba(255,255,255,0.15)' : 'transparent', border: useExtended ? '1px solid var(--color-link)' : '1px solid transparent', opacity: extendedAvailable ? 1 : 0.5 }}>
+            <label className="teleport-range-option" style={{ cursor: extendedAvailable ? 'pointer' : 'not-allowed', background: useExtended ? 'rgba(255,255,255,0.15)' : 'transparent', border: useExtended ? '1px solid var(--color-link)' : '1px solid transparent', opacity: extendedAvailable ? 1 : 0.5 }}>
                 <input
                     type="radio"
+                    className="teleport-range-radio"
                     name="teleportRange"
                     checked={useExtended}
                     onChange={() => extendedAvailable && setUseExtended(true)}
                     disabled={!extendedAvailable}
-                    style={{ marginRight: '8px' }}
                 />
                 <strong>{extendedDistance}</strong>
-                <span style={{ opacity: 0.8, marginLeft: '8px' }}>
+                <span className="teleport-range-hint">
                     {extendedAvailable ? '— Once per Rage' : '— Already used this Rage'}
                 </span>
             </label>
@@ -123,7 +124,7 @@ function TeleportRangeOptions({ useExtended, extendedAvailable, setUseExtended, 
 
 function BringAlliesNote({ auto }) {
     return (
-        <p style={{ marginTop: '12px', opacity: 0.8 }}>
+        <p className="teleport-subnote">
             <i className="fa-solid fa-users"></i> When using the extended teleport, you can bring up to {auto.allyCount} willing creatures within 10 ft of you. Each appears within {(auto && auto.teleportRange) || '10 ft'} of your destination.
         </p>
     );
@@ -141,7 +142,7 @@ function TeleportStandardView({ action, auto, isMoonlightStep, useExtended, exte
             <div className="sp-body">
                 <p>Teleport to an unoccupied space you can see:</p>
                 {isMoonlightStep ? (
-                    <p style={{ marginTop: '12px', opacity: 0.8 }}>
+                    <p className="teleport-subnote">
                         Gains Advantage on next attack roll.
                     </p>
                 ) : (

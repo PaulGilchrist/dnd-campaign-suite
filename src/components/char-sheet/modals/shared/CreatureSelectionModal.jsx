@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import './SecondaryTargetModal.css';
+import './CreatureSelectionModal.css';
 import CreatureBadge from '../../../common/CreatureBadge.jsx';
 import { getCurrentOverlayTarget, getCreaturesInsideOverlay, getTargetMapStatuses, distanceBadgeText } from '../../../../services/maps/spellOverlayService.js';
 import { loadActiveIndoorMap, listTokenCandidates, computeCubeMembership } from '../../../../services/maps/areaMembership.js';
@@ -326,10 +327,10 @@ function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus
             <AreaStatusBadge areaStatus={areaStatus} />
             <WardCueBadges wardKeys={wardKeys} />
             {target.carefulSpellProtected && (
-                <span className="sp-note" style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }}>✓ Careful Spell protected</span>
+                <span className="sp-note creature-selection-careful-note">✓ Careful Spell protected</span>
             )}
             {metamagicHeighten && (
-                <span style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '8px' }}>
+                <span className="creature-selection-heighten">
                     <input
                         type="radio"
                         name="heightenTarget"
@@ -346,7 +347,7 @@ function PickerTargetRow({ target, selected, maxTargets, mapStatuses, areaStatus
                         title="Select this target for Heightened Spell disadvantage"
                     />
                     Heighten
-                    <span className="sp-note" style={{ fontSize: '0.8em', marginLeft: '4px' }}>(gives target disadvantage)</span>
+                    <span className="sp-note creature-selection-heighten-hint">(gives target disadvantage)</span>
                 </span>
             )}
         </label>

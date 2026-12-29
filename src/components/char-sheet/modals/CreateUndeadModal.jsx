@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import './CreateUndeadModal.css';
 
 export default function CreateUndeadModal({ maxTargets, onConfirm, onClose }) {
     const [ghoulCount, setGhoulCount] = useState(1);
@@ -42,29 +43,27 @@ export default function CreateUndeadModal({ maxTargets, onConfirm, onClose }) {
                 </div>
                 <div className="sp-body">
                     <p>You can create up to <b>{maxTargets}</b> ghoul(s). Choose how many to summon.</p>
-                    <div style={{ marginTop: '16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div className="create-undead-controls">
+                        <div className="create-undead-row">
                             <button
-                                className="sp-dismiss-btn"
+                                className="sp-dismiss-btn create-undead-step-btn"
                                 onClick={() => adjustGhoul(-1)}
                                 type="button"
-                                style={{ padding: '4px 10px', fontSize: '1em' }}
                             >
                                 <i className="fa-solid fa-minus"></i>
                             </button>
-                            <span style={{ width: '40px', textAlign: 'center', fontWeight: 'bold' }}>{ghoulCount}</span>
+                            <span className="create-undead-count">{ghoulCount}</span>
                             <button
-                                className="sp-roll-btn"
+                                className="sp-roll-btn create-undead-step-btn"
                                 onClick={() => adjustGhoul(1)}
                                 type="button"
-                                style={{ padding: '4px 10px', fontSize: '1em' }}
                             >
                                 <i className="fa-solid fa-plus"></i>
                             </button>
-                            <span style={{ fontWeight: 'bold' }}>Ghoul(s)</span>
+                            <span className="create-undead-label">Ghoul(s)</span>
                         </div>
                     </div>
-                    <div style={{ marginTop: '12px', padding: '8px 12px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', fontSize: '0.9em' }}>
+                    <div className="create-undead-total">
                         <span>Total creatures: <b>{ghoulCount}</b> / {maxTargets}</span>
                     </div>
                     {/* Family committed-note (generic face — this modal's single

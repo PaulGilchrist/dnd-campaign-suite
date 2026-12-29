@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { applyThirdEye } from '../../../../services/automation/handlers/class-wizard/thirdEyeHandler.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import '../../CharSheet.css';
+import './ThirdEyeModal.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 const THIRD_EYE_OPTIONS = [
@@ -81,20 +82,20 @@ function ThirdEyeModal({ action, playerStats, campaignName, onClose }) {
                 </div>
                 <div className="sp-body">
                     <p>Choose a benefit (lasts until start of Short or Long Rest):</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="third-eye-options">
                         {THIRD_EYE_OPTIONS.map((opt, i) => {
                             const isSelected = selected === opt.name;
                             return (
-                                <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                                <label key={i} className="third-eye-option" style={{ background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent', border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                                     <input
                                         type="radio"
                                         name="thirdEye"
                                         checked={isSelected}
                                         onChange={() => setSelected(opt.name)}
-                                        style={{ marginRight: '8px' }}
+                                        className="third-eye-input"
                                     />
                                     <strong>{opt.name}</strong>
-                                    <span style={{ opacity: 0.8, marginLeft: '8px' }}>— {opt.description}</span>
+                                    <span className="third-eye-description">— {opt.description}</span>
                                 </label>
                             );
                         })}

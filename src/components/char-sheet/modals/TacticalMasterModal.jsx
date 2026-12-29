@@ -3,6 +3,7 @@ import { MASTERY_EFFECTS } from '../../../services/automation/handlers/combat/we
 import { loadWeaponMasteries } from '../../../hooks/combat/useActionPopup.js';
 import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import '../CharSheet.css';
+import './TacticalMasterModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 // WM-003 F3: a once-per-turn refusal comes back as a popup without the
@@ -116,20 +117,18 @@ function TacticalMasterModal({ attackName, baseMastery, replaceOptions, targetNa
                 </div>
                 <div className="sp-body">
                     <p dangerouslySetInnerHTML={{ __html: targetName ? sanitizeHtml(`Choose a mastery property against <b>${targetName}</b>:`) : 'Choose a mastery property:' }} />
-                    <p style={{ opacity: 0.7, fontSize: '0.85em' }}>
+                    <p className="tactical-master-mode-note">
                         {isChoiceMode
                             ? 'When you hit with this weapon, you can activate one of these mastery properties in addition to the mastery property you are already using.'
                             : 'When you attack with a weapon whose mastery property you can use, you can replace that property with the Push, Sap, or Slow property for that attack.'}
                     </p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="tactical-master-options">
                         {allOptions.map((m, i) => {
                             const effect = MASTERY_EFFECTS[m.name];
                             const isSelected = selected === m.name;
                             const desc = masteryDescriptions?.[m.name] || effect?.description || '';
                             return (
-                                <label key={i} style={{
-                                    display: 'block', padding: '8px 12px', margin: '4px 0',
-                                    borderRadius: '6px', cursor: 'pointer',
+                                <label key={i} className="tactical-master-option" style={{
                                     background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent',
                                     border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
                                 }}>
@@ -138,14 +137,14 @@ function TacticalMasterModal({ attackName, baseMastery, replaceOptions, targetNa
                                         name="tacticalMasterOption"
                                         checked={isSelected}
                                         onChange={() => setSelected(m.name)}
-                                        style={{ marginRight: '8px' }}
+                                        className="tactical-master-option-input"
                                     />
                                     <strong>{effect?.label || m.name}</strong>
                                     {m.source === 'feature' && (
-                                        <span className="automation-badge" style={{ marginLeft: '8px', fontSize: '0.75em' }}>Feature</span>
+                                        <span className="automation-badge tactical-master-feature-badge">Feature</span>
                                     )}
                                     {desc && (
-                                        <div style={{ opacity: 0.8, fontSize: '0.85em', marginTop: '4px', paddingLeft: '24px' }}>
+                                        <div className="tactical-master-option-description">
                                             {desc}
                                         </div>
                                     )}
@@ -153,7 +152,7 @@ function TacticalMasterModal({ attackName, baseMastery, replaceOptions, targetNa
                             );
                         })}
                     </div>
-                    <p style={{ opacity: 0.7, fontSize: '0.85em', marginTop: '8px' }}>
+                    <p className="tactical-master-per-hit-note">
                         You can choose one mastery property per hit.
                     </p>
                     {/* Family committed-note (AttackRiderModal :349-355 generic

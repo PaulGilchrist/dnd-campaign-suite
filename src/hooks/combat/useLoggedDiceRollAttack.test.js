@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 13:25:34
 // BASE lane: core attack orchestration through createLogAndShow — roll → hit/miss
 // boundary → crit faces (natural 20 + extended range) → damage/auto-damage
 // transport → log + popup essentials, plus the initiative tail, Indomitable
@@ -262,6 +262,44 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
             const popup = popupOf();
             expect(popup.effectiveAc).toBe(15);
             expect(popup.defensiveDuelistBonus).toBe(3);
+            expect(popup.hit).toBe(false);
+        });
+
+        // MN-002 family (Class C extension of the landed Bait-and-Switch
+        // precedent): Defensive Duelist is the DEFENDER's reaction — the roll
+        // folds the defender's defensive_duelist activeBuffs stamp (the
+        // reaction lane's validated PB) for ANY attacker. The monster lane's
+        // buildAttackRollOptions never supplies defensiveDuelistBonus, so a
+        // monster pressing a DD holder must still fold the stamp (pre-fix gap:
+        // the monster attack got no DD AC while the PC press did via the
+        // context builder — Bait and Switch already folded for any attacker).
+        it('folds the defender Defensive Duelist stamp at roll time for a monster-lane press (context carries no bonus)', async () => {
+            rollD20.mockReturnValue(12);
+            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 12 });
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === 'Goblin' && key === 'activeBuffs') {
+                    return [{ effect: 'defensive_duelist', acBonus: 3 }];
+                }
+                return null;
+            });
+            await fn('Longsword', 0, 'attack', { targetName: 'Goblin', attackerName: 'Boss Monster' });
+            const popup = popupOf();
+            expect(popup.effectiveAc).toBe(15);
+            expect(popup.hit).toBe(false);
+        });
+
+        it('takes the MAX of the attacker-side context bonus and the defender stamp (no double-count)', async () => {
+            rollD20.mockReturnValue(12);
+            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 12 });
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === 'Goblin' && key === 'activeBuffs') {
+                    return [{ effect: 'defensive_duelist', acBonus: 3 }];
+                }
+                return null;
+            });
+            await fn('Longsword', 0, 'attack', { targetName: 'Goblin', defensiveDuelistBonus: 2 });
+            const popup = popupOf();
+            expect(popup.effectiveAc).toBe(15);
             expect(popup.hit).toBe(false);
         });
 

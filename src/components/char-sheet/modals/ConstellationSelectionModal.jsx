@@ -2,6 +2,7 @@ import { useRef, useState, useEffect } from 'react';
 import { applyConstellationOption } from '../../../services/automation/handlers/class-sorcerer/starryFormHandler.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import '../CharSheet.css';
+import './ConstellationSelectionModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function ConstellationSelectionModal({ action, playerStats, campaignName, isTwinkled, onConfirm, onClose, applyOption = applyConstellationOption, autoApply = true }) {
@@ -92,7 +93,7 @@ function ConstellationSelectionModal({ action, playerStats, campaignName, isTwin
                 </div>
                 <div className="sp-body">
                     <p>Choose a constellation:</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="constellation-options">
                         {options.map((opt) => {
                             const effects = [];
                             if (opt === 'Archer') {
@@ -111,20 +112,15 @@ function ConstellationSelectionModal({ action, playerStats, campaignName, isTwin
                             return (
                                 <button
                                     key={opt}
-                                    className="sp-roll-btn"
+                                    className="sp-roll-btn constellation-option"
                                     style={{
-                                        margin: '0 6px 8px 6px',
-                                        display: 'block',
-                                        width: '100%',
-                                        textAlign: 'left',
                                         background: isSelected ? 'rgba(255,255,255,0.15)' : 'transparent',
                                         border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
-                                        borderRadius: '6px',
                                     }}
                                     onClick={() => setSelected(opt)}
                                 >
                                     <b>{opt}</b><br/>
-                                    <span style={{ fontSize: '0.85em', opacity: 0.8 }}>{effects.join('. ')}</span>
+                                    <span className="constellation-option-effects">{effects.join('. ')}</span>
                                 </button>
                             );
                         })}

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 13:58
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SignatureSpellsModal from './SignatureSpellsModal.jsx';
@@ -11,8 +11,10 @@ import SignatureSpellsModal from './SignatureSpellsModal.jsx';
 // The caller popup seam (executeHandler → onSignatureSpellsSelected with the
 // action/playerStats, close/remount behavior) is owned by
 // CharSpecialActions.signatureSpellsPopup.test.jsx and deliberately not re-tested here.
-// NOTE: the component uses inline styles (padding/opacity/width) — flagged here,
-// not fixed from the test suite; move to a co-located CSS file if touched.
+// NOTE: the component's former static inline styles (padding/opacity/width/
+// margin) were migrated to the co-located SignatureSpellsModal.css (inline-style
+// standards sweep batch 2a, 2026-12-29) — no inline styles remain; the char-btn
+// class pins below are unchanged by the migration.
 
 // ── Test fixtures ──
 

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { confirmDragonCompanion } from '../../../services/automation/handlers/class-sorcerer/dragonCompanionHandler.js';
 import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import '../CharSheet.css';
+import './DragonCompanionModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function DragonCompanionModal({ action, playerStats, campaignName, onClose }) {
@@ -68,8 +69,8 @@ function DragonCompanionModal({ action, playerStats, campaignName, onClose }) {
                 </div>
                 <div className="sp-body">
                     <p>Cast <strong>Summon Dragon</strong> without material components or spell slot.</p>
-                    <div style={{ marginTop: '12px' }}>
-                        <label style={{ display: 'block', marginBottom: '8px', cursor: 'pointer' }}>
+                    <div className="dragon-companion-option-group">
+                        <label className="dragon-companion-skip-label">
                             <input
                                 type="checkbox"
                                 checked={noConcentration}
@@ -77,7 +78,7 @@ function DragonCompanionModal({ action, playerStats, campaignName, onClose }) {
                             />
                             {' '}Skip Concentration (duration becomes 1 minute)
                         </label>
-                        <p style={{ marginTop: '8px', opacity: 0.8, fontSize: '0.9em' }}>
+                        <p className="dragon-companion-duration-hint">
                             {noConcentration
                                 ? 'The dragon companion will not require Concentration and will last 1 minute.'
                                 : 'The dragon companion will require Concentration and last up to 1 hour (normal Summon Dragon duration).'}

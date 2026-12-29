@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { applyTypeChoice } from '../../../services/automation/handlers/class-sorcerer/elementalAffinityHandler.js';
 import '../CharSheet.css';
+import './ElementalAffinityModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 // Class A #1168 (S68 — the chooser-menu fabrication tail, the #1125[d]/#1131-face-1
@@ -135,7 +136,7 @@ function ElementalAffinityModal({ action, playerStats, campaignName, onClose }) 
                 </div>
                 <div className="sp-body">
                     <p>{affinityIntroText(action, existingType)}</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="elemental-affinity-types">
                         {damageTypes.map((type, i) => (
                             <AffinityTypeOption
                                 key={i}
@@ -168,16 +169,16 @@ function ElementalAffinityModal({ action, playerStats, campaignName, onClose }) 
 function AffinityTypeOption({ type, selected, setSelected, isExisting }) {
     const isSelected = selected === type;
     return (
-        <label style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: isSelected ? 'rgba(255,255,255,0.15)' : (isExisting ? 'rgba(100,200,255,0.1)' : 'transparent'), border: isSelected ? '1px solid var(--color-link)' : (isExisting ? '1px dashed var(--color-link)' : '1px solid transparent') }}>
+        <label className="elemental-affinity-option" style={{ background: isSelected ? 'rgba(255,255,255,0.15)' : (isExisting ? 'rgba(100,200,255,0.1)' : 'transparent'), border: isSelected ? '1px solid var(--color-link)' : (isExisting ? '1px dashed var(--color-link)' : '1px solid transparent') }}>
             <input
                 type="radio"
                 name="elementalAffinityOption"
                 checked={isSelected}
                 onChange={() => setSelected(type)}
-                style={{ marginRight: '8px' }}
+                className="elemental-affinity-input"
             />
             <strong>{type}</strong>
-            {isExisting && !selected && <span style={{ marginLeft: '8px', opacity: 0.7, fontSize: '0.85em' }}>(current)</span>}
+            {isExisting && !selected && <span className="elemental-affinity-current">(current)</span>}
         </label>
     );
 }

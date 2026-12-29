@@ -46,9 +46,9 @@ export function renderTargetList({ eligibleTargets, selected, toggleTarget, heig
           />
           <span className="abjure-target-name">{c.name}</span>
           <span className="abjure-target-type">({c.type})</span>&nbsp;&nbsp;
-          {c.carefulSpellProtected && <span className="sp-note" style={{ fontSize: '0.85em', color: '#4ade80' }}>✓ Careful Spell protected</span>}
+          {c.carefulSpellProtected && <span className="sp-note sp-note-careful">✓ Careful Spell protected</span>}
           {metamagicHeighten && (
-            <span style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <span className="abjure-heighten-option">
               <input
                 type="radio"
                 name="heightenTarget"
@@ -87,7 +87,7 @@ export function renderResultsSection({ results, pendingPrompts, allResolved, sav
         ))}
       </div>
       {allResolved && (
-        <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
+        <p className="sp-note abjure-resolved-note">All targets resolved.</p>
       )}
     </>
   );

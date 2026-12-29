@@ -1,6 +1,7 @@
 import { sanitizeHtml } from '../../services/ui/sanitize.js';
 import { useOverlayEntranceFocus } from '../../hooks/ui/useOverlayEntranceFocus.js';
 import { useRef, useState } from 'react';
+import './GnomishLineageModal.css';
 
 function GnomishLineageModal({ gnomishLineageModal, handleGnomishLineageConfirm, handleGnomishLineageSkip }) {
     // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
@@ -43,15 +44,14 @@ function GnomishLineageModal({ gnomishLineageModal, handleGnomishLineageConfirm,
                 </div>
                 <div className="sp-body">
                     <p><b>Choose your lineage:</b></p>
-                    <p style={{ opacity: 0.8, fontSize: '0.9em' }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(action?.description || '') }}></p>
-                    <div style={{ textAlign: 'center', marginTop: '16px' }}>
+                    <p className="gnomish-lineage-description" dangerouslySetInnerHTML={{ __html: sanitizeHtml(action?.description || '') }}></p>
+                    <div className="gnomish-lineage-options">
                         {options.map((opt, i) => {
                             const optName = typeof opt === 'string' ? opt : opt.name;
                             return (
                                 <button
                                     key={optName || i}
-                                    className="sp-roll-btn"
-                                    style={{ margin: '0 6px 8px 6px' }}
+                                    className="sp-roll-btn gnomish-lineage-option-btn"
                                     onClick={() => handleConfirm(optName)}
                                     disabled={dispatched}
                                 >

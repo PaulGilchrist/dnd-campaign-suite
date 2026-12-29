@@ -1,0 +1,19 @@
+/* HexStepCostBadges — scoped styles for HexStepCostBadges.jsx (the hex-map
+   manual-step cost chips). Static text-shadow migrated verbatim from the
+   former inline style (exact value; inline-style tidy batch 7, 2026-12-29).
+   The <text> node's fill/fontSize are DYNAMIC (exceeds-face color,
+   HEX_SIZE-scaled) and stay as SVG presentation attributes per the
+   dynamic-data exception — those attributes carry zero specificity and never
+   compete with a class, and text-shadow is not among them. Cascade audit
+   (so import order is irrelevant): the family rules live in ./HexMap.css,
+   whose only text-shadow declarations (.hex-map-legend-text,
+   .travel-budget-text) target unrelated classes and no bare text element
+   rule exists there; text-shadow on SVG <text> renders through CSS exactly
+   as the inline style did (the PartyMarkerLayer.css .party-marker-label
+   batch-5 precedent). */
+
+/* Step-cost chip label — was inline
+   style={{ textShadow: '0 0 4px rgba(0,0,0,0.9)' }} */
+.hex-step-cost-label {
+    text-shadow: 0 0 4px rgba(0,0,0,0.9);
+}

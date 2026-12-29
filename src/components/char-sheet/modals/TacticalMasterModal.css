@@ -1,0 +1,87 @@
+/* Scoped styles for TacticalMasterModal.jsx (inline-style standards sweep
+   batch 2d, 2026-12-29): exact-value migration of the former static inline
+   styles at :119/:124/:130(static part)/:141/:145/:148/:156-era
+   (WeaponMasteryChoiceModal / TeleportModal fix#313 recipe). The selection
+   face on the option-label style (background/border ternary on isSelected)
+   is runtime-computed and INTENTIONALLY stays inline — a dynamic value
+   cannot be a pre-defined class; the static/dynamic split mirrors
+   CombatSuperiorityModal.css .combat-superiority-option-label. The Feature
+   badge rides the .automation-badge FAMILY class (CharActions.css) with a
+   COMPOUND selector (0-2-0) so the migrated offsets outrank the family
+   regardless of bundle order. Family tokens sp-overlay/sp-modal/sp-header/
+   sp-body/sp-actions/sp-note/sp-roll-btn/sp-dismiss-btn are reused from the
+   globally-mounted sp-* family (../../common/SavePromptModal.css) — not
+   duplicated here. */
+
+/* Mode-explainer note — was style={{ opacity: 0.7, fontSize: '0.85em' }}
+   (:119-era). Cascade note: .sp-body p { margin: 8px 0 } (specificity 0-1-1,
+   SavePromptModal.css:87) beats this single-class p rule, but the former
+   inline set NO margin (the 8px 0 always applied), so computed values are
+   identical before and after the migration (MassHealModal.css
+   .mass-heal-empty-note precedent). */
+.tactical-master-mode-note {
+    opacity: 0.7;
+    font-size: 0.85em;
+}
+
+/* Mastery-options wrapper — was style={{ textAlign: 'left', marginTop:
+   '12px' }} (:124-era). text-align:left is LOAD-BEARING: it overrides the
+   .sp-modal text-align:center inheritance for the radio block — a
+   directly-matching class rule beats inheritance regardless of order or
+   specificity. No global rule sets margin-top on a plain div. */
+.tactical-master-options {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Option label — static part of the former inline label style (:130-era);
+   the dynamic selection face (background/border ternary) stays inline on the
+   element. No global label rule competes for display/padding/margin/
+   border-radius/cursor. */
+.tactical-master-option {
+    display: block;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Radio input — was style={{ marginRight: '8px' }} (:141-era); no global
+   input rule competes. */
+.tactical-master-option-input {
+    margin-right: 8px;
+}
+
+/* Feature-source badge — was style={{ marginLeft: '8px', fontSize: '0.75em' }}
+   (:145-era) on the .automation-badge family span. Cascade note: the family
+   (.automation-badge, CharActions.css:86, 0-1-0) declares margin-left: 6px +
+   font-size: 0.75rem — the inline style used to win unconditionally; the
+   COMPOUND (0-2-0) keeps the migrated exact values (8px / 0.75em — NOT the
+   family's 6px/0.75rem) regardless of bundle order, the same tie-hardening
+   idiom as the family button-size overrides. */
+.automation-badge.tactical-master-feature-badge {
+    margin-left: 8px;
+    font-size: 0.75em;
+}
+
+/* Mastery description — was style={{ opacity: 0.8, fontSize: '0.85em',
+   marginTop: '4px', paddingLeft: '24px' }} (:148-era); no global div rule
+   competes (.sp-body p only matches <p>, and no bare div/span rule exists). */
+.tactical-master-option-description {
+    opacity: 0.8;
+    font-size: 0.85em;
+    margin-top: 4px;
+    padding-left: 24px;
+}
+
+/* Per-hit note — was style={{ opacity: 0.7, fontSize: '0.85em', marginTop:
+   '8px' }} (:156-era). Cascade note: .sp-body p { margin: 8px 0 } (0-1-1)
+   beats this single-class p rule, but the migrated margin-top is exactly
+   8px — the same value the global rule always produced — so computed values
+   are identical (MassHealModal.css .mass-heal-unallocated-note /
+   WeaponKindMasteryModal.css precedent). */
+.tactical-master-per-hit-note {
+    opacity: 0.7;
+    font-size: 0.85em;
+    margin-top: 8px;
+}

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 15:04:55
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { ChoiceListModal } from './ChoiceListModal.jsx';
@@ -81,7 +81,14 @@ describe('ChoiceListModal', () => {
       expect(screen.queryAllByRole('radio')).toHaveLength(0);
       const checkboxes = screen.getAllByRole('checkbox');
       expect(checkboxes).toHaveLength(3);
-      expect(screen.getByText('Selected: 0 / 3')).toBeInTheDocument();
+      // fix#313 recipe pin: the former style={{ fontSize: '0.9em', opacity: 0.7,
+      // marginTop: '4px' }} static is now .sp-body .choice-list-counter in
+      // ChoiceListModal.css (the .sp-body prefix beats .sp-body p's 8px margin
+      // so the migrated 4px top survives the cascade).
+      const counter = screen.getByText('Selected: 0 / 3');
+      expect(counter).toBeInTheDocument();
+      expect(counter.classList.contains('choice-list-counter')).toBe(true);
+      expect(counter.getAttribute('style')).toBeNull();
 
       checkboxes.forEach(cb => fireEvent.click(cb));
       expect(screen.getByText('Selected: 3 / 3')).toBeInTheDocument();

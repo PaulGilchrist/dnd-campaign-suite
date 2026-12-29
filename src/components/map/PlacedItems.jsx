@@ -10,6 +10,7 @@ import { itemSpriteHref } from '../../services/maps/itemSprites';
 import { placedItemLabel } from './hooks/usePlacedItems.js';
 import { tokenStackTransform, isStackedToken } from '../../services/maps/tokenStackOffsets.js';
 import { isEncounterArmed } from '../../services/maps/encounterDeploy.js';
+import './PlacedItems.css';
 const RADIUS = 20;
 const SPRITE = 36;      // single-cell sprite edge (SVG units)
 const WIDE_SPRITE = 72; // two-cell sprite long edge at rotation 0
@@ -123,10 +124,9 @@ function PlacedItems({
 
     const rectHitArea = (item, x, y, w, h) => (
         <rect x={x} y={y} width={w} height={h} fill="transparent"
-            className="item-hit-area placed-hit-area"
+            className="item-hit-area placed-hit-area placed-items-grab"
             onPointerDown={onDown(item)}
-            onContextMenu={onContext(item)}
-            style={{ cursor: 'grab' }} />
+            onContextMenu={onContext(item)} />
     );
 
     // Data-driven props: the old per-type renderers were identical apart from
@@ -172,10 +172,9 @@ function PlacedItems({
         const dragChrome = (
             <>
                 {opts.circle ? (
-                    <circle cx={cx} cy={cy} r={RADIUS} fill="transparent" className="item-hit-area placed-hit-area"
+                    <circle cx={cx} cy={cy} r={RADIUS} fill="transparent" className="item-hit-area placed-hit-area placed-items-grab"
                         onPointerDown={onDown(item)}
-                        onContextMenu={onContext(item)}
-                        style={{ cursor: 'grab' }} />
+                        onContextMenu={onContext(item)} />
                 ) : rectHitArea(item, cx - boxW / 2, cy - boxH / 2, boxW, boxH)}
                 {isDragging(item) && (hlCircle ? (
                     <circle cx={cx} cy={cy} r={hlR} fill="none" className="reposition-highlight" />
@@ -386,10 +385,9 @@ function PlacedItems({
                             topmost token under the pointer always wins. */}
                         {stacked ? (
                             <circle cx={cx} cy={cy} r={RADIUS} fill="transparent"
-                                className="placed-hit-area"
+                                className="placed-hit-area placed-items-grab"
                                 onPointerDown={onDown(item)}
-                                onContextMenu={onContext(item)}
-                                style={{ cursor: 'grab' }} />
+                                onContextMenu={onContext(item)} />
                         ) : (
                             <rect
                                 x={cx - RADIUS}
@@ -397,10 +395,9 @@ function PlacedItems({
                                 width={RADIUS * 2}
                                 height={RADIUS * 2}
                                 fill="transparent"
-                                className="placed-hit-area"
+                                className="placed-hit-area placed-items-grab"
                                 onPointerDown={onDown(item)}
                                 onContextMenu={onContext(item)}
-                                style={{ cursor: 'grab' }}
                             />
                         )}
                         {isDragging(item) && (

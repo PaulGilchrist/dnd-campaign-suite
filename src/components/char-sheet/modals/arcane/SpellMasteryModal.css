@@ -1,0 +1,65 @@
+/* SpellMasteryModal — static inline styles migrated to scoped classes
+   (inline-style standards sweep batch 2a, 2026-12-29). The modal rides the
+   popup-* shell and the .ct-container .ct-btn kit tiers (App.css) — NOT the
+   sp-* family, so no SavePromptModal.css tokens are duplicated here (only the
+   pre-existing .sp-note committed-note class, globally mounted, stays as-is).
+
+   Cascade audit (batch-1 law): the selects/buttons ride `char-btn ct-btn`, and
+   the sheet root (CharSheet.jsx) is `.ct-container`, so `.ct-container .ct-btn`
+   (0-2-0) applies — it sets display/padding/fonts/chrome but NEVER
+   width/margin/opacity, so the compound `.ct-btn.<name>` overrides below
+   (0-2-0, property-disjoint) cannot lose to the kit tier regardless of bundle
+   order. No global p/label/select rules exist and `.sp-body p { margin: 8px 0 }`
+   does not reach these elements (no .sp-body ancestor — the shell is
+   .popup-modal), so the single-class rules below are conflict-free. The global
+   `h3 { margin: 0 }` (0-0-1) is matched, not fought, by -title (0-1-0). */
+
+.spell-mastery-body {
+    padding: 16px;
+}
+
+.spell-mastery-title {
+    margin-top: 0;
+}
+
+/* "Current: …" payload-gated line — was style={{ opacity: 0.7 }} */
+.spell-mastery-current {
+    opacity: 0.7;
+}
+
+/* Spell-select groups — were style={{ marginBottom: '12px' }} (first group)
+   and style={{ marginBottom: '16px' }} (last group, wider action gap) */
+.spell-mastery-group {
+    margin-bottom: 12px;
+}
+
+.spell-mastery-group-last {
+    margin-bottom: 16px;
+}
+
+/* Spell labels — was style={{ display: 'block', marginBottom: '4px',
+   fontWeight: 'bold' }} */
+.spell-mastery-label {
+    display: block;
+    margin-bottom: 4px;
+    font-weight: bold;
+}
+
+/* Selects — were style={{ width: '100%' }} */
+.ct-btn.spell-mastery-select {
+    width: 100%;
+}
+
+/* Confirm — was style={{ width: '100%', marginBottom: '8px' }} */
+.ct-btn.spell-mastery-confirm-btn {
+    width: 100%;
+    margin-bottom: 8px;
+}
+
+/* Clear — was style={{ width: '100%', opacity: 0.7 }}. The kit's
+   `.ct-container .ct-btn:disabled` (0-3-0) never sets opacity, so the dim
+   rides both faces exactly as the inline style did. */
+.ct-btn.spell-mastery-clear-btn {
+    width: 100%;
+    opacity: 0.7;
+}

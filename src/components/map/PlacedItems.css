@@ -1,0 +1,26 @@
+/* PlacedItems.css — co-located with PlacedItems.jsx (batch-8 static
+   inline-style sweep). The FOUR GM drag hit areas — the prop/door rect and
+   the barrel circle (rectHitArea / dragChrome builders) and the creature
+   stacked-circle + rect (renderCreature) — used to carry
+   `style={{ cursor: 'grab' }}` inline.
+
+   Cascade audit (why this selector shape, no !important):
+   - Map.css `.map .item-hit-area` (0,2,0) sets `cursor: pointer` on the
+     prop/door hit areas and `.map .item-hit-area:active` (0,3,0) sets
+     `grabbing`; the removed inline style outranked BOTH (inline beats every
+     class rule). This rule must beat both by specificity ALONE and stay
+     import-order independent, so it stacks to (0,4,0): `.map` + the lane
+     group + the shared `.placed-hit-area` marker + `.placed-items-grab`.
+   - The creature lane's `.map .npc-group` (0,2,0) sets `cursor: pointer` on
+     the GROUP; a child's own cursor wins over inheritance at any
+     specificity — the `.npc-group` arm keeps both lanes symmetric.
+   - Computed behavior is byte-faithful to the removed inline style: grab
+     wins even during :active (the inline style suppressed the family
+     `:active { grabbing }` rule exactly the same way).
+   - `.placed-hit-area` has NO rule of its own anywhere in the CSS family
+     (it is a shared automation probe marker only), so nothing else competes
+     on these elements. */
+.map .placed-item .placed-hit-area.placed-items-grab,
+.map .npc-group .placed-hit-area.placed-items-grab {
+    cursor: grab;
+}

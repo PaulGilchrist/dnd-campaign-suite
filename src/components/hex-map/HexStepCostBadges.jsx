@@ -1,5 +1,6 @@
 import { hexToPixel } from '../../services/maps/hexMapUtils.js';
 import { formatMoveCost } from '../../services/campaign/travelService.js';
+import './HexStepCostBadges.css';
 
 /**
  * HexStepCostBadges (hex-crawl-travel-rework Phase 1.5, owner rulings R11+R12)
@@ -34,6 +35,7 @@ function HexStepCostBadges({ center, entries, HEX_SIZE }) {
                     <g key={`${entry.hex.col},${entry.hex.row}`}>
                         <circle cx={x} cy={y} r={r} fill={fill} stroke={stroke} strokeWidth={1.5} opacity={0.9} />
                         <text
+                            className="hex-step-cost-label"
                             x={x}
                             y={y + 1}
                             textAnchor="middle"
@@ -42,7 +44,6 @@ function HexStepCostBadges({ center, entries, HEX_SIZE }) {
                             fontSize={HEX_SIZE * 0.42}
                             fontWeight="bold"
                             pointerEvents="none"
-                            style={{ textShadow: '0 0 4px rgba(0,0,0,0.9)' }}
                         >
                             {formatMoveCost(entry.cost)}
                         </text>

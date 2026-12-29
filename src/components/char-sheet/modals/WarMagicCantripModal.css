@@ -1,0 +1,39 @@
+/* WarMagicCantripModal — scoped styles for WarMagicCantripModal.jsx.
+   Static declarations migrated verbatim from former inline styles (exact
+   values); family tokens sp-* are reused from ../../common/SavePromptModal.css
+   — not duplicated here. DYNAMIC-DATA EXCEPTION (WeaponKindMasteryModal.css
+   sibling precedent — fix#313): the option row's selection-state values
+   (border/backgroundColor — ternaries on `selected`) stay inline in JSX, and
+   the Replace Attack button's ENTIRE style attribute is a ternary on
+   `selected` ({ opacity: 0.5, cursor: 'not-allowed' } vs {}) — both stay
+   inline per the dynamic-bind law; inline origin outranks any class, so the
+   dynamic faces keep winning exactly as before. Unlike WeaponKindMastery,
+   cursor DOES live in the option class here: it is unconditional (not inside
+   either ternary branch). Cascade notes:
+   - No global or family div/span rule reaches these elements (index.css has
+     no div/span rules; the sp-* rules are all class-scoped; .sp-modal's
+     text-align: center is inherited and loses to any direct declaration).
+   - The option list is a scroll container inside .sp-body — no family rule
+     competes with max-height/overflow-y. */
+
+/* Option-list scroll container — was style={{ maxHeight: '300px', overflowY: 'auto' }} */
+.war-magic-cantrip-list {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+/* Option row — static part of the former inline styles
+   (selection-state border/backgroundColor stay inline — dynamic-data
+   exception, see file header) */
+.war-magic-cantrip-option {
+  padding: 8px 12px;
+  margin: 4px 0;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+/* Casting-time span — was style={{ marginLeft: '8px', color: '#666' }} */
+.war-magic-cantrip-casting-time {
+  margin-left: 8px;
+  color: #666;
+}

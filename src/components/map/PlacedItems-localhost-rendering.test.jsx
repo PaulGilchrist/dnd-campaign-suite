@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-29 14:52:13
 // PlacedItems NPC-token lane: the isLocalhost true/false pair for NPCs — token
 // bytes survive identically for network clients, while GM-only affordances
 // (transparent grab hit rect, drag highlight) render on localhost only, per the
@@ -11,7 +11,7 @@
 //
 //   Element                localhost            network
 //   g.npc-group circle+name exact bytes         same bytes (survivors)
-//   grab hit rect 40×40    exact bytes+cursor   absent
+//   grab hit rect 40×40    exact bytes+grab class   absent
 //   drag highlight         circle r=24, once    absent even mid-drag
 //
 // Owned elsewhere (PlacedItems family — not repeated here):
@@ -71,7 +71,11 @@ describe('PlacedItems - NPC localhost gating', () => {
       expect(hitRect).toHaveAttribute('y', '5');
       expect(hitRect).toHaveAttribute('width', '40');
       expect(hitRect).toHaveAttribute('height', '40');
-      expect(hitRect.getAttribute('style')).toContain('grab');
+      expect(hitRect.getAttribute('style')).toBeNull();
+      // Batch-8 inline-style sweep: the grab cursor moved from inline to
+      // PlacedItems.css `.placed-items-grab` (jsdom can't evaluate imported
+      // CSS — the pin is the owning class + no inline style override).
+      expect(hitRect).toHaveClass('placed-items-grab');
       expect(highlight).toBe(container.querySelector('circle.reposition-highlight'));
       expect(highlight).toHaveAttribute('r', '24');
       expect(container.querySelector('rect.reposition-highlight')).toBeNull();

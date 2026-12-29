@@ -1,0 +1,45 @@
+/* AspectOfTheWildsModal — scoped styles for AspectOfTheWildsModal.jsx
+   (inline-style standards sweep batch 4, 2026-12-29). Static declarations
+   migrated verbatim from former inline styles (exact values). The option
+   labels are FULLY static here — no selection state (the radio dispatches
+   the host confirm on change), so the whole label style including the
+   background: transparent / border: 1px solid transparent literals migrates
+   into the class. CharSheet.css .choice-* shared classes were NOT adopted:
+   .choice-option's transition + :hover declarations would add behavior this
+   modal never had (DestructiveStrideModal.css header rationale — the same
+   chooser family). Family tokens sp-* are reused from
+   ../../common/SavePromptModal.css — not duplicated here. Cascade notes:
+   - The option-group div, the labels, and the radio inputs compete with
+     NOTHING: no global or family div/label rule exists (index.css's element
+     rules are body/b/button/headings/hr; the input[type="checkbox"] accent
+     rule at index.css:213 does not match these radio inputs), and no family
+     rule declares these properties on a bare div/label/input.
+   - No <p> is restyled here (the intro <p> carries no inline style; the
+     committed note rides the pre-existing .sp-note class), so the
+     .sp-body p { margin: 8px 0 } trap does not arise in this file.
+   - .sp-modal { text-align: center } is INHERITED — the div's direct
+     text-align: left declaration beats it, exactly as the inline style did. */
+
+/* Aspect list container — was style={{ textAlign: 'left', marginTop: '12px' }} */
+.aspect-of-the-wilds-options {
+  text-align: left;
+  margin-top: 12px;
+}
+
+/* Animal-aspect option row — was style={{ display: 'block', padding: '8px 12px',
+   margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: 'transparent',
+   border: '1px solid transparent' }} (all static — no ternaries in this modal) */
+.aspect-of-the-wilds-option {
+  display: block;
+  padding: 8px 12px;
+  margin: 4px 0;
+  border-radius: 6px;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+/* Radio input offset — was style={{ marginRight: '8px' }} */
+.aspect-of-the-wilds-input {
+  margin-right: 8px;
+}

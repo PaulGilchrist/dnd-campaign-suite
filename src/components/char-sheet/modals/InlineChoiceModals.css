@@ -1,0 +1,49 @@
+/* Scoped styles for InlineChoiceModals.jsx (inline-style standards sweep
+   batch 2b, 2026-12-29): exact-value migration of the former static inline
+   styles at :123/:124/:146/:151/:194/:199/:221/:222/:229-era (ShieldBash-
+   ChoiceModal / WarMagicSpellModal fix#313 recipe). The cluster host's
+   faces share three shapes — options row (×4), option button (×3),
+   paired-button gap (×1), description paragraph (×1) — so four classes
+   cover all nine sites. No dynamic binds in this file: everything
+   migrated, nothing stays inline. The button margin overrides ride
+   COMPOUND selectors (.sp-roll-btn.inline-choice-option, 0,2,0): neither
+   the family button nor the global button rule (index.css:139) sets
+   margin, so a single class would win by default — the compound shape is
+   the batch-1 order-proof profile (AnimateDeadModal.css /
+   MassHealModal.css) kept for uniformity and future family additions.
+   Family tokens sp-* are reused from the globally-mounted sp-* family
+   (../../common/SavePromptModal.css) — not duplicated here. */
+
+/* Options row — was style={{ textAlign: 'center', marginTop: '16px' }}
+   (:123/:146/:194/:222-era). text-align is redundant with .sp-modal's
+   centering (inherited) but migrated exact-value; no global rule sets
+   margin-top on a plain div inside .sp-body. */
+.inline-choice-options {
+    text-align: center;
+    margin-top: 16px;
+}
+
+/* Option button — was style={{ margin: '0 6px 8px 6px' }}
+   (:151/:199/:229-era; damageTypeChoice / flurryElementalChoice /
+   featureChoice faces) */
+.sp-roll-btn.inline-choice-option {
+    margin: 0 6px 8px 6px;
+}
+
+/* Paired-button gap — was style={{ marginRight: '12px' }} (:124-era, the
+   Divine Fury Necrotic button next to Radiant) */
+.sp-roll-btn.inline-choice-gap {
+    margin-right: 12px;
+}
+
+/* Feature description paragraph — was style={{ opacity: 0.8, fontSize:
+   '0.9em' }} (:221-era). Cascade note: .sp-body p { margin: 8px 0 }
+   (specificity 0-1-1) would beat a single-class p rule on margin, but the
+   former inline set NO margin (the 8px 0 always applied) and this rule
+   sets no margin either; the migrated opacity/font-size properties have
+   no global competitor — computed values are identical before and after
+   the migration (MassHealModal.css cascade-note precedent). */
+.inline-choice-desc {
+    opacity: 0.8;
+    font-size: 0.9em;
+}

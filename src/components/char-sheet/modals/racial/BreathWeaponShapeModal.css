@@ -1,0 +1,43 @@
+/* Scoped styles for BreathWeaponShapeModal.jsx (inline-style standards sweep
+   batch 2e, 2026-12-29): exact-value migration of the former static inline
+   styles at :32/:33(static part)/:39/:43(static part)/:49-era
+   (WeaponMasteryChoiceModal / TeleportModal fix#313 recipe). The two shape
+   labels' selection background/border (ternaries on selected) are
+   runtime-computed and INTENTIONALLY stay inline — a dynamic value cannot be
+   a pre-defined class; the static/dynamic split mirrors
+   TacticalMasterModal.css .tactical-master-option. Both labels share ONE
+   class — identical static shapes (FiendishLegacyModal.css
+   .fiendish-legacy-option precedent, one class across the legacy + ability
+   rows). Family tokens sp-overlay/sp-modal/sp-header/sp-body/sp-actions/
+   sp-roll-btn/sp-dismiss-btn are reused from the globally-mounted sp-* family
+   (../../../common/SavePromptModal.css) — not duplicated here. */
+
+/* Shape-options wrapper — was style={{ textAlign: 'left', marginTop: '12px' }}
+   (:32-era). text-align:left is LOAD-BEARING: it overrides the .sp-modal
+   text-align:center inheritance for the radio block — a directly-matching
+   class rule beats inheritance regardless of order or specificity
+   (TacticalMasterModal.css .tactical-master-options precedent). No global
+   rule sets margin-top on a plain div inside .sp-body. */
+.breath-weapon-shape-options {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Shape label (cone + line) — static part of the former inline label styles
+   (:33/:43-era); the dynamic selection background/border (ternaries on
+   selected) stay inline on the elements. No global label rule competes for
+   display/padding/margin/border-radius/cursor. */
+.breath-weapon-shape-option {
+    display: block;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Shape radio — was style={{ marginRight: '8px' }} (:39/:49-era). The global
+   input[type="checkbox"] (0-1-1) does not match type=radio; no other input
+   rule competes (author rules beat the UA stylesheet). */
+.breath-weapon-shape-option-input {
+    margin-right: 8px;
+}

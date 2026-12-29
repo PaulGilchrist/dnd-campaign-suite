@@ -1,0 +1,86 @@
+/* Scoped styles for CombatSuperiorityModal.jsx (inline-style standards sweep
+   batch 1, 2026-12-29): exact-value migration of the former static inline
+   styles at :171/:173-183(static part)/:192/:194/:199/:212-222(static part)/
+   :229/:231/:234/:239/:262/:266-267/:319-320-era (ShieldBashChoiceModal /
+   WarMagicSpellModal fix#313 recipe). The selection / at-max faces on the
+   option labels (background/border/opacity/cursor ternaries) are
+   runtime-computed and INTENTIONALLY stay inline — a dynamic value cannot be
+   a pre-defined class. Family tokens sp-overlay/sp-modal/sp-header/sp-body/
+   sp-actions/sp-note/sp-roll-btn/sp-dismiss-btn are reused from the
+   globally-mounted sp-* family (../../common/SavePromptModal.css) — not
+   duplicated here. */
+
+/* Checkbox option row wrapper — was style={{ marginBottom: '2px' }} (:171-era) */
+.combat-superiority-option-wrap {
+    margin-bottom: 2px;
+}
+
+/* Option label (checkbox + radio) — static part of the former inline row
+   style (:173-183/:212-222-era); the dynamic selection face stays inline on
+   the element. */
+.combat-superiority-option-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 4px;
+}
+
+/* Radio variant extras — static cursor + row gap (:217/:219-era) */
+.combat-superiority-radio-label {
+    margin-bottom: 2px;
+    cursor: pointer;
+}
+
+/* Checkbox/radio input — was style={{ marginTop: '2px', flexShrink: 0 }}
+   (:192/:229-era) */
+.combat-superiority-option-input {
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+/* Option text column — was style={{ flex: 1 }} (:194/:231-era) */
+.combat-superiority-option-text {
+    flex: 1;
+}
+
+/* Option description — was style={{ fontSize: '0.85em', opacity: 0.7,
+   marginTop: '2px', lineHeight: 1.3 }} (:199/:239-era) */
+.combat-superiority-option-description {
+    font-size: 0.85em;
+    opacity: 0.7;
+    margin-top: 2px;
+    line-height: 1.3;
+}
+
+/* Trigger hint — was style={{ opacity: 0.7, marginLeft: '6px', fontSize:
+   '0.85em' }} (:234-era) */
+.combat-superiority-option-hint {
+    opacity: 0.7;
+    margin-left: 6px;
+    font-size: 0.85em;
+}
+
+/* Selection counter — was style={{ opacity: 0.7, marginTop: '4px' }}
+   (:262-era). Cascade note: .sp-body p { margin: 8px 0 } (specificity
+   0-1-1, SavePromptModal.css:87) would beat a single-class p rule — the
+   inline style used to win unconditionally — so the .sp-body prefix (0-2-0)
+   keeps the migrated 4px margin-top (CelestialRevelationModal.css
+   .sp-body .celestial-revelation-hint precedent). */
+.sp-body .combat-superiority-selection-count {
+    opacity: 0.7;
+    margin-top: 4px;
+}
+
+/* Action-type group — was style={{ marginTop: '12px' }} (:266/:319-era) */
+.combat-superiority-group {
+    margin-top: 12px;
+}
+
+/* Action-type group heading — was style={{ margin: '0 0 4px 0', fontSize:
+   '0.95em', opacity: 0.9 }} (:267/:320-era) */
+.combat-superiority-group-title {
+    margin: 0 0 4px 0;
+    font-size: 0.95em;
+    opacity: 0.9;
+}

@@ -1,0 +1,29 @@
+/* POILayer — scoped styles for POILayer.jsx (the hex-map POI layer). Static
+   cursor declarations migrated verbatim from former inline styles (exact
+   values; inline-style tidy batch 7, 2026-12-29); the SVG presentation
+   attributes (fill/x/y/width/height/stroke…) and dynamic geometry stay as
+   attributes per the dynamic-data exception — presentation attributes carry
+   zero specificity and never compete with a class. The layer's family rules
+   live in ./HexMap.css. Cascade audit (so import order is irrelevant): NO
+   HexMap.css rule sets cursor on these hit rects — .placed-hit-area carries
+   no rule in any stylesheet (a pure cross-lane marker class), and the only
+   cursor declarations in the family sit on ANCESTORS: .poi-item-enterable
+   (HexMap.css:670) declares pointer on the enterable <g>, and the root svg's
+   .hex-svg.hex-cursor-* modifiers (HexMap.css:222-230) declare on the ROOT.
+   cursor is an inherited property — a direct declaration on the rect beats
+   both at any specificity, exactly as the inline styles they replace did
+   (the PartyMarkerLayer.css batch-5 audit, same argument). The direct
+   declaration also keeps each rect's cursor explicit at the element level
+   instead of relying on the ancestor's inheritance. */
+
+/* Enterable POI hit rect (click-to-enter / popover lane) — was inline
+   style={{ cursor: 'pointer' }} */
+.poi-hit-enterable {
+    cursor: pointer;
+}
+
+/* Non-enterable POI hit rect (drag-to-move lane) — was inline
+   style={{ cursor: 'grab' }} */
+.poi-hit-drag {
+    cursor: grab;
+}

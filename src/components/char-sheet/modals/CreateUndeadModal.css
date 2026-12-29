@@ -1,0 +1,62 @@
+/* Scoped styles for CreateUndeadModal.jsx (inline-style standards sweep
+   batch 2b, 2026-12-29): exact-value migration of the former static inline
+   styles at :45/:46/:51/:55/:60/:64/:67-era — the AnimateDeadModal TWIN
+   (same rows/buttons/counts/total-bar shape), so the batch-1
+   animate-dead-* compound-selector profile applies one-to-one. No dynamic
+   binds in this modal: the confirm button's disabled face is
+   attribute-only (disabled={dispatched}), so NOTHING stays inline (unlike
+   the AnimateDeadModal confirm's opacity ternary). The step-button padding
+   override rides a COMPOUND selector (.sp-dismiss-btn.create-undead-step-
+   btn, 0,2,0) so it outranks the family button padding regardless of CSS
+   file order — the inline style used to win unconditionally; the
+   AnimateDeadModal.css / WarpingImplosionModal.css compound override is
+   the same order-proof shape. Family tokens sp-* are reused from the
+   globally-mounted sp-* family (../../common/SavePromptModal.css) — not
+   duplicated here. */
+
+/* Controls block — was style={{ marginTop: '16px' }} (:45-era) */
+.create-undead-controls {
+    margin-top: 16px;
+}
+
+/* Stepper row — was style={{ display: 'flex', alignItems: 'center', gap:
+   '12px' }} (:46-era; single row, no margin-bottom variant — the
+   AnimateDeadModal --spaced modifier has no instance here) */
+.create-undead-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* Step buttons — were style={{ padding: '4px 10px', fontSize: '1em' }}
+   (:51/:60-era); the compound selectors outrank the family button padding
+   regardless of CSS file order. */
+.sp-dismiss-btn.create-undead-step-btn,
+.sp-roll-btn.create-undead-step-btn {
+    padding: 4px 10px;
+    font-size: 1em;
+}
+
+/* Count readout — was style={{ width: '40px', textAlign: 'center',
+   fontWeight: 'bold' }} (:55-era) */
+.create-undead-count {
+    width: 40px;
+    text-align: center;
+    font-weight: bold;
+}
+
+/* Creature label — was style={{ fontWeight: 'bold' }} (:64-era) */
+.create-undead-label {
+    font-weight: bold;
+}
+
+/* Total bar — was style={{ marginTop: '12px', padding: '8px 12px',
+   background: 'rgba(255,255,255,0.05)', borderRadius: '4px', fontSize:
+   '0.9em' }} (:67-era) */
+.create-undead-total {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+    font-size: 0.9em;
+}

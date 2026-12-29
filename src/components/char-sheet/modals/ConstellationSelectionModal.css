@@ -1,0 +1,48 @@
+/* Scoped styles for ConstellationSelectionModal.jsx (inline-style standards
+   sweep batch 2g, 2026-12-29): exact-value migration of the former static
+   inline styles at :95/:127-era PLUS the static part of the option-button
+   style (:115-era) — the InlineChoiceModals / FiendishLegacyModal fix#313
+   recipe. The selection face (background/border ternaries on isSelected) is
+   runtime-computed and INTENTIONALLY stays inline — a dynamic value cannot
+   be a pre-defined class; the static/dynamic split mirrors
+   FiendishLegacyModal.css .fiendish-legacy-option. Family tokens
+   sp-overlay/sp-modal/sp-header/sp-body/sp-actions/sp-note/sp-roll-btn/
+   sp-dismiss-btn are reused from the globally-mounted sp-* family
+   (../../common/SavePromptModal.css) — not duplicated here. */
+
+/* Options wrapper — was style={{ textAlign: 'left', marginTop: '12px' }}
+   (:95-era). text-align:left is LOAD-BEARING: it overrides the .sp-modal
+   text-align:center inheritance for the button stack — a directly-matching
+   class rule beats inheritance regardless of order or specificity. No global
+   rule sets margin-top on a plain div. */
+.constellation-options {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Option button — static part of the former inline button style (:115-era);
+   the dynamic selection face (background/border ternaries) stays inline on
+   the element. The margin/display/width/text-align/border-radius overrides
+   ride a COMPOUND selector (.sp-roll-btn.constellation-option, 0-2-0) so
+   they outrank BOTH the family .sp-roll-btn (0-1-0 — display:inline-flex,
+   border:none, border-radius:6px) and the global button rule (index.css:139,
+   0-0-1 — border-radius:8px, padding:0.6em 1.2em) order-independently; the
+   inline style used to win unconditionally. display:block reproduces the
+   former inline face (the family's align-items/gap go inert on a block
+   container exactly as they did under the inline display). Padding stays
+   the family's 10px 20px — the former inline set none, unchanged. */
+.sp-roll-btn.constellation-option {
+    margin: 0 6px 8px 6px;
+    display: block;
+    width: 100%;
+    text-align: left;
+    border-radius: 6px;
+}
+
+/* Effect description — was style={{ fontSize: '0.85em', opacity: 0.8 }}
+   (:127-era); no global span rule competes, and the directly-matching class
+   beats the button's inherited font-size:1em (family/global) for the span. */
+.constellation-option-effects {
+    font-size: 0.85em;
+    opacity: 0.8;
+}

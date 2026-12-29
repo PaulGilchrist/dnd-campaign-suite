@@ -1,0 +1,39 @@
+/* DragonCompanionModal — scoped styles for DragonCompanionModal.jsx.
+   Static declarations migrated verbatim from former inline styles (exact
+   values); family tokens sp-* are reused from ../../common/SavePromptModal.css
+   — not duplicated here. Cascade notes:
+   - The duration hint is a <p> inside .sp-body, where .sp-body p { margin: 8px 0 }
+     (specificity 0-1-1) would beat a single-class p rule — so it rides the
+     .sp-body prefix (0-2-0) and wins by specificity alone, order-independently
+     (.sp-body .teleport-subnote / .sp-body .celestial-revelation-hint precedent).
+     The migrated margin-top happens to equal the family's 8px; the prefix keeps
+     the element-local value explicit regardless. margin-bottom is NOT declared:
+     .sp-body p keeps supplying 0 exactly as the former inline style left it
+     (the inline style set only margin-top).
+   - The option-group div and the label compete with NOTHING: no global or family
+     div/label rule exists (index.css's only element rules are button/b/headings/
+     tables; the input[type="checkbox"] accent rule at index.css:213 matches the
+     checkbox input itself, which carries no styles and is untouched).
+   - .sp-modal { text-align: center } is INHERITED — any direct declaration on
+     the class beats it, exactly as the inline styles did. */
+
+/* Option-group wrapper (checkbox + hint) — was style={{ marginTop: '12px' }} */
+.dragon-companion-option-group {
+  margin-top: 12px;
+}
+
+/* Skip-Concentration label — was
+   style={{ display: 'block', marginBottom: '8px', cursor: 'pointer' }} */
+.dragon-companion-skip-label {
+  display: block;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+/* Duration-consequence hint — was
+   style={{ marginTop: '8px', opacity: 0.8, fontSize: '0.9em' }} */
+.sp-body .dragon-companion-duration-hint {
+  margin-top: 8px;
+  opacity: 0.8;
+  font-size: 0.9em;
+}

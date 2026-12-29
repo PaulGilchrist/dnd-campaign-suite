@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { addEntry } from '../../../services/ui/logService.js';
 import { buildSaveDc } from '../../../services/automation/common/savePrompt.js';
 import SaveAttackAoeModal from './shared/SaveAttackAoeModal.jsx';
+import './ElementalBurstModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 const DAMAGE_TYPES = [
@@ -81,22 +82,14 @@ function ElementalBurstModal({ action, playerStats, campaignName, characters = n
                     <div className="sp-body">
                         <p>Choose a damage type for the elemental burst. Each creature in a 20-foot-radius sphere within 120 feet must make a Dexterity saving throw (DC {saveDc}).</p>
                         <p className="sp-note">On a failed save, a creature takes 3d{martialArtsDie} damage of the chosen type. On a successful save, a creature takes half as much damage.</p>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '16px' }}>
+                        <div className="elemental-burst-choice-list">
                             {DAMAGE_TYPES.map(({ name, icon }) => (
                                 <button
                                     key={name}
-                                    className="sp-roll-btn"
-                                    style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '12px',
-                                        padding: '12px 16px',
-                                        textAlign: 'left',
-                                        margin: '0',
-                                    }}
+                                    className="sp-roll-btn elemental-burst-element-btn"
                                     onClick={() => handleTypeChoice(name)}
                                 >
-                                    <i className={`fa-solid ${icon}`} style={{ fontSize: '1.4em', width: '30px', textAlign: 'center' }}></i>
+                                    <i className={`fa-solid ${icon} elemental-burst-element-icon`}></i>
                                     <div>
                                         <strong>{name}</strong>
                                     </div>

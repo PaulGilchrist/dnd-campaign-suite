@@ -132,13 +132,46 @@ async function resolveHide2014Grant(name, rollTotal, d20Val, stealthBonus, campa
 async function grantHide(action, playerStats, campaignName) {
     const name = playerStats.name;
     const stealthBonus = findStealthBonus(playerStats);
+    // STALE-READ TIE (internal-consistency: a verdict read not tied to its own
+    // roll). The Hide verdict below may ONLY run on a Dexterity (Stealth) check
+    // THIS dispatch produced. The internal-skill-check consumer (CharAbilities)
+    // is a SILENT NO-OP when the character has no Stealth skill row
+    // (`if (skill) rollSkillCheck` — no else), so without this tie a missing-row
+    // face reads a STALE prior campaign.lastAttack and mints a false "Hide
+    // successful!" + Invisible grant from an unrelated earlier roll (or reads
+    // undefined for dishonest "check undefined" copy). Snapshot the pre-dispatch
+    // stamp so freshness is provable at the read below.
+    const preDispatchLastAttack = getRuntimeValue('campaign', 'lastAttack', campaignName);
     window.dispatchEvent(new CustomEvent(INTERNAL_SKILL_CHECK_EVENT, {
         detail: { skillName: 'Stealth', checkType: 'skill' },
     }));
     await new Promise(resolve => setTimeout(resolve, 50));
     const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
-    const rollTotal = lastAttack?.total;
-    const d20Val = lastAttack?.d20 ?? '?';
+
+    // Validate-first / honest-refusal (no-fallback family idiom): refuse loudly
+    // when THIS dispatch produced no fresh Stealth skill roll for this character —
+    // never adjudicate the verdict against a stale / different-action / missing
+    // roll. Fresh = re-stamped by this dispatch (a new object reference; the roll
+    // lane stamps a fresh literal each time) AND a Stealth skill check by this
+    // character (the tacticalMindHandler lastAttack-identity idiom).
+    const isFreshStealthRoll = Boolean(lastAttack)
+        && lastAttack !== preDispatchLastAttack  // re-stamped by THIS dispatch
+        && lastAttack.attackerName === name       // rolled by this character
+        && lastAttack.checkName === 'Stealth'     // the Stealth check
+        && lastAttack.rollType === 'skill';       // a skill check, not attack/save
+    if (!isFreshStealthRoll) {
+        console.error(
+            '[bonusActionChoiceHandler.grantHide] Hide refused — no fresh Dexterity (Stealth) ' +
+            'check was produced by this dispatch (the character has no Stealth skill row, or ' +
+            'campaign lastAttack is stale / from another action). Refusing to adjudicate the Hide ' +
+            'verdict against an unrelated roll; nothing granted.',
+            { characterName: name, campaignName, lastAttack },
+        );
+        return `Hide refused: no fresh Dexterity (Stealth) check could be rolled for ${name} — no Stealth skill, or the last roll is stale. Nothing was granted.`;
+    }
+
+    const rollTotal = lastAttack.total;
+    const d20Val = lastAttack.d20 ?? '?';
 
     if (isRules2024(playerStats)) {
         const success = rollTotal >= HIDE_DC;

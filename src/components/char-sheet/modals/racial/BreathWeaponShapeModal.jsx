@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { executeHandler } from '../../../../services/automation/index.js';
 import '../../CharSheet.css';
+import './BreathWeaponShapeModal.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function BreathWeaponShapeModal({ action, playerStats, campaignName, onClose }) {
@@ -29,24 +30,24 @@ function BreathWeaponShapeModal({ action, playerStats, campaignName, onClose }) 
                 </div>
                 <div className="sp-body">
                     <p>Choose the shape of your breath weapon:</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
-                        <label style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: selected === 'cone' ? 'rgba(255,255,255,0.15)' : 'transparent', border: selected === 'cone' ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                    <div className="breath-weapon-shape-options">
+                        <label className="breath-weapon-shape-option" style={{ background: selected === 'cone' ? 'rgba(255,255,255,0.15)' : 'transparent', border: selected === 'cone' ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                             <input
                                 type="radio"
                                 name="breathWeaponShape"
                                 checked={selected === 'cone'}
                                 onChange={() => setSelected('cone')}
-                                style={{ marginRight: '8px' }}
+                                className="breath-weapon-shape-option-input"
                             />
                             <strong>15-foot Cone</strong> — Each creature in a 15-foot cone must make a DEX save. On a failed save, they take 1d10 damage. On a success, half damage.
                         </label>
-                        <label style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: selected === 'line' ? 'rgba(255,255,255,0.15)' : 'transparent', border: selected === 'line' ? '1px solid var(--color-link)' : '1px solid transparent' }}>
+                        <label className="breath-weapon-shape-option" style={{ background: selected === 'line' ? 'rgba(255,255,255,0.15)' : 'transparent', border: selected === 'line' ? '1px solid var(--color-link)' : '1px solid transparent' }}>
                             <input
                                 type="radio"
                                 name="breathWeaponShape"
                                 checked={selected === 'line'}
                                 onChange={() => setSelected('line')}
-                                style={{ marginRight: '8px' }}
+                                className="breath-weapon-shape-option-input"
                             />
                             <strong>30-foot Line (5 feet wide)</strong> — Each creature in a 30-foot line 5 feet wide must make a DEX save. On a failed save, they take 1d10 damage. On a success, half damage.
                         </label>

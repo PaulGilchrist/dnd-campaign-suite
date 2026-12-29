@@ -1,0 +1,49 @@
+/* Scoped styles for AttackRiderManeuverPrompt.jsx (inline-style standards
+   sweep batch 2d, 2026-12-29): exact-value migration of the former static
+   inline styles at :103/:109(static part)/:121/:124-126-era
+   (WeaponMasteryChoiceModal / TeleportModal fix#313 recipe). The selection
+   face on the option-label style (background/border ternary on isSelected)
+   is runtime-computed and INTENTIONALLY stays inline — a dynamic value
+   cannot be a pre-defined class; the static/dynamic split mirrors
+   CombatSuperiorityModal.css .combat-superiority-option-label. Family tokens
+   sp-overlay/sp-modal/sp-header/sp-body/sp-actions/sp-roll-btn/sp-dismiss-btn
+   are reused from the globally-mounted sp-* family
+   (../../common/SavePromptModal.css) — not duplicated here. */
+
+/* Maneuver-options wrapper — was style={{ textAlign: 'left', marginTop:
+   '12px' }} (:103-era). text-align:left is LOAD-BEARING: it overrides the
+   .sp-modal text-align:center inheritance for the radio block — a
+   directly-matching class rule beats inheritance regardless of order or
+   specificity. No global rule sets margin-top on a plain div. */
+.attack-rider-maneuver-options {
+    text-align: left;
+    margin-top: 12px;
+}
+
+/* Option label — static part of the former inline label style (:109-era);
+   the dynamic selection face (background/border ternary) stays inline on the
+   element (exact-value note: this modal's selected tint is rgba
+   (255,255,255,0.12), NOT the 0.15 the Fiendish/Tactical siblings used).
+   No global label rule competes. */
+.attack-rider-maneuver-option {
+    display: block;
+    padding: 8px 12px;
+    margin: 4px 0;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+/* Radio input — was style={{ marginRight: '8px' }} (:121-era); no global
+   input rule competes. */
+.attack-rider-maneuver-input {
+    margin-right: 8px;
+}
+
+/* Effect hint (three identical spans :124/:125/:126-era) — was
+   style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}; no
+   global span rule competes. */
+.attack-rider-maneuver-hint {
+    opacity: 0.7;
+    margin-left: 6px;
+    font-size: 0.85em;
+}

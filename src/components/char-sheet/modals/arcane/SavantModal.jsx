@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import './SavantModal.css';
 
 function SavantModal({ payload, onConfirm, onClose }) {
     const { school, spellOptions, selectedSpells } = payload;
@@ -43,23 +44,22 @@ function SavantModal({ payload, onConfirm, onClose }) {
             onClose?.();
         }}>
             <div className="popup-modal">
-                <div style={{ padding: '16px' }}>
-                    <h3 style={{ marginTop: 0 }}>{school} Savant</h3>
+                <div className="savant-body">
+                    <h3 className="savant-title">{school} Savant</h3>
                     <p>Choose two Wizard spells from the {school} school (no higher than level 2), add to spellbook for free. These are always prepared.</p>
                     {selectedSpells?.length > 0 && (
-                        <p style={{ opacity: 0.7 }}>
+                        <p className="savant-current">
                             Current: {selectedSpells.map((s, i) => (
                                 <span key={s}>{i > 0 && <span> and </span>}<b>{s}</b></span>
                             ))}
                         </p>
                     )}
-                    <div style={{ marginBottom: '12px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontWeight: 'bold' }}>{school} spell 1:</label>
+                    <div className="savant-group">
+                        <label className="savant-label">{school} spell 1:</label>
                         <select
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn savant-select"
                             value={selected1}
                             onChange={e => setSelected1(e.target.value)}
-                            style={{ width: '100%' }}
                         >
                             <option value="">-- Select a {school} spell (level 2 or lower) --</option>
                             {spellOptions.map(s => (
@@ -67,13 +67,12 @@ function SavantModal({ payload, onConfirm, onClose }) {
                             ))}
                         </select>
                     </div>
-                    <div style={{ marginBottom: '16px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontWeight: 'bold' }}>{school} spell 2:</label>
+                    <div className="savant-group-last">
+                        <label className="savant-label">{school} spell 2:</label>
                         <select
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn savant-select"
                             value={selected2}
                             onChange={e => setSelected2(e.target.value)}
-                            style={{ width: '100%' }}
                         >
                             <option value="">-- Select a {school} spell (level 2 or lower) --</option>
                             {spellOptions.map(s => (
@@ -82,19 +81,17 @@ function SavantModal({ payload, onConfirm, onClose }) {
                         </select>
                     </div>
                     <button
-                        className="char-btn ct-btn ct-btn-primary"
+                        className="char-btn ct-btn ct-btn-primary savant-confirm-btn"
                         onClick={handleConfirm}
                         disabled={!selected1 || !selected2 || selected1 === selected2 || dispatched}
-                        style={{ width: '100%', marginBottom: '8px' }}
                     >
                         Confirm Selection
                     </button>
                     {selectedSpells?.length > 0 && (
                         <button
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn savant-clear-btn"
                             onClick={handleClear}
                             disabled={dispatched}
-                            style={{ width: '100%', opacity: 0.7 }}
                         >
                             Clear Selection
                         </button>

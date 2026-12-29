@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import './POILayer.css';
 import { HEX_SIZE, POI_MINOR_LABEL_ZOOM } from '../../config/outdoorConfig';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 import { hexToPixel, offsetDistance } from '../../services/maps/hexMapUtils';
@@ -266,7 +267,9 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                             click would never reach this rect's onClick (bug 2026-10-30). Same
                             pattern as POIContextMenu's menu <g> and the non-enterable branch's
                             handlePoiPointerDown. Height 56 covers the full golden Enter badge
-                            (rect + text) so no pixel of the affordance is inert. */}
+                            (rect + text) so no pixel of the affordance is inert. Cursors ride
+                            the scoped CSS classes (.poi-hit-enterable / .poi-hit-drag — no
+                            inline styles). */}
                         {enterable ? (
                             <rect
                                 x={cx - 18}
@@ -274,8 +277,7 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                                 width={36}
                                 height={56}
                                 fill="transparent"
-                                className="placed-hit-area"
-                                style={{ cursor: 'pointer' }}
+                                className="placed-hit-area poi-hit-enterable"
                                 onPointerDown={(e) => e.stopPropagation()}
                                 onClick={(e) => {
                                     e.stopPropagation();
@@ -291,14 +293,13 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
                                 width={36}
                                 height={36}
                                 fill="transparent"
-                                className="placed-hit-area"
+                                className="placed-hit-area poi-hit-drag"
                                 onPointerDown={(e) => onPoiPointerDown(poi.id, e)}
                                 onClick={(e) => {
                                     e.stopPropagation();
                                     if (isBound(poi) && onPoiActivate) onPoiActivate(poi);
                                 }}
                                 onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onPoiContextMenu(poi.id, e); }}
-                                style={{ cursor: 'grab' }}
                             />
                         )}
 

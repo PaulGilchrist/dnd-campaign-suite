@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-29 15:04:55
 // Regression pin for bug-blindnessdeafness-multi-select-drops-targets-and-
 // freezes-stacker. The filed face: the picker accepted ANY number of ticks,
 // handleApplyOverride resolved ONLY the first selection (later targets were
@@ -185,7 +185,15 @@ describe('BlindnessDeafnessModal multi-target (real base)', () => {
         const stacker = document.querySelector('.sp-overlay');
         expect(stacker.textContent).toContain('Goblin1: Failed — Blinded!');
         expect(stacker.textContent).toContain('Orc Warrior: Failed — Blinded!');
-        expect(allResolvedLine()).toBeTruthy();
+        // fix#313 recipe pin: the former style={{ marginTop: '8px' }} static on
+        // the resolved note is now .blindness-deafness-resolved-note in
+        // BlindnessDeafnessModal.css (computed margin identical — .sp-body p's
+        // 8px 0 already supplied it).
+        const resolvedNote = allResolvedLine();
+        expect(resolvedNote).toBeTruthy();
+        expect(resolvedNote.classList.contains('sp-note')).toBe(true);
+        expect(resolvedNote.classList.contains('blindness-deafness-resolved-note')).toBe(true);
+        expect(resolvedNote.getAttribute('style')).toBeNull();
         // Both failing saves land the full write contract…
         expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(2);
         expect(expirations.addExpiration).toHaveBeenCalledTimes(2);

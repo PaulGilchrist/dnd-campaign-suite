@@ -1,6 +1,7 @@
 
 import { useOverlayEntranceFocus } from '../../hooks/ui/useOverlayEntranceFocus.js';
 import { useRef, useState } from 'react';
+import './AspectOfTheWildsModal.css';
 const aspectOptions = [
     { name: 'Owl', description: 'You have Darkvision with a range of 60 feet. If you already have Darkvision, its range increases by 60 feet.', icon: 'eye' },
     { name: 'Panther', description: 'You have a Climb Speed equal to your Speed.', icon: 'paw' },
@@ -44,15 +45,15 @@ function AspectOfTheWildsModal({ aspectOfTheWildsModal, handleAspectOfTheWildsCo
                 </div>
                 <div className="sp-body">
                     <p>Choose an animal aspect:</p>
-                    <div style={{ textAlign: 'left', marginTop: '12px' }}>
+                    <div className="aspect-of-the-wilds-options">
                         {aspectOptions.map((opt, i) => (
-                            <label key={i} style={{ display: 'block', padding: '8px 12px', margin: '4px 0', borderRadius: '6px', cursor: 'pointer', background: 'transparent', border: '1px solid transparent' }}>
+                            <label key={i} className="aspect-of-the-wilds-option">
                                 <input
                                     type="radio"
                                     name="aspectOption"
                                     onChange={() => handleConfirm(opt.name)}
                                     disabled={dispatched}
-                                    style={{ marginRight: '8px' }}
+                                    className="aspect-of-the-wilds-input"
                                 />
                                 <i className={`fas fa-${opt.icon}`}></i> <strong>{opt.name}</strong> — {opt.description}
                             </label>

@@ -1,0 +1,49 @@
+/* ElementalBurstModal — scoped styles for ElementalBurstModal.jsx.
+   Static declarations migrated verbatim from former inline styles (exact
+   values); family tokens sp-* are reused from ../../common/SavePromptModal.css
+   — not duplicated here. Cascade notes:
+   - The element buttons ride the COMPOUND .sp-roll-btn.elemental-burst-element-btn
+     (0-2-0) so every migrated declaration beats BOTH the global button rule
+     (index.css:139, 0-0-1: padding/background/border-radius/…) and .sp-roll-btn
+     (0-1-0: display:inline-flex, gap:8px, padding:10px 20px) by specificity
+     alone, order-independently — the inline style used to win unconditionally
+     (fix#313 compound-selector doctrine). The phone-face rule
+     .sp-actions .sp-roll-btn (0-2-0) does NOT match these buttons (they live in
+     .sp-body, not .sp-actions), and declares only min-height/flex — no overlap
+     with the migrated declarations even if it did.
+   - The icon rides the .elemental-burst-choice-list ANCESTOR (0-2-0) because
+     Font Awesome 7's base .fa-solid rule (fontawesome.css:6-28, 0-1-0) sets
+     width: var(--fa-width, 1.25em) and text-align: center — a bare single-class
+     rule would TIE at 0-1-0 and let source order decide. font-size has no FA
+     competitor at any specificity (FA's font-size rules are the .fa-lg/.fa-xl/…
+     sizing utilities, which these icons never carry).
+   - The chooser-column div competes with nothing (no global/family div rule).
+   - .sp-modal { text-align: center } is INHERITED — the button's direct
+     text-align: left declaration beats it, exactly as the inline style did. */
+
+/* Element-chooser column — was
+   style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '16px' }} */
+.elemental-burst-choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/* Element buttons — static part of the former inline sp-roll-btn overrides:
+   style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px', textAlign: 'left', margin: '0' }} */
+.sp-roll-btn.elemental-burst-element-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  text-align: left;
+  margin: 0;
+}
+
+/* Element icon — was style={{ fontSize: '1.4em', width: '30px', textAlign: 'center' }} */
+.elemental-burst-choice-list .elemental-burst-element-icon {
+  font-size: 1.4em;
+  width: 30px;
+  text-align: center;
+}

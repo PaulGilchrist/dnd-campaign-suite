@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import './AnimateDeadModal.css';
 
 export default function AnimateDeadModal({ maxTargets, onConfirm, onClose }) {
     const [zombieCount, setZombieCount] = useState(0);
@@ -58,49 +59,45 @@ export default function AnimateDeadModal({ maxTargets, onConfirm, onClose }) {
                 </div>
                 <div className="sp-body">
                     <p>You can create up to <b>{maxTargets}</b> undead creature(s). Choose how many are Zombies and how many are Skeletons.</p>
-                    <div style={{ marginTop: '16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
+                    <div className="animate-dead-controls">
+                        <div className="animate-dead-row animate-dead-row--spaced">
                             <button
-                                className="sp-dismiss-btn"
+                                className="sp-dismiss-btn animate-dead-step-btn"
                                 onClick={() => adjustZombie(-1)}
                                 type="button"
-                                style={{ padding: '4px 10px', fontSize: '1em' }}
                             >
                                 <i className="fa-solid fa-minus"></i>
                             </button>
-                            <span style={{ width: '40px', textAlign: 'center', fontWeight: 'bold' }}>{zombieCount}</span>
+                            <span className="animate-dead-count">{zombieCount}</span>
                             <button
-                                className="sp-roll-btn"
+                                className="sp-roll-btn animate-dead-step-btn"
                                 onClick={() => adjustZombie(1)}
                                 type="button"
-                                style={{ padding: '4px 10px', fontSize: '1em' }}
                             >
                                 <i className="fa-solid fa-plus"></i>
                             </button>
-                            <span style={{ fontWeight: 'bold' }}>Zombie(s)</span>
+                            <span className="animate-dead-label">Zombie(s)</span>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <div className="animate-dead-row">
                             <button
-                                className="sp-dismiss-btn"
+                                className="sp-dismiss-btn animate-dead-step-btn"
                                 onClick={() => adjustSkeleton(-1)}
                                 type="button"
-                                style={{ padding: '4px 10px', fontSize: '1em' }}
                             >
                                 <i className="fa-solid fa-minus"></i>
                             </button>
-                            <span style={{ width: '40px', textAlign: 'center', fontWeight: 'bold' }}>{skeletonCount}</span>
+                            <span className="animate-dead-count">{skeletonCount}</span>
                             <button
-                                className="sp-roll-btn"
+                                className="sp-roll-btn animate-dead-step-btn"
                                 onClick={() => adjustSkeleton(1)}
                                 type="button"
-                                style={{ padding: '4px 10px', fontSize: '1em' }}
                             >
                                 <i className="fa-solid fa-plus"></i>
                             </button>
-                            <span style={{ fontWeight: 'bold' }}>Skeleton(s)</span>
+                            <span className="animate-dead-label">Skeleton(s)</span>
                         </div>
                     </div>
-                    <div style={{ marginTop: '12px', padding: '8px 12px', background: 'rgba(255,255,255,0.05)', borderRadius: '4px', fontSize: '0.9em' }}>
+                    <div className="animate-dead-total">
                         <span>Total creatures: <b>{total}</b> / {maxTargets}</span>
                     </div>
                     {/* Family committed-note (generic face — this modal's single

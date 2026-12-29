@@ -1,0 +1,69 @@
+/* Scoped styles for DivineSparkModal.jsx (inline-style standards sweep
+   batch 2e, 2026-12-29): exact-value migration of the former static inline
+   styles at :432/:437/:439(static part)/:446/:453-era (WeaponMasteryChoiceModal /
+   TeleportModal fix#313 recipe). The damage-type label's selection border
+   (ternary on damageType) is runtime-computed and INTENTIONALLY stays inline
+   — a dynamic value cannot be a pre-defined class; the static/dynamic split
+   mirrors TacticalMasterModal.css .tactical-master-option. Family tokens
+   sp-overlay/sp-modal/sp-header/sp-body/sp-actions/sp-note/sp-roll-btn/
+   sp-dismiss-btn are reused from the globally-mounted sp-* family
+   (../../../common/SavePromptModal.css) — not duplicated here. */
+
+/* Branch stack — was style={{ flexDirection: 'column', gap: '8px',
+   marginTop: '12px' }} (:432-era), on the .sp-actions family div. Cascade
+   note: the family .sp-actions (0-1-0, SavePromptModal.css:113) declares
+   gap: 12px — the inline style used to win unconditionally — so the
+   COMPOUND (0-2-0) keeps the migrated exact gap (8px) plus flex-direction /
+   margin-top regardless of bundle order (InlineChoiceModals.css
+   .sp-roll-btn.inline-choice-option precedent). No other rule sets
+   flex-direction or margin-top on this element: .sp-modal--wide .sp-actions
+   (0-2-0) does not match (this modal is not --wide) and only sets
+   flex-shrink anyway; the 700px media rule .sp-actions .sp-roll-btn
+   (0-2-0) targets descendant buttons, not this div. */
+.sp-actions.divine-spark-branch-stack {
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+/* Damage-type row — was style={{ display: 'flex', gap: '8px',
+   justifyContent: 'center', marginTop: '8px' }} (:437-era). No global div
+   rule and no .sp-body descendant rule exist (.sp-body p matches <p> only) —
+   the single class wins by absence of competition (InlineChoiceModals.css
+   .inline-choice-options precedent). */
+.divine-spark-type-row {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-top: 8px;
+}
+
+/* Damage-type label — static part of the former inline label style
+   (:439-era); the dynamic selection border (ternary on damageType) stays
+   inline on the element. No global label rule competes for
+   cursor/padding/border-radius (index.css carries only button at :139 and
+   input[type="checkbox"] at :213). */
+.divine-spark-type-label {
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+
+/* Damage-type radio — was style={{ marginRight: '4px' }} (:446-era). The
+   global input[type="checkbox"] (0-1-1) does not match type=radio; no other
+   input rule competes (author rules beat the UA stylesheet). */
+.divine-spark-type-radio {
+    margin-right: 4px;
+}
+
+/* Harm button — was style={{ marginTop: '8px' }} (:453-era), on the
+   .sp-roll-btn family button. Cascade note: neither the family
+   (.sp-roll-btn, 0-1-0, SavePromptModal.css:119) nor the global button rule
+   (index.css:139, 0-0-1) sets margin — the COMPOUND (0-2-0) is the batch-1
+   order-proof profile kept for uniformity (InlineChoiceModals.css
+   precedent). The 700px media rule .sp-actions .sp-roll-btn (0-2-0) DOES
+   match this button (it sits inside the branch stack) but sets only
+   min-height/flex — no margin-top competition. */
+.sp-roll-btn.divine-spark-harm-btn {
+    margin-top: 8px;
+}

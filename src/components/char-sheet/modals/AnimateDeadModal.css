@@ -1,0 +1,64 @@
+/* Scoped styles for AnimateDeadModal.jsx (inline-style standards sweep batch 1,
+   2026-12-29): exact-value migration of the former static inline styles at
+   :61/:62/:67/:71/:76/:80/:82/:87/:91/:96/:100/:103-era
+   (ShieldBashChoiceModal / WarMagicSpellModal fix#313 recipe). The confirm
+   button's disabled-opacity ternary (:121-era) is runtime-computed and
+   INTENTIONALLY stays inline — a dynamic value cannot be a pre-defined class.
+   The step-button padding override rides a COMPOUND selector
+   (.sp-dismiss-btn.animate-dead-step-btn, 0,2,0) so it outranks the family
+   button padding regardless of CSS file order — the inline style used to win
+   unconditionally; the WarpingImplosionModal.css descendant-override is the
+   same order-proof shape. Family tokens sp-* are reused from the
+   globally-mounted sp-* family (../../common/SavePromptModal.css) — not
+   duplicated here. */
+
+/* Controls block — was style={{ marginTop: '16px' }} (:61-era) */
+.animate-dead-controls {
+    margin-top: 16px;
+}
+
+/* Stepper row — was style={{ display: 'flex', alignItems: 'center', gap:
+   '12px', marginBottom: '12px' }} (:62-era, zombie row) and the no-margin
+   variant (:82-era, skeleton row) */
+.animate-dead-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.animate-dead-row--spaced {
+    margin-bottom: 12px;
+}
+
+/* Step buttons — were style={{ padding: '4px 10px', fontSize: '1em' }}
+   (:67/:76/:87/:96-era); the compound selectors outrank the family button
+   padding regardless of CSS file order. */
+.sp-dismiss-btn.animate-dead-step-btn,
+.sp-roll-btn.animate-dead-step-btn {
+    padding: 4px 10px;
+    font-size: 1em;
+}
+
+/* Count readout — was style={{ width: '40px', textAlign: 'center',
+   fontWeight: 'bold' }} (:71/:91-era) */
+.animate-dead-count {
+    width: 40px;
+    text-align: center;
+    font-weight: bold;
+}
+
+/* Creature label — was style={{ fontWeight: 'bold' }} (:80/:100-era) */
+.animate-dead-label {
+    font-weight: bold;
+}
+
+/* Total bar — was style={{ marginTop: '12px', padding: '8px 12px',
+   background: 'rgba(255,255,255,0.05)', borderRadius: '4px', fontSize:
+   '0.9em' }} (:103-era) */
+.animate-dead-total {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+    font-size: 0.9em;
+}

@@ -47,6 +47,30 @@ function foldBaitAndSwitchAc(ctx, defenderName, campaignName) {
     ctx.baitAndSwitchBonus = Math.max(attackerSide, getBaitAndSwitchAcBonus(defenderName, campaignName));
 }
 
+// MN-002 family (Class C extension): Defensive Duelist is the DEFENDER's
+// reaction — the reaction lane stamps the defender's validated proficiency
+// bonus as a defensive_duelist activeBuffs acBonus (reactionBonusHandler
+// handleAcBonus), which adds to the DEFENDER's AC against the triggering
+// attack. The PC sheet's context builder supplies it, but the monster lane's
+// buildAttackRollOptions never does — so the roll-time fold reads the
+// defender's stamp for ANY attacker, max with the attacker-side context value
+// (both read the same stamp: no double-count), byte-symmetric with
+// foldBaitAndSwitchAc above. Absent/corrupt stamp → 0: the rules-true "no DD
+// active" face, never a fabricated bonus (the PC lane's reader guards the same
+// way — contextBuilder-sync computeDefensiveBonuses).
+function getDefensiveDuelistAcBonus(defenderName, campaignName) {
+    if (!defenderName) return 0;
+    const activeBuffs = getRuntimeValue(defenderName, 'activeBuffs', campaignName) || [];
+    if (!Array.isArray(activeBuffs)) return 0;
+    const ddBuff = activeBuffs.find(b => b && b.effect === 'defensive_duelist');
+    return ddBuff && Number.isFinite(ddBuff.acBonus) ? ddBuff.acBonus : 0;
+}
+
+function foldDefensiveDuelistAc(ctx, defenderName, campaignName) {
+    const attackerSide = Number(ctx.defensiveDuelistBonus) || 0;
+    ctx.defensiveDuelistBonus = Math.max(attackerSide, getDefensiveDuelistAcBonus(defenderName, campaignName));
+}
+
 // Sanctuary / blocker pre-phase for attack rolls. Returns true when the roll
 // must be aborted (unarmed-press refusal, blocked attacker or unresolved
 // sanctuary save).
@@ -629,6 +653,9 @@ export function createLogAndShow(deps) {
         ctx._guardianProtectionAcBonus = getGuardianProtectionAcBonus(acTargetName, campaignName);
         // MN-002: fold the defender's Bait and Switch AC buff for ANY attacker.
         foldBaitAndSwitchAc(ctx, acTargetName, campaignName);
+        // MN-002 family: fold the defender's Defensive Duelist reaction AC for
+        // ANY attacker — the monster lane never supplies defensiveDuelistBonus.
+        foldDefensiveDuelistAc(ctx, acTargetName, campaignName);
 
         // Bi die size for bardic inspiration defense (attack-only)
         ctx._biDieSize = resolveBiDieSize(rollType, target, campaignName, characters);

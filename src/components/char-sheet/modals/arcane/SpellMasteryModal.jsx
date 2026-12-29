@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import './SpellMasteryModal.css';
 
 function SpellMasteryModal({ payload, onConfirm, onClose }) {
     const { level1Options, level2Options, currentLevel1, currentLevel2 } = payload;
@@ -48,17 +49,16 @@ function SpellMasteryModal({ payload, onConfirm, onClose }) {
             onClose?.();
         }}>
             <div className="popup-modal">
-                <div style={{ padding: '16px' }}>
-                    <h3 style={{ marginTop: 0 }}>Spell Mastery</h3>
+                <div className="spell-mastery-body">
+                    <h3 className="spell-mastery-title">Spell Mastery</h3>
                     <p>Choose a level 1 and a level 2 spell from your spellbook with casting time of an action. You can cast them at will at their lowest level without expending a spell slot.</p>
-                    {hasSelection && <p style={{ opacity: 0.7 }}>Current: Level 1 - <b>{currentLevel1}</b>, Level 2 - <b>{currentLevel2}</b></p>}
-                    <div style={{ marginBottom: '12px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontWeight: 'bold' }}>Level 1 spell:</label>
+                    {hasSelection && <p className="spell-mastery-current">Current: Level 1 - <b>{currentLevel1}</b>, Level 2 - <b>{currentLevel2}</b></p>}
+                    <div className="spell-mastery-group">
+                        <label className="spell-mastery-label">Level 1 spell:</label>
                         <select
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn spell-mastery-select"
                             value={selectedLevel1}
                             onChange={e => setSelectedLevel1(e.target.value)}
-                            style={{ width: '100%' }}
                         >
                             <option value="">-- Select a level 1 spell --</option>
                             {level1Options.map(s => (
@@ -66,13 +66,12 @@ function SpellMasteryModal({ payload, onConfirm, onClose }) {
                             ))}
                         </select>
                     </div>
-                    <div style={{ marginBottom: '16px' }}>
-                        <label style={{ display: 'block', marginBottom: '4px', fontWeight: 'bold' }}>Level 2 spell:</label>
+                    <div className="spell-mastery-group-last">
+                        <label className="spell-mastery-label">Level 2 spell:</label>
                         <select
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn spell-mastery-select"
                             value={selectedLevel2}
                             onChange={e => setSelectedLevel2(e.target.value)}
-                            style={{ width: '100%' }}
                         >
                             <option value="">-- Select a level 2 spell --</option>
                             {level2Options.map(s => (
@@ -81,7 +80,7 @@ function SpellMasteryModal({ payload, onConfirm, onClose }) {
                         </select>
                     </div>
                     <button
-                        className="char-btn ct-btn ct-btn-primary"
+                        className="char-btn ct-btn ct-btn-primary spell-mastery-confirm-btn"
                         onClick={handleConfirm}
                         disabled={
                             (!selectedLevel1 && !selectedLevel2) ||
@@ -90,16 +89,14 @@ function SpellMasteryModal({ payload, onConfirm, onClose }) {
                             selectedLevel1 === selectedLevel2 ||
                             dispatched
                         }
-                        style={{ width: '100%', marginBottom: '8px' }}
                     >
                         Confirm Selection
                     </button>
                     {hasSelection && (
                         <button
-                            className="char-btn ct-btn"
+                            className="char-btn ct-btn spell-mastery-clear-btn"
                             onClick={handleClear}
                             disabled={dispatched}
-                            style={{ width: '100%', opacity: 0.7 }}
                         >
                             Clear Selection
                         </button>

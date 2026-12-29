@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
+import './CombatSuperiorityModal.css';
 
 const ACTION_TYPE_LABELS = {
     attack_rider: 'Attack Riders (on hit)',
@@ -168,14 +169,10 @@ function SimpleNoticeView({ title, message, onClose }) {
 
 function SelectionGroupCheckbox({ maneuver, isSelected, atMax, onToggle }) {
     return (
-        <div style={{ marginBottom: '2px' }}>
+        <div className="combat-superiority-option-wrap">
             <label
+                className="combat-superiority-option-label"
                 style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '8px',
-                    padding: '6px 10px',
-                    borderRadius: '4px',
                     cursor: atMax ? 'not-allowed' : 'pointer',
                     background: isSelected ? 'rgba(255,255,255,0.12)' : 'transparent',
                     border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
@@ -189,14 +186,14 @@ function SelectionGroupCheckbox({ maneuver, isSelected, atMax, onToggle }) {
                         if (!atMax) onToggle(maneuver.name);
                     }}
                     disabled={atMax}
-                    style={{ marginTop: '2px', flexShrink: 0 }}
+                    className="combat-superiority-option-input"
                 />
-                <div style={{ flex: 1 }}>
+                <div className="combat-superiority-option-text">
                     <div>
                         <strong>{maneuver.name}</strong>
                     </div>
                     {maneuver.description && (
-                        <div style={{ fontSize: '0.85em', opacity: 0.7, marginTop: '2px', lineHeight: 1.3 }}>
+                        <div className="combat-superiority-option-description">
                             {maneuver.description}
                         </div>
                     )}
@@ -209,14 +206,8 @@ function SelectionGroupCheckbox({ maneuver, isSelected, atMax, onToggle }) {
 function ManeuverRadioItem({ maneuver, isSelected, onSelect }) {
     return (
         <label
+            className="combat-superiority-option-label combat-superiority-radio-label"
             style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: '8px',
-                padding: '6px 10px',
-                marginBottom: '2px',
-                borderRadius: '4px',
-                cursor: 'pointer',
                 background: isSelected ? 'rgba(255,255,255,0.12)' : 'transparent',
                 border: isSelected ? '1px solid var(--color-link)' : '1px solid transparent',
             }}
@@ -226,17 +217,17 @@ function ManeuverRadioItem({ maneuver, isSelected, onSelect }) {
                 name="combatManeuver"
                 checked={isSelected}
                 onChange={() => onSelect(maneuver.name)}
-                style={{ marginTop: '2px', flexShrink: 0 }}
+                className="combat-superiority-option-input"
             />
-            <div style={{ flex: 1 }}>
+            <div className="combat-superiority-option-text">
                 <div>
                     <strong>{maneuver.name}</strong>
-                    <span style={{ opacity: 0.7, marginLeft: '6px', fontSize: '0.85em' }}>
+                    <span className="combat-superiority-option-hint">
                         — {maneuverHint(maneuver)}
                     </span>
                 </div>
                 {maneuver.description && (
-                    <div style={{ fontSize: '0.85em', opacity: 0.7, marginTop: '2px', lineHeight: 1.3 }}>
+                    <div className="combat-superiority-option-description">
                         {maneuver.description}
                     </div>
                 )}
@@ -259,12 +250,12 @@ function SelectionView({ isPrompt, knownManeuvers, maxOptions, selectedForSelect
                         : `Choose up to ${maxOptions} maneuvers. You learn 3 at level 3, and gain more at levels 7, 10, and 15.`
                     }
                 </p>
-                <p style={{ opacity: 0.7, marginTop: '4px' }}>
+                <p className="combat-superiority-selection-count">
                     {selectedForSelection.length}/{maxOptions} selected
                 </p>
                 {ACTION_TYPE_ORDER.filter(t => groupedManeuvers[t]).map(type => (
-                    <div key={type} style={{ marginTop: '12px' }}>
-                        <h4 style={{ margin: '0 0 4px 0', fontSize: '0.95em', opacity: 0.9 }}>
+                    <div key={type} className="combat-superiority-group">
+                        <h4 className="combat-superiority-group-title">
                             {groupLabel(type, groupedManeuvers[type])}
                         </h4>
                         {groupedManeuvers[type].map(m => (
@@ -316,8 +307,8 @@ function UseView({ isPrompt, groupedManeuvers, knownManeuvers, selectedForUse, s
             <div className="sp-body">
                 <p>{isPrompt ? 'Choose a maneuver to use:' : 'Choose a maneuver to use:'}</p>
                 {ACTION_TYPE_ORDER.filter(t => shouldShowUseGroup(t, isPrompt, groupedManeuvers, knownManeuvers)).map(type => (
-                    <div key={type} style={{ marginTop: '12px' }}>
-                        <h4 style={{ margin: '0 0 4px 0', fontSize: '0.95em', opacity: 0.9 }}>
+                    <div key={type} className="combat-superiority-group">
+                        <h4 className="combat-superiority-group-title">
                             {groupLabel(type, groupedManeuvers[type])}
                         </h4>
                         {groupedManeuvers[type].filter(m => knownManeuvers.includes(m.name)).map(m => (

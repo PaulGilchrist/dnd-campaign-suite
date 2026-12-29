@@ -26,8 +26,12 @@
 // 4. Result description renders as JSX text, never dangerouslySetInnerHTML
 //    (injection-audit Wave D2 #35; real handler emits plain text —
 //    elementalAffinityHandler.js:79-81) — escaped-render pin below.
-// 5. House-rule violation (component-side, flagged only): inline styles on
-//    the options wrapper, radio inputs, intro spacer, and '(current)' span.
+// 5. RESOLVED (inline-style standards sweep batch 3, 2026-12-29): the former
+//    inline styles — options-wrapper div, option-label static decoration,
+//    radio inputs, and '(current)' span — are class-owned in the co-located
+//    ElementalAffinityModal.css; only the option label's dynamic
+//    selection/existing-state background/border ternaries remain inline
+//    (dynamic-data exception, fix#313).
 //
 // Deferred to owners: CharSpecialActions/CharActionModals/SecondaryModals
 // render-site wiring (those lanes mock this component) and

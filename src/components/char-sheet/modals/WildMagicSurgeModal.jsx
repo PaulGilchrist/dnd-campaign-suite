@@ -21,14 +21,12 @@ function WmsControlledChaosView({ featureName, roll1, roll2, roll1Surge, roll2Su
                     <p><b>Controlled Chaos — Choose your roll:</b></p>
                     <div className="wms-rolls-display wms-rolls-display--centered">
                         <div className={`wms-roll-badge ${selectedRoll === roll1 ? 'wms-roll-badge--selected' : ''}`}
-                             onClick={() => onSelectRoll(roll1)}
-                             style={{ cursor: 'pointer' }}>
+                             onClick={() => onSelectRoll(roll1)}>
                             <span className="wms-roll-number">Roll 1: {roll1}</span>
                             {roll1Surge && <span className="wms-roll-effect">{roll1Surge.effect}</span>}
                         </div>
                         <div className={`wms-roll-badge ${selectedRoll === roll2 ? 'wms-roll-badge--selected' : ''}`}
-                             onClick={() => onSelectRoll(roll2)}
-                             style={{ cursor: 'pointer' }}>
+                             onClick={() => onSelectRoll(roll2)}>
                             <span className="wms-roll-number">Roll 2: {roll2}</span>
                             {roll2Surge && <span className="wms-roll-effect">{roll2Surge.effect}</span>}
                         </div>
