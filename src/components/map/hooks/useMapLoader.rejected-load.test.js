@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:58:54
 /**
  * Regression lock for bug-hex-poi-enter-deleted-map-phantom-resurrect (indoor
  * producer lane): a REJECTED load (deleted map, 404 "Map not found") fell
@@ -15,10 +15,26 @@
  *   2. the first REAL edit (explicit user intent) persists exactly once through
  *      the normal debounced lane — "must not auto-persist unless the user
  *      explicitly edits";
- *   3. the falsy-resolve create lane (legacy no-document answer) still direct-
- *      saves the exact empty payload EXACTLY once, SILENTLY (no notice; the
- *      baseline is seeded with the same builder as the persistence envelope);
- *   4. a successful load stays silent and writes nothing (zero-edit open).
+ *   3. ONLY the rejected lane speaks: the falsy-resolve create lane direct-
+ *      saves the exact empty payload EXACTLY once (no re-PUT twin), and a
+ *      successful load writes nothing — both stay SILENT (no notice);
+ *   4. a threaded display name is the notice's name (the slug fallback is
+ *      pinned by test 1), and a display-name change never re-arms the load.
+ *
+ * Lane map (do NOT duplicate): exact-once mount load + blank-document shape →
+ * useMapLoader.test.js test 1; loaded-document adoption + zero-PUT census →
+ * useMapLoader.test.js test 2; notice copy bytes →
+ * services/maps/mapLoadNotice.test.js; read-only (non-localhost) create gate →
+ * useMapLoader.read-only.test.js.
+ *
+ * 2026-12-28 trim (5→4): the falsy-resolve create census and the successful-
+ * load silence legs CONSOLIDATED into one it.each contrast (mirrors the hex
+ * useMapLoader.rejected-load lane's contrast legs); redundant notice-copy
+ * toContain assertions dropped (the exact builder bytes are asserted, and the
+ * copy itself is pinned in mapLoadNotice.test.js); the console literal relaxed
+ * to stringContaining — the law is loudness, not the dev-facing string (hex
+ * lane precedent). No coverage weakened: the dropped blank-doc-shape witness
+ * is pinned by useMapLoader.test.js test 1.
  *
  * Mirror of useMapLoader.test.js harness (fake timers, real gridSize state,
  * spies on mapsService).
@@ -72,15 +88,15 @@ describe('useMapLoader — rejected-load phantom-resurrect guard', () => {
 
     // Loud console honesty is kept (fix#337S #798 no-silent-fallback law)…
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      'Failed to load map data (falling through to fresh map):',
+      expect.stringContaining('Failed to load'),
       expect.any(Error),
     );
     // …and the rejected-load lane is now VISIBLE too (backlog
-    // map-fresh-fallback-silent): named notice, fresh-copy explanation.
+    // map-fresh-fallback-silent): the notice names the map — rendered WITHOUT
+    // a display name ⇒ slug fallback (the display-name variant is pinned
+    // below); the exact bytes live in mapLoadNotice.test.js.
     expect(noticeSpy).toHaveBeenCalledTimes(1);
     expect(noticeSpy).toHaveBeenCalledWith(buildMapLoadRejectedNotice(MAP));
-    expect(noticeSpy.mock.calls[0][0]).toContain('Could not load');
-    expect(noticeSpy.mock.calls[0][0]).toContain(MAP);
     // …but the open-time create-save that resurrected the file is GONE.
     await act(async () => { vi.advanceTimersByTime(5000); });
     act(() => result.current.flushSave());
@@ -109,58 +125,43 @@ describe('useMapLoader — rejected-load phantom-resurrect guard', () => {
     }));
   });
 
-  it('falsy-resolve create lane still direct-saves the exact empty payload exactly once, SILENTLY (no re-PUT twin, no notice)', async () => {
-    loadMapDataSpy.mockResolvedValue(null);
+  // Backlog map-fresh-fallback-silent, contrast legs: the notice belongs to
+  // the REJECTED lane ONLY (test 1). The falsy-resolve "no document yet"
+  // create lane is legitimate — it direct-saves the exact empty payload
+  // EXACTLY once (the sibling mount-load test's census was retired in favor
+  // of this stronger pin), baseline-seeded with the SAME builder the
+  // persistence effect uses (walls normalized to an array), so the
+  // loading-flip pass compares clean instead of re-PUTting a normalization
+  // twin. A successful load writes nothing. The loadMapData witness keeps a
+  // no-op hook from passing vacuously.
+  it.each([
+    ['falsy-resolve "no document yet" create lane', null, 1,
+      { players: [], walls: [], gridSize: DEFAULT_GRID_SIZE, placedItems: [] }],
+    ['successful load', { players: [{ name: 'Thorin', x: 1, y: 1 }], walls: ['2,3'], gridSize: DEFAULT_GRID_SIZE, placedItems: [] }, 0, null],
+  ])('%s: silent (no notice, no console error) and %i create-save(s)', async (_label, resolved, saveCount, expectedPayload) => {
+    loadMapDataSpy.mockResolvedValue(resolved);
 
     const { result } = renderLoader();
     await act(async () => {});
-
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-    expect(saveMapDataSpy).toHaveBeenCalledWith(CAMPAIGN, MAP, {
-      players: [],
-      walls: [],
-      gridSize: DEFAULT_GRID_SIZE,
-      placedItems: [],
-    });
-    // The "no document yet" create lane is legitimate — it stays invisible
-    // (backlog map-fresh-fallback-silent distinguishes it from a REJECTED
-    // load, which alone gets the notice).
-    expect(noticeSpy).not.toHaveBeenCalled();
-    expect(consoleErrorSpy).not.toHaveBeenCalled();
-
-    // The baseline is seeded with the SAME builder the persistence effect uses
-    // (walls normalized to an array), so the loading-flip pass compares clean
-    // instead of re-PUTting a normalization twin.
-    await act(async () => { vi.advanceTimersByTime(5000); });
-    act(() => result.current.flushSave());
-    expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-    expect(result.current.mapData.walls).toEqual(new Set());
-  });
-
-  it('successful load: no notice, no writes, console stays clean', async () => {
-    loadMapDataSpy.mockResolvedValue({
-      players: [{ name: 'Thorin', x: 1, y: 1 }],
-      walls: ['2,3'],
-      gridSize: DEFAULT_GRID_SIZE,
-      placedItems: [],
-    });
-
-    const { result } = renderLoader();
-    await act(async () => {});
+    // Past the debounce window + a manual flush: the create lane must not
+    // re-PUT a normalization twin either.
     await act(async () => { vi.advanceTimersByTime(5000); });
     act(() => result.current.flushSave());
 
+    expect(loadMapDataSpy).toHaveBeenCalledWith(CAMPAIGN, MAP);
     expect(noticeSpy).not.toHaveBeenCalled();
     expect(consoleErrorSpy).not.toHaveBeenCalled();
-    expect(saveMapDataSpy).not.toHaveBeenCalled();
-    expect(result.current.mapData.walls).toEqual(new Set(['2,3']));
+    expect(saveMapDataSpy).toHaveBeenCalledTimes(saveCount);
+    if (expectedPayload) {
+      expect(saveMapDataSpy).toHaveBeenCalledWith(CAMPAIGN, MAP, expectedPayload);
+    }
   });
 
   // Backlog map-load-notice-slug-naming: the manager row's DISPLAY name
   // threads through App/mapsView/Map into the loader so the notice reads
   // `Could not load "Test Map"`, matching what the user clicked (the tests
   // above, rendered WITHOUT a display name, pin the slug fallback for the
-  // corrupt/null-content + POI-enter lanes — criterion 2).
+  // corrupt/null-content + POI-enter lanes).
   it('rejected load with a threaded display name: notice quotes the DISPLAY name, and a name change never re-arms the load', async () => {
     const { rerender } = renderHook(
       (props) => {
@@ -181,8 +182,6 @@ describe('useMapLoader — rejected-load phantom-resurrect guard', () => {
 
     expect(noticeSpy).toHaveBeenCalledTimes(1);
     expect(noticeSpy).toHaveBeenCalledWith(buildMapLoadRejectedNotice('Test Map'));
-    expect(noticeSpy.mock.calls[0][0]).toContain('Could not load "Test Map"');
-    expect(noticeSpy.mock.calls[0][0]).not.toContain(MAP);
 
     // The display name is notice-only data: a rename re-render must NOT
     // re-fire the whole-document reload nor double the notice.

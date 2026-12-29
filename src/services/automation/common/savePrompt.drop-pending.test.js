@@ -1,11 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-// savePrompt.js — dropPendingSavePrompt (backlog 2026-11-03 save-prompt-queue-
-// dismiss-orphan). createSaveListener registers the promptId in the campaign
-// pendingSavePrompts bucket + pendingSaveListenerPrompts list; a DISMISSED
-// save never resolves, so Dismiss must sweep both itself. Locks: id present →
-// row removed and list pruned (broadcast writes); id absent → NO writes (no
-// pointless POST churn); missing promptId → inert.
+// @maintained-by-ai 2026-12-28 21:37:33
+// savePrompt.js — dropPendingSavePrompt unit edges NOT pinned elsewhere:
+// the !promptId early return, and the two INDEPENDENT per-bucket guards
+// (hasOwnProperty on pendingSavePrompts / Array.includes on
+// pendingSaveListenerPrompts) — each bucket is swept only when it actually
+// holds the id. The sweep's write shapes are pinned deeper in the sibling
+// savePrompt.drain-evict.test.js (real store + fetch: partial-drain POST,
+// full-drain DELETE of both keys, inert repeat drain) — not repeated here.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -51,63 +52,6 @@ describe('dropPendingSavePrompt', () => {
         vi.clearAllMocks();
     });
 
-    it('removes the row and prunes the listener list, broadcasting both writes', () => {
-        mockBuckets({
-            saves: {
-                'p-1': { promptId: 'p-1', campaignName: CAMPAIGN, targetName: 'Goblin' },
-                'p-2': { promptId: 'p-2', campaignName: CAMPAIGN, targetName: 'Goblin' },
-            },
-            listenerIds: ['p-1', 'p-2'],
-        });
-
-        dropPendingSavePrompt(CAMPAIGN, 'p-1');
-
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            'campaign',
-            'pendingSavePrompts',
-            { 'p-2': { promptId: 'p-2', campaignName: CAMPAIGN, targetName: 'Goblin' } },
-            CAMPAIGN
-        );
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            'campaign',
-            'pendingSaveListenerPrompts',
-            ['p-2'],
-            CAMPAIGN
-        );
-        expect(setRuntimeValue).toHaveBeenCalledTimes(2);
-    });
-
-    it('drains to eviction: the last row DELETEs both bucket keys (never persists {} / [] dust)', () => {
-        mockBuckets({
-            saves: { 'p-1': { promptId: 'p-1', campaignName: CAMPAIGN } },
-            listenerIds: ['p-1'],
-        });
-
-        dropPendingSavePrompt(CAMPAIGN, 'p-1');
-
-        // Backlog 2026-11-03 CJ: mirrors the concentration lane — the emptied
-        // bucket is fully evicted (deleteRuntimeKey → server DELETE + null
-        // echo), NOT POSTed as an empty object/array.
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'pendingSavePrompts', CAMPAIGN);
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'pendingSaveListenerPrompts', CAMPAIGN);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('writes nothing when the id lives in neither bucket (no pointless churn, e.g. staged prompts)', () => {
-        mockBuckets({ saves: { other: {} }, listenerIds: ['other'] });
-
-        dropPendingSavePrompt(CAMPAIGN, 'ghost');
-
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('tolerates absent buckets (null store reads)', () => {
-        mockBuckets({ saves: null, listenerIds: null });
-
-        expect(() => dropPendingSavePrompt(CAMPAIGN, 'p-1')).not.toThrow();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
     it('is inert without a promptId (legacy bare-key prompts)', () => {
         mockBuckets({ saves: {}, listenerIds: [] });
 
@@ -115,5 +59,43 @@ describe('dropPendingSavePrompt', () => {
         dropPendingSavePrompt(CAMPAIGN, null);
 
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
+    });
+
+    it('sweeps each bucket independently — only the bucket holding the id is written', () => {
+        // id in pendingSavePrompts only → exactly ONE broadcast (the pruned
+        // saves bucket); the empty listener list is left untouched.
+        mockBuckets({
+            saves: { 'p-1': { promptId: 'p-1' }, 'p-2': { promptId: 'p-2' } },
+            listenerIds: [],
+        });
+
+        dropPendingSavePrompt(CAMPAIGN, 'p-1');
+
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'campaign',
+            'pendingSavePrompts',
+            { 'p-2': { promptId: 'p-2' } },
+            CAMPAIGN
+        );
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
+
+        vi.clearAllMocks();
+
+        // id in pendingSaveListenerPrompts only → exactly ONE broadcast (the
+        // pruned listener list); the saves bucket (no row for the id) untouched.
+        mockBuckets({ saves: {}, listenerIds: ['p-1', 'p-2'] });
+
+        dropPendingSavePrompt(CAMPAIGN, 'p-1');
+
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'campaign',
+            'pendingSaveListenerPrompts',
+            ['p-2'],
+            CAMPAIGN
+        );
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
     });
 });

@@ -1,9 +1,14 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 19:52:35
 // Lane: EncounterPanel — the hex map's drag-source rail for saved encounters
 // (encounter-map-bindings Phase 1). The panel is presentational chrome over
 // the encounters list lane: the four faces (loading / failed / empty / rows),
 // the drag payload contract (`encounter:<name>` — HexMap.handleDrop's
-// encounter branch is the consumer), and the close door.
-import { render, screen, fireEvent, act } from '@testing-library/react';
+// encounter branch is the consumer), and the close door. This file owns the
+// SOURCE side only — the drop-side consumption is covered in HexMap.test.jsx
+// and useMapDrops.test.js; the formatEncounterName table is pinned in
+// encountersService.test.js (never re-tested here, only the panel's wiring).
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({ loadEncounters: vi.fn() }));
@@ -14,10 +19,6 @@ vi.mock('../../services/encounters/encountersService.js', async () => {
 });
 
 import EncounterPanel from './EncounterPanel.jsx';
-
-function makeDataTransfer() {
-    return { setData: vi.fn(), setDragImage: vi.fn() };
-}
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -46,7 +47,7 @@ describe('EncounterPanel — the four faces', () => {
         expect(error.getAttribute('role')).toBe('alert');
     });
 
-    it('renders one row per saved encounter with the display-formatted name', async () => {
+    it('renders one row per saved encounter, display-formatted through formatEncounterName', async () => {
         h.loadEncounters.mockResolvedValue({
             encounters: [
                 { name: 'goblin-ambush', savedAt: 'x' },
@@ -56,25 +57,25 @@ describe('EncounterPanel — the four faces', () => {
         render(<EncounterPanel campaignName="test-campaign" open onClose={() => {}} />);
         const rows = await screen.findAllByTestId('encounter-panel-row');
         expect(rows).toHaveLength(2);
+        // The wiring proof: the row shows formatEncounterName(raw), not the raw key.
         expect(rows[0].textContent).toContain('Goblin Ambush');
-        // formatEncounterName splits on '-' only — a camelCase name rides as-is.
-        expect(rows[1].textContent).toContain('BeaconTest');
     });
 });
 
 describe('EncounterPanel — the drag contract', () => {
-    it('a dragged row carries encounter:<name> in text/plain (the drop branch consumer)', async () => {
+    it('a dragged row carries encounter:<name> in text/plain and its ghost is cleaned up', async () => {
         h.loadEncounters.mockResolvedValue({ encounters: [{ name: 'goblin-ambush', savedAt: 'x' }] });
         render(<EncounterPanel campaignName="test-campaign" open onClose={() => {}} />);
         const row = await screen.findByTestId('encounter-panel-row');
-        const dt = makeDataTransfer();
+        const dt = { setData: vi.fn(), setDragImage: vi.fn() };
         fireEvent.dragStart(row, { dataTransfer: dt });
         expect(dt.setData).toHaveBeenCalledWith('text/plain', 'encounter:goblin-ambush');
-        // The drag-ghost cleanup timer (allowlisted category) runs on REAL
-        // timers — fake timers here would leak into every later test in the
-        // file when a timeout suspends the awaiting finally block.
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
-        expect(document.querySelector('.encounter-drag-ghost')).toBeNull();
+        // The drag-ghost cleanup timer (allowlisted category) removes the ghost
+        // on the next tick; waitFor converges on real timers — no fake-timer
+        // leakage into later tests in the file.
+        await waitFor(() => {
+            expect(document.querySelector('.encounter-drag-ghost')).toBeNull();
+        });
     });
 });
 

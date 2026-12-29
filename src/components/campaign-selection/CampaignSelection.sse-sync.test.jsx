@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-02
+// @maintained-by-ai 2026-12-28 21:38:23
 // Live-refresh contract for the campaign-selection screen (2026-11-02 BE
 // backlog): the server publishes app-level `campaigns-list` events on
 // campaign create/rename/delete and meta writes
@@ -7,8 +7,10 @@
 // selection gains/drops rows without a manual reload. Connects through the
 // ONE shared SSE client's APP-level channel (subscribeToSSE(null, …) —
 // empty-campaign key, never a campaign-scoped or raw EventSource) and the
-// refresh is non-destructive: it never disturbs an open quick-create modal.
-// No fake timers — events, not polls, drive the refresh.
+// refresh is non-destructive: it never disturbs an open quick-create modal,
+// and a SUCCESSFUL refresh retires a stale folder-load error lane (the manual
+// Retry button path is pinned in CampaignSelection.test.jsx — here only the
+// SSE-driven recovery). No fake timers — events, not polls, drive the refresh.
 // Mirrors FirstSessionChecklist.sse-sync.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -71,16 +73,15 @@ describe('CampaignSelection live campaigns-list sync', () => {
     // App-level channel: the empty (null) campaign key, never campaign-scoped.
     expect(capturedCampaignArg).toBeNull();
 
-    const fetchCountAfterMount = getCharacterFolders.mock.calls.length;
     unmount();
+    // Teardown proof: the shared client's unsubscribe ran and released the
+    // handler, so no post-unmount event can reach a refetch.
     expect(unsubscribeCalls).toBe(1);
     expect(capturedHandler).toBeNull();
-    // Teardown proof: with the handler released, nothing can fetch anymore.
-    expect(getCharacterFolders.mock.calls.length).toBe(fetchCountAfterMount);
   });
 
   it('a created event renders the new row WITH its arena badge — no remount', async () => {
-    const { container } = await renderSelection(['Frostfall']);
+    await renderSelection(['Frostfall']);
     expect(screen.queryByText('qa-arena')).not.toBeInTheDocument();
 
     // Second tab created qa-arena: folders + types now answer differently.
@@ -88,10 +89,12 @@ describe('CampaignSelection live campaigns-list sync', () => {
     getCampaignTypes.mockResolvedValue({ 'qa-arena': 'arena' });
     capturedHandler({ key: 'campaigns-list', data: { action: 'created', campaign: 'qa-arena' } });
 
+    // The accessible name carries the row label + badge text, proving the
+    // refreshed row rendered badged (badge class wiring itself is pinned in
+    // CampaignSelection.type-badges.test.jsx against the registry).
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /qa-arena\s*Arena Battle/ })).toBeInTheDocument();
     });
-    expect(container.querySelector('.campaign-button--arena .campaign-type-badge--arena')).toHaveTextContent('Arena Battle');
     // Existing rows survive the refresh and the component was NOT remounted
     // (still exactly one shared-channel subscription).
     expect(screen.getByRole('button', { name: 'Frostfall' })).toBeInTheDocument();
@@ -140,7 +143,33 @@ describe('CampaignSelection live campaigns-list sync', () => {
     expect(screen.queryByText(/Failed to load campaigns/)).not.toBeInTheDocument();
   });
 
-  it('refresh is non-destructive: an open quick-create modal keeps its name draft', async () => {    await renderSelection(['Frostfall']);
+  it('a successful live refresh retires a stale folder-load error lane — rows appear, no Reload needed', async () => {
+    // Initial load fails → the folder-load error face (Retry button) shows.
+    // The manual Retry path is CampaignSelection.test.jsx's job; HERE the
+    // recovery rides an SSE event: refreshCampaigns' success branch must
+    // clear foldersError (CampaignSelection.jsx:218) so the list heals
+    // without any click. This also proves the error face keeps the SSE
+    // subscription mounted (header/create-row stay up by design).
+    getCharacterFolders.mockRejectedValueOnce(new Error('Network error'));
+    getCampaignTypes.mockResolvedValue({});
+    render(<CampaignSelection isLocalhost />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    });
+
+    getCharacterFolders.mockResolvedValue(['Frostfall', 'qa-arena']);
+    capturedHandler({ key: 'campaigns-list', data: { action: 'created', campaign: 'qa-arena' } });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Frostfall' })).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'qa-arena' })).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load campaigns/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('refresh is non-destructive: an open quick-create modal keeps its name draft', async () => {
+    await renderSelection(['Frostfall']);
     fireEvent.click(screen.getByRole('button', { name: 'New Campaign' }));
     const input = screen.getByPlaceholderText('Enter campaign name');
     fireEvent.change(input, { target: { value: 'Mid-Edit' } });

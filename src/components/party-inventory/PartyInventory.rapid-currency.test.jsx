@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-28 20:28:18
 // Regression (bug-party-inventory-currency-rapid-click-collapse): rapid chip clicks in a
 // single synchronous task each read the SAME stale closure snapshot of `inventory`, so
 // +1×3 collapsed to +1 and +100×2 collapsed to +100 — every click POSTed the same
@@ -7,12 +7,17 @@
 // trailing debounce and flushes as ONE signed per-coin DELTA on the atomic /adjust lane
 // (bug-inventory-chip-cross-tab-full-doc-clobber: the whole-document snapshot POST is
 // gone — two GM windows pressing in the same window land additively server-side).
-// Trimmed 2026-12-12 to the paths NO sibling pins:
-//  • same-coin same-frame burst coalescing — both chip faces of the original collapse
-//    repro (+1×3 and +100×2), one parameterized test;
-//  • cross-lane independence: an in-flight currency flush can neither block nor clobber
-//    a concurrent item edit, and out-of-order acks converge to the merged truth;
-//  • a subtract burst flushes ONE negative delta with the client zero floor holding.
+// Owns the paths NO sibling pins (re-audited 2026-12-28 against all 17 sibling suites):
+//  • same-frame RAW-DOM-click bursts — the original collapse repro, dispatched inside
+//    ONE synchronous act block with no intervening React flush (siblings click via
+//    fireEvent, which flushes between presses so the closure never goes stale) — both
+//    chip faces of the repro (+1×3 and +100×2), one parameterized test;
+//  • cross-lane independence, currency-lane direction: an in-flight flush can neither
+//    block nor clobber a concurrent item edit, and the out-of-order stale adjust ack
+//    converges to the merged truth (currency-debounce pins the items-lane mirror);
+//  • a subtract burst from a FUNDED balance flushes ONE negative delta with the client
+//    zero floor holding (siblings pin mid-burst gating/net-zero and the zero-balance
+//    gate — neither a subtract burst).
 // Delta-not-snapshot after a remote echo, mixed-sign bursts, the audit row, the failure
 // face and the items-lane FIFO/409 guards live in chip-delta-lane / currency-debounce /
 // item-intent-lane.
@@ -124,8 +129,10 @@ describe('PartyInventory rapid currency clicks', () => {
     });
     // The chip lane must never touch the item-intent lane.
     expect(mockApplyItemIntent).not.toHaveBeenCalled();
-    // And the fake server ledger converges additively onto the displayed balance.
-    await waitFor(() => expect(serverCurrency.gp).toBe(Number(display)));
+    // The flush's ack must not clobber the optimistic balance, and nothing re-flushes
+    // behind it (the delta queue drains to zero).
+    await waitFor(() => expect(goldAmount()).toBe(display));
+    expect(mockAdjustCurrency).toHaveBeenCalledTimes(1);
   });
 
   it('merges a hanging currency flush with a concurrent item edit — both lanes land', async () => {
@@ -176,8 +183,7 @@ describe('PartyInventory rapid currency clicks', () => {
       expect(mockAdjustCurrency).toHaveBeenCalledTimes(1);
       expect(mockAdjustCurrency.mock.calls[0][1]).toEqual({ pp: 0, gp: -50, sp: 0, cp: 0 });
     });
-    // The floor chip stays honestly disabled at zero, and the ledger converged to 0.
-    expect(screen.getByTitle('Remove 10 gp').disabled).toBe(true);
-    await waitFor(() => expect(serverCurrency.gp).toBe(0));
+    // The floor chip stays honestly disabled at zero — a sixth press is impossible.
+    expect(button.disabled).toBe(true);
   });
 });

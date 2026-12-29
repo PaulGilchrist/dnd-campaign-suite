@@ -1,11 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-05
+// @maintained-by-ai 2026-12-28 21:24:46
 // Shared "?" placeholder def (mounted in Map.jsx <defs> as #generic-prop) for
 // placed-item rows whose `type` has NO sprite art and NO bespoke symbol —
 // legacy rows and AI-Dress-invented types (bug-unregistered-placeditem-type-
 // invisible-ghost). Sibling map/*SVG.test.jsx lane: static decorative token,
 // zero mocks, golden-once. The consumer wiring (ghost dispatch + hit areas)
 // is owned by PlacedItems.unknown-type.test.jsx and Map.unknown-item.test.jsx.
+// 2026-12-28: 3 tests -> 2. Census test removed — its per-tag counts are fully
+// subsumed by the byte-pin's exact-length toEqual (which pins the element set,
+// attributes, and DOM order); the inert-click guard folded into that test.
 
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react';
@@ -26,27 +29,7 @@ describe('GenericPropSVG', () => {
     expect(ref.current).toBe(g);
   });
 
-  it('renders the authored element census and stays inert when clicked', () => {
-    const { container } = render(<GenericPropSVG />);
-
-    const counts = {
-      g: 1,
-      rect: 1, // dashed placeholder chip
-      text: 1, // "?" glyph
-      'rect[stroke-dasharray="4 3"]': 1, // the dashed read
-      'text[font-size="16"]': 1,
-    };
-    for (const [selector, count] of Object.entries(counts)) {
-      expect(container.querySelectorAll(selector), selector).toHaveLength(count);
-    }
-
-    // Static art: clicking changes nothing.
-    const before = container.innerHTML;
-    fireEvent.click(container.querySelector('g'));
-    expect(container.innerHTML).toBe(before);
-  });
-
-  it('pins the 2 authored element signatures verbatim in DOM order', () => {
+  it('pins the authored chip + "?" glyph signatures verbatim in DOM order and stays inert when clicked', () => {
     const { container } = render(<GenericPropSVG />);
     const ATTRS = ['x', 'y', 'width', 'height', 'rx', 'cx', 'cy', 'r', 'd', 'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'font-size', 'font-weight', 'text-anchor', 'dominant-baseline'];
     const sig = (el) => ATTRS
@@ -54,11 +37,18 @@ describe('GenericPropSVG', () => {
       .map((a) => `${a}=${el.getAttribute(a)}`)
       .join(' ');
 
+    // Exact-length toEqual pins the full element census (1 rect + 1 text) AND
+    // their authored attributes in DOM order — subsumes any per-tag count.
     expect(Array.from(container.querySelectorAll('rect, text')).map(sig)).toEqual([
-      // Chip (byte pin).
+      // Dashed placeholder chip (byte pin).
       'x=3 y=3 width=30 height=30 rx=6 fill=#8A93A6 fill-opacity=0.25 stroke=#C8CFDA stroke-width=1.5 stroke-dasharray=4 3',
       // "?" glyph (byte pin).
       'x=18 y=19 fill=#E2E6EE font-size=16 font-weight=bold text-anchor=middle dominant-baseline=central',
     ]);
+
+    // Static art: clicking changes nothing.
+    const before = container.innerHTML;
+    fireEvent.click(container.querySelector('g'));
+    expect(container.innerHTML).toBe(before);
   });
 });

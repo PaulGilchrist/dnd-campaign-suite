@@ -1,21 +1,19 @@
-// automationExpressions.getSaveDc.test.js — focused lane for the getSaveDc
-// spell-save-DC resolver (gated.md item 2 / ledger #479 — the
-// spell/concentration DC formula family). NEW focused file (never-processed —
-// no maintenance marker per the 2026-12-27 marker law).
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:07:24
+// automationExpressions.getSaveDc.test.js — focused lane for the ONE
+// getSaveDc behavior the sibling automationExpressions.test.js does NOT
+// cover: short-name ability normalization ('WIS' → Wisdom) through the
+// abilityLookup path.
 //
-// The book DEFINES the spell save DC: 8 + proficiency bonus + the
-// spellcasting-ability modifier. The retired `(proficiency || 0)` tail
-// FABRICATED a DC-0-PB term on a corrupt/absent proficiency (PB is derived
-// from level, +2..+6 — never 0, never absent). Class A: validate-first +
-// loud console.error + honest null (this lane's absence idiom — the
-// info-builder cluster contract renders null as "honest absence, NEVER a
-// fabricated DC"), never a fabricated number.
-//
-// The sibling automationExpressions.test.js getSaveDc pins are FENCED
-// (stamped 2026-12-27 22:24:51) — their flip is DEFERRED per the session
-// edit fence; this file is the green regression net for the landed contract
-// until the fence lifts.
-import { describe, it, expect, vi } from 'vitest'
+// The sibling (maintained 2026-12-28, fence lifted) owns the core pins:
+// the exact book-true formula 8 + PB + ability mod (positive, negative
+// modifier, unknown-ability → mod 0) and the corrupt-proficiency refusal
+// matrix (loud console.error + honest null, exact error args) — Class A
+// no-fallback law, ledger #479. The book DEFINES the spell save DC as
+// 8 + proficiency bonus + the spellcasting-ability modifier; PB is
+// derived from level (+2..+6 — never 0, never absent), so a corrupt
+// proficiency is refused, never fabricated. Do NOT re-pin those here.
+import { describe, it, expect } from 'vitest'
 import { getSaveDc } from './automationExpressions.js'
 
 // Known fixture: WIS +4, CHA -1 (abilityLookup normalizes full/short names).
@@ -27,30 +25,13 @@ const STATS = {
     ],
 }
 
-describe('getSaveDc — book-true spell save DC (8 + PB + ability mod)', () => {
-    it('computes the exact book-true DC for a known fixture', () => {
-        // 8 + WIS 4 + PB 3 = 15 — exact numeric DC, strongest form.
+describe('getSaveDc — short-name ability normalization (unique to this lane)', () => {
+    it('resolves a short ability name to the same exact book DC as the full name — 8 + WIS 4 + PB 3 = 15', () => {
+        // Full-name control: exact numeric book DC, strongest form.
         expect(getSaveDc(STATS, 'Wisdom', 3)).toBe(15)
-        // Short-name normalization (abilityLookup) — same byte.
+        // Short-name normalization (abilityLookup ABILITY_MAP wis → Wisdom)
+        // rides the SAME modifier — the exact value pins the formula through
+        // the normalization path, not just call-equality between the two.
         expect(getSaveDc(STATS, 'WIS', 3)).toBe(15)
-        // Negative modifier rides faithfully: 8 + CHA (-1) + PB 2 = 9.
-        expect(getSaveDc(STATS, 'Charisma', 2)).toBe(9)
-    })
-
-    it.each([
-        ['omitted', undefined],
-        ['zero (corrupt — PB is +2..+6, never 0)', 0],
-        ['negative', -2],
-        ['fractional', 2.5],
-        ['non-numeric', 'three'],
-        ['null', null],
-    ])('refuses a fabricated DC on %s proficiency — loud + null, never a fabricated number (Class A, ledger #479)', (_label, prof) => {
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-        try {
-            expect(getSaveDc(STATS, 'Wisdom', prof)).toBeNull()
-            expect(errSpy).toHaveBeenCalled()
-        } finally {
-            errSpy.mockRestore()
-        }
     })
 })

@@ -1,9 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:41:00
 // RitualMasterModal BODY lane (fix#362, ledger :622 rec #394): the first and
 // only lane for this host — pins the ritual filter (:18-21, level 1 AND
-// ritual===true only) and the save contract (:30-39, exactly proficiencyBonus,
-// fresh copy via onArrayFieldChange, close) + the pre-selection seed (:10-14).
+// ritual===true only), the save contract (:30-39, exactly proficiencyBonus,
+// fresh copy via onArrayFieldChange, close), the pre-selection seed (:10-14)
+// and the toggle-off branch (:26, deselect observed via the budget label).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import RitualMasterModal from './RitualMasterModal.jsx';
@@ -20,6 +21,7 @@ const SPELLS = [
   spell('Identify', 1, true),
   spell('Burning Hands', 1, false),
   spell('Gentle Repose', 1, true),
+  spell('Alarm', 1, true),
   spell('Revivify', 3, true),
 ];
 
@@ -41,12 +43,14 @@ describe('RitualMasterModal', () => {
     expect(screen.getByText('Level 1 Ritual Spells (0/3):')).toBeInTheDocument();
   });
 
-  it('save posts the chosen set as a fresh copy via onArrayFieldChange and closes', () => {
-    const props = renderModal({ level: '5', ritualMasterSpells: ['Identify'] });
+  it('seeds from formData and toggles both ways: save posts the final set as a fresh copy and closes', () => {
+    const props = renderModal({ level: '5', ritualMasterSpells: ['Identify', 'Detect Magic', 'Gentle Repose'] });
+    expect(screen.getByText('Level 1 Ritual Spells (3/3):')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Detect Magic'));
-    fireEvent.click(screen.getByText('Gentle Repose'));
+    expect(screen.getByText('Level 1 Ritual Spells (2/3):')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Alarm'));
     fireEvent.click(screen.getByRole('button', { name: /Save/i }));
-    expect(props.onArrayFieldChange).toHaveBeenCalledWith('ritualMasterSpells', ['Identify', 'Detect Magic', 'Gentle Repose']);
+    expect(props.onArrayFieldChange).toHaveBeenCalledWith('ritualMasterSpells', ['Identify', 'Gentle Repose', 'Alarm']);
     expect(props.onArrayFieldChange.mock.calls[0][1]).not.toBe(props.formData.ritualMasterSpells);
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });

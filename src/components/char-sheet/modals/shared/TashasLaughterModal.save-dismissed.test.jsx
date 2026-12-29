@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:17:43
 // TashasLaughterModal — dismiss-softlock regression (save-dismissed sweep
 // family, 2026-11-05). The cast parks on pendingPrompts drained only by
 // save-result; the GM's un-rolled Dismiss never dispatches one, stranding the
@@ -171,14 +171,24 @@ describe('TashasLaughterModal — dismissed save prompt', () => {
         await waitFor(() => expect(ledger.open).toBe(0));
     });
 
-    it('a save-dismissed for a DIFFERENT promptId stays inert (mismatch guard)', async () => {
+    it('a save-dismissed for a DIFFERENT promptId stays inert (mismatch guard) and leaves the live prompt intact', async () => {
         const props = makeProps();
-        await armPlayerPrompt(props);
+        const promptId = await armPlayerPrompt(props);
 
         await dispatchDismissed('someone-else-prompt');
 
+        // Inert at the mismatch: no dismissed row, no tally popup, no close.
         expect(automationRows()).toHaveLength(0);
         expect(props.setPopupHtml).not.toHaveBeenCalled();
         expect(props.onClose).not.toHaveBeenCalled();
+
+        // The guard must not corrupt the lane: the ORIGINAL prompt is still
+        // pending, so a matching dismiss still resolves and closes (a handler
+        // that drained on any dismiss would fail here, not at the inert checks).
+        await dispatchDismissed(promptId);
+
+        expect(automationRows()).toHaveLength(1);
+        expect(automationRows()[0].automationType).toBe('save_dismissed');
+        await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
     });
 });

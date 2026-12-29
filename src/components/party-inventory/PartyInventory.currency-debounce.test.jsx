@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-28 20:17:52
 // Trimmed 2026-12-12 to the currency-debounce paths NO sibling pins, at fetch level
 // (fake ledger mirrors server/routes/inventory.js: clamp-and-add deltas, rows an intent
 // never mentions survive; the service URL/body wiring itself is pinned in
@@ -145,8 +145,12 @@ async function pastDebounce(ms = DEBOUNCE_MS + 100) {
   });
 }
 
+function coinAmount(label) {
+  return screen.getByText(label).closest('.pi-currency-row').querySelector('.pi-currency-amount').textContent;
+}
+
 function goldAmount() {
-  return screen.getByText('Gold').closest('.pi-currency-row').querySelector('.pi-currency-amount').textContent;
+  return coinAmount('Gold');
 }
 
 beforeEach(() => {
@@ -179,6 +183,7 @@ describe('PartyInventory currency chip burst debounce', () => {
 
     // Optimistic display is instant: 50 +30 −1 = 79 gp, 20 +100 = 120 sp.
     expect(goldAmount()).toBe('79');
+    expect(coinAmount('Silver')).toBe('120');
     expect(adjustments).toHaveLength(0); // nothing flushed while the burst is still clicking
 
     await pastDebounce();

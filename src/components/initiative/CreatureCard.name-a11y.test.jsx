@@ -1,21 +1,26 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-// CreatureCard name accessible-name census (backlog 2026-11-08 EQ): one stable
-// probe must resolve the creature name on EVERY initiative card type. The
-// rename lane on GM npc rows is a live feature (handleNameChange → renameNpc
-// rewrites the combatSummary row and swaps stats when the new name matches the
-// bestiary), so the editable MonsterNameAutocomplete input STAYS — it just
-// carries aria-label "<Name> name", mirroring the "<Name> current HP" input
-// convention. Combined census selector:
-//   `.creature-name span, .creature-name input[aria-label$=" name"]`
-// Owned here (name-a11y lane):
+// @maintained-by-ai 2026-12-28 20:44:41
+// CreatureCard name accessible-name census (backlog 2026-11-08 EQ): every
+// initiative card type must resolve the creature name through one of two
+// stable probe shapes — a static `.creature-name span` or an
+// `input[aria-label$=" name"]`. The GM rename lane is a live feature
+// (handleNameChange → renameNpc rewrites the combatSummary row and swaps
+// stats when the new name matches the bestiary), so the editable
+// MonsterNameAutocomplete input STAYS — it just carries aria-label
+// "<Name> name", mirroring the "<Name> current HP" input convention.
+// Lanes pinned here (CardName, CreatureCard.jsx):
 //   PC row → static .creature-name span
-//   bestiary-joined monster row (GM) → input[aria-label="<Name> name"]
-//   bare +NPC placeholder row (GM) → input[aria-label="NPC 1 name"] (keeps editing)
+//   form-linked row (wildShapeSource etc.) with beastName/formName →
+//     same span showing the FORM name, falling back to the creature name
+//   polymorphObject row → same span with the humanized form-type label,
+//     winning over the npc rename lane (branch order pinned)
+//   GM npc rows — bestiary-joined monster AND bare +NPC placeholder →
+//     input[aria-label="<Name> name"] wired to the current name (keeps editing)
 //   visitor (non-localhost) npc row → static span (read-only lane)
-//   polymorphObject row → static span with form-type label
 // NOT owned here: rename dispatch internals (interactions test), autocomplete
-//   suggestion behaviour (MonsterNameAutocomplete.test.jsx).
+//   suggestion behaviour (MonsterNameAutocomplete.test.jsx), per-input
+//   accessible-name census (inputs-a11y test), TV-mode read-only face
+//   (tv-tier test).
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
@@ -141,7 +146,7 @@ describe('CreatureCard - name accessible-name census', () => {
         ...overrides,
     });
 
-    it('PC card renders the name as a static .creature-name span', () => {
+    it('PC card renders the name as a static .creature-name span (no rename lane)', () => {
         const { container } = render(<CreatureCard {...cardProps(player)} />);
         const span = container.querySelector('.creature-name span');
         expect(span).toBeInTheDocument();
@@ -149,38 +154,44 @@ describe('CreatureCard - name accessible-name census', () => {
         expect(container.querySelector('.creature-name input')).not.toBeInTheDocument();
     });
 
-    it('GM bestiary-joined monster card keeps the editable input with aria-label "<Name> name"', () => {
-        render(<CreatureCard {...cardProps(goblin)} />);
-        const input = screen.getByRole('textbox', { name: 'Goblin name' });
-        expect(input).toHaveClass('monster-autocomplete-input');
-        expect(input).toHaveValue('Goblin');
-    });
-
-    it('GM bare +NPC placeholder card keeps editing AND carries aria-label "NPC 1 name"', () => {
-        render(<CreatureCard {...cardProps(bareNpc)} />);
-        expect(screen.getByRole('textbox', { name: 'NPC 1 name' })).toHaveValue('NPC 1');
+    it.each([
+        ['bestiary-joined monster', goblin, 'Goblin'],
+        ['bare +NPC placeholder', bareNpc, 'NPC 1'],
+    ])('GM %s card keeps the editable rename input with aria-label "%s name"', (_label, creature, name) => {
+        render(<CreatureCard {...cardProps(creature)} />);
+        // Accessible-name query = what a screen reader announces; the value
+        // pin proves the lane is wired to the current name (what the GM edits).
+        expect(screen.getByRole('textbox', { name: `${name} name` })).toHaveValue(name);
     });
 
     it('visitor (non-localhost) npc card renders the read-only span lane', () => {
         const { container } = render(<CreatureCard {...cardProps(goblin, null, { isLocalhost: false })} />);
-        expect(container.querySelector('.creature-name span').textContent).toBe('Goblin');
+        const span = container.querySelector('.creature-name span');
+        expect(span).toBeInTheDocument();
+        expect(span.textContent).toBe('Goblin');
         expect(screen.queryByRole('textbox', { name: 'Goblin name' })).not.toBeInTheDocument();
     });
 
-    it('polymorph form card renders a static span (no rename lane)', () => {
+    it('polymorphObject row renders the humanized form-type span, winning over the npc rename lane', () => {
+        // npc fixture on purpose: a GM monster WITH polymorphObject must still
+        // get the static form-name span, never the rename autocomplete — the
+        // polymorphObject branch precedes the npc branch in CardName.
         const { container } = render(
-            <CreatureCard {...cardProps({ ...player, polymorphObject: { type: 'bear_form', icon: 'fa-paw' } })} />
+            <CreatureCard {...cardProps({ ...goblin, polymorphObject: { type: 'bear_form', icon: 'fa-paw' } })} />
         );
+        expect(container.querySelector('.creature-name span')).toBeInTheDocument();
         expect(container.querySelector('.creature-name span').textContent).toBe('Bear Form');
+        expect(container.querySelector('.creature-name input')).not.toBeInTheDocument();
     });
 
-    it('ONE combined census selector resolves the name on every card type', () => {
-        const all = [player, goblin, bareNpc];
-        render(<CreatureCard {...cardProps(player, all)} />);
-        render(<CreatureCard {...cardProps(goblin, all)} />);
-        render(<CreatureCard {...cardProps(bareNpc, all)} />);
-        const names = [...document.querySelectorAll('.creature-name span, .creature-name input[aria-label$=" name"]')]
-            .map(el => (el.tagName === 'INPUT' ? el.value : el.textContent));
-        expect(names).toEqual(['Alice', 'Goblin', 'NPC 1']);
+    it('form-linked row shows the beast name in the span, falling back to the creature name', () => {
+        // hasFormSource(creature) && formName renders formName (beastName ||
+        // formName); a form source WITHOUT a form name keeps the creature name.
+        // Players only — npc rows take the GM rename lane above.
+        const shaped = render(<CreatureCard {...cardProps({ ...player, wildShapeSource: 'ws-1', beastName: 'Brown Bear' })} />);
+        expect(shaped.container.querySelector('.creature-name span').textContent).toBe('Brown Bear');
+
+        const unnamed = render(<CreatureCard {...cardProps({ ...player, wildShapeSource: 'ws-1' })} />);
+        expect(unnamed.container.querySelector('.creature-name span').textContent).toBe('Alice');
     });
 });

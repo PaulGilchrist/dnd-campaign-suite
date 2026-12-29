@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:18:25
 // Component lane of the failed-delete inline roster error: Sidebar must render
 // a dismissible role=alert line naming the character (with "still in the
 // roster" semantics) when deleteErrorName is set, keep the roster link
@@ -27,10 +27,14 @@ function renderSidebar(overrides = {}) {
 }
 
 describe('Sidebar failed-delete inline roster error', () => {
-  it('renders nothing when no delete has failed', () => {
-    renderSidebar();
+  it('alert appears only while deleteErrorName is set and clears when the parent removes it', () => {
+    const { props, rerender } = renderSidebar();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText(/Delete failed/)).toBeNull();
+    rerender(<Sidebar {...props} deleteErrorName="AasimarTest" />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    rerender(<Sidebar {...props} deleteErrorName={null} />);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('names the character and states it is still in the roster', () => {
@@ -54,28 +58,5 @@ describe('Sidebar failed-delete inline roster error', () => {
     });
     fireEvent.click(dismiss);
     expect(props.onDismissDeleteError).toHaveBeenCalledTimes(1);
-  });
-
-  it('clears when the parent stops passing the error (success leg)', () => {
-    const handlers = {
-      onBackToCampaigns: vi.fn(),
-      onAddCharacter: vi.fn(),
-      onCharacterClick: vi.fn(),
-      onDismissDeleteError: vi.fn(),
-    };
-    const sidebarProps = {
-      campaignName: 'test-campaign',
-      characters: [{ name: 'AasimarTest' }],
-      activeCharacter: null,
-      isLocalhost: true,
-      activeView: 'charSheet',
-      ...handlers,
-    };
-    const { rerender } = render(
-      <Sidebar {...sidebarProps} deleteErrorName="AasimarTest" />
-    );
-    expect(screen.getByRole('alert')).toBeInTheDocument();
-    rerender(<Sidebar {...sidebarProps} deleteErrorName={null} />);
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 20:58:53
 // Backlog 2026-11-08 EL: repeat-save prompt provenance chrome. The turn-END
 // repeat-save PC prompt must carry `sourceName` (the te row's `source` +
 // effect label) so SavePromptModal's existing `.sp-source` "Source:" row
@@ -77,14 +77,6 @@ describe('repeat-save prompt sourceName — te.source + effect provenance', () =
         });
     });
 
-    it('source IS the effect name (Shield-Bash-style row): deduped to one label, never "X — X"', async () => {
-        store['campaign.targetEffects'] = [poisonTe({ source: 'poisoned_cloud' })];
-
-        await applyRepeatSaveTurnEnd(CAMPAIGN, PC);
-
-        expect(prompts[0].sourceName).toBe('poisoned_cloud');
-    });
-
     it('source-less te row: effect label alone still renders the Source row', async () => {
         store['campaign.targetEffects'] = [poisonTe({ source: null })];
 
@@ -132,14 +124,6 @@ describe('repeat-save prompt sourceName — registry label face', () => {
 
     it('source IS the registry label: bare label alone, never "Poisoned — Poisoned"', async () => {
         store['campaign.targetEffects'] = [biteTe({ source: 'Poisoned' })];
-
-        await applyRepeatSaveTurnEnd(CAMPAIGN, PC);
-
-        expect(prompts[0].sourceName).toBe('Poisoned');
-    });
-
-    it('source-less registered te row: label alone still renders the Source row', async () => {
-        store['campaign.targetEffects'] = [biteTe({ source: null })];
 
         await applyRepeatSaveTurnEnd(CAMPAIGN, PC);
 

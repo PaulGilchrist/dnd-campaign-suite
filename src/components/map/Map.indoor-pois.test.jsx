@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-01
+// @maintained-by-ai 2026-12-28 21:46:25
 // ─── Lane: indoor POI render + manage lane ────────────────────────────────────
 // bug-ai-dress-poi-invisible-on-indoor-maps: AI Dress `add poi` ops on an
 // INDOOR map persisted to the map document (server dressMap.js stores
@@ -101,10 +101,9 @@ describe('indoor map POI lane', () => {
         expect(layer).toBeTruthy();
         expect(layer.querySelector('use')?.getAttribute('href')).toBe('#poi-landmark');
         expect(layer.querySelector('.poi-label')?.textContent).toBe('QA Fix Shrine');
-        // The shared icon def the marker references is mounted in the svg defs.
-        expect(container.querySelector('defs use, defs g#poi-landmark')).toBeTruthy();
-        // GM gets the hit area that anchors the manage menu.
-        expect(layer.querySelector('.poi-hit-area')).toBeTruthy();
+        // The referenced #poi-landmark def itself → Map.test.jsx T3 (full defs
+        // list); the GM .poi-hit-area class contract → PlacedItems.hit-area-
+        // classes; the hit area's LIVE wiring → the delete test below.
     });
 
     it('hidden POIs are invisible to LAN players and dimmed for the GM', async () => {
@@ -114,7 +113,8 @@ describe('indoor map POI lane', () => {
         expect(gm.container.querySelector('use')?.getAttribute('opacity')).toBe(String(HIDDEN_MARKER_OPACITY));
         gm.unmount();
 
-        mockLoadedMap({ pois: [hidden] });
+        // Same document re-rendered for a LAN visitor (the loadMapData mock
+        // implementation survives clearAllMocks — no re-mock needed).
         const lan = renderEditor({ isLocalhost: false });
         await waitFor(() => expect(document.querySelector('svg.grid-svg')).toBeTruthy());
         expect(lan.container.querySelector('.poi-item')).toBeNull();
@@ -153,13 +153,15 @@ describe('indoor map POI lane', () => {
     });
 
     it('Cancel on the delete dialog is fully inert: row survives, menu and dialog close, nothing PUT', async () => {
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
         const { container } = await renderGmWithPoi([POI]);
 
         fireEvent.contextMenu(container.querySelector('.poi-hit-area'));
         const menu = container.querySelector('.poi-context-menu');
         fireEvent.click([...menu.querySelectorAll('text')].find(t => t.textContent === 'Delete'));
-        expect(confirmSpy).not.toHaveBeenCalled();
+        // The dialog is armed before Cancel (the no-native-confirm law itself
+        // is pinned by the delete-yes test above; a regression there fails
+        // this test's dialog lookup regardless).
+        expect(screen.getByRole('dialog', { name: 'Delete from Map' })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(screen.queryByRole('dialog')).toBeNull();
@@ -175,7 +177,11 @@ describe('indoor map POI lane', () => {
         const menu = container.querySelector('.poi-context-menu');
         fireEvent.click([...menu.querySelectorAll('text')].find(t => t.textContent === 'Hide'));
 
+        // The menu closes at the action; the marker dims on the board...
+        expect(container.querySelector('.poi-context-menu')).toBeNull();
         expect(container.querySelector('use')?.getAttribute('opacity')).toBe(String(HIDDEN_MARKER_OPACITY));
+        // ...and the autosave PUT carries visible:false (same chokepoint the
+        // delete lane rides).
         await waitFor(() => expect(mapsService.saveMapData).toHaveBeenCalled(), { timeout: 3000 });
         const saved = mapsService.saveMapData.mock.calls.at(-1)[2];
         expect(saved.pois).toEqual([{ ...POI, visible: false }]);

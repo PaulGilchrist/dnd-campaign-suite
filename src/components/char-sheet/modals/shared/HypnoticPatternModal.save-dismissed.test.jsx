@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:16:45
 // HypnoticPatternModal — dismiss-softlock regression (save-dismissed sweep
 // family, 2026-11-05). The cast parks on pendingPrompts drained only by
 // save-result; the GM's un-rolled Dismiss never dispatches one, stranding the
@@ -154,17 +154,31 @@ describe('HypnoticPatternModal — dismissed save prompt', () => {
             abilityName: 'Hypnotic Pattern',
         });
 
-        await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(ledger.open).toBe(0));
+        // dropPendingPrompt defers onClose ~500ms — headroom per the sibling
+        // save-dismissed family pattern (waitFor's 1000ms default is tight under load).
+        await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1), { timeout: 2000 });
+        await waitFor(() => expect(ledger.open).toBe(0), { timeout: 2000 });
     });
 
-    it('a save-dismissed for a DIFFERENT promptId stays inert (mismatch guard)', async () => {
+    it('a save-dismissed for a DIFFERENT promptId stays inert — and the real prompt still drains (mismatch guard)', async () => {
         const props = makeProps();
-        await armPlayerPrompt(props);
+        const promptId = await armPlayerPrompt(props);
 
         await dispatchDismissed('someone-else-prompt');
 
         expect(automationRows()).toHaveLength(0);
         expect(props.onClose).not.toHaveBeenCalled();
+
+        // The mismatch left the lane alive and the queue intact: the real
+        // promptId still logs and drains. This also kills the vacuous pass —
+        // an unarmed dismiss listener would make the inert arm above trivial.
+        await dispatchDismissed(promptId);
+
+        expect(automationRows()).toHaveLength(1);
+        expect(automationRows()[0]).toMatchObject({
+            automationType: 'save_dismissed',
+            targetName: 'PlayerAlly',
+        });
+        await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1), { timeout: 2000 });
     });
 });

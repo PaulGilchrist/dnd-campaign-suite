@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-11-08
+// @maintained-by-ai 2026-12-28 21:00:30
 /* Lane: TV tracker music transport (improve 2026-11-08 EM backlog). While the
  * full-screen tracker is up, the header shows a minimal Pause/Stop transport
  * whenever a mood is armed — driven through the SAME lanes as the sidebar
@@ -106,7 +106,7 @@ describe('TvMusicTransport conditional faces', () => {
     expect(chip.textContent).toContain('Tavern ambience paused');
   });
 
-  it('labels custom categories from the merged catalogue', () => {
+  it('labels AND icons custom categories from the merged catalogue', () => {
     stubMusicServer();
     const { container } = renderTransport();
     remoteMusic({
@@ -117,6 +117,8 @@ describe('TvMusicTransport conditional faces', () => {
       customCategories: { 'custom-boss-fight': { label: 'Boss Fight', icon: 'fa-khanda' } },
     });
     expect(container.textContent).toContain('Boss Fight');
+    // The chip icon resolves from the SAME catalogue entry — pin both halves.
+    expect(container.querySelector('.tv-music-chip i')).toHaveClass('fa-khanda');
   });
 });
 

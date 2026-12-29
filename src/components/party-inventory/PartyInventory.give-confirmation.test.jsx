@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-28 20:24:49
 // Give-lane laws (party→player currency transfer):
 //  • The modal opens with every amount input at 0 (never the party balance) and the
 //    destination select on the `Choose a player…` placeholder (never a silent
@@ -105,15 +105,10 @@ const confirmYes = (dialog) => fireEvent.click(within(dialog).getByRole('button'
 const confirmCancel = (dialog) => fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
 describe('PartyInventory Give modal', () => {
-  it('opens with every currency input at 0 — never the party balance', async () => {
-    await renderReady();
-    const modal = openGiveModal('Gold');
-    expect(giveInputs(modal).map(i => i.value)).toEqual(['0', '0', '0', '0']);
-  });
-
-  it('opens with NO destination pre-selected — the placeholder option is the default', async () => {
+  it('opens inert: every currency input at 0 (never the party balance) and NO destination pre-selected', async () => {
     await renderReady();
     const modal = openGiveModal();
+    expect(giveInputs(modal).map(i => i.value)).toEqual(['0', '0', '0', '0']);
     const select = modal.querySelector('#pi-give-player');
     expect(select.value).toBe('');
     expect(select.selectedOptions[0].textContent).toBe('Choose a player…');

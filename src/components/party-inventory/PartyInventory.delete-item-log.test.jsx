@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-28 20:18:28
 // Delete-item lane laws (pre-await audit, backlog 2026-10-29-AB): the
 // `Removed "X" from party inventory` row lands ONLY after the server acks the
 // row-delete intent — proven deterministically here with a held ack. A non-409

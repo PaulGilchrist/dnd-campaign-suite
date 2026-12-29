@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:14:57
 // AOEConditionModal — dismiss-softlock regression (save-dismissed sweep family,
 // 2026-11-05, playbook §66 "Eyebite family / AoE modals need the DivineSpark
 // opt-in"). The processing view renders "Waiting for save roll..." rows and
@@ -168,6 +168,7 @@ describe('AOEConditionModal — dismissed save prompt', () => {
             automationType: 'save_dismissed',
             automationDetail: 'save_dismissed',
             characterName: 'Wizard1',
+            abilityName: 'Blinding Darkness',
             targetName: 'PlayerAlly',
             saveDc: 12,
             saveType: 'CON',
@@ -192,10 +193,19 @@ describe('AOEConditionModal — dismissed save prompt', () => {
 
         expect(automationRows()).toHaveLength(0);
         expect(document.body.textContent).not.toMatch(/dismissed/i);
+        // The summary still shows the untouched pending cast: the wrong-id
+        // broadcast fabricated no row AND drained no prompt (an over-broad
+        // guard that matched any promptId would fail here).
+        expect(document.body.textContent).toMatch(/0 targets saved, 0 targets failed/);
         expect(props.onClose).not.toHaveBeenCalled();
     });
 
-    it('a resolved save-result drains fully too: a trailing save-dismissed cannot log a phantom refusal', async () => {
+    // Uniquely pins the save-result→queue-drain integration on this lane: if
+    // the resolved prompt were NOT removed from pendingPrompts, the trailing
+    // dismiss below would find it still pending and log a phantom
+    // save_dismissed row (the save-flow claim guard only covers same-flush
+    // save-result duplicates, not a cross-lane trailing dismiss).
+    it('a resolved save-result drains fully too: a trailing save-dismissed cannot log a phantom dismissal', async () => {
         const promptId = await armPlayerPrompt(makeProps());
 
         await act(async () => {

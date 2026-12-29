@@ -1,8 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:02:46
 // QA improve 2026-11-08 EL: unticking a selected custom:true magic-item row must
 // arm the shared DeleteConfirmModal (role=dialog) instead of instantly destroying
-// the fully-authored item; catalog rows keep the instant selection-only untick.
+// the fully-authored item. The catalog-row half of the contract (instant
+// selection-only untick with the exact draft payload) is locked in
+// WizardStepMagicItems.test.jsx's `selection` describe — a modal-fires-for-catalog
+// regression fails that test's call assertion. This file guards only the
+// custom-row branch: arm, lossless cancel, re-arm, confirm-to-remove.
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WizardStepMagicItems from './WizardStepMagicItems.jsx';
@@ -56,8 +60,10 @@ describe('WizardStepMagicItems — custom-item untick guard', () => {
     expect(checkboxFor('Stormcaller Blade').className).toContain('checked');
   });
 
-  // AC2: Cancel = zero data loss — no write, row still checked and intact.
-  it('cancel: closes the modal, keeps the custom row checked and unmodified', () => {
+  // AC2+AC5: Cancel = zero data loss (no write, row still checked and intact),
+  // and re-ticking after a cancel re-arms the modal exactly once — never
+  // duplicates the row or writes anything to the draft.
+  it('cancel: lossless close; re-tick: modal re-arms once, no duplicate row', () => {
     fireEvent.click(checkboxFor('Stormcaller Blade'));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
@@ -67,17 +73,9 @@ describe('WizardStepMagicItems — custom-item untick guard', () => {
     expect(row.className).toContain('selected');
     expect(checkboxFor('Stormcaller Blade').className).toContain('checked');
     expect(within(row).getByText('custom')).toBeInTheDocument();
-  });
 
-  // AC5: re-ticking after a cancel re-arms the modal — never duplicates the row
-  // or writes anything to the draft.
-  it('cancel then re-tick: modal re-arms once, draft untouched, no duplicate', () => {
     fireEvent.click(checkboxFor('Stormcaller Blade'));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(checkboxFor('Stormcaller Blade'));
-
-    const dialogs = screen.queryAllByRole('dialog');
-    expect(dialogs).toHaveLength(1);
+    expect(screen.queryAllByRole('dialog')).toHaveLength(1);
     expect(props.onArrayFieldChange).not.toHaveBeenCalled();
     expect(screen.getAllByText('Stormcaller Blade')).toHaveLength(1);
   });
@@ -91,14 +89,5 @@ describe('WizardStepMagicItems — custom-item untick guard', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(props.onArrayFieldChange).toHaveBeenCalledTimes(1);
     expect(props.onArrayFieldChange).toHaveBeenCalledWith('inventory.magicItems', ['Bag of Holding']);
-  });
-
-  // AC4: catalog rows are unchanged — instant deselect, no modal.
-  it('catalog untick: deselects instantly with no confirm dialog', () => {
-    fireEvent.click(checkboxFor('Bag of Holding'));
-
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(props.onArrayFieldChange).toHaveBeenCalledTimes(1);
-    expect(props.onArrayFieldChange).toHaveBeenCalledWith('inventory.magicItems', [STORMCALLER]);
   });
 });

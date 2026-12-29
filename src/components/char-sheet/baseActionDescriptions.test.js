@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:04:05
 // Contract: every base action listed in public/data/actions.json resolves to a
 // non-empty hover tooltip, and Dodge is ruleset-aware (2024 drops the Dex-save
 // advantage clause — mirrors handleDodgeAction's dexSaveClause branch).
@@ -18,14 +18,11 @@ describe('baseActionDescriptions', () => {
         expect(getBaseActionTooltip('Not An Action', '5e')).toBeUndefined();
     });
 
-    it('grants 2014 Dodge the Dexterity saving throw clause', () => {
+    it('is ruleset-aware for Dodge: 2014 grants the Dexterity-save clause, 2024 omits it', () => {
         expect(getBaseActionTooltip('Dodge', '5e')).toContain('Dexterity saving throws');
-    });
-
-    it('omits the Dexterity saving throw clause from 2024 Dodge', () => {
-        const tooltip = getBaseActionTooltip('Dodge', '2024');
-        expect(tooltip).toBeTruthy();
-        expect(tooltip).not.toContain('Dexterity saving throws');
+        const dodge2024 = getBaseActionTooltip('Dodge', '2024');
+        expect(dodge2024).toBeTruthy();
+        expect(dodge2024).not.toContain('Dexterity saving throws');
     });
 
     it('keeps the clickable-lane actions hinting at their click behaviour', () => {

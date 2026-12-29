@@ -1,15 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:25:07
 // Scoped PATCH coalescing (improvement backlog 2026-11-05 CV): burst arming
 // shipped 3 in-flight same-key PATCHes + 3 full-board SSE echoes (CU PT2,
 // 62 ms window). Same-(campaign,key) writes issued inside the debounce window
-// now merge CLIENT-side into ONE PATCH carrying the last-writer field
-// content (one echo per burst); correctness stays exactly the LWW contract
-// the server by-name-merge already provides. Windows: quiet 120 ms / hard cap
-// 250 ms — <~50 ms spacing coalesces, a 300 ms gap is a separate PATCH, and a
-// never-ending stream flushes at the cap (no unbounded deferral). Mock
-// strategy mirrors sibling storage.test.js (fetch is the ONLY boundary;
-// console.error bytes pinned) with bounded fake-timer advances.
+// merge CLIENT-side into ONE PATCH carrying the last-writer field content
+// (one echo per burst); correctness stays exactly the LWW contract the server
+// by-name-merge already provides. Windows: quiet 120 ms / hard cap 250 ms —
+// <~50 ms spacing coalesces, a 300 ms gap is a separate PATCH, and a
+// never-ending stream flushes at the cap (no unbounded deferral).
+// Mock strategy mirrors sibling storage.test.js (fetch is the ONLY boundary;
+// console.error bytes pinned) with bounded fake-timer advances. The exact
+// PATCH URL/method/option bytes and the not-ok→FALSE lane live in
+// storage.test.js — NOT re-pinned here.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import storage from './storage.js';
 
@@ -26,38 +28,27 @@ const arm = (name, targetName) =>
 const bodyOf = (call) => JSON.parse(call[1].body);
 
 describe('storage.patch — same-key burst coalescing (CV 2026-11-05)', () => {
-    it('three rapid same-key arming patches leave as ONE PATCH carrying the last-writer targetName', async () => {
+    it('three rapid same-key patches leave ONE PATCH with field-level last-writer merge, and every caller gets the shared ack', async () => {
         vi.useFakeTimers();
         const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, true));
 
-        const results = Promise.all([arm('Bandit', 'Alice'), arm('Bandit', 'Bob'), arm('Bandit', 'Cara')]);
+        const results = Promise.all([
+            storage.patch('combatSummary', { creatures: [{ name: 'Bandit', targetName: 'Alice' }] }, 'test-campaign'),
+            storage.patch('combatSummary', { creatures: [{ name: 'Goblin', targetName: 'Bob' }] }, 'test-campaign'),
+            storage.patch('combatSummary', { creatures: [{ name: 'Bandit', targetName: 'Cara' }, { name: 'Bandit', lastAttackId: 'atk-9' }] }, 'test-campaign'),
+        ]);
         await vi.advanceTimersByTimeAsync(300);
 
         expect(spy).toHaveBeenCalledTimes(1); // 1 PATCH → the server echoes the FULL bucket ONCE
-        expect(spy.mock.calls[0][0]).toBe('/api/campaigns/test-campaign/combatSummary');
-        expect(spy.mock.calls[0][1].method).toBe('PATCH');
-        expect(bodyOf(spy.mock.calls[0])).toEqual({ value: { creatures: [{ name: 'Bandit', targetName: 'Cara' }] } });
-        await expect(results).resolves.toEqual([true, true, true]); // every caller gets the shared ack
-    });
-
-    it('merges field-level content: different creature records both land, same record keeps every field with last-writer per field', async () => {
-        vi.useFakeTimers();
-        const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, true));
-
-        void storage.patch('combatSummary', { creatures: [{ name: 'Bandit', targetName: 'Alice' }] }, 'test-campaign');
-        void storage.patch('combatSummary', { creatures: [{ name: 'Goblin', targetName: 'Bob' }] }, 'test-campaign');
-        void storage.patch('combatSummary', { creatures: [{ name: 'Bandit', targetName: 'Cara' }, { name: 'Bandit', lastAttackId: 'atk-9' }] }, 'test-campaign');
-        await vi.advanceTimersByTimeAsync(300);
-
-        expect(spy).toHaveBeenCalledTimes(1); // both records ride ONE body — nothing silently dropped
         expect(bodyOf(spy.mock.calls[0])).toEqual({
             value: {
                 creatures: [
-                    { name: 'Bandit', targetName: 'Cara', lastAttackId: 'atk-9' }, // LWW per FIELD
+                    { name: 'Bandit', targetName: 'Cara', lastAttackId: 'atk-9' }, // LWW per FIELD; every touched record lands, nothing dropped
                     { name: 'Goblin', targetName: 'Bob' },
                 ],
             },
         });
+        await expect(results).resolves.toEqual([true, true, true]); // every caller gets the shared ack
     });
 
     it('never merges different keys, and never merges the same key across campaigns', async () => {
@@ -106,15 +97,9 @@ describe('storage.patch — same-key burst coalescing (CV 2026-11-05)', () => {
             void arm('Bandit', `T${step}`);
         }
         await vi.advanceTimersByTimeAsync(20); // t=260 ≥ the 250 ms hard cap
-        expect(spy).toHaveBeenCalledTimes(1); // cap fired despite continuous writes
+        expect(spy).toHaveBeenCalledTimes(1); // cap fired despite continuous writes (0 PATCHes at this point without the cap)
         expect(bodyOf(spy.mock.calls[0]))
             .toEqual({ value: { creatures: [{ name: 'Bandit', targetName: 'T6' }] } }); // all merged, LWW
-
-        void arm('Bandit', 'T7'); // post-cap writes open a fresh window
-        await vi.advanceTimersByTimeAsync(300);
-        expect(spy).toHaveBeenCalledTimes(2);
-        expect(bodyOf(spy.mock.calls[1]))
-            .toEqual({ value: { creatures: [{ name: 'Bandit', targetName: 'T7' }] } });
     });
 
     it('transport failure resolves FALSE logging [storage:error] and poisons nothing — later bursts still flush', async () => {

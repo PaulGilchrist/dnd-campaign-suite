@@ -1,16 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:30:03
 // bug-corona-save-disadv-applied-to-attack-roll: Corona of Light (Light Domain
 // Cleric lv17, effect `sunlight_aura`) grants "Disadvantage on SAVING THROWS
 // against spells that deal Fire or Radiant damage" (public/data/2024/classes.json).
-// The attack-lane resolvers (resolveAttackModeResolvers #10 + the
-// accumulateAuraCounts corona block on the map lane) applied it as Disadvantage
-// on the ATTACK ROLL of whoever attacks a designated enemy — wrong axis, wrong
-// attacker, non-spell triggers included. The fix drops both attack-lane
-// entries; the save-lane consumers (handleNpcSaveDamage / handlePlayerSaveDamage
-// / aoeService / DivineSparkModal) keep it. This file locks the removed
-// behavior: even a util that REPORTS disadvantage must never be consulted (and
-// therefore never taxed) by a PC attack-roll build, gridless or measured.
+// The attack-lane resolvers — resolveCoronaAura in resolveAttackModeResolvers
+// (gated only on targetName, passing attack.damageType into the util) plus the
+// accumulateAuraCounts corona block on the map lane — applied it as Disadvantage
+// on the ATTACK ROLL of whoever attacked a designated enemy: wrong axis, wrong
+// attacker, non-spell triggers included. The save-lane consumers
+// (handleNpcSaveDamage / handlePlayerSaveDamage / aoeService / DivineSparkModal)
+// keep it. This file locks the removed behavior on the SYNC lane: even a util
+// that REPORTS disadvantage must never be consulted (and therefore never taxed)
+// by a PC attack-roll build. The two weapon rows cover the damageType-gate
+// re-introduction axis — a non-Fire weapon (the live-repro shape) and a Fire
+// weapon (the axis corona's enemiesDisadvantageSaves actually lists). The
+// map-active face is owned by contextBuilder-map.test.js — the deleted resolver
+// had no map gate (the util refused without mapData there).
 // Harness mirrors contextBuilder-sync.wolf-aura.test.js (same mock census).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder.js';
@@ -86,47 +91,21 @@ function setup() {
 describe('contextBuilder-sync: Corona of Light NEVER taxes the attack roll', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('gridless face: matching weapon damageType (Piercing) does not consult the corona util', async () => {
+  // RAW: the disadvantage is on the enemy's SAVE against the BEARER'S spells —
+  // no attacker's attack roll may self-penalize on it (an ally's Fire spell
+  // attack included). Both rows arm the util to REPORT disadvantage, so any
+  // consultation — ungated or damageType-gated — fails the not.toHaveBeenCalled
+  // tripwire and would stamp forcedMode/advantageReason on the roll.
+  it.each([
+    ['non-spell weapon, non-Fire damageType (live-repro shape)', shortbow],
+    ['Fire damageType — the axis corona lists', fireBolt],
+  ])('%s: corona save util is never consulted', async (_label, weapon) => {
     setup();
 
-    const result = await buildAttackContextSync(shortbow, makeStats('EvasiveFighter'), 'test-campaign', 'normal');
+    const result = await buildAttackContextSync(weapon, makeStats('EvasiveFighter'), 'test-campaign', 'normal');
 
     expect(getCoronaSaveDisadvantage).not.toHaveBeenCalled();
     expect(result.forcedMode).toBeUndefined();
     expect(result.advantageReason).toBeUndefined();
-  });
-
-  it('gridless face: a bearer-ally SPELL attack (Fire) also rolls normally', async () => {
-    setup();
-
-    const result = await buildAttackContextSync(fireBolt, makeStats('EvasiveFighter'), 'test-campaign', 'normal');
-
-    // RAW: the disadvantage is on the enemy's save against the BEARER'S spells —
-    // an ally's fire spell attack must not self-penalize on the attack roll.
-    expect(getCoronaSaveDisadvantage).not.toHaveBeenCalled();
-    expect(result.forcedMode).toBeUndefined();
-  });
-
-  it('active-map face: lenient stamp must not leak through the sync lane', async () => {
-    setup();
-    getRuntimeValue.mockImplementation((entity, key) => (
-      entity === '__map__' && key === 'activeMapName' ? 'battle-arena' : undefined
-    ));
-
-    const result = await buildAttackContextSync(shortbow, makeStats('EvasiveFighter'), 'test-campaign', 'normal');
-
-    expect(getCoronaSaveDisadvantage).not.toHaveBeenCalled();
-    expect(result.forcedMode).toBeUndefined();
-    expect(result.advantageReason).toBeUndefined();
-  });
-
-  it('no target armed: still never consults corona (regression guard, no throw)', async () => {
-    setup();
-    buildBaseAttackContext.mockResolvedValue({ target: null, targetName: null, resistanceNotice: null });
-
-    const result = await buildAttackContextSync(shortbow, makeStats('EvasiveFighter'), 'test-campaign', 'normal');
-
-    expect(getCoronaSaveDisadvantage).not.toHaveBeenCalled();
-    expect(result.forcedMode).toBeUndefined();
   });
 });

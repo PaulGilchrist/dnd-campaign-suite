@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 20:57:02
 /**
  * Z-order tier contract for the victory banner (bug-victory-banner-above-
  * confirm-dialogs, 2026-11-08).
@@ -15,8 +15,12 @@
  * Locked here: the banner lives on its own ambient tier — above the page
  * chrome (highest fixed z 100: sidebar / party inventory) but BELOW every
  * dialog tier, so nothing the user must click can ever end up under the
- * celebration card. jsdom does not apply external stylesheets, so the CSS is
- * parsed directly (house pattern from VictoryBanner.no-capture.test).
+ * celebration card. The two dialog selectors pin the minimal bracketing
+ * pair: the LOWEST dialog tier (popup / sheet sub-modals, 200) and the tier
+ * the bug actually violated (modal shell, 1000); any tier above 1000 (e.g.
+ * adjudication prompts 2000+) is implied by the modal-shell check. jsdom does
+ * not apply external stylesheets, so the CSS is parsed directly (house
+ * pattern from VictoryBanner.no-capture.test).
  */
 
 import { readFileSync } from 'node:fs';
@@ -54,28 +58,22 @@ const zOf = (props, where) => {
   return z;
 };
 
-describe('victory banner sits below every dialog tier', () => {
+describe('victory banner lives in its ambient tier slot', () => {
   const bannerZ = zOf(parseRule(initiativeCss, '.initiative .victory-banner'), 'victory-banner');
 
-  it('banner outranks the shared confirmation-modal tier (modal-shell-overlay)', () => {
-    const modalZ = zOf(parseRule(appCss, '.modal-shell-overlay'), 'modal-shell-overlay');
-    expect(bannerZ).toBeLessThan(modalZ);
-  });
-
-  it('banner outranks the lowest dialog tier (dice-result popup overlay)', () => {
+  it('sits below every dialog tier — the lowest (popup overlay) and the modal shell', () => {
+    // Regression lock: the banner used to mount at 1300, above the 1000
+    // modal tier, and its card swallowed a confirm dialog's button.
     const popupZ = zOf(parseRule(popupCss, '.popup-overlay'), 'popup-overlay');
-    expect(bannerZ).toBeLessThan(popupZ);
+    const modalZ = zOf(parseRule(appCss, '.modal-shell-overlay'), 'modal-shell-overlay');
+    expect(bannerZ, `banner (${bannerZ}) must sit below popup-overlay (${popupZ})`).toBeLessThan(popupZ);
+    expect(bannerZ, `banner (${bannerZ}) must sit below modal-shell-overlay (${modalZ})`).toBeLessThan(modalZ);
   });
 
-  it('banner still covers the page chrome (sidebar is the highest fixed chrome)', () => {
+  it('still rides above the page chrome (sidebar is the highest fixed chrome)', () => {
+    // The floor of the slot: the celebration must stay visible over the app,
+    // never sink under fixed chrome.
     const sidebarZ = zOf(parseRule(sidebarCss, '.sidebar'), 'sidebar');
-    expect(bannerZ).toBeGreaterThan(sidebarZ);
-  });
-
-  it('banner is the only Initiative overlay above page content but below 200', () => {
-    // Guards the documented tier slot: ambient celebration lands between page
-    // chrome (<=100) and the first dialog tier (200).
-    expect(bannerZ).toBeGreaterThan(100);
-    expect(bannerZ).toBeLessThan(200);
+    expect(bannerZ, `banner (${bannerZ}) must sit above sidebar (${sidebarZ})`).toBeGreaterThan(sidebarZ);
   });
 });

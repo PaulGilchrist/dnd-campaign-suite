@@ -1,18 +1,24 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:02:46
 // PartyInventory.catalog-picker.test.jsx — the catalog-picker lane (owner
 // ask 2026-12-28): the item editor's "Browse catalog…" door opens the shared
 // CatalogItemPickerModal over BOTH catalogs, and a pick lands through the
 // ONE existing autofill lane (handleNameChange — extended with the magic
-// fallback). Pinned here:
-//   • the wiring seam (Browse → picker → pick → form filled → Save posts),
-//   • the equipment joined-description idiom AND the magic HTML-flattening,
+// fallback). Pinned here — the HOST WIRING; the picker's own internals are
+// owned by CatalogItemPickerModal.test.jsx, which delegates these faces back
+// to this file:
+//   • the wiring seam: Browse → picker over both catalogs → pick → form
+//     filled → Save posts the add intent (the magic pick end-to-end),
+//   • the equipment joined-description AND the magic HTML-flattening idioms
+//     landing through the one autofill lane,
 //   • the custom/homebrew path (typed name, empty description),
 //   • the existing-item rule: a pick NEVER clobbers an authored description,
 //   • the stacking contract at the integration level: the picker's
 //     stop-propagation keeps the host overlay's backdrop lane from eating a
 //     result click, and Escape inside the picker closes ONLY the picker,
-//   • the typeahead: magic-item suggestions carry their source tag, and an
-//     exact magic name autofills the flattened description.
-// The picker's own internals are owned by CatalogItemPickerModal.test.jsx.
+//   • the typeahead: magic-item suggestions carry their source tag, an exact
+//     magic name (any case) autofills the flattened description, and a
+//     no-match name — a magic-item SUBSTRING included — autofills nothing.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -130,18 +136,11 @@ beforeEach(() => {
 });
 
 describe('PartyInventory catalog picker — wiring', () => {
-  it('the Add Item modal carries a Browse catalog door that opens the picker over both catalogs', async () => {
-    await renderReady();
-    await openAddItemModal();
-    fireEvent.click(screen.getByTestId('pi-browse-catalog'));
-    await screen.findByTestId('catalog-picker-modal');
-    // 2 equipment + 2 magic fixture rows, merged name-sorted.
-    expect(screen.getAllByTestId('catalog-picker-result')).toHaveLength(4);
-  });
-
-  it('picking an equipment row fills the name and autofills the joined description — and the item modal SURVIVES the click', async () => {
+  it('the Browse catalog door opens the picker over BOTH catalogs and an equipment pick fills the form — the item modal SURVIVES the click', async () => {
     await renderReady();
     await openPickerFromAddModal();
+    // 2 equipment + 2 magic fixture rows — both catalogs wired through.
+    expect(screen.getAllByTestId('catalog-picker-result')).toHaveLength(4);
     fireEvent.click(pickerRowNamed('Hempen Rope'));
     // The stop-propagation law: the host overlay's backdrop lane must NOT eat
     // a result click — the item modal stays open with the pick applied.
@@ -149,15 +148,6 @@ describe('PartyInventory catalog picker — wiring', () => {
     expect(screen.getByLabelText(/Name/).value).toBe('Hempen Rope');
     await waitFor(() => expect(screen.getByLabelText('Description').value)
       .toBe('Made of hempen or silk.\n\nHolds up to 20 lb.'));
-  });
-
-  it('picking a magic row autofills the FLATTENED description through the one autofill lane', async () => {
-    await renderReady();
-    await openPickerFromAddModal();
-    fireEvent.click(pickerRowNamed('Bag of Holding'));
-    expect(screen.getByLabelText(/Name/).value).toBe('Bag of Holding');
-    await waitFor(() => expect(screen.getByLabelText('Description').value)
-      .toBe('Contents never spill out.\n\nWeighs 15 lb. when loaded.'));
   });
 
   it('the custom path fills the typed name and leaves the description empty (homebrew)', async () => {
@@ -183,7 +173,7 @@ describe('PartyInventory catalog picker — wiring', () => {
     expect(screen.getByLabelText('Description').value).toBe('authored note');
   });
 
-  it('Save posts the picked row through the add intent', async () => {
+  it('a magic pick lands the FLATTENED description and Save posts it through the add intent', async () => {
     await renderReady();
     await openPickerFromAddModal();
     fireEvent.click(pickerRowNamed('Bag of Holding'));
@@ -219,12 +209,11 @@ describe('PartyInventory typeahead — magic-item suggestions', () => {
     const nameInput = screen.getByLabelText(/Name/);
     fireEvent.focus(nameInput);
     fireEvent.change(nameInput, { target: { value: 'bag' } });
-    // getByText matches the button's DIRECT text node (the name); the source
-    // tag lives in a sibling span inside the same button.
-    const suggestion = await screen.findByText('Bag of Holding');
-    const button = suggestion.closest('button');
-    expect(button.textContent).toContain('Magic item');
-    fireEvent.mouseDown(button);
+    // The suggestion is a button whose accessible name carries the item name;
+    // the source tag is user-visible text inside the same button.
+    const suggestion = await screen.findByRole('button', { name: /Bag of Holding/ });
+    expect(suggestion.textContent).toContain('Magic item');
+    fireEvent.mouseDown(suggestion);
     expect(nameInput.value).toBe('Bag of Holding');
     await waitFor(() => expect(screen.getByLabelText('Description').value)
       .toBe('Contents never spill out.\n\nWeighs 15 lb. when loaded.'));
@@ -238,10 +227,16 @@ describe('PartyInventory typeahead — magic-item suggestions', () => {
       .toBe('You gain a +1 bonus to AC and saving throws.'));
   });
 
-  it('a name matching NEITHER catalog autofills nothing (the no-fallback law extends to the magic lane)', async () => {
+  it('a name matching NEITHER catalog autofills nothing — a magic-item substring included (the no-fallback law, magic lane loaded)', async () => {
     await renderReady();
     await openAddItemModal();
-    fireEvent.change(screen.getByLabelText(/Name/), { target: { value: 'QA Nonsense Widget 9000' } });
+    const nameInput = screen.getByLabelText(/Name/);
+    fireEvent.focus(nameInput);
+    // 'Bag' is a SUBSTRING of the loaded magic item 'Bag of Holding' — the
+    // suggestion proves the magic catalog IS loaded and the name IS live, so
+    // the empty description below is an honest no-match, not stale data.
+    fireEvent.change(nameInput, { target: { value: 'Bag' } });
+    await screen.findByRole('button', { name: /Bag of Holding/ });
     expect(screen.getByLabelText('Description').value).toBe('');
   });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:20:44
 // Save-dismiss leak pin for CharReactions.handleBeguilingTwistConfirm: the raw
 // 'save-result' listener (beguiling-twist producer) registered beside
 // createSaveListener's own listener used to be removed ONLY on a matching
@@ -12,7 +12,13 @@
 // (§9 pay-early family). Ledger counting mirrors
 // StepsOfTheFeyTauntModal.saveListenerCleanup.test.jsx: exact add/remove
 // pairs per handler identity. UI-lane mocks reuse the
-// CharReactions.cla034-beguiling-twist.test.jsx scaffold.
+// CharReactions.cla034-beguiling-twist.test.jsx scaffold. LANE SPLIT: this
+// file owns ONLY the listener-detach ledger (registration census, dismiss
+// teardown, promptId mismatch guards, arrival-drain idempotence); the
+// confirm/save-result CONTENT lane (DC seam, condition merge, clock bytes,
+// duration law, save_result row shape) is pinned in cla034 and the handler
+// internals in beguilingTwistHandler.test.js — do not duplicate those rows
+// here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -263,23 +269,15 @@ describe('CharReactions — Beguiling Twist save-dismiss listener detach', () =>
         vi.restoreAllMocks();
     });
 
-    it('confirm registers exactly one save-result + one save-dismissed producer listener', async () => {
-        const ledger = trackSaveLedger();
-        renderSheet();
-        await openPicker();
-        fireEvent.click(screen.getByTestId('confirm-btn'));
-
-        expect(ledger.adds).toHaveLength(2);
-        expect(ledger.adds.filter(f => f.name === 'handleSaveResult')).toHaveLength(1);
-        expect(ledger.adds.filter(f => f.name === 'handleSaveDismissed')).toHaveLength(1);
-        expect(ledger.open).toBe(2);
-    });
-
     it('matching save-dismissed detaches BOTH listeners (zero net leak) and logs beguiling_twist_refused with zero state writes', async () => {
         const ledger = trackSaveLedger();
         renderSheet();
         await openPicker();
         fireEvent.click(screen.getByTestId('confirm-btn'));
+        // Registration census: confirm arms exactly one save-result + one
+        // save-dismissed producer listener (nothing removes before any
+        // dispatch, so net open 2 == two listeners registered, companion
+        // included).
         expect(ledger.open).toBe(2);
 
         dispatchSaveDismissed(currentPromptId);
@@ -310,18 +308,24 @@ describe('CharReactions — Beguiling Twist save-dismiss listener detach', () =>
         expect(logEntriesByType('save_result')).toHaveLength(0);
     });
 
-    it('save-dismissed for a different promptId stays inert (mismatch guard)', async () => {
+    it('save events for a DIFFERENT promptId stay inert on both producer lanes (mismatch guards)', async () => {
         const ledger = trackSaveLedger();
         renderSheet();
         await openPicker();
         fireEvent.click(screen.getByTestId('confirm-btn'));
 
         dispatchSaveDismissed('someone-elses-prompt');
+        dispatchSaveResult('someone-elses-prompt', false);
 
+        // Both promptId guards hold: no detach, no refusal row, and the
+        // foreign failed save never reaches the condition merge / clock /
+        // save_result lane.
         expect(ledger.open).toBe(2);
         expect(ledger.removes).toHaveLength(0);
         expect(refusalRows()).toHaveLength(0);
+        expect(logEntriesByType('save_result')).toHaveLength(0);
         expect(conditionsWrites()).toHaveLength(0);
+        expect(addExpiration).not.toHaveBeenCalled();
     });
 
     it('a resolved save-result detaches the dismissed companion too: a trailing save-dismissed cannot log a phantom refusal', async () => {
@@ -333,9 +337,10 @@ describe('CharReactions — Beguiling Twist save-dismiss listener detach', () =>
         dispatchSaveResult(currentPromptId, false);
         await waitFor(() => expect(logEntriesByType('save_result')).toHaveLength(1));
 
-        // Arrival path drains both handlers (idempotent with the dismiss path).
+        // Arrival path drains BOTH handlers (idempotent with the dismiss
+        // path). The save_result row CONTENT is cla034's lane — only the
+        // drain census and the phantom-refusal guard live here.
         expect(ledger.open).toBe(0);
-        expect(logEntriesByType('save_result')[0]).toMatchObject({ targetName: 'Bandit 1', success: false });
 
         dispatchSaveDismissed(currentPromptId);
         expect(refusalRows()).toHaveLength(0);

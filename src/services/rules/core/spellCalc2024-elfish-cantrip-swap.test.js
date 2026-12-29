@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:12:24
 // The High Elf wizard-cantrip swap — sheet/casting READ point pin.
 // 2024 PHB High Elf: "You know the prestidigitation cantrip. Whenever you finish
 // a Long Rest, you can replace that cantrip with a different cantrip from the
@@ -8,6 +10,10 @@
 // runtime-read idiom in the same function. Every option/cantrip name below is
 // read programmatically from public/data/2024/races.json — never hand-transcribed
 // (drift precedents #1239/#1267).
+// SCOPE: the swap-seed seam only. The no-seed baseline path (unstamped seed →
+// the disk cantrip grants exactly) is pinned — more strongly, as an exact grant
+// set at levels 1/3/5 — by spellCalc2024-lineage.test.js LINEAGE_ROWS (High Elf
+// is one of its rows); it is NOT duplicated here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getSpellAbilities } from './spellCalc2024.js';
 import races from '../../../../public/data/2024/races.json';
@@ -105,16 +111,6 @@ describe('spellCalc2024-elfish-cantrip-swap', () => {
     expect(result.cantrips_known).toBe(wizardClass.class_levels[0].spellcasting.cantrips_known + 1);
   });
 
-  it('a High Elf with NO swap (unstamped seed) still gets the disk baseline cantrips[0] — no regression', () => {
-    // beforeEach already leaves getRuntimeValue → null (the honest absence).
-    const result = getSpellAbilities(...highElfCall(elfishAutomation()));
-
-    const granted = result.spells.map(s => s.name);
-    expect(granted).toContain(BASELINE_CANTRIP);
-    expect(granted).not.toContain(SWAP_TARGET);
-    expect(result.spells.find(s => s.name === BASELINE_CANTRIP).prepared).toBe('Always');
-  });
-
   it('a corrupt seed is LOUD and grants the disk baseline — never a fabricated value', () => {
     getRuntimeValue.mockImplementation((_name, key) => (key === '_elfishLineageWizardCantrip' ? 42 : null));
 
@@ -135,5 +131,9 @@ describe('spellCalc2024-elfish-cantrip-swap', () => {
     const granted = result.spells.map(s => s.name);
     expect(granted).toContain(drowOption.cantrips[0]);
     expect(granted).not.toContain(SWAP_TARGET);
+    // The per-option gate PRECEDES the runtime read: the seed key is never
+    // consulted for a lineage without wizardCantripSwap (same idiom as the
+    // non-Tiefling fiendish gate in spellCalc2024-lineage.test.js).
+    expect(getRuntimeValue).not.toHaveBeenCalledWith('TestCharacter', '_elfishLineageWizardCantrip', 'test-campaign');
   });
 });

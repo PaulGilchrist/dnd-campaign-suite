@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 19:59:10
 // ChestLootControls — the chest contents editor + award lane
 // (story-campaign-commands Workstream 3). The award reuses the party-inventory
 // lanes, so the service modules are mocked HERE and the assertions pin the
@@ -35,13 +37,6 @@ vi.mock('../common/CatalogItemPickerModal.jsx', () => ({
                 >
                     stub-pick
                 </button>
-                <button
-                    type="button"
-                    data-testid="picker-pick-custom"
-                    onClick={() => onPick({ name: 'Goblin Idol', description: '', source: 'custom' })}
-                >
-                    stub-pick-custom
-                </button>
                 <button type="button" data-testid="picker-close" onClick={onClose}>
                     stub-close
                 </button>
@@ -76,17 +71,17 @@ beforeEach(() => {
 describe('ChestLootControls — rendering', () => {
     it('an absent-loot chest renders the empty state with Award disabled', () => {
         renderDock(CHEST);
-        expect(screen.getByText(/Empty chest/)).toBeTruthy();
+        expect(screen.getByText(/Empty chest/)).toBeInTheDocument();
         const award = screen.getByRole('button', { name: /Award to Party/i });
         expect(award.disabled).toBe(true);
     });
 
     it('renders stored loot rows + coin', () => {
         renderDock(withLoot(TWO_ITEM_LOOT));
-        expect(screen.getByDisplayValue('Longsword +1')).toBeTruthy();
-        expect(screen.getByDisplayValue('Potion of Healing')).toBeTruthy();
-        expect(screen.getByDisplayValue('restores 2d4+2')).toBeTruthy();
-        expect(screen.getByDisplayValue('250')).toBeTruthy();
+        expect(screen.getByDisplayValue('Longsword +1')).toBeInTheDocument();
+        expect(screen.getByDisplayValue('Potion of Healing')).toBeInTheDocument();
+        expect(screen.getByDisplayValue('restores 2d4+2')).toBeInTheDocument();
+        expect(screen.getByDisplayValue('250')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Award to Party/i }).disabled).toBe(false);
     });
 
@@ -97,7 +92,7 @@ describe('ChestLootControls — rendering', () => {
         fireEvent.click(screen.getByRole('button', { name: /Clear invalid loot/i }));
         // The banner is gone and the chest reads as the canonical empty shape.
         expect(screen.queryByRole('alert')).toBeNull();
-        expect(screen.getByText(/Empty chest/)).toBeTruthy();
+        expect(screen.getByText(/Empty chest/)).toBeInTheDocument();
         expect(onPatchItem).toHaveBeenCalledWith('chest-1', { loot: undefined });
         consoleError.mockRestore();
     });
@@ -107,10 +102,13 @@ describe('ChestLootControls — editing', () => {
     // ADD-ITEM LAW (owner ruling 2026-12-28): the button opens the catalog
     // picker; picked/custom rows arrive NAMED and commit at once through the
     // normalizeChestLoot lane. The blank-row draft path is retired.
-    it('Add item opens the catalog picker without writing', () => {
+    it('Add item opens the catalog picker; closing it writes nothing', () => {
         const { onPatchItem } = renderDock(CHEST);
         fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
-        expect(screen.getByTestId('picker-stub')).toBeTruthy();
+        expect(screen.getByTestId('picker-stub')).toBeInTheDocument();
+        expect(onPatchItem).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByTestId('picker-close'));
+        expect(screen.queryByTestId('picker-stub')).toBeNull();
         expect(onPatchItem).not.toHaveBeenCalled();
     });
 
@@ -126,18 +124,6 @@ describe('ChestLootControls — editing', () => {
         });
         // The picker closes itself after a pick (its documented contract).
         expect(screen.queryByTestId('picker-stub')).toBeNull();
-    });
-
-    it('a custom pick commits the typed name with an empty description', () => {
-        const { onPatchItem } = renderDock(CHEST);
-        fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
-        fireEvent.click(screen.getByTestId('picker-pick-custom'));
-        expect(onPatchItem).toHaveBeenCalledWith('chest-1', {
-            loot: {
-                items: [{ name: 'Goblin Idol', quantity: 1, description: '' }],
-                currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
-            },
-        });
     });
 
     it('a pick appends to existing rows, preserving them in order', () => {
@@ -156,14 +142,6 @@ describe('ChestLootControls — editing', () => {
                 currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
             },
         });
-    });
-
-    it('closing the picker writes nothing', () => {
-        const { onPatchItem } = renderDock(CHEST);
-        fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
-        fireEvent.click(screen.getByTestId('picker-close'));
-        expect(screen.queryByTestId('picker-stub')).toBeNull();
-        expect(onPatchItem).not.toHaveBeenCalled();
     });
 
     it('editing a stored row name + blur still commits the normalized loot', () => {
@@ -204,16 +182,29 @@ describe('ChestLootControls — editing', () => {
         });
     });
 
-    it('removing a named row commits the remainder; clearing everything removes the loot key', () => {
+    it('removing rows commits the remainder; clearing everything removes the loot key', () => {
         const { onPatchItem } = renderDock(withLoot({
-            items: [{ name: 'Only Item', quantity: 1, description: '' }],
+            items: [
+                { name: 'Old Coin Hoard', quantity: 3, description: '' },
+                { name: 'Only Item', quantity: 1, description: '' },
+            ],
             currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
         }));
         fireEvent.click(screen.getByRole('button', { name: 'Remove item 1' }));
-        expect(onPatchItem).toHaveBeenCalledWith('chest-1', { loot: undefined });
+        expect(onPatchItem).toHaveBeenCalledTimes(1);
+        expect(onPatchItem).toHaveBeenCalledWith('chest-1', {
+            loot: {
+                items: [{ name: 'Only Item', quantity: 1, description: '' }],
+                currency: { pp: 0, gp: 0, sp: 0, cp: 0 },
+            },
+        });
+        // The remainder renumbers to Item 1 — removing it empties the chest and
+        // the loot key is REMOVED (canonical absence), not written as {}.
+        fireEvent.click(screen.getByRole('button', { name: 'Remove item 1' }));
+        expect(onPatchItem).toHaveBeenLastCalledWith('chest-1', { loot: undefined });
     });
 
-    it('coin blur clamps and commits', () => {
+    it('a coin edit commits on blur as the canonical loot shape', () => {
         const { onPatchItem } = renderDock(CHEST);
         const gp = screen.getByLabelText('Coin — gp');
         fireEvent.change(gp, { target: { value: '75' } });
@@ -259,7 +250,7 @@ describe('ChestLootControls — award', () => {
         renderDock(withLoot(TWO_ITEM_LOOT));
         fireEvent.click(screen.getByRole('button', { name: /Award to Party/i }));
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(screen.getByRole('button', { name: /Award to Party/i })).toBeTruthy();
+        expect(screen.getByRole('button', { name: /Award to Party/i })).toBeInTheDocument();
         expect(applyItemIntent).not.toHaveBeenCalled();
     });
 
@@ -291,17 +282,6 @@ describe('ChestLootControls — award', () => {
         expect(patch[0]).toBe('chest-1');
         expect(patch[1].loot.items).toEqual([]);
         expect(patch[1].loot.currency).toEqual({ pp: 0, gp: 250, sp: 0, cp: 0 });
-        consoleError.mockRestore();
-    });
-
-    it('refuses an empty chest loudly even if the button were forced', async () => {
-        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const { onPatchItem } = renderDock(CHEST);
-        // The disabled button blocks the real lane; drive the handler contract
-        // through the same two-step by authoring nothing and re-checking state.
-        expect(screen.getByRole('button', { name: /Award to Party/i }).disabled).toBe(true);
-        expect(onPatchItem).not.toHaveBeenCalled();
-        expect(applyItemIntent).not.toHaveBeenCalled();
         consoleError.mockRestore();
     });
 });

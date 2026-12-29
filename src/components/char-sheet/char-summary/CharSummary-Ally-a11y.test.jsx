@@ -1,13 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:37:53
 //
 // CI 2026-11-03 a11y lane: the sheet-summary Allies trigger must be a REAL
 // <button> with an accessible name that is keyboard-focusable and Enter-
-// actuated (was a bare clickable span). Confirm-persists behavior is pinned
-// in CharSummary-Ally-Initiative.test.jsx; modal row checkbox semantics are
-// pinned in common/AllySelectionModal.test.jsx — not duplicated here.
+// actuated (was a bare clickable span). Mouse-click open, confirm-persist and
+// cancel flows are pinned in CharSummary-Ally-Initiative / -Prerequisites /
+// -Remaining.test.jsx; modal row checkbox semantics are pinned in
+// common/AllySelectionModal.test.jsx — not duplicated here.
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
@@ -95,30 +96,19 @@ describe('CharSummary - Allies trigger a11y', () => {
         expect(trigger.tagName).toBe('BUTTON');
     });
 
-    it('is keyboard-focusable', () => {
-        renderSummary();
-
-        const trigger = screen.getByRole('button', { name: /Allies \(1\)/ });
-        trigger.focus();
-        expect(document.activeElement).toBe(trigger);
-    });
-
-    it('Enter on the focused trigger opens the AllySelectionModal', async () => {
+    it('is keyboard-focusable and Enter-actuated: Enter on the focused trigger opens the AllySelectionModal', async () => {
         const user = userEvent.setup();
         renderSummary();
 
         expect(screen.queryByTestId('ally-selection-modal')).not.toBeInTheDocument();
 
-        screen.getByRole('button', { name: /Allies \(1\)/ }).focus();
+        const trigger = screen.getByRole('button', { name: /Allies \(1\)/ });
+        trigger.focus();
+        // A bare clickable span (the pre-fix shape) is not focusable — this
+        // assertion is what makes the Enter step below meaningful.
+        expect(document.activeElement).toBe(trigger);
+
         await user.keyboard('{Enter}');
-
-        expect(screen.getByTestId('ally-selection-modal')).toBeInTheDocument();
-    });
-
-    it('mouse click still opens the modal (non-regression)', () => {
-        renderSummary();
-
-        fireEvent.click(screen.getByRole('button', { name: /Allies \(1\)/ }));
 
         expect(screen.getByTestId('ally-selection-modal')).toBeInTheDocument();
     });

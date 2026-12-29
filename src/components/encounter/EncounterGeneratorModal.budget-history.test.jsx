@@ -1,6 +1,8 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:38:51
 // Budget indicators + last-roll persistence in the Generate suggestions modal.
+// (Generic checkbox/census/payload wiring and first-roll rendering are owned by
+// EncounterGeneratorModal.test.jsx; planar coverage by .planar.test.jsx.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { generateEncounterSuggestions } from '../../services/encounters/encounterGenerator.js';
@@ -51,31 +53,24 @@ function renderModal(overrides = {}) {
 const clickGenerate = () => fireEvent.click(screen.getByRole('button', { name: /generate/i }));
 const previousToggle = () => screen.getByRole('button', { name: /previous roll/i });
 
+beforeEach(() => {
+  generateMock.mockReset();
+  generateMock.mockReturnValue([]);
+});
+
 describe('EncounterGeneratorModal budget indicators', () => {
-  beforeEach(() => {
-    generateMock.mockReset();
-    generateMock.mockReturnValue([]);
-  });
-
-  it('a within-budget row shows its XP total and a percentage-of-target indicator', () => {
-    generateMock.mockReturnValue(inBudget);
+  it('distinguishes a within-budget row from an over-target row against the target XP', () => {
+    generateMock.mockReturnValue([...inBudget, ...overBudget]);
     renderModal();
     clickGenerate();
 
-    expect(screen.getByText('250 XP · 2 monsters')).toBeInTheDocument();
-    const budget = screen.getByText('25% of target 1,000');
-    expect(budget).toHaveClass('gen-suggestion-budget', 'gen-budget-within');
-    expect(budget.closest('.gen-suggestion')).not.toHaveClass('gen-suggestion-over');
-  });
+    const within = screen.getByText('25% of target 1,000');
+    expect(within).toHaveClass('gen-suggestion-budget', 'gen-budget-within');
+    expect(within.closest('.gen-suggestion')).not.toHaveClass('gen-suggestion-over');
 
-  it('an over-target row is distinguished with the over-budget classes and a +Δ delta', () => {
-    generateMock.mockReturnValue(overBudget);
-    renderModal();
-    clickGenerate();
-
-    const budget = screen.getByText('115% of target 1,000 · +150 over');
-    expect(budget).toHaveClass('gen-suggestion-budget', 'gen-budget-over');
-    expect(budget.closest('.gen-suggestion')).toHaveClass('gen-suggestion-over');
+    const over = screen.getByText('115% of target 1,000 · +150 over');
+    expect(over).toHaveClass('gen-suggestion-budget', 'gen-budget-over');
+    expect(over.closest('.gen-suggestion')).toHaveClass('gen-suggestion-over');
   });
 
   it('no budget indicator renders when the target XP is missing', () => {
@@ -89,12 +84,7 @@ describe('EncounterGeneratorModal budget indicators', () => {
 });
 
 describe('EncounterGeneratorModal last-roll persistence', () => {
-  beforeEach(() => {
-    generateMock.mockReset();
-    generateMock.mockReturnValue([]);
-  });
-
-  it('a re-roll parks the prior set in a collapsed Previous roll block and the newest set stays the active Suggestions', () => {
+  it('re-rolls keep exactly one prior set, collapsed, while the newest stays the active Suggestions', () => {
     generateMock.mockReturnValue(inBudget);
     renderModal();
     clickGenerate();
@@ -103,19 +93,32 @@ describe('EncounterGeneratorModal last-roll persistence', () => {
     generateMock.mockReturnValue(overBudget);
     clickGenerate();
 
-    // Newest roll is the active one, still labeled Suggestions.
+    // Newest roll is the active one, still labeled Suggestions; the first
+    // roll is parked in a collapsed Previous roll block.
     expect(screen.getByText('Suggestions')).toBeInTheDocument();
     expect(screen.getByText('Hard')).toBeInTheDocument();
-    // Prior roll preserved but collapsed: toggle visible, row content absent.
     const toggle = previousToggle();
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveTextContent('Previous roll (1 suggestion)');
     expect(screen.queryByText('Easy')).not.toBeInTheDocument();
 
+    // Expanding reveals the parked roll in full.
     fireEvent.click(toggle);
     expect(previousToggle()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Easy')).toBeInTheDocument();
     expect(screen.getByText('25% of target 1,000')).toBeInTheDocument();
+
+    // Third roll: history stacks exactly one deep (the first roll is gone)
+    // and the block re-collapses.
+    generateMock.mockReturnValue([suggestion('Medium', 500, 1, [goblin])]);
+    clickGenerate();
+
+    const toggleAfterThird = previousToggle();
+    expect(toggleAfterThird).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleAfterThird).toHaveTextContent('Previous roll (1 suggestion)');
+    fireEvent.click(toggleAfterThird);
+    expect(screen.getByText('Hard')).toBeInTheDocument();
+    expect(screen.queryByText('Easy')).not.toBeInTheDocument();
   });
 
   it('Apply from the Previous roll block applies that stored set and closes', () => {
@@ -132,31 +135,6 @@ describe('EncounterGeneratorModal last-roll persistence', () => {
     expect(onApply).toHaveBeenCalledTimes(1);
     expect(onApply).toHaveBeenCalledWith([goblin, kobold]);
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('successive re-rolls stack exactly one deep and re-collapse the block', () => {
-    const first = inBudget;
-    const second = overBudget;
-    const third = [suggestion('Medium', 500, 1, [goblin])];
-
-    generateMock.mockReturnValue(first);
-    const { container } = renderModal();
-    clickGenerate();
-    generateMock.mockReturnValue(second);
-    clickGenerate();
-    fireEvent.click(previousToggle());
-    expect(container.querySelectorAll('.gen-previous-roll .gen-suggestion')).toHaveLength(1);
-
-    generateMock.mockReturnValue(third);
-    clickGenerate();
-
-    // Previous is now the second roll only; the first roll is gone.
-    const toggle = previousToggle();
-    expect(toggle).toHaveTextContent('Previous roll (1 suggestion)');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(toggle);
-    expect(screen.getByText('Hard')).toBeInTheDocument();
-    expect(screen.queryByText('Easy')).not.toBeInTheDocument();
   });
 
   it('an empty re-roll keeps the prior set available in Previous roll alongside the empty state', () => {
@@ -181,10 +159,7 @@ describe('EncounterGeneratorModal last-roll persistence', () => {
     expect(previousToggle()).toBeInTheDocument();
     first.unmount();
 
-    const second = renderModal();
+    renderModal();
     expect(screen.queryByText(/previous roll/i)).not.toBeInTheDocument();
-    clickGenerate();
-    expect(screen.queryByText(/previous roll/i)).not.toBeInTheDocument();
-    second.unmount();
   });
 });

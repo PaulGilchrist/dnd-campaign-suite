@@ -1,10 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 20:53:53
 // Split-party presence at the initiativeService seam: navigation skips away
 // rows (incl. the away-active seam + degenerate board), isPreviousDisabled
 // compares against the first PRESENT creature, and the mount merge preserves
-// `away` while parking those rows at the back. Base navigation bytes stay in
-// initiativeService.test.js; only the away-aware deltas are pinned here.
+// `away` while parking those rows at the back. Base navigation bytes, the
+// new-player default bytes (no `away` key — exact toEqual in the sibling),
+// and the round>1 isPreviousDisabled case stay in initiativeService.test.js;
+// only the away-aware deltas are pinned here.
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('../dice/diceRoller.js', () => ({ rollD20: vi.fn() }));
@@ -86,12 +88,6 @@ describe('mergeCombatSummaryWithCharacters preserves presence', () => {
         expect(merged.creatures.find(c => c.name === 'Cy').away).toBe(true);
         expect(merged.creatures.map(c => c.name)).toEqual(['Ann', 'Bob', 'Goblin', 'Cy']);
     });
-    it('a freshly merged-in player defaults to present (no away key)', () => {
-        const merged = mergeCombatSummaryWithCharacters(
-            { round: 1, creatures: [{ name: 'Ann', type: 'player', initiative: '5' }] },
-            [{ name: 'Ann' }, { name: 'Newbie' }],
-            getName
-        );
-        expect(merged.creatures.find(c => c.name === 'Newbie').away).toBeUndefined();
-    });
+    // Fresh-player defaults (no `away` key) are pinned by the sibling's exact
+    // toEqual(playerByte('Brenna')) in initiativeService.test.js — not re-pinned here.
 });

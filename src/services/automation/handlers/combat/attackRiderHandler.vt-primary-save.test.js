@@ -1,11 +1,12 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:05:58
 // VT picker-header honesty threading (bug-vt-picker-header-claims-trip-after-save-success):
 // when a Trip cast with the versatile_trickster passive finds secondary targets,
 // applyRiderOption must stamp versatileTricksterPrimarySave — the resolved primary
 // save outcome {success, saveType, saveDc} — alongside the VT secondary keys so the
 // AttackRiderModal picker header can branch its copy (a save-SUCCESS face must never
-// claim "Trip applied"). Owned elsewhere: save-success te eviction by
+// claim "Trip applied"). Owned elsewhere: the CLA-376 entry-clear census by
+// attackRiderHandler.test.js; save-success te eviction by
 // attackRiderHandler.save-success-eviction.test.js; the header copy itself by
 // AttackRiderModal.versatileTrickster.test.jsx. Deterministic, fully mocked, turn-based.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -137,49 +138,31 @@ describe('attackRiderHandler — versatileTricksterPrimarySave threading', () =>
         vi.clearAllMocks();
     });
 
-    it('CLA-376 entry clear also clears versatileTricksterPrimarySave', async () => {
-        installStore();
-        stubSave({ success: false, roll: 5, total: 7, saveBonus: 2 });
-        await applyRiderOption(makeAction(), makeTricksterStats(), 'campaign', 'Goblin', ['Trip']);
-
-        const writes = primarySaveWrites();
-        expect(writes[0]).toEqual(['TestHero', 'versatileTricksterPrimarySave', null, 'campaign']);
-    });
-
-    it('save SUCCESS: VT stamp carries {success:true, saveType, saveDc} after the entry clear', async () => {
+    it.each([true, false])('save %s: the VT stamp carries the resolved primary outcome {success, saveType, saveDc} — the applied copy never claims more than the save made', async (success) => {
         installStore();
         armVtScan();
-        stubSave({ success: true, roll: 18, total: 20, saveBonus: 2 });
+        stubSave({ success, roll: success ? 18 : 5, total: success ? 20 : 7, saveBonus: 2 });
 
         await applyRiderOption(makeAction(), makeTricksterStats(), 'campaign', 'Goblin', ['Trip']);
 
         const writes = primarySaveWrites();
-        // Entry clear first, then the VT stamp.
+        // The CLA-376 entry clear runs first, then this cast's resolved stamp.
         expect(writes[0][2]).toBeNull();
-        expect(writes.at(-1)).toEqual(['TestHero', 'versatileTricksterPrimarySave', { success: true, saveType: 'DEX', saveDc: 15 }, 'campaign']);
-        // The VT picker keys themselves are stamped (picker opens on this face).
+        expect(writes.at(-1)).toEqual(['TestHero', 'versatileTricksterPrimarySave', { success, saveType: 'DEX', saveDc: 15 }, 'campaign']);
+        // The VT picker opens on this face with the secondary candidate stamped.
         expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'versatileTricksterSecondaryTargets', expect.arrayContaining([expect.objectContaining({ name: 'Skeleton' })]), 'campaign');
     });
 
-    it('save FAIL: VT stamp carries {success:false, saveType, saveDc} (applied copy stays honest)', async () => {
-        installStore();
-        armVtScan();
-        stubSave({ success: false, roll: 5, total: 7, saveBonus: 2 });
-
-        await applyRiderOption(makeAction(), makeTricksterStats(), 'campaign', 'Goblin', ['Trip']);
-
-        expect(primarySaveWrites().at(-1)).toEqual(['TestHero', 'versatileTricksterPrimarySave', { success: false, saveType: 'DEX', saveDc: 15 }, 'campaign']);
-    });
-
-    it('no secondary candidate → no VT stamp (primary save outcome never written past the entry clear)', async () => {
+    it('no secondary candidate → empty-scan suppression: no VT key stamped past the entry clear', async () => {
         installStore();
         getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', size: 'Medium' }], round: 1 });
         stubSave({ success: true, roll: 18, total: 20, saveBonus: 2 });
 
         await applyRiderOption(makeAction(), makeTricksterStats(), 'campaign', 'Goblin', ['Trip']);
 
-        const writes = primarySaveWrites();
-        expect(writes).toHaveLength(1); // only the CLA-376 entry clear
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'versatileTricksterPrimaryTarget', 'Goblin', 'campaign');
+        // Only the CLA-376 entry clear — the stamp block never runs.
+        expect(primarySaveWrites()).toEqual([['TestHero', 'versatileTricksterPrimarySave', null, 'campaign']]);
+        expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'versatileTricksterSecondaryTargets'))
+            .toEqual([['TestHero', 'versatileTricksterSecondaryTargets', null, 'campaign']]);
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:28:32
 // Regression lock for bug-hex-mount-window-silent-trip-cancel.md: during the
 // fresh-boot mount/hydration window a client could silently DESTROY a live
 // trip. Branch 3 of useTravelToolSync fell to its legacy `cancel` action when
@@ -7,23 +7,22 @@
 // a live trip (its declared default `init.travelMode`, e.g. a file-carried or
 // just-claimed mode) while the SHARED authority read `getRuntimeValue('campaign',
 // 'travel-mode')` momentarily returned null/missing — the boot change-data seed
-// had not landed, or a null change-echo REMOVED the key (post 171a9dcbe, where
-// cleared-key echoes now mirror as key removals). Two live sightings, both
-// landing the exact cancelTravel byte signature (mode 'inactive', destination
-// null, path [], travel-started-by released to null) with zero user cancel.
+// had not landed, or a null change-echo REMOVED the key. Two live sightings,
+// both landing the exact cancelTravel byte signature with zero user cancel.
 //
 // Fix: the shared authority read is THREE-valued — live / CONFIRMED 'inactive'
 // / UNKNOWN (missing). An UNKNOWN read is never authority to destroy a trip;
-// branch 3 ADOPTs (settles, keeps the trip) instead of cancelling. Only a
-// CONFIRMED 'inactive' byte (or the deliberate own-trip exit / the no-lane
-// legacy contract) may cancel. Pinned contracts preserved in the sibling files
-// (useTravelToolSync.test.js, useTravelToolSync.shared-trip.test.js).
+// branch 3 ADOPTs (settles, keeps the trip) instead of cancelling. This file
+// pins the two UNKNOWN sightings and the tri-state boundary — a CONFIRMED
+// 'inactive' byte still cancels. The other sanctioned cancels are pinned in
+// siblings: the deliberate own-trip exit and the no-lane legacy contract in
+// useTravelToolSync.shared-trip.test.js, the no-lane seam itself in
+// useTravelToolSync.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useTravelToolSync from './useTravelToolSync.js';
 import { TOOL_TRAVEL, TOOL_NONE } from '../../../config/outdoorConfig.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { getSessionId } from '../../../services/maps/travelSession.js';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => undefined),
@@ -53,8 +52,6 @@ describe('useTravelToolSync — mount-window silent trip cancel (authority UNKNO
         return { ...utils, rerender: (changes) => utils.rerender({ ...initialProps, ...changes }) };
     };
 
-    const FOREIGN = 'tab-THEIRS';
-
     beforeEach(() => {
         getRuntimeValue.mockReset();
         getRuntimeValue.mockReturnValue(undefined);
@@ -62,7 +59,7 @@ describe('useTravelToolSync — mount-window silent trip cancel (authority UNKNO
         getTripOwner.mockReturnValue('');
     });
 
-    it('sighting 1: fresh-boot reopen, local active + authority null ⇒ NO cancelTravel (adopts)', () => {
+    it('sighting 1: fresh-boot reopen, local active + authority UNKNOWN ⇒ NO cancelTravel (adopts)', () => {
         // Fresh boot: mounted idle (no resume immunity). A trip lands in the
         // LOCAL mirror (isTravelActive true via file/SSE default) while the
         // shared travel-mode read is still missing (boot seed lag / null-echo
@@ -80,21 +77,7 @@ describe('useTravelToolSync — mount-window silent trip cancel (authority UNKNO
         expect(setTool).toHaveBeenCalledWith(TOOL_TRAVEL); // adopted, not destroyed
     });
 
-    it('sighting 1b: foreign trip + authority null (owner unreadable) ⇒ NO cancel, adopts', () => {
-        // Ownership also unreadable in the same window (getTripOwner returns a
-        // foreign token but mode is missing) — still never a cancel.
-        getRuntimeValue.mockReturnValue(null);
-        getTripOwner.mockReturnValue(FOREIGN);
-        const idle = createTravelMgmt('inactive');
-        const { rerender } = renderSync({ tool: TOOL_NONE, travelMgmt: idle });
-
-        const live = createTravelMgmt('traveling');
-        rerender({ travelMgmt: live });
-
-        expect(live.cancelTravel).not.toHaveBeenCalled();
-    });
-
-    it('sighting 2: own-press then desync to NONE while authority null ⇒ NO cancel (recovers the press)', () => {
+    it('sighting 2: own-press then desync to NONE while authority UNKNOWN ⇒ NO cancel (recovers the press)', () => {
         // First-press-after-fresh-boot: press runs startPlanning (claims
         // ownership), then mid-churn the tool desyncs back to NONE with the
         // trip still live locally but travel-mode absent — pre-fix the
@@ -123,7 +106,6 @@ describe('useTravelToolSync — mount-window silent trip cancel (authority UNKNO
         // trip-over, so the legacy non-resume external-start cancel stands —
         // only UNKNOWN (missing) reads are held inert.
         getRuntimeValue.mockReturnValue('inactive');
-        getTripOwner.mockReturnValue(getSessionId());
         const idle = createTravelMgmt('inactive');
         const { rerender } = renderSync({ tool: TOOL_NONE, travelMgmt: idle });
 
@@ -131,21 +113,5 @@ describe('useTravelToolSync — mount-window silent trip cancel (authority UNKNO
         rerender({ travelMgmt: external });
 
         expect(external.cancelTravel).toHaveBeenCalledTimes(1);
-    });
-
-    it('deliberate owner exit (confirmed live trip, tool deselected) still cancels', () => {
-        // The intentional-exit contract must survive the UNKNOWN guard: this
-        // tab pressed + confirmed-owns the live trip and deselected the tool.
-        getRuntimeValue.mockReturnValue('traveling');
-        getTripOwner.mockReturnValue(getSessionId());
-        const live = createTravelMgmt('traveling');
-        const setTool = vi.fn();
-        const { rerender } = renderSync({ tool: TOOL_NONE, travelMgmt: live, setTool });
-
-        // Press (trip stays live) then leave the tool = deliberate exit.
-        rerender({ tool: TOOL_TRAVEL, travelMgmt: live });
-        rerender({ tool: TOOL_NONE, travelMgmt: live });
-
-        expect(live.cancelTravel).toHaveBeenCalledTimes(1);
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:31:42
 // ─── Lane: rumor-composer article dedupe (backlog 2026-11-03, CK) ───────────
 // The starter settlement rumor hardcodes a sentence-initial "The" onto the
 // first service name; the shop/guild banks ship ~1400 names already leading
@@ -77,13 +77,10 @@ beforeEach(() => {
 // helper unit
 // ---------------------------------------------------------------------------
 describe('withLeadingArticle', () => {
-  it('leaves names already leading with an article word untouched (no "The The")', () => {
+  it('collapses a genuine leading article (no "The The") and adds one when missing', () => {
     expect(withLeadingArticle('The Quality Emporium')).toBe('The Quality Emporium');
     expect(withLeadingArticle('A Quiet Corner')).toBe('A Quiet Corner');
     expect(withLeadingArticle('An Open Door')).toBe('An Open Door');
-  });
-
-  it('adds the article when the name has none (template requires it)', () => {
     expect(withLeadingArticle('Quality Emporium')).toBe('The Quality Emporium');
     expect(withLeadingArticle('general store')).toBe('The general store');
   });
@@ -117,20 +114,14 @@ describe('starter rumor composer', () => {
     return saved.rumors.find(r => r.includes('hasn\'t had a caravan'));
   };
 
+  // Article add/collapse at the helper level is pinned by the unit tests above,
+  // and test 1 below proves the seam routes through withLeadingArticle — so the
+  // composer only needs the two seam-unique paths: the exact rendered rumor and
+  // the no-services fallback.
   it('renders "The Quality Emporium hasn\'t had a caravan…" — single leading article', async () => {
     const rumor = await rumorForService('The Quality Emporium');
     expect(rumor).toBe('The Quality Emporium hasn\'t had a caravan through since Hobgoblins took the old ruin.');
     expect(rumor).not.toMatch(/The The\b/);
-  });
-
-  it('still adds the article for a plain service name', async () => {
-    const rumor = await rumorForService('Quality Emporium');
-    expect(rumor).toMatch(/^The Quality Emporium hasn't had a caravan/);
-  });
-
-  it('leaves mid-string "the" names alone (article still prefixed)', async () => {
-    const rumor = await rumorForService('Briar the Bold');
-    expect(rumor).toMatch(/^The Briar the Bold hasn't had a caravan/);
   });
 
   it('keeps the no-services fallback byte-identical', async () => {

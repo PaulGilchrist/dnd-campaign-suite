@@ -1,13 +1,18 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:58:20
 // Regression lock for bug-spell-overlay-placement-broken-non-secure-origin:
 // crypto.randomUUID only exists in secure contexts (HTTPS/localhost). LAN
 // players on http://<ip> had it undefined and EVERY overlay placement died
 // with "TypeError: crypto.randomUUID is not a function" before any fetch.
-// With randomUUID removed, createOverlay() must still return an overlay with
-// a non-empty, collision-unlikely id (utils.safeUuid() guid() fallback).
-import { createOverlay } from './SpellOverlay.js';
+// createOverlay() stamps its id through utils.safeUuid(), which must fall
+// back to utils.guid() off-secure-context: a full overlay whose id satisfies
+// the lane's row-identity law (isValidOverlayId — the same predicate the
+// server enforces), with no session collisions across placements.
+// Sibling split: SpellOverlay.test.js pins the secure-context branch (spies
+// on randomUUID); src/services/ui/utils.test.js pins guid()'s v4 shape and
+// per-call uniqueness — so no UUID-format regex is repeated here.
+import { createOverlay, isValidOverlayId } from './SpellOverlay.js';
 
 const originalRandomUUID = crypto.randomUUID;
 
@@ -31,31 +36,28 @@ describe('createOverlay on a non-secure origin (crypto.randomUUID undefined)', (
   beforeAll(simulateNonSecureOrigin);
   afterAll(restoreSecureContext);
 
-  it('does not throw and returns a full overlay with a non-empty id', () => {
+  it('places a full overlay without throwing — id satisfies the row-identity law, no collisions', () => {
+    // Precondition: the crash-prone context is genuinely simulated.
     expect(crypto.randomUUID).toBeUndefined();
+
     let overlay;
     expect(() => {
       overlay = createOverlay('sphere', 7, 9);
     }).not.toThrow();
-    expect(typeof overlay.id).toBe('string');
-    expect(overlay.id.length).toBeGreaterThan(0);
     expect(overlay.shape).toBe('sphere');
     expect(overlay.startGridX).toBe(7);
     expect(overlay.startGridY).toBe(9);
     expect(overlay.angle).toBe(0);
     expect(overlay.radiusFt).toBe(20);
-  });
+    // The id law the server enforces on every overlay row (non-empty string,
+    // blank-rejecting) — the fallback id must clear it, not just exist.
+    expect(isValidOverlayId(overlay.id)).toBe(true);
 
-  it('assigns distinct ids across placements (no session collisions)', () => {
+    // 50 placements → 50 distinct ids (no session collisions off-secure-context).
     const ids = new Set();
     for (let i = 0; i < 50; i++) {
       ids.add(createOverlay('cylinder', i, 0).id);
     }
     expect(ids.size).toBe(50);
-  });
-
-  it('fallback id keeps a UUID-shaped string for server round-tripping', () => {
-    const { id } = createOverlay('cone', 1, 1);
-    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 });

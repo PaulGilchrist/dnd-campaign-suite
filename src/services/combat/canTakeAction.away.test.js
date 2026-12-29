@@ -1,34 +1,34 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-// Split-party gates in the enforcement pair: the pure awayDenial (runs after
-// the mode master-switch, before the condition gate) and assertCanAct's
-// combatSummary-row read. Base lanes live in canTakeAction.test.js /
-// assertCanAct.test.js — only away deltas are pinned here.
+// @maintained-by-ai 2026-12-28 20:52:32
+/**
+ * LANE: canTakeAction.js awayDenial — the split-party away gate (pure).
+ * Exact verdict bytes (#829) including the rule:'away' classification tag the
+ * audit row / DenialExplainer consume, the away>condition short-circuit order,
+ * and the master-switch exemption (enforcement OFF ⇒ away stays advisory).
+ * Siblings own the rest: base gate rows in canTakeAction.test.js (explicit
+ * isAway:false there), the impure wrapper / mirror-row read in
+ * assertCanAct.away.test.js. Non-away allow rows are NOT duplicated here.
+ */
 import { describe, it, expect } from 'vitest';
 import { canTakeAction } from './canTakeAction.js';
 
-const ON = { mode: 'on', turnLock: true };
-const OFF = { mode: 'off' };
+const ALLOW = { allowed: true, reason: null };
+const AWAY_REASON = 'Ann is away from the party — the GM must rejoin them to the initiative tracker first.';
+const AWAY_DENY = { allowed: false, rule: 'away', reason: AWAY_REASON };
 
 describe('canTakeAction — split-party away gate', () => {
-    it('enforcement ON + away ⇒ denied with the rejoin instruction', () => {
-        const result = canTakeAction({ enforcement: ON, creatureName: 'Ann', isAway: true });
-        expect(result.allowed).toBe(false);
-        expect(result.reason).toContain('Ann is away from the party');
-        expect(result.reason).toContain('rejoin');
-    });
-    it('away outranks the condition gate (right reason first)', () => {
-        const result = canTakeAction({
-            enforcement: ON, creatureName: 'Ann', isAway: true,
-            cannotAct: true, cannotActReason: 'Stunned',
-        });
-        expect(result.reason).toContain('away from the party');
-    });
-    it('enforcement OFF stays byte-identical (away is advisory without enforcement)', () => {
-        expect(canTakeAction({ enforcement: OFF, creatureName: 'Ann', isAway: true }))
-            .toEqual({ allowed: true, reason: null });
-    });
-    it('present creatures unaffected (default false)', () => {
-        expect(canTakeAction({ enforcement: ON, creatureName: 'Ann', activeCreatureName: 'Ann' }).allowed).toBe(true);
+    it.each([
+        ['enforcement ON + away ⇒ exact denial bytes with rule "away"',
+            { enforcement: { mode: 'on', turnLock: true }, creatureName: 'Ann', isAway: true },
+            AWAY_DENY],
+        ['away outranks the condition gate (right reason first)',
+            { enforcement: { mode: 'on', turnLock: true }, creatureName: 'Ann', isAway: true,
+                cannotAct: true, cannotActReason: 'Stunned' },
+            AWAY_DENY],
+        ['enforcement OFF ⇒ away is advisory, byte-identical allow (Levels 1–4 untouched)',
+            { enforcement: { mode: 'off' }, creatureName: 'Ann', isAway: true },
+            ALLOW],
+    ])('%s', (_title, ctx, expected) => {
+        expect(canTakeAction(ctx), _title).toEqual(expected);
     });
 });

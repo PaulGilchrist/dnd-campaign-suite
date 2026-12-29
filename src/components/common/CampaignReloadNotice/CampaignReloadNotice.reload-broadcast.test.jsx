@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:26:14
 /**
  * Regression contract for bug-admin-reload-broadcast-no-consumer.
  *
@@ -15,7 +15,9 @@
  * the shared SSE client exactly like useLog):
  *  - a `reload-<campaign>` frame (null data) surfaces the banner with Reload
  *    (window.location.reload) and Dismiss actions;
- *  - frames for OTHER campaigns and ordinary change-/log- traffic stay inert;
+ *  - frames for OTHER campaigns and ordinary change-/log- traffic stay inert
+ *    (as does the pre-frame initial state), and no subscription is opened
+ *    while no campaign is selected;
  *  - the initiating tab — the one holding the sessionStorage postRestoreNotice
  *    it wrote seconds before its own self-reload — never gets the banner;
  *  - Dismiss hides the banner until the next reload frame.
@@ -65,19 +67,26 @@ describe('CampaignReloadNotice — reload-<campaign> SSE consumer', () => {
     sessionStorage.clear();
   });
 
-  it('renders nothing initially', async () => {
-    await mount();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  it('does not subscribe while no campaign is selected', async () => {
+    handlers = [];
+    subscribeToSSE.mockImplementation((_campaign, handler) => {
+      handlers.push(handler);
+      return vi.fn();
+    });
+    render(<CampaignReloadNotice campaignName="" />);
+    await Promise.resolve();
+    expect(subscribeToSSE).not.toHaveBeenCalled();
   });
 
-  it('shows the banner when reload-<campaign> arrives with null data', async () => {
+  it('shows the banner with Reload and Dismiss actions when reload-<campaign> arrives', async () => {
     await mount();
 
     await emit({ key: 'reload-test-campaign', data: null });
 
     const banner = screen.getByRole('alert');
-    expect(banner).toBeInTheDocument();
     expect(banner).toHaveTextContent(/replaced on the server/i);
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
   });
 
   it('Reload button reloads the page; Dismiss hides the banner until the next frame', async () => {
@@ -94,8 +103,9 @@ describe('CampaignReloadNotice — reload-<campaign> SSE consumer', () => {
     expect(window.location.reload).toHaveBeenCalledTimes(1);
   });
 
-  it('stays silent for other campaigns and ordinary SSE traffic', async () => {
+  it('stays silent with no frames, other campaigns, and ordinary SSE traffic', async () => {
     await mount();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     await emit({ key: 'reload-frostfall', data: null });
     await emit({ key: 'change-test-campaign-targetEffects', data: [] });

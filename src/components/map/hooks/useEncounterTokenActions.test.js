@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:00:40
 // Lane: useEncounterTokenActions — the two armed-token confirm lanes
 // (encounter-map-bindings Phase 3, owner rulings 4 + 6).
 // OWNED here: arm/confirm/cancel state for START (the shared start engine +
@@ -87,23 +89,22 @@ describe('useEncounterTokenActions', () => {
         expect(selectedItem).toBeNull();
     });
 
-    it('catch toasts the honest refusal copy sticky, with NO console.error stacking', async () => {
-        startFn.mockRejectedValue(new Error('Start Encounter refused — "Goblin Ambush" has no monster roster'));
+    it.each([
+        [new Error('Start Encounter refused — "Goblin Ambush" has no monster roster'),
+            'Start Encounter refused — "Goblin Ambush" has no monster roster'],
+        ['boom', 'Start Encounter failed'],
+    ])('catch toasts the sticky copy %j (Error → honest message, else generic — never console.error stacking) and spends the descriptor', async (thrown, expectedCopy) => {
+        startFn.mockRejectedValue(thrown);
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const result = getHook();
         act(() => result.current.requestStartEncounter(ARMED));
         await act(async () => { await result.current.confirmStart(); });
-        expect(showMapNotice).toHaveBeenCalledWith('Start Encounter refused — "Goblin Ambush" has no monster roster', { sticky: true });
+        expect(showMapNotice).toHaveBeenCalledWith(expectedCopy, { sticky: true });
         expect(errSpy).not.toHaveBeenCalled();
+        // Close-then-run holds on the failure leg too: the confirm is spent,
+        // so a second press can never re-run the engine.
+        expect(result.current.pendingStart).toBeNull();
         errSpy.mockRestore();
-    });
-
-    it('a non-Error throw toasts the generic copy — never "undefined" on the board', async () => {
-        startFn.mockRejectedValue('boom');
-        const result = getHook();
-        act(() => result.current.requestStartEncounter(ARMED));
-        await act(async () => { await result.current.confirmStart(); });
-        expect(showMapNotice).toHaveBeenCalledWith('Start Encounter failed', { sticky: true });
     });
 
     it('confirm with nothing armed is inert (no service call, no toast)', async () => {

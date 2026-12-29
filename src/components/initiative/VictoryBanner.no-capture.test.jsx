@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 20:52:50
 /**
  * Pass-through + placement contract for the victory banner (EN backlog
  * 2026-11-08, hardened by the EP backlog 2026-11-08).
@@ -20,9 +20,15 @@
  *  - Handler contract: no click handler on the scrim OR the card; only the
  *    two buttons fire onDismiss.
  *
- * jsdom does not apply external stylesheets, so Initiative.css is parsed
- * directly (house pattern from CreatureBadge.test). Z-tier contract lives
- * separately in VictoryBanner.modal-tier.test.jsx (banner stays at 150).
+ * jsdom does not apply external stylesheets, so the pointer-events /
+ * placement contract is pinned by parsing Initiative.css directly (house
+ * pattern from CreatureBadge.test); the handler + render lanes run for real
+ * in the DOM. Line COPY is deliberately NOT re-pinned here — byte-exact copy
+ * lives in victoryLines.test.js by convention, and the DOM wiring below only
+ * proves the component renders every line the builder produces. The dismiss
+ * ACTION end-to-end (stamp + persist) is pinned in Initiative.tv.test.jsx.
+ * Z-tier contract lives separately in VictoryBanner.modal-tier.test.jsx
+ * (banner stays at 150).
  */
 
 import { readFileSync } from 'node:fs';
@@ -30,6 +36,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { render, screen, fireEvent } from '@testing-library/react';
 import VictoryBanner from './VictoryBanner.jsx';
+import { buildVictoryLines } from './victoryLines.js';
 
 const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -52,7 +59,14 @@ function parseRule(selector) {
   return props;
 }
 
-const RESULT = { stamp: 42, rounds: 2, foes: 1, defeated: 0, survivors: 3, partySize: 3, wipe: false };
+const peOf = (selector) => {
+  const props = parseRule(selector);
+  expect(props, `${selector} rule not found in Initiative.css`).not.toBeNull();
+  return props['pointer-events'];
+};
+
+// Clean victory face: one foe killed, three heroes standing.
+const RESULT = { stamp: 42, rounds: 2, foes: 1, defeated: 1, survivors: 3, partySize: 3, wipe: false };
 
 const renderBanner = (onDismiss = vi.fn()) => {
   const { container } = render(<VictoryBanner visible result={RESULT} onDismiss={onDismiss} />);
@@ -60,19 +74,14 @@ const renderBanner = (onDismiss = vi.fn()) => {
 };
 
 describe('victory banner never captures clicks outside its dismiss buttons', () => {
-  it('scrim declares pointer-events:none in Initiative.css', () => {
-    expect(parseRule('.initiative .victory-banner')).toMatchObject({ 'pointer-events': 'none' });
-  });
-
-  it('card body declares pointer-events:none (no dismiss-eats-a-click)', () => {
-    const card = parseRule('.initiative .victory-card');
-    expect(card).toMatchObject({ 'pointer-events': 'none' });
-    expect(card['cursor']).toBeUndefined();
-  });
-
-  it('the × and Continue buttons are the only capture targets (pointer-events:auto)', () => {
-    expect(parseRule('.initiative .victory-close')).toMatchObject({ 'pointer-events': 'auto' });
-    expect(parseRule('.initiative .victory-dismiss')).toMatchObject({ 'pointer-events': 'auto' });
+  it('scrim and card pass clicks through; only the × and Continue buttons capture', () => {
+    // The whole capture surface in one contract: the overlay layers let the
+    // first click fall through to the board beneath; the two explicit dismiss
+    // controls are the ONLY things that re-enable pointer events.
+    expect(peOf('.initiative .victory-banner')).toBe('none');
+    expect(peOf('.initiative .victory-card')).toBe('none');
+    expect(peOf('.initiative .victory-close')).toBe('auto');
+    expect(peOf('.initiative .victory-dismiss')).toBe('auto');
   });
 
   it('scrim and card clicks never dismiss; only the explicit buttons do', () => {
@@ -95,28 +104,30 @@ describe('victory banner never captures clicks outside its dismiss buttons', () 
 });
 
 describe('victory banner card rides an upper band of the viewport', () => {
-  it('banner aligns flex-start (never centered over the controls row)', () => {
-    expect(parseRule('.initiative .victory-banner')).toMatchObject({ 'align-items': 'flex-start' });
-  });
+  it('banner aligns flex-start with a positive vh top-padding band (never centered)', () => {
+    const banner = parseRule('.initiative .victory-banner');
+    expect(banner, '.initiative .victory-banner rule not found in Initiative.css').not.toBeNull();
+    expect(banner['align-items']).toBe('flex-start');
 
-  it('banner offsets the card from the very top with a vh padding band', () => {
-    const padding = parseRule('.initiative .victory-banner')['padding-top'];
+    // A vh top offset — never a 0-height pin, never mid/lower viewport where
+    // the card would cover the .combat-controls row.
+    const padding = banner['padding-top'];
     expect(padding, 'banner needs a vh top offset, not a 0-height pin').toMatch(/^\d+(\.\d+)?vh$/);
     expect(parseFloat(padding)).toBeGreaterThan(0);
     expect(parseFloat(padding)).toBeLessThan(50); // stays above mid-viewport
   });
 });
 
-describe('victory banner display and dismissal unchanged', () => {
-  it('renders the honest stamped copy with a working Continue button', () => {
-    const { onDismiss } = renderBanner();
+describe('victory banner display', () => {
+  it('renders the status banner with the title and every line the builder produces', () => {
+    const { container } = renderBanner();
     expect(screen.getByRole('status')).toBeInTheDocument();
     expect(screen.getByText('Victory!')).toBeInTheDocument();
-    expect(screen.getByText('The party survived 2 rounds!')).toBeInTheDocument();
-    expect(screen.getByText('3 of 3 heroes standing')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(onDismiss).toHaveBeenCalled();
+    // DOM wiring only — byte-exact copy is pinned in victoryLines.test.js.
+    // The component must render every builder line, in order, nothing dropped.
+    const rendered = [...container.querySelectorAll('.victory-line')].map((el) => el.textContent);
+    expect(rendered).toEqual(buildVictoryLines(RESULT));
   });
 
   it('renders nothing when hidden or unstamped', () => {

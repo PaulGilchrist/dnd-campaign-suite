@@ -1,15 +1,20 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
-// Row-scoped accessible-name laws (backlog 2026-11-17 CD/CE): every From Players `To Party`
-// button, every currency-card chip, and every row action button (Edit / Move-to-player /
-// Delete / Increase / Decrease) carries title + mirrored aria-label naming its own row, so an
+// @maintained-by-ai 2026-12-28 20:36:58
+// Row-scoped accessible-name laws (backlog 2026-11-17 CD/CE + 2026-11-24 QF): every
+// currency-card chip and every row action button (Edit / Move-to-player / Delete /
+// Increase / Decrease) carries title + mirrored aria-label naming its own row, so an
 // exact-name query resolves ONE row's control screen-wide — never a shared `.pi-step-btn`
-// class, a bare "+/−" glyph, or the historic "Give" ×4 fallback. Delete's label IS its confirm
-// sentence minus "?", and a rename re-derives every label from the row's live name.
+// class, a bare "+/−" glyph, or the historic "Give" ×4 fallback. Delete's label IS its
+// confirm sentence minus "?" (delete-item-log.test.jsx explicitly defers that copy pin
+// here), and a rename re-derives every label from the row's live name.
 // Trim 2026-12-13: the currency `To Party` amount/confirm legs are pinned (strictly stronger)
 // in currency-move-amount.test.jsx; the row-stepper click → setQty leg in item-intent-lane.
 // test.jsx; the Move-to-Player modal stepper leg in move-confirmation.test.jsx (all three
 // render the shared, item-named QuantityStepper).
+// Trim 2026-12-28: the From Players `To Party` label leg is pinned (strictly stronger —
+// clicked, not merely labelled) in player-currency.test.jsx ('Move Copper from …'),
+// localhost-readonly.test.jsx ('Move Gold from …') and move-confirmation.test.jsx
+// ('Move 2 × Hempen Rope from …'); removed here to keep one law per test.
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -70,11 +75,6 @@ async function renderReady() {
   await screen.findByText('Party Inventory');
 }
 
-async function selectPlayer(name) {
-  await renderReady();
-  fireEvent.change(screen.getByLabelText('Choose player'), { target: { value: name } });
-}
-
 beforeEach(() => {
   mockLoadInventory.mockReset().mockResolvedValue(baseInventory());
   mockApplyItemIntent.mockReset().mockImplementation(async () => baseInventory());
@@ -90,23 +90,6 @@ afterEach(() => {
 });
 
 describe('PartyInventory row-scoped accessible names', () => {
-  it('each To Party button is titled/labelled with its own row + destination and resolves by exact name', async () => {
-    await selectPlayer('War Cleric');
-    for (const copy of [
-      // Improve 2026-12-05 run BD: the currency button opens an amount modal, so
-      // its honest label names coin + source + destination WITHOUT a purse amount;
-      // item rows keep their exact-quantity confirm copy.
-      'Move Copper from War Cleric to party inventory',
-      'Move Gold from War Cleric to party inventory',
-      'Move 2 × Hempen Rope from War Cleric to party inventory',
-    ]) {
-      const button = screen.getByRole('button', { name: copy, exact: true });
-      expect(button).toHaveAttribute('aria-label', copy);
-      expect(button).toHaveAttribute('title', copy);
-      expect(button.textContent).toContain('To Party');
-    }
-  });
-
   it('currency chips and Give buttons mirror their titles as accessible names — intent phrases, never bare glyphs or "Give" ×4', async () => {
     // Backlog 2026-11-17 CD/CE: the amount chips' accessible names were the bare "+/−"
     // glyphs and the four Give chips were a bare "Give" ×4 — name queries had to guess.

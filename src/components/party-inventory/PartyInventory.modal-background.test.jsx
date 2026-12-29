@@ -1,17 +1,19 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
-// Modal-open background treatment (improve 2026-11-16): an unnoticed-open
-// .pi-modal-overlay used to silently swallow every background click while the
-// currency steppers next to it wrote the party pool on their own (debounced).
-// Laws pinned here: (a) the currency card states the two lanes in a hint line,
-// (b) while ANY pi modal is open the background sections carry `inert` and the
-// currency chips take a real `disabled`, while the open modal itself stays out
-// of every inert subtree, (c) a stepper click during the modal dwell writes
-// nothing, and (d) the Give modal's Escape / Cancel / pure-backdrop lanes all
-// close through the shared useModalDismiss handler with zero writes — a drag
-// started on the panel never dismisses. (The sibling move-currency modal's leg
-// of the same flag lives in PartyInventory.currency-move-amount.test.jsx;
-// the Give modal's submit-gate/confirm laws in .give-confirmation.test.jsx.)
+// @maintained-by-ai 2026-12-28 20:34:00
+// Modal-open background treatment (improve 2026-11-16; trimmed 2026-12-28):
+// an unnoticed-open .pi-modal-overlay used to silently swallow every background
+// click while the currency steppers next to it wrote the party pool on their
+// own (debounced). Laws pinned here: (a) the currency card states the two lanes
+// in a hint line, (b) while ANY pi modal is open the background sections carry
+// `inert`, the currency chips take a real `disabled` — so a stepper click during
+// the dwell writes nothing and leaves the balance — while the open modal itself
+// stays out of every inert subtree, and (c) the Give modal's Escape / Cancel /
+// pure-backdrop lanes all close through the shared useModalDismiss handler with
+// zero writes — a drag started on the panel never dismisses, and closing wakes
+// the background (the steppers write again). (The sibling move-currency modal's
+// leg of the same flag lives in PartyInventory.currency-move-amount.test.jsx;
+// the Give modal's submit-gate/confirm laws in .give-confirmation.test.jsx; the
+// shared dismiss hook's own laws in ../common/popup.test.jsx.)
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -124,19 +126,14 @@ describe('PartyInventory modal-open background treatment', () => {
     expect(screen.getByTitle('Add 1 cp').disabled).toBe(true);
     expect(screen.getByTitle('Remove 10 gp').disabled).toBe(true);
     expect(screen.getByTitle('Give Gold to a player').disabled).toBe(true);
-    // An inert ancestor would make the open modal itself dead.
-    expect(overlay.closest('[inert]')).toBeNull();
-  });
-
-  it('a stepper click during the modal dwell writes nothing and leaves the balance', async () => {
-    await renderReady();
-    openGiveModal();
+    // The functional payoff of the dead chip: a stepper click during the dwell
+    // writes nothing and leaves the balance (the optimistic balance is the
+    // catch — a queued delta would only flush ~400 ms later).
     fireEvent.click(screen.getByTitle('Add 1 cp'));
-    // The optimistic balance never moves, so no delta is queued for the
-    // debounced flush (the balance assertion is the catch — the flush itself
-    // would only fire ~400 ms later).
     expect(mockAdjustCurrency).not.toHaveBeenCalled();
     expect(amountFor('Copper')).toBe('50');
+    // An inert ancestor would make the open modal itself dead.
+    expect(overlay.closest('[inert]')).toBeNull();
   });
 
   it('Escape and Cancel close the Give modal with zero writes; the background wakes up and the steppers write again', async () => {

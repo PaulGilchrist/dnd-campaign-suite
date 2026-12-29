@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-28 20:13:12
 // ─── Lane: ItemContextMenu — GM context menu on placed map items ─────────────
 // OWNED here: menu open content per item state (exact ordered label census +
 // panel height, one render per state) and action dispatch (each entry click →
@@ -8,6 +8,7 @@
 // Content census (exact render order; close glyph '✕' is always last):
 //   state                        labels                              height
 //   registered prop visible    → ['Hide','Delete','Rotate','✕']       76
+//   chest (contents row joins) → ['Hide','Delete','Chest contents','Rotate','✕'] 98
 //   registered prop hidden     → ['Show','Delete','Rotate','✕']       76
 //   monster token              → ['Hide','Delete','Light: bright','✕'] 94 (no Rotate)
 //   armed monster token        → ['Start Encounter','Hide','Delete','Light: bright','✕'] 116
@@ -33,9 +34,10 @@
 // Height matters behaviorally: it is the clamp input the viewport law uses
 // (pinned live in ItemContextMenu.viewport-clamp.test.jsx), so each census
 // row asserts the rect height next to its labels. One row per branch:
-// same-branch variants (table/chest vs barrel registered-visible; roundTable/
-// token vs cauldron ghost; monster-hidden vs prop-hidden Show branch) share
-// one code path and were pruned.
+// same-branch variants (table vs barrel registered-visible; roundTable vs
+// cauldron ghost; monster-hidden vs prop-hidden Show branch) share one code
+// path and were pruned. Chest keeps its OWN row — the contents row is a
+// distinct branch (showChestLoot), not a same-branch variant.
 //
 // NOT OWNED — cited to owner lanes:
 //   viewport clamp law (origin/rows in bounds)        → ItemContextMenu.viewport-clamp.test.jsx

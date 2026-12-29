@@ -1,21 +1,23 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:05:24
 // saveAttackHandler range-resolution contract (Class A B5-13 census lane —
 // gated.md item 3, 2026-12-27): the ROW is the sole author of every picker
 // gate. This file deliberately runs the REAL rangeToFeet (NO rangeValidation
 // mock — the whole point is the authored byte arriving as feet: '60 feet' →
-// 60, '30_ft' → 30, '15_ft' → 15), proving the three things the retired
-// universal `emanation_30ft ? 30 : 10` tail got wrong: (1) the per-spell
-// authored range is what the modal carries (Grease's condition picker gated
-// at a fabricated 10 ft against its authored 60 ft); (2) the condition leg
-// reads the row's range like its heal/aoe siblings; (3) a corrupt/absent
-// range on a spell that should have one refuses loudly with zero writes
-// instead of fabricating 30/10. The Aquatic Affinity override leg
-// (CharSheet.jsx:184 — Circle of the Sea L6 feature-granted) survives the
-// gate. Cross-file lanes — do not cross-remove: routing/cost/expiration pins
-// in saveAttackHandler.handle.test.js / handle-2.test.js /
-// .spend-on-confirm.test.js (those mock rangeToFeet → 30 and pin the
-// baseRange leg); the sibling 30/10 copies live in their own handlers
-// (warpingImplosionHandler.js:23, radianceOfDawnHandler.js:117) with their
-// own pins — untouched by this lane.
+// 60, '15_ft' → 15), proving the three things the retired universal
+// `emanation_30ft ? 30 : 10` tail got wrong: (1) the per-spell authored
+// range is what the modal carries (Grease's condition picker gated at a
+// fabricated 10 ft against its authored 60 ft); (2) EVERY picker leg
+// (condition/heal/aoe) reads the row's range and refuses loudly with zero
+// writes when the row authors no usable range — never a silent 30/10;
+// (3) the Aquatic Affinity override leg (CharSheet.jsx:184 — Circle of the
+// Sea L6 feature-granted) survives the gate. Cross-file lanes — do not
+// cross-remove: routing/cost/expiration pins in saveAttackHandler.handle.test.js
+// / handle-2.test.js / .spend-on-confirm.test.js (those mock rangeToFeet → 30
+// and pin the baseRange leg; spend-on-confirm pins the real Barbarian
+// Intimidating Presence row's routing); the sibling 30/10 copies live in
+// their own handlers (warpingImplosionHandler.js:23, radianceOfDawnHandler.js:117)
+// with their own pins — untouched by this lane.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports (rangeValidation.js intentionally NOT mocked) ───
@@ -104,37 +106,41 @@ describe('saveAttackHandler - per-spell range authorship (Class A B5-13)', () =>
   });
 
   describe('the row\'s authored range is the picker gate (real rangeToFeet)', () => {
-    it('Grease-shaped condition row: the picker carries the AUTHORED 60 feet, never the retired 10 ft fallback', async () => {
-      // Disk face: public/data/spells.json Grease save_attack row — shape
-      // 'square', range '60 feet' (SRD: "Slick grease covers the ground in a
-      // 10-foot square centered on a point within range" — range 60 feet).
-      // The pre-fix condition leg never read auto.range and gated the picker
-      // at the fabricated 10 ft.
+    it.each([
+      {
+        title: 'Grease-shaped condition row carries the AUTHORED 60 feet, never the retired : 10 fallback',
+        automation: { shape: 'square', range: '60 feet', conditionInflicted: 'Prone', saveType: 'DEX', duration: '1 minute' },
+        expectedFeet: 60,
+      },
+      {
+        title: 'emanation_30ft row carries its AUTHORED 15 feet — the shape token can never smuggle the retired ? 30',
+        automation: { shape: 'emanation_30ft', range: '15_ft', conditionInflicted: 'Frightened' },
+        expectedFeet: 15,
+      },
+    ])('$title', async ({ automation, expectedFeet }) => {
+      // Row 1 disk face: public/data/spells.json Grease save_attack row —
+      // shape 'square', range '60 feet' (SRD: "Slick grease covers the ground
+      // in a 10-foot square centered on a point within range" — range 60
+      // feet). The pre-fix condition leg never read auto.range and gated the
+      // picker at the fabricated 10 ft; the retired ': 10' tail would still
+      // gate this row at 10, so 60 is discriminating.
+      // Row 2: the emanation_30ft shape token's NAME implies 30 — the retired
+      // `emanation_30ft ? 30 : 10` string branch. The authored range byte is
+      // the sole author: '15_ft' on that shape must gate at 15 (a resurrected
+      // shape branch would say 30). The real disk row (2024/classes.json:933
+      // Barbarian Intimidating Presence, '30_ft') rides this same leg — but
+      // its faithful 30 is indistinguishable from a resurrected shape branch,
+      // so this lane pins the discriminating face instead; the real row's
+      // routing is pinned in .spend-on-confirm.test.js.
       const result = await handle(
-        makeAction({ shape: 'square', range: '60 feet', conditionInflicted: 'Prone', saveType: 'DEX', duration: '1 minute' }),
+        makeAction(automation),
         makePlayerStats(),
         campaignName,
         null,
       );
 
       expect(result.modalName).toBe('setCondition');
-      expect(result.payload.rangeFeet).toBe(60);
-    });
-
-    it('Intimidating Presence row: the authored 30_ft emanation range flows into the condition picker', async () => {
-      // Disk face: public/data/2024/classes.json Barbarian L14 — "each
-      // creature of your choice in a 30-foot Emanation originating from you"
-      // (book-cited authorship; the pre-fix face reached 30 only through the
-      // app-invented `emanation_30ft` string branch).
-      const result = await handle(
-        makeAction({ shape: 'emanation_30ft', range: '30_ft', conditionInflicted: 'Frightened' }),
-        makePlayerStats(),
-        campaignName,
-        null,
-      );
-
-      expect(result.modalName).toBe('setCondition');
-      expect(result.payload.rangeFeet).toBe(30);
+      expect(result.payload.rangeFeet).toBe(expectedFeet);
     });
 
     it('Land\'s Aid-shaped heal row: the authored 60_ft range flows into the heal picker (wild-shape gate, zero writes)', async () => {
@@ -196,13 +202,17 @@ describe('saveAttackHandler - per-spell range authorship (Class A B5-13)', () =>
       errSpy.mockRestore();
     });
 
+    // Every picker leg (condition/heal/aoe) carries the same null-range
+    // guard — one row per leg pins all three sites. The emanation_30ft face
+    // also kills the retired ? 30 branch: resurrected, it would silently
+    // fabricate 30 here instead of refusing.
     it.each([
-      { shape: 'emanation_30ft', title: 'the retired ? 30 branch face (emanation_30ft)' },
-      { shape: 'sphere', title: 'the retired : 10 branch face (sphere)' },
-      { shape: 'variable', title: 'the 5e Breath Weapon pre-authorship face (variable→cone)' },
-    ])('$title: honest refusal popup + loud console.error', async ({ shape }) => {
+      { title: 'condition leg (emanation_30ft — the retired ? 30 branch face)', automation: { shape: 'emanation_30ft', conditionInflicted: 'Frightened' } },
+      { title: 'heal leg (sphere)', automation: { shape: 'sphere', damage: '2d6', healExpression: '2d6' } },
+      { title: 'aoe leg (cone)', automation: { shape: 'cone', damage: '2d6' } },
+    ])('$title: honest refusal popup + loud console.error', async ({ automation }) => {
       const result = await handle(
-        makeAction({ shape, conditionInflicted: 'Frightened' }),
+        makeAction(automation),
         makePlayerStats(),
         campaignName,
         null,

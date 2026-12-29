@@ -1,15 +1,19 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:56:27
 /**
  * Toolbar "Rollback to Snapshot" modal affordance lane (improvement
  * admin-rollback-zero-count-blind-confirm): opening the modal REFRESHES
  * GET /admin/snapshots, the warning copy then names the LATEST snapshot's
- * exact filename + a human relative age (no more anonymous "the latest
- * snapshot" — a stale 2-day-old zip once silently replaced fresher data),
- * and Confirm is natively DISABLED — with a visible note — while the list
- * loads, when it fails to load, and at ZERO snapshots, so no destructive
- * POST can be fired blind. The legacy body-less POST semantics and the
- * per-row Restore lane are pinned in the sibling files.
+ * exact filename + a human relative age regardless of the server list
+ * order (no more anonymous "the latest snapshot" — a stale 2-day-old zip
+ * once silently replaced fresher data), and Confirm is natively DISABLED —
+ * with a visible honest note — while the list loads, when it fails to
+ * load, and at ZERO snapshots (one parameterized gate test), so no
+ * destructive POST can be fired blind. The shared ConfirmModal's Cancel/×
+ * dismiss legs are owned by the siblings (snapshot-restore.test.jsx pins
+ * both on the shared modal, rollback-upload.test.jsx pins × on this very
+ * toolbar instance), as are the legacy body-less POST semantics and the
+ * per-row Restore lane.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -48,7 +52,6 @@ function stubFetch({ snapshots } = {}) {
 const renderAdmin = () => render(
     <CampaignAdmin
         campaignName={CAMPAIGN}
-       
         theme="dark"
         toggleTheme={vi.fn()}
         onRenameCampaign={vi.fn()}
@@ -86,10 +89,12 @@ describe('CampaignAdmin - toolbar Rollback modal', () => {
         expect(postCalls(fetchMock)).toHaveLength(0);
     });
 
-    it('names the LATEST snapshot filename + human relative age once the list lands', async () => {
+    it('names the LATEST snapshot filename + human relative age regardless of the server list order', async () => {
+        // Deliberately oldest-FIRST: only the newest-timestamp comparison
+        // can pick NEWEST_ZIP, so a first-item grab would fail here.
         stubFetch({
             snapshots: jsonResponse({
-                snapshots: [snapshot(NEWEST_ZIP, 48), snapshot(OLDER_ZIP, 240)],
+                snapshots: [snapshot(OLDER_ZIP, 240), snapshot(NEWEST_ZIP, 48)],
             }),
         });
         renderAdmin();
@@ -104,58 +109,45 @@ describe('CampaignAdmin - toolbar Rollback modal', () => {
         await waitFor(() => expect(confirmBtn()).toBeEnabled());
     });
 
-    it('keeps Confirm disabled with a loading note while the list is in flight', async () => {
-        const fetchMock = stubFetch({ snapshots: neverSettles() });
-        renderAdmin();
+    // The three fail-closed states of the destructive gate — list in
+    // flight, list failed, zero snapshots — in one parameterized test:
+    // each must show its honest note and keep Confirm natively disabled,
+    // so a click sends nothing (the blind-confirm regression).
+    it.each([
+        {
+            label: 'still in flight',
+            snapshots: neverSettles(),
+            note: 'Loading the snapshot list…',
+            message: /overwrite ALL current campaign data/,
+        },
+        {
+            label: 'failed to load',
+            snapshots: jsonResponse({ error: 'boom' }, false),
+            note: /could not load the snapshot list/i,
+            message: /overwrite ALL current campaign data/,
+        },
+        {
+            label: 'empty (zero snapshots)',
+            snapshots: jsonResponse({ snapshots: [] }),
+            note: 'No snapshots exist',
+            message: /nothing to roll back to/i,
+        },
+    ])(
+        'while the refreshed snapshot list is $label, Confirm stays natively disabled behind an honest note — clicking it sends nothing',
+        async ({ snapshots, note, message }) => {
+            const fetchMock = stubFetch({ snapshots });
+            renderAdmin();
 
-        fireEvent.click(screen.getByRole('button', { name: ROLLBACK_BTN }));
+            fireEvent.click(screen.getByRole('button', { name: ROLLBACK_BTN }));
 
-        expect(screen.getByRole('heading', { name: 'Rollback Campaign' })).toBeInTheDocument();
-        expect(screen.getByText('Loading the snapshot list…')).toBeInTheDocument();
-        expect(confirmBtn()).toBeDisabled();
-        fireEvent.click(confirmBtn());
-        await waitFor(() => expect(postCalls(fetchMock)).toHaveLength(0));
-    });
+            expect(screen.getByRole('heading', { name: 'Rollback Campaign' })).toBeInTheDocument();
+            const noteEl = await screen.findByText(note);
+            expect(noteEl).toHaveClass('admin-snapshots-empty');
+            expect(screen.getByText(message)).toBeInTheDocument();
+            expect(confirmBtn()).toBeDisabled();
 
-    it('at ZERO snapshots shows a visible "No snapshots exist" note and disables Confirm — the click sends nothing', async () => {
-        const fetchMock = stubFetch({ snapshots: jsonResponse({ snapshots: [] }) });
-        renderAdmin();
-
-        fireEvent.click(screen.getByRole('button', { name: ROLLBACK_BTN }));
-
-        const note = await screen.findByText('No snapshots exist');
-        expect(note).toHaveClass('admin-snapshots-empty');
-        expect(screen.getByText(/nothing to roll back to/i)).toBeInTheDocument();
-        expect(confirmBtn()).toBeDisabled();
-        fireEvent.click(confirmBtn());
-
-        await waitFor(() => expect(postCalls(fetchMock)).toHaveLength(0));
-        expect(screen.queryByText('Rolling back...')).not.toBeInTheDocument();
-        expect(window.location.reload).not.toHaveBeenCalled();
-    });
-
-    it('a failed snapshot list keeps Confirm disabled behind an honest error note', async () => {
-        const fetchMock = stubFetch({ snapshots: jsonResponse({ error: 'boom' }, false) });
-        renderAdmin();
-
-        fireEvent.click(screen.getByRole('button', { name: ROLLBACK_BTN }));
-
-        const note = await screen.findByText(/could not load the snapshot list/i);
-        expect(note).toHaveClass('admin-snapshots-empty');
-        expect(confirmBtn()).toBeDisabled();
-        fireEvent.click(confirmBtn());
-        await waitFor(() => expect(postCalls(fetchMock)).toHaveLength(0));
-    });
-
-    it('Cancel dismisses the modal without POSTing even once snapshots are known', async () => {
-        const fetchMock = stubFetch({ snapshots: jsonResponse({ snapshots: [snapshot(NEWEST_ZIP, 2)] }) });
-        renderAdmin();
-
-        fireEvent.click(screen.getByRole('button', { name: ROLLBACK_BTN }));
-        await waitFor(() => expect(confirmBtn()).toBeEnabled());
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-        expect(screen.queryByRole('heading', { name: 'Rollback Campaign' })).not.toBeInTheDocument();
-        await waitFor(() => expect(postCalls(fetchMock)).toHaveLength(0));
-    });
+            fireEvent.click(confirmBtn());
+            await waitFor(() => expect(postCalls(fetchMock)).toHaveLength(0));
+        }
+    );
 });

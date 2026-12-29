@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 20:55:53
 // bug-visitor-drains-pending-save-listener-bucket — GM-ownership guard on the
 // SSE-adopted drain of the campaign GM-authority `pendingSaveListenerPrompts`
 // bucket. With a GM (localhost) tab and a LAN visitor tab both mounted, the
@@ -91,15 +91,11 @@ async function fire(detail) {
 
 describe('save-result listener-bucket drain — GM-ownership guard', () => {
     describe('visitor client (isGmHost false)', () => {
+        // Real isGmHost() always returns a boolean (gmHost.js hostname compare),
+        // so `false` IS the visitor face — no separate undefined-falsy case:
+        // `!isGmHost()` is one branch, already pinned here.
         it('runs ZERO writes when a listener prompt resolves: no DELETE-evict, no bucket POST', async () => {
             mocks.isGmHost.mockReturnValue(false);
-            await fire({ promptId: 'p-1' });
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(deleteRuntimeKey).not.toHaveBeenCalled();
-        });
-
-        it('fails closed: an isGmHost that throws nothing back (undefined host) still writes nothing', async () => {
-            mocks.isGmHost.mockReturnValue(undefined);
             await fire({ promptId: 'p-1' });
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(deleteRuntimeKey).not.toHaveBeenCalled();

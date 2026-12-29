@@ -1,11 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:07:33
 // Backlog 2026-11-07 DJ: authoring residue (design-notes.json) lives outside
 // the Admin "Clear Change Data" lane, so the designer carries its own reset.
 // The "Clear Designer Conversation" button opens the shared DeleteConfirmModal
 // role="dialog" tier (never window.confirm), and confirming blanks the ledger
 // through the dedicated clear route while the section resets chat/plan/error
 // state in place — no reload, no other campaign data touched.
+// The FAILURE face (ok:false / rejected fetch surfacing the error strip with
+// the conversation preserved) is pinned end-to-end in the stronger
+// AiDesignerSection.network-rejection.test.jsx clearConversation lane — the
+// client degrades both failure shapes to one { ok:false, error } result, so
+// this file owns only the cancel gate + the two success resets.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
@@ -49,8 +54,10 @@ describe('AiDesignerSection clear-conversation (2026-11-07 DJ)', () => {
         await screen.findByText('A frost cult');
 
         fireEvent.click(screen.getByRole('button', { name: /clear designer conversation/i }));
+        // The consumer-level claim: the shared dialog tier opens (the leaf's
+        // aria-modal/focus contract lives in DeleteConfirmModal.test.jsx) and
+        // names the exact ledger file being blanked.
         const dialog = await screen.findByRole('dialog');
-        expect(dialog.getAttribute('aria-modal')).toBe('true');
         expect(dialog.textContent).toContain('design-notes.json');
 
         fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
@@ -96,19 +103,5 @@ describe('AiDesignerSection clear-conversation (2026-11-07 DJ)', () => {
         expect(screen.queryByText('Review the build plan')).toBeNull();
         expect(screen.queryByRole('alert')).toBeNull();
         expect(screen.queryByText('A frost cult')).toBeNull();
-    });
-
-    it('a failed clear surfaces the server error instead of silently resetting', async () => {
-        api.clearDesignerConversation.mockResolvedValue({ ok: false, error: 'clear lane exploded' });
-        render(<AiDesignerSection campaignName="c" />);
-        await screen.findByText('A frost cult');
-
-        fireEvent.click(screen.getByRole('button', { name: /clear designer conversation/i }));
-        fireEvent.click(await screen.findByRole('button', { name: /yes, clear/i }));
-
-        const alert = await screen.findByRole('alert');
-        expect(alert.textContent).toContain('clear lane exploded');
-        // conversation preserved — nothing reset on failure
-        expect(screen.getByText('A frost cult')).toBeTruthy();
     });
 });

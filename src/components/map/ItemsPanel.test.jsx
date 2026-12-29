@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-28 20:15:25
 // Lane: ItemsPanel palette contract — the PANEL only; every SVG leaf's pixels
 // are golden-tested beside the leaf itself.
 //
@@ -172,8 +172,12 @@ describe('ItemsPanel — Encounters section', () => {
         loadEncountersFn.mockReset();
     });
 
-    it('never renders the section for LAN players (and never fetches)', () => {
-        render(<ItemsPanel {...createProps({ isLocalhost: false, campaignName: 'test-campaign' })} />);
+    it('never renders the section off the GM lane — LAN player, or GM without a campaign — and never fetches', () => {
+        const { unmount } = render(<ItemsPanel {...createProps({ isLocalhost: false, campaignName: 'test-campaign' })} />);
+        expect(screen.queryByText('Encounters')).not.toBeInTheDocument();
+        unmount();
+
+        render(<ItemsPanel {...createProps({ isLocalhost: true })} />);
         expect(screen.queryByText('Encounters')).not.toBeInTheDocument();
         expect(loadEncountersFn).not.toHaveBeenCalled();
     });

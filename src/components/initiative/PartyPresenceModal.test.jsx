@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 20:47:36
 // PartyPresenceModal — the bulk Split-Party picker: presence initial state
 // from the away flags, Apply emits the full want-away map for every player
 // row, and the quick actions (All Present / All Away) flip the draft set.
@@ -24,7 +24,10 @@ describe('PartyPresenceModal', () => {
         renderModal();
         expect(screen.getByLabelText('Keep Ann present').checked).toBe(true);
         expect(screen.getByLabelText('Keep Bo present').checked).toBe(false);
-        expect(screen.getByText('1 away')).toBeTruthy();
+        expect(screen.getByText('1 away')).toBeInTheDocument();
+        // The away row carries the visible row-level away tag (the only element
+        // whose whole text is exactly "away" — the count reads "1 away").
+        expect(screen.getByText('away')).toBeInTheDocument();
     });
 
     it('Apply emits want-away booleans for EVERY player row', () => {
@@ -48,7 +51,7 @@ describe('PartyPresenceModal', () => {
 
     it('renders the honest empty-board note', () => {
         render(<PartyPresenceModal players={[]} onConfirm={vi.fn()} onCancel={vi.fn()} />);
-        expect(screen.getByText(/No players on the initiative board/)).toBeTruthy();
+        expect(screen.getByText(/No players on the initiative board/)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Apply/i }).disabled).toBe(true);
     });
 
@@ -65,7 +68,7 @@ describe('PartyPresenceModal', () => {
                 onCancel={vi.fn()}
             />
         );
-        expect(screen.getByText(/\(Init 17\)/)).toBeTruthy();
+        expect(screen.getByText(/\(Init 17\)/)).toBeInTheDocument();
         expect(screen.queryByText(/\(Init 12\)/)).toBeNull();
     });
 });

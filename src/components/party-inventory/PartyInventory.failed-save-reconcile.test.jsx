@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-28 20:31:59
 // Regression (backlog FH): a non-409 save failure used to leave the optimistic row
 // drifted — only the DELETE intent rolled back via intent.previous, so a failed stepper
 // press kept showing qty 2 while the server held 1, with no convergence affordance until
@@ -12,6 +12,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
+import { addEntry } from '../../services/ui/logService.js';
 
 const mockLoadInventory = vi.fn();
 const mockApplyItemIntent = vi.fn();
@@ -80,6 +81,7 @@ function qtyOf(name) {
 
 beforeEach(() => {
   serverItems = [{ ...lantern }];
+  addEntry.mockClear();
   mockLoadInventory.mockReset().mockResolvedValue({ currency: { ...CURRENCY }, items: [{ ...lantern }] });
   mockApplyItemIntent.mockReset().mockImplementation(async (_c, intent) => applyIntent(intent));
 });
@@ -102,44 +104,33 @@ describe('PartyInventory failed-save reconcile (drift-convergence backlog)', () 
     consoleSpy.mockRestore();
   });
 
-  it('a failed stepper press reports verbatim on the strip AND reconciles the row to the server qty — the next press is built on the reconciled base, never the drift', async () => {
+  it('a failed stepper press reports verbatim on the strip, reconciles the row to the LATEST committed snapshot, and the next press is built on the reconciled base — never the drift, never the load-time value', async () => {
+    // Step 1: a SUCCESSFUL press — acked, so the snapshot advances 1 → 2.
+    await renderReady();
+    fireEvent.click(rowOf('QA Lantern').getByLabelText('Increase quantity of QA Lantern'));
+    await waitFor(() => expect(qtyOf('QA Lantern')).toBe('2'));
+    expect(serverItems[0].quantity).toBe(2);
+
+    // Step 2: a FAILED press — optimistic 3, server rejects before any write.
     mockApplyItemIntent.mockRejectedValueOnce(serverError());
-    await renderReady();
-
     fireEvent.click(rowOf('QA Lantern').getByLabelText('Increase quantity of QA Lantern'));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Save failed: disk on fire'));
-    // No reload: the row converges to the last known server snapshot (1), not the
-    // optimistic 2 — and the fake ledger was never touched (the rejection landed
-    // before any server write).
-    await waitFor(() => expect(qtyOf('QA Lantern')).toBe('1'));
-    expect(serverItems[0].quantity).toBe(1);
+    // No reload: the row converges to the last known server snapshot — 2, the value
+    // the first press COMMITTED, not the load-time 1 and not the drifted 3 — and the
+    // fake ledger never absorbed the rejected intent (still 2).
+    await waitFor(() => expect(qtyOf('QA Lantern')).toBe('2'));
+    expect(serverItems[0].quantity).toBe(2);
 
-    // Re-press: the ABSOLUTE setQty is derived from the RECONCILED qty (1 + 1 = 2),
-    // not the stale optimistic 2 + 1 = 3 the pre-fix view would have shown — drift
-    // is never adopted as new truth.
+    // Step 3: re-press — the ABSOLUTE setQty is derived from the RECONCILED qty
+    // (2 + 1 = 3), not the stale optimistic 3 + 1 = 4 (drift adoption) nor the
+    // load-time 1 + 1 = 2 (stale snapshot) — drift is never adopted as new truth.
     fireEvent.click(rowOf('QA Lantern').getByLabelText('Increase quantity of QA Lantern'));
-    await waitFor(() => expect(mockApplyItemIntent).toHaveBeenCalledTimes(2));
-    expect(mockApplyItemIntent.mock.calls[1][1]).toEqual({
-      action: 'setQty', id: 'a1', quantity: 2, name: 'QA Lantern',
+    await waitFor(() => expect(mockApplyItemIntent).toHaveBeenCalledTimes(3));
+    expect(mockApplyItemIntent.mock.calls[2][1]).toEqual({
+      action: 'setQty', id: 'a1', quantity: 3, name: 'QA Lantern',
     });
-    await waitFor(() => expect(qtyOf('QA Lantern')).toBe('2'));
-    expect(serverItems[0].quantity).toBe(2);
-  });
-
-  it('reconcile uses the LATEST snapshot — a failed step lands on the last COMMITTED qty, not the load-time one', async () => {
-    mockApplyItemIntent
-      .mockImplementationOnce(async (_c, intent) => applyIntent(intent))
-      .mockRejectedValueOnce(serverError());
-    await renderReady();
-
-    fireEvent.click(rowOf('QA Lantern').getByLabelText('Increase quantity of QA Lantern'));
-    await waitFor(() => expect(qtyOf('QA Lantern')).toBe('2')); // acked, snapshot now qty 2
-
-    fireEvent.click(rowOf('QA Lantern').getByLabelText('Increase quantity of QA Lantern'));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Save failed: disk on fire'));
-    // Rolls back to 2 (server truth after the first success), not to 1 (load-time doc).
-    await waitFor(() => expect(qtyOf('QA Lantern')).toBe('2'));
-    expect(serverItems[0].quantity).toBe(2);
+    await waitFor(() => expect(qtyOf('QA Lantern')).toBe('3'));
+    expect(serverItems[0].quantity).toBe(3);
   });
 
   it('a failed item edit restores the pre-edit server values, not the uncommitted edit', async () => {
@@ -176,8 +167,11 @@ describe('PartyInventory failed-save reconcile (drift-convergence backlog)', () 
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Save failed: disk on fire'));
     await waitFor(() => expect(screen.queryByText('QA Ghost Censer')).toBeNull());
-    // The pre-existing server row is untouched by the phantom drop.
-    expect(screen.getByText('QA Lantern')).toBeTruthy();
+    // The pre-existing server row is untouched by the phantom drop, at value and on
+    // the ledger — and a rejected add leaves ZERO audit-log trace (log rows ride
+    // server acks only).
+    expect(qtyOf('QA Lantern')).toBe('1');
     expect(serverItems.map(i => i.name)).toEqual(['QA Lantern']);
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });

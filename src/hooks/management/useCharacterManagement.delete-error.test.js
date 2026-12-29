@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:20:45
 // Roster-link-lingers-after-failed-delete improve: a failed character DELETE
 // (e.g. route-mocked 404) never broadcasts SSE, so nothing else heals the
 // view. The hook must remember the failed name (deleteErrorName) for the
@@ -41,7 +41,8 @@ describe('useCharacterManagement failed-delete inline error state', () => {
 
   it('records the failed name and re-throws without touching the roster', async () => {
     const deleteCharacter = await deleteCharacterImpl();
-    deleteCharacter.mockRejectedValue(new Error('Failed to delete character: Not Found'));
+    const failure = new Error('Failed to delete character: Not Found');
+    deleteCharacter.mockRejectedValue(failure);
     const { result } = renderHook(() => useCharacterManagement('test-campaign'));
     seedRoster(result, ['AasimarTest']);
 
@@ -55,8 +56,10 @@ describe('useCharacterManagement failed-delete inline error state', () => {
         thrown = err;
       }
     });
-    expect(thrown).toBeInstanceOf(Error);
-    expect(thrown.message).toBe('Failed to delete character: Not Found');
+    // Re-thrown AS-IS (instance identity, not a re-wrap): the App wrapper
+    // alerts the service's message verbatim, so the hook must pass the
+    // original failure through untouched.
+    expect(thrown).toBe(failure);
 
     // Inline error armed AND the link stays — the char was NOT deleted.
     expect(result.current.deleteErrorName).toBe('AasimarTest');

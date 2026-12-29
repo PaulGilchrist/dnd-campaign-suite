@@ -1,9 +1,14 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:08:30
 // Lane: startSavedEncounterFromMap — the shared start-from-map engine
 // (encounter-map-bindings Phase 0). The three map doors (indoor token menu,
 // hex marker menu, POI/building popover) ride THIS service; the pinned
 // contract here is the byte-identity with the EB "Join Encounter" lane:
 // the joined log-row shape, the savedEncounterName loot-ledger stamp, and
 // the validate-first refusals (loud console.error + throw, zero board writes).
+// The downstream board stamp itself is pinned in
+// encounterToInitiative.saved-encounter-stamp.test.js — this lane only owns
+// the handoff contract and the refusals.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -73,22 +78,18 @@ describe('startSavedEncounterFromMap — the happy join', () => {
 });
 
 describe('startSavedEncounterFromMap — validate-first refusals (zero board writes)', () => {
-  it('refuses a roster-less saved row loudly and never touches the board', async () => {
-    h.loadEncounter.mockResolvedValue({ name: 'empty-fight', selectedMonsters: [] });
+  // Both falsy shapes of the roster guard — an empty roster, and a row with
+  // no roster field at all — are the same loud refusal with zero board writes.
+  it.each([
+    ['an empty roster', { name: 'empty-fight', selectedMonsters: [] }],
+    ['a missing roster field', { name: 'weird-row' }],
+  ])('refuses a saved row with %s loudly and never touches the board', async (_label, saved) => {
+    h.loadEncounter.mockResolvedValue(saved);
 
     await expect(startSavedEncounterFromMap({
-      campaignName: 'test-campaign', encounterName: 'empty-fight', characters: CHARACTERS,
+      campaignName: 'test-campaign', encounterName: saved.name, characters: CHARACTERS,
     })).rejects.toThrow(/has no monster roster/);
-    expect(errorSpy).toHaveBeenCalled();
-    expect(h.addMonstersToInitiative).not.toHaveBeenCalled();
-  });
-
-  it('refuses a saved row with no selectedMonsters field at all', async () => {
-    h.loadEncounter.mockResolvedValue({ name: 'weird-row' });
-
-    await expect(startSavedEncounterFromMap({
-      campaignName: 'test-campaign', encounterName: 'weird-row', characters: CHARACTERS,
-    })).rejects.toThrow(/has no monster roster/);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(h.addMonstersToInitiative).not.toHaveBeenCalled();
   });
 

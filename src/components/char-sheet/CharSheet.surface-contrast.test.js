@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 21:48:44
+// @maintained-by-ai 2026-12-28 20:39:56
 /**
  * Contract tests for the light-theme surface-ink split (F1 two-token law):
  *
@@ -143,24 +143,24 @@ function expectPairReadable(tokens, inkToken, bgToken, label, floor = 4.5) {
 }
 
 describe('surface-ink split: page roots re-scope, bands ride band ink (light-theme contrast fix)', () => {
-  // One law, five page-surface roots: the sheet root (the original bug) plus
-  // the kit container and the three bespoke roots the sibling-view census
-  // ported the cure to (they are NOT .ct-containers, so each re-scopes itself).
-  const PAGE_RESCOPES = [
-    ['sheet page surface (CharSheet.css)', sheetCss, '.char-sheet'],
-    ['kit container (App.css)', appCss, '.ct-container'],
-    ['GM Screen root (GMScreen.css)', gmCss, '.gm-screen-view'],
-    ['Maps Manager root (MapsManager.css)', mapsCss, '.maps-manager'],
-    ['Help drawer root (HelpDrawer.css)', helpCss, '.help-drawer'],
-  ];
-  for (const [label, css, selector] of PAGE_RESCOPES) {
-    it(`re-scopes --color-header to the page-heading token at ${selector}`, () => {
+  it('re-scopes --color-header to the page-heading token at every page-surface root', () => {
+    // One law, five page-surface roots: the sheet root (the original bug) plus
+    // the kit container and the three bespoke roots the sibling-view census
+    // ported the cure to (they are NOT .ct-containers, so each re-scopes itself).
+    const pageRescopes = [
+      ['sheet page surface (CharSheet.css)', sheetCss, '.char-sheet'],
+      ['kit container (App.css)', appCss, '.ct-container'],
+      ['GM Screen root (GMScreen.css)', gmCss, '.gm-screen-view'],
+      ['Maps Manager root (MapsManager.css)', mapsCss, '.maps-manager'],
+      ['Help drawer root (HelpDrawer.css)', helpCss, '.help-drawer'],
+    ];
+    for (const [label, css, selector] of pageRescopes) {
       const rule = declsFor(css, selector);
       expect(rule, `${selector} rule must exist in ${label}`).not.toBeNull();
-      expect(rule['--color-header']).toBe('var(--color-section-heading)');
-      expect(JSON.stringify(rule)).not.toContain('!important');
-    });
-  }
+      expect(rule['--color-header'], `${selector} must re-scope --color-header`).toBe('var(--color-section-heading)');
+      expect(JSON.stringify(rule), `${selector} must not force the re-scope with !important`).not.toContain('!important');
+    }
+  });
 
   it('splits the spells-section ink: band rides the band pairing, table head rides page ink', () => {
     const band = declsFor(spellsCss, '.char-spells .spell-abilities');
@@ -177,21 +177,21 @@ describe('surface-ink split: page roots re-scope, bands ride band ink (light-the
     expect(head['color']).toBe('var(--color-section-heading)');
   });
 
-  // The always-dark band faces that ARE table heads ride the band pairing;
-  // .gm-party-table thead sits inside a re-scoped root, so it re-scopes back
-  // explicitly — exactly like .spell-abilities and the global thead rule.
-  const BAND_HEADS = [
-    ['global thead (index.css)', indexCss, 'thead'],
-    ['GM party table (GMScreen.css)', gmCss, '.gm-party-table thead'],
-  ];
-  for (const [label, css, selector] of BAND_HEADS) {
-    it(`rides the always-dark band table head (${label}) on the band-ink pairing`, () => {
+  it('rides the always-dark band table heads on the band-ink pairing', () => {
+    // The always-dark band faces that ARE table heads ride the band pairing;
+    // .gm-party-table thead sits inside a re-scoped root, so it re-scopes back
+    // explicitly — exactly like .spell-abilities and the global thead rule.
+    const bandHeads = [
+      ['global thead (index.css)', indexCss, 'thead'],
+      ['GM party table (GMScreen.css)', gmCss, '.gm-party-table thead'],
+    ];
+    for (const [label, css, selector] of bandHeads) {
       const rule = declsFor(css, selector);
       expect(rule, `${selector} rule must exist in ${label}`).not.toBeNull();
-      expect(rule['background-color']).toBe('var(--background-color-header)');
-      expect(rule['color']).toBe('var(--color-band-heading)');
-    });
-  }
+      expect(rule['background-color'], `${selector} band fill`).toBe('var(--background-color-header)');
+      expect(rule['color'], `${selector} band ink`).toBe('var(--color-band-heading)');
+    }
+  });
 
   it('carries the dark-face #ff6b6b red for penalized stats on the band (screen)', () => {
     const screenBlock = mediaBlock(spellsCss, 'screen');
@@ -240,7 +240,7 @@ describe('surface-ink split: page roots re-scope, bands ride band ink (light-the
     expect(printRoot['--color-band-heading']).toBe('black');
   });
 
-  it('documents why the re-scope exists: raw light --color-header is NOT page-safe', () => {
+  it('keeps raw light --color-header band-only pale (<2.5:1 on white) — the premise the page re-scopes guard', () => {
     // The pale band green staying band-only is the law these pins guard; if
     // the light token ever darkens, the sheet re-scope becomes redundant —
     // update the split deliberately, not silently.
@@ -269,6 +269,11 @@ describe('sibling-view contrast port (census witnesses, accent + AI chips)', () 
       const rule = declsFor(css, selector);
       expect(rule, `${selector} rule must exist`).not.toBeNull();
       expect(rule['color'], `${selector} must ride --color-header`).toBe('var(--color-header)');
+      // The witnessed failure mode is a FACE change, not just an ink change:
+      // a self-painted background on any witness would put the re-scoped ink
+      // on an unmeasured face — the pin must see it, not wave it through.
+      expect(rule['background-color'], `${selector} must not paint its own background`).toBeUndefined();
+      expect(rule['background'], `${selector} must not paint its own background`).toBeUndefined();
     }
   });
 

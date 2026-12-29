@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:08:30
 // spellValidation.js prose-stoplist channel (backlog 2026-11-06): the cantrip-capture guard
 // split into two drop channels — benign RAW quantifier prose ('two', 'another', …) is dropped
 // at console.debug (sheet-open noise, zero app fault), while a real catalog miss on a
@@ -8,7 +8,9 @@
 //
 // Sibling split: spellValidation.test.js owns the full extraction/contract matrix (STRUCT
 // fixtures pinned there are not re-grown here); THIS file locks only the drop-channel split
-// and the hit/junk pair across BOTH ruleset versions.
+// across BOTH ruleset versions — two parameterized rows:
+//   1. hit leg + stoplist breadth (two/one/three/another all debug-drop, zero console.error)
+//   2. real-miss kinds (single-token 'Mend' AND multi-word 'mending light') both stay loud
 //
 // Fixtures: the spell catalog is the REAL disk data for both versions (drift throws at load);
 // feature prose appears ONLY as clearly-labeled STRUCT fixtures — they impersonate no real
@@ -70,56 +72,57 @@ afterEach(() => {
 
 describe('spellValidation prose-stoplist drop channel', () => {
   it.each(['5e', '2024'])(
-    '%s: catalog hits extract unchanged while stoplisted "two" debug-drops with zero console.error',
+    '%s: catalog hits extract unchanged while every stoplisted quantifier debug-drops with zero console.error',
     async (version) => {
       const sources = await raceWith(
-        'You know the thaumaturgy cantrip. You learn two cantrips of your choice.',
+        'You know the thaumaturgy cantrip. You learn two cantrips of your choice. ' +
+          'You know one cantrip. You learn three cantrips at 5th level. You learn another cantrip later.',
       )(version);
 
       // hit leg: lowercase prose still canonicalized to the titled disk name (AC3, unregressed)
       expect(sources.race.cantrips).toStrictEqual(['Thaumaturgy']);
-      // junk leg: 'two' dropped quietly, message unchanged apart from the channel
-      expect(consoleDebug).toHaveBeenCalledTimes(1);
-      expect(consoleDebug).toHaveBeenCalledWith(
+      // stoplist-breadth leg: each quantifier drops quietly at debug, in prose order,
+      // with the channel message unchanged apart from the channel itself
+      expect(consoleDebug).toHaveBeenCalledTimes(4);
+      expect(consoleDebug).toHaveBeenNthCalledWith(
+        1,
         expect.stringContaining(`dropping non-spell token "two" captured from feature text (not in ${version} spell catalog)`),
+      );
+      expect(consoleDebug).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining(`dropping non-spell token "one" captured from feature text (not in ${version} spell catalog)`),
+      );
+      expect(consoleDebug).toHaveBeenNthCalledWith(
+        3,
+        expect.stringContaining(`dropping non-spell token "three" captured from feature text (not in ${version} spell catalog)`),
+      );
+      expect(consoleDebug).toHaveBeenNthCalledWith(
+        4,
+        expect.stringContaining(`dropping non-spell token "another" captured from feature text (not in ${version} spell catalog)`),
       );
       expect(consoleError).not.toHaveBeenCalled();
     },
   );
 
   it.each(['5e', '2024'])(
-    '%s: a real catalog miss on a plausible spell name still fires console.error (debug stays clean)',
+    '%s: real catalog misses (single-token and multi-word) still fire console.error, debug stays clean',
     async (version) => {
-      const sources = await raceWith('You know the Mend cantrip.')(version);
+      const sources = await raceWith(
+        'You know the Mend cantrip. You know the mending light cantrip.',
+      )(version);
 
       expect(sources.race.cantrips).toStrictEqual([]);
-      expect(consoleError).toHaveBeenCalledTimes(1);
-      expect(consoleError).toHaveBeenCalledWith(
+      expect(consoleError).toHaveBeenCalledTimes(2);
+      expect(consoleError).toHaveBeenNthCalledWith(
+        1,
         expect.stringContaining(`dropping non-spell token "Mend" captured from feature text (not in ${version} spell catalog)`),
+      );
+      // the stoplist must NOT swallow multi-word clause fragments — real parse failures stay loud
+      expect(consoleError).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining(`dropping non-spell token "mending light" captured from feature text (not in ${version} spell catalog)`),
       );
       expect(consoleDebug).not.toHaveBeenCalled();
     },
   );
-
-  it('stoplisted quantifiers (one/three/another) all drop at console.debug, nothing stored', async () => {
-    const sources = await raceWith(
-      'You know one cantrip of your choice. You learn three cantrips at 5th level. You learn another cantrip later.',
-    )('5e');
-
-    expect(sources.race.cantrips).toStrictEqual([]);
-    expect(consoleDebug).toHaveBeenCalledTimes(3);
-    expect(consoleDebug).toHaveBeenNthCalledWith(1, expect.stringContaining('"one"'));
-    expect(consoleDebug).toHaveBeenNthCalledWith(2, expect.stringContaining('"three"'));
-    expect(consoleDebug).toHaveBeenNthCalledWith(3, expect.stringContaining('"another"'));
-    expect(consoleError).not.toHaveBeenCalled();
-  });
-
-  it('non-stoplisted multi-word clause fragments keep console.error (real parse failures stay loud)', async () => {
-    const sources = await raceWith('You know the mending light cantrip.')('5e');
-
-    expect(sources.race.cantrips).toStrictEqual([]);
-    expect(consoleError).toHaveBeenCalledTimes(1);
-    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('"mending light"'));
-    expect(consoleDebug).not.toHaveBeenCalled();
-  });
 });

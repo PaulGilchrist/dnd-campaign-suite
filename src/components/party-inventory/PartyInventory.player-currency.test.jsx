@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-28 20:35:55
 // Regression (bug-player-currency-give-is-one-way-invisible): Give wrote currency into
 // the character file (inventory.currency) and audited the move, but the From Players
 // pane listed backpack items only — coins were write-only with zero read/return UI.
@@ -10,6 +10,12 @@
 // The amount-modal lane laws (default-0 inputs, purse clamping, verbatim-sum confirm,
 // Cancel = zero writes) live in PartyInventory.currency-move-amount.test.jsx — do not
 // duplicate them here (trim 2026-12-13).
+// Re-audited 2026-12-28 against all 18 sibling suites: all four laws below remain unique.
+// Sibling ownership map — row-labels pins the To Party buttons' accessible NAMES (never
+// row content/order/zero-coin exclusion); currency-move-amount owns the amount modal;
+// move-confirmation owns the ITEM-lane confirm legs; characterCurrency.test.js pins the
+// pure resolution rule and delegates the component read face (gold-only row, empty state)
+// to this file; give-confirmation owns the party→player Give modal.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -126,6 +132,13 @@ describe('PartyInventory From Players currency rows (read-back)', () => {
     expect(within(panel()).getByText('Gold')).toBeTruthy();
     expect(within(panel()).getByText('25 gp')).toBeTruthy();
     expect(within(panel()).queryByText('Nothing in Fey Ranger’s backpack.')).toBeNull();
+    // Strengthen 2026-12-28: the resolved row is wired to the transfer lane — the
+    // shared read-face law (characterCurrency.test.js): a display never shows coin
+    // a transfer could not move.
+    const goldRow = within(panel()).getByText('Gold').closest('li');
+    expect(within(goldRow).getByRole('button', {
+      name: 'Move Gold from Fey Ranger to party inventory', exact: true,
+    })).toBeTruthy();
   });
 
   it('keeps the empty-backpack message for a player with neither items nor coins', async () => {

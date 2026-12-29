@@ -1,35 +1,91 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:32:30
 /**
  * sessionsService — client-side fetch contract for the GM sessions family.
  *
- * Sibling of notesService.test.js / factionsService.test.js conventions:
+ * Family convention (notesService.test.js / factionsService.test.js lane):
  * per-test fetch-spied, fail-loud default (unmocked fetch throws — never
  * live, per campaign lockdown), exact request shapes, server-truth response
- * envelopes, error-body extraction, and the console lane split from improve
- * 2026-10-27-H: a HANDLED 409 concurrent-edit conflict (server body
- * { conflict: true }, jsonEntityCrud.js conflictErrorBody, noun 'Session'
- * from routes/sessions.js:18) logs at console.warn — the editor banner +
- * "Reload list" affordance own user feedback — while genuine failures
- * (non-conflict 4xx/5xx, network rejection) stay on console.error.
+ * envelopes, and assertion-identical failure faces run as an errorFaces()
+ * it.each table per function — every failure path pins exactly ONE console
+ * line (non-silent doctrine). Console lane split (improve 2026-10-27-H):
+ * a HANDLED 409 concurrent-edit conflict (server body { conflict: true },
+ * jsonEntityCrud conflictErrorBody, noun 'Session' from routes/sessions.js)
+ * logs at console.warn — the editor banner + "Reload list" affordance own
+ * user feedback — while genuine failures (non-conflict 4xx/5xx, network
+ * rejection) stay on console.error.
  *
  * Server-truth envelopes (server/routes/sessions.js + jsonEntityCrud):
- *  - GET list    → { sessions: [...] } (responseWrapper passthrough)
- *  - PUT /:name  → { success: true, session: stampedSession } (sessions.js:73)
+ *  - GET list    → { sessions: [...] } (responseWrapper passthrough); a read
+ *                  failure 500s with { error: 'Failed to read sessions' }
+ *                  (jsonEntityCrud collection leg).
+ *  - PUT /:name  → { success: true, session: stampedSession }
  *                  400 { error: 'A session with that name already exists' }
  *                  409 { error: conflict copy, conflict: true } (stale stamp
- *                  OR resurrected-after-delete 'created or deleted' leg)
+ *                  OR resurrected-after-delete 'created or deleted' leg).
  *  - POST        → { success: true } only (full-array overwrite; the factory
- *                  findConcurrentWrite can also 409)
+ *                  findConcurrentWrite can also 409); 400 'Expected an array…'.
  *  - DELETE /:name → { success: true } only; 404 { error: 'Session not found' }
- *  No headers on DELETE (family convention).
+ *                  No headers on DELETE (family convention).
+ *  - POST /ai/recap (requestSessionRecap, routes/campaigns-ai.js) → 200
+ *    { ok: true, entry: postedLogRow }; refusals carry plain-English { error }
+ *    copy the planner banner shows verbatim. The client's HTTP-status generic
+ *    and !body.ok leg are defensive client-only strings (the server always
+ *    answers { ok: true, entry } on 2xx) — pinned as such.
+ *
+ * Scope vs siblings: Sessions.save-error-single-log.test.jsx runs the REAL
+ * service over a stubbed fetch for the end-to-end console census (transport
+ * failures on save/delete); this file owns the per-function request/response
+ * contract in isolation. requestSessionRecap is mocked by EVERY component
+ * rig — its fetch contract lives only here.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { loadSessions, saveSession, saveSessions, deleteSession } from './sessionsService.js';
+import {
+  loadSessions,
+  saveSession,
+  saveSessions,
+  deleteSession,
+  requestSessionRecap,
+} from './sessionsService.js';
 
-// conflictErrorBody bytes verbatim shape (jsonEntityCrud.js:88-94).
+// conflictErrorBody bytes verbatim shape (jsonEntityCrud.js).
 const CONFLICT_MESSAGE =
   'Session "Session 7" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.';
+
+/**
+ * Assertion-identical failure faces shared by every CRUD function:
+ *  1. non-2xx WITH a server { error } body — the message surfaces verbatim;
+ *  2. non-2xx WITHOUT an error field — the client's generic fallback string;
+ *  3. network rejection — the original error propagates unchanged.
+ * Each face must land exactly one console.error with the function's prefix.
+ */
+const errorFaces = ({ generic, serverStatus = 500, serverMessage = 'Server-side failure' }) => [
+  {
+    title: 'non-2xx with a server { error } body surfaces the server message',
+    respond: () => ({
+      ok: false,
+      status: serverStatus,
+      statusText: 'Internal Server Error',
+      json: () => Promise.resolve({ error: serverMessage }),
+    }),
+    expected: serverMessage,
+  },
+  {
+    title: 'non-2xx body without an error field falls back to the generic client message',
+    respond: () => ({
+      ok: false,
+      status: 500,
+      statusText: 'Internal Server Error',
+      json: () => Promise.resolve({}),
+    }),
+    expected: generic,
+  },
+  {
+    title: 'network rejection propagates the original error',
+    respond: () => Promise.reject(new Error('ENOTFOUND')),
+    expected: 'ENOTFOUND',
+  },
+];
 
 describe('sessionsService', () => {
   let fetchSpy;
@@ -44,6 +100,8 @@ describe('sessionsService', () => {
       throw new Error(`unmocked fetch in sessionsService test: ${url}`);
     });
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Warn channel is assertable: a handled 409 conflict must land HERE
+    // (improve 2026-10-27-H) while genuine failures stay on console.error.
     consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
@@ -52,7 +110,7 @@ describe('sessionsService', () => {
   });
 
   describe('loadSessions', () => {
-    it('returns the server list envelope and pins the exact GET request', async () => {
+    it('GETs the collection with the campaign name URL-encoded and passes the server envelope through', async () => {
       const envelope = { sessions: [{ name: 'Session 7', date: '2026-10-27' }] };
       fetchSpy.mockResolvedValue({
         ok: true,
@@ -60,20 +118,27 @@ describe('sessionsService', () => {
         json: () => Promise.resolve(envelope),
       });
 
-      const result = await loadSessions('test-campaign');
+      const result = await loadSessions('my campaign/1');
 
       expect(result).toEqual(envelope);
-      expect(fetchSpy).toHaveBeenCalledWith('/api/campaigns/test-campaign/sessions', {
+      expect(fetchSpy).toHaveBeenCalledWith('/api/campaigns/my%20campaign%2F1/sessions', {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
       });
     });
 
-    it('rejects and logs on network failure', async () => {
-      fetchSpy.mockRejectedValue(new Error('ENOTFOUND'));
+    it.each(
+      errorFaces({ generic: 'Failed to load sessions', serverMessage: 'Failed to read sessions' })
+    )('$title', async ({ respond, expected }) => {
+      fetchSpy.mockImplementation(() => respond());
 
-      await expect(loadSessions('test-campaign')).rejects.toThrow('ENOTFOUND');
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error loading sessions:', expect.any(Error));
+      await expect(loadSessions('test-campaign')).rejects.toThrow(expected);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      // the logged error is the surfaced one — not a different failure
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error loading sessions:',
+        expect.objectContaining({ message: expected })
+      );
       expect(consoleWarnSpy).not.toHaveBeenCalled();
     });
   });
@@ -81,13 +146,14 @@ describe('sessionsService', () => {
   describe('saveSession (PUT lane)', () => {
     const session = { name: 'Session 7', date: '2026-10-27', summary: 'Recap' };
 
-    it('PUTs the exact body at the encoded name URL and returns the server PUT envelope', async () => {
+    it('PUTs the exact body at the encoded old-name URL and returns the server PUT envelope', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         status: 200,
         json: () => Promise.resolve({ success: true, session }),
       });
 
+      // oldName routes the rename: the URL carries the PRE-rename name.
       const result = await saveSession('my campaign/1', session, 'Session 6/7');
 
       expect(result).toEqual({ success: true, session });
@@ -122,45 +188,27 @@ describe('sessionsService', () => {
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
 
-    it('extracts the server 400 duplicate-name error and logs at error', async () => {
-      fetchSpy.mockResolvedValue({
-        ok: false,
-        status: 400,
-        statusText: 'Bad Request',
-        json: () => Promise.resolve({ error: 'A session with that name already exists' }),
-      });
+    it.each(
+      errorFaces({
+        generic: 'Failed to save session',
+        serverStatus: 400,
+        serverMessage: 'A session with that name already exists', // duplicate-name 400 copy
+      })
+    )('$title', async ({ respond, expected }) => {
+      fetchSpy.mockImplementation(() => respond());
 
-      await expect(saveSession('test-campaign', session)).rejects.toThrow(
-        'A session with that name already exists'
+      await expect(saveSession('test-campaign', session)).rejects.toThrow(expected);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error saving session:',
+        expect.objectContaining({ message: expected })
       );
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error saving session:', expect.any(Error));
-      expect(consoleWarnSpy).not.toHaveBeenCalled();
-    });
-
-    it('falls back to its own generic message when the error body has no error field', async () => {
-      fetchSpy.mockResolvedValue({
-        ok: false,
-        status: 500,
-        statusText: 'Internal Server Error',
-        json: () => Promise.resolve({}),
-      });
-
-      await expect(saveSession('test-campaign', session)).rejects.toThrow('Failed to save session');
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error saving session:', expect.any(Error));
-      expect(consoleWarnSpy).not.toHaveBeenCalled();
-    });
-
-    it('rejects and logs on network failure', async () => {
-      fetchSpy.mockRejectedValue(new Error('ENOTFOUND'));
-
-      await expect(saveSession('test-campaign', session)).rejects.toThrow('ENOTFOUND');
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error saving session:', expect.any(Error));
-      expect(consoleWarnSpy).not.toHaveBeenCalled();
+      expect(consoleWarnSpy).not.toHaveBeenCalled(); // only sanctioned 409s reach warn
     });
   });
 
   describe('saveSessions (POST lane)', () => {
-    it('POSTs the exact sessions body and returns { success: true } only', async () => {
+    it('POSTs the exact full-array overwrite body and returns { success: true } only', async () => {
       const sessions = [{ name: 'Session 7' }];
       fetchSpy.mockResolvedValue({
         ok: true,
@@ -200,32 +248,27 @@ describe('sessionsService', () => {
       expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
 
-    it('extracts the server 400 non-array error and logs at error', async () => {
-      fetchSpy.mockResolvedValue({
-        ok: false,
-        status: 400,
-        statusText: 'Bad Request',
-        json: () => Promise.resolve({ error: 'Expected an array for sessions' }),
-      });
+    it.each(
+      errorFaces({
+        generic: 'Failed to save sessions',
+        serverStatus: 400,
+        serverMessage: 'Expected an array for sessions', // non-array body rejection
+      })
+    )('$title', async ({ respond, expected }) => {
+      fetchSpy.mockImplementation(() => respond());
 
-      await expect(saveSessions('test-campaign', 'not an array')).rejects.toThrow(
-        'Expected an array for sessions'
+      await expect(saveSessions('test-campaign', 'not an array')).rejects.toThrow(expected);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error saving sessions:',
+        expect.objectContaining({ message: expected })
       );
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error saving sessions:', expect.any(Error));
-      expect(consoleWarnSpy).not.toHaveBeenCalled();
-    });
-
-    it('rejects and logs on network failure', async () => {
-      fetchSpy.mockRejectedValue(new Error('ENOTFOUND'));
-
-      await expect(saveSessions('test-campaign', [])).rejects.toThrow('ENOTFOUND');
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error saving sessions:', expect.any(Error));
       expect(consoleWarnSpy).not.toHaveBeenCalled();
     });
   });
 
   describe('deleteSession', () => {
-    it('sends DELETE with no headers, encoded ids, and returns { success: true }', async () => {
+    it('sends DELETE with no headers, campaign and session name URL-encoded, and returns { success: true }', async () => {
       fetchSpy.mockResolvedValue({
         ok: true,
         status: 200,
@@ -241,16 +284,91 @@ describe('sessionsService', () => {
       );
     });
 
-    it('extracts the server 404 error and logs', async () => {
+    it.each(
+      errorFaces({
+        generic: 'Failed to delete session',
+        serverStatus: 404,
+        serverMessage: 'Session not found', // jsonEntityCrud singularDisplayName
+      })
+    )('$title', async ({ respond, expected }) => {
+      fetchSpy.mockImplementation(() => respond());
+
+      await expect(deleteSession('test-campaign', 'Missing')).rejects.toThrow(expected);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error deleting session:',
+        expect.objectContaining({ message: expected })
+      );
+      expect(consoleWarnSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('requestSessionRecap (AI recap lane)', () => {
+    it('POSTs the session name and resolves with the posted log entry', async () => {
+      const entry = { type: 'session_recap', name: 'Session Recap', recapSession: 'Session 7' };
       fetchSpy.mockResolvedValue({
-        ok: false,
-        status: 404,
-        statusText: 'Not Found',
-        json: () => Promise.resolve({ error: 'Session not found' }),
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ ok: true, entry }),
       });
 
-      await expect(deleteSession('test-campaign', 'Missing')).rejects.toThrow('Session not found');
-      expect(consoleErrorSpy).toHaveBeenCalledWith('Error deleting session:', expect.any(Error));
+      const result = await requestSessionRecap('my campaign/1', 'Session 7');
+
+      expect(result).toEqual(entry);
+      expect(fetchSpy).toHaveBeenCalledWith('/api/campaigns/my%20campaign%2F1/ai/recap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: 'Session 7' }),
+      });
+    });
+
+    it.each([
+      {
+        title: 'a server refusal surfaces its plain-English copy verbatim',
+        respond: () => ({
+          ok: false,
+          status: 403,
+          statusText: 'Forbidden',
+          json: () =>
+            Promise.resolve({
+              error: 'AI is not enabled for this campaign — configure it in the Admin console first',
+            }),
+        }),
+        expected: 'AI is not enabled for this campaign — configure it in the Admin console first',
+      },
+      {
+        title: 'a non-ok body without an error field falls back to the HTTP-status generic',
+        respond: () => ({
+          ok: false,
+          status: 502,
+          statusText: 'Bad Gateway',
+          json: () => Promise.resolve({}),
+        }),
+        expected: 'Recap request failed (HTTP 502)',
+      },
+      {
+        title: 'a 2xx body lacking ok:true is still a refusal (defensive client leg)',
+        respond: () => ({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({}),
+        }),
+        expected: 'Recap request failed (HTTP 200)',
+      },
+      {
+        title: 'network rejection propagates the original error',
+        respond: () => Promise.reject(new Error('ENOTFOUND')),
+        expected: 'ENOTFOUND',
+      },
+    ])('$title', async ({ respond, expected }) => {
+      fetchSpy.mockImplementation(() => respond());
+
+      await expect(requestSessionRecap('test-campaign', 'Session 7')).rejects.toThrow(expected);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Error writing session recap:',
+        expect.objectContaining({ message: expected })
+      );
       expect(consoleWarnSpy).not.toHaveBeenCalled();
     });
   });

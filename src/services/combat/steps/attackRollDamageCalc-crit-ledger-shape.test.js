@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:08:33
 // DH crit-ledger-shape lane (2026-11-06 improve) — attackRollDamageCalc.js sheet-lane crit
 // damage rows carry the monster lane's per-dice-group `*2` marker idiom (playbook §4 "Crit
 // damage lane log shape": monster rows log `1d6*2+1 (N)`). Every dice group the base/sneak
@@ -138,8 +138,12 @@ describe('crit ledger shape — *2 marker on every doubled dice group', () => {
     }));
 
     expect(rollExpressionDoubled).toHaveBeenCalledWith('8d6 + 3 [Empowered Evocation]');
-    expect(result.data.formula).toBe('8d6*2 + 3 [Empowered Evocation]');
-    expect(result.data.total).toBe(67); // 2×32 + 3 — flat once
+    expect(result.data).toEqual({
+      formula: '8d6*2 + 3 [Empowered Evocation]', // adder group NOT marked
+      total: 67, // 2×32 + 3 — flat once
+      rolls: [4, 4, 4, 4, 4, 4, 4, 4], // single set
+      modifier: 3, // adder kept once in the modifier field
+    });
   });
 
   it('cunning-strike cost keeps its *2: crit chain with cost 1 of 10 dice marks the reduced pool', async () => {
@@ -147,8 +151,11 @@ describe('crit ledger shape — *2 marker on every doubled dice group', () => {
     const data = await runDamageChain({ isCrit: true, sneakDice: 10 });
 
     expect(rollExpressionDoubled).toHaveBeenCalledWith('9d6'); // effective = 10 − 1
-    expect(data.formula).toBe('1d6*2+1 [piercing] + 9d6*2 [Sneak Attack]');
-    expect(data.effectiveSneakDice).toBe(9);
-    expect(data.total).toBe(97);
+    expect(data).toEqual({
+      formula: '1d6*2+1 [piercing] + 9d6*2 [Sneak Attack]', // marker on the REDUCED pool
+      total: 97, // 2×(3+45) + 1 — cost fold leaves the value math untouched
+      rolls: [3, 5, 5, 5, 5, 5, 5, 5, 5, 5], // single set, identical ledger to raw 9 dice
+      effectiveSneakDice: 9,
+    });
   });
 });

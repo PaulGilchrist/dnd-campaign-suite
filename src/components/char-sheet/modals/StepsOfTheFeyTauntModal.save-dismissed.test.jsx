@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:10:56
 // StepsOfTheFeyTauntModal — dismiss-softlock regression (save-dismissed sweep
 // family, 2026-11-05). Both save lanes (Taunting + Dreadful) park the modal on
 // Promise.all(waitForSaveResult); the GM's un-rolled Dismiss on a queued
@@ -58,7 +58,6 @@ vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
     applyDamageToTarget: vi.fn(),
 }));
 
-import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { applyDamageToTarget } from '../../../services/rules/combat/applyDamage.js';
 
 const baseProps = {
@@ -146,7 +145,10 @@ describe('StepsOfTheFeyTauntModal — dismissed save prompt', () => {
             saveDc: 14,
             saveType: 'WIS',
         }));
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), expect.anything());
+        // Direct state pin (writeTargetEffectsBucket → the mocked setRuntimeValue
+        // lands in the store mirror): the store mirror stays empty — no arity-
+        // fragile mock-call-shape negative that a 5-arg write call could slip past.
+        expect(store.targetEffects).toEqual([]);
         const done = await screen.findByRole('button', { name: 'Done' });
         expect(document.body.textContent).toMatch(/1 dismissed — no effect/);
         fireEvent.click(done);
@@ -167,7 +169,7 @@ describe('StepsOfTheFeyTauntModal — dismissed save prompt', () => {
         const written = store.targetEffects;
         expect(written.map(e => e.target)).toEqual(['Orc1']);
         expect(logSaveDismissed).toHaveBeenCalledTimes(1);
-        expect(document.body.textContent).toMatch(/1 failed save[^]*1 dismissed — no effect/);
+        expect(document.body.textContent).toMatch(/1 failed save.*1 dismissed — no effect/s);
         expect(ledger.open).toBe(0);
     });
 

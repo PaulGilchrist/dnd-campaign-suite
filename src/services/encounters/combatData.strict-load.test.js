@@ -1,15 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:03:40
 // Regression: bug-eb-join-swallowed-network-fail-phantom-row — READ side.
 // loadCombatSummary conflated "fetch failed" with "no combat" (always null),
 // so addMonstersToInitiative normalized a possibly-live board to
 // { round: 1, creatures: [] } after a GET blip; a then-successful POST would
 // silently REPLACE the live initiative board for every player. New contract:
-// { strict: true } (the EB Join lane) THROWS on transport failure — network
-// rejection or not-ok HTTP — while an ok response with an absent key still
-// resolves null (key absence is NOT a failure). Lenient default bytes are
-// unchanged (failure-trio pin lives in sibling combatData.test.js). Helpers
-// mirror that sibling exactly.
+// { strict: true } (the EB Join lane) THROWS the genuine transport fault on
+// failure — network rejection or not-ok HTTP — while an ok response with an
+// absent key still resolves null (key absence is NOT a failure). Lenient
+// default bytes and the success-path cache publish are unchanged (both pinned
+// in sibling combatData.test.js; strict has NO success-path branch of its own
+// — combatData.js reads `strict` only in the catch — so no strict-mode
+// duplicate lives here).
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as combatData from './combatData.js';
@@ -40,18 +42,23 @@ describe('loadCombatSummary strict read (EB Join lane)', () => {
   });
 
   it.each([
-    ['fetch rejects', () => stubFetchReject()],
-    ['HTTP 500', () => stubFetch(null, false)],
-  ])('%s throws instead of reading as "no combat", cache untouched', async (_label, stub) => {
+    ['fetch rejects', () => stubFetchReject(), /Failed to fetch/],
+    ['HTTP 500', () => stubFetch(null, false), /500/],
+  ])('%s: strict rethrows the GENUINE transport fault, cache untouched, failure loudly logged', async (_label, stub, faultRe) => {
     const previous = { round: 2, creatures: [{ name: 'Goblin', type: 'npc' }] };
     combatData.setCombatSummaryCache(previous, CAMPAIGN);
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     stub();
 
+    // The rethrow must carry the real transport error (not a synthesized
+    // "load failed" wrapper) so the EB Join caller sees the honest fault.
     await expect(
       combatData.loadCombatSummary(CAMPAIGN, { strict: true })
-    ).rejects.toThrow();
+    ).rejects.toThrow(faultRe);
 
+    // The failed strict read never writes: the previous live board survives
+    // (this is the phantom-row regression — a null readout would let a later
+    // POST normalize the live board away).
     expect(combatData.getCombatSummary(CAMPAIGN)).toBe(previous);
     expect(errorSpy).toHaveBeenCalled(); // failure stays loudly logged
   });
@@ -61,18 +68,5 @@ describe('loadCombatSummary strict read (EB Join lane)', () => {
     await expect(
       combatData.loadCombatSummary(CAMPAIGN, { strict: true })
     ).resolves.toBeNull();
-  });
-
-  it('strict success hands back the live board and caches it', async () => {
-    stubFetch({ round: 4, creatures: [{ name: 'Goblin', type: 'npc' }] });
-    const result = await combatData.loadCombatSummary(CAMPAIGN, { strict: true });
-    expect(result.round).toBe(4);
-    expect(combatData.getCombatSummary(CAMPAIGN)).toBe(result);
-  });
-
-  it('lenient default keeps the historical null-degradation unchanged', async () => {
-    stubFetchReject();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(combatData.loadCombatSummary(CAMPAIGN)).resolves.toBeNull();
   });
 });

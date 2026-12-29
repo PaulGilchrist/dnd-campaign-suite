@@ -1,10 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:34:30
 // Duration/dismiss pins for the shared map-notice channel (backlog
 // 2026-11-03 CN: OA enforcement advisories auto-hid at 4000ms while their
 // log row is permanent — producers now pass { sticky: true } and the toast
 // waits for an explicit dismiss; every other lane keeps its timer).
 // Timers here are display-only auto-hide (AGENTS.md benign UI category).
+// Sole hook-level authority: component-level consumers (MapsManager,
+// CampaignSelection, MapNoticeToast.test.jsx) explicitly defer their
+// duration/sticky/re-arm pins to this file.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useEphemeralToast from './useEphemeralToast.js';
@@ -52,31 +55,32 @@ describe('useEphemeralToast', () => {
         expect(result.current.sticky).toBe(false);
     });
 
-    it('a later non-sticky show replaces a sticky notice and re-arms the timer', () => {
+    it('show() replaces the current notice (single slot) and re-arms the countdown from the re-show moment', () => {
         const { result } = renderHook(() => useEphemeralToast(4000));
+        // Sticky advisory on screen → a transient show replaces it (flag flips, timer arms).
         act(() => { result.current.show('enforcement advisory', { sticky: true }); });
+        act(() => { vi.advanceTimersByTime(1000); });
         act(() => { result.current.show('rejected-load notice'); });
         expect(result.current.message).toBe('rejected-load notice');
         expect(result.current.sticky).toBe(false);
-        act(() => { vi.advanceTimersByTime(4000); });
-        expect(result.current.message).toBeNull();
-    });
-
-    it('re-showing within the window resets the auto-hide countdown', () => {
-        const { result } = renderHook(() => useEphemeralToast(4000));
-        act(() => { result.current.show('first'); });
+        // Re-show mid-window → the earlier timer must be cleared and the full
+        // duration restarts from the re-show moment.
         act(() => { vi.advanceTimersByTime(3000); });
-        act(() => { result.current.show('second'); });
+        act(() => { result.current.show('another notice'); });
+        expect(result.current.message).toBe('another notice');
         act(() => { vi.advanceTimersByTime(3000); });
-        expect(result.current.message).toBe('second');
+        // The first transient's timer would have fired 1s ago had show() not cleared it.
+        expect(result.current.message).toBe('another notice');
         act(() => { vi.advanceTimersByTime(1000); });
         expect(result.current.message).toBeNull();
     });
 
-    it('unmount clears the pending auto-hide timer', () => {
+    it('unmount clears the pending auto-hide timer (no leaked timers)', () => {
         const { result, unmount } = renderHook(() => useEphemeralToast(4000));
         act(() => { result.current.show('notice'); });
+        // Pre-check so the post-unmount zero can't pass vacuously: the timer is armed.
+        expect(vi.getTimerCount()).toBe(1);
         unmount();
-        expect(() => { vi.advanceTimersByTime(10000); }).not.toThrow();
+        expect(vi.getTimerCount()).toBe(0);
     });
 });

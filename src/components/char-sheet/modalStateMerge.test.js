@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:09:52
 // Lane map: host mounting under these merge rules →
 // CharActionModals.sneak-chooser-rearm.test.jsx; precedence for OPEN
 // collisions pinned upstream by CharActionModals.rendering.test.jsx.
@@ -28,23 +28,20 @@ describe('mergeModalStates — two-channel char-sheet modal merge', () => {
     expect(merged.attackRiderModal).toBe(PROPS_B);
   });
 
-  it('a real close lands (both channels null → merged null)', () => {
-    const merged = mergeModalStates(
+  it('closes land and uncollided keys pass through from either channel untouched', () => {
+    // Both channels closed → the close lands (close paths write both).
+    const closed = mergeModalStates(
       { attackRiderModal: null },
       { attackRiderModal: null }
     );
-    expect(merged.attackRiderModal).toBeNull();
-  });
+    expect(closed.attackRiderModal).toBeNull();
 
-  it('spell-owned modals (no local key) mount, and spell-owned closes stay closed', () => {
+    // Spell-only opens mount; spell-only closes stay closed.
     const mounted = mergeModalStates({}, { wildMagicSurgeModal: { mode: 'roll' } });
     expect(mounted.wildMagicSurgeModal).toEqual({ mode: 'roll' });
+    expect(mergeModalStates({}, { wildMagicSurgeModal: null }).wildMagicSurgeModal).toBeNull();
 
-    const closed = mergeModalStates({}, { wildMagicSurgeModal: null });
-    expect(closed.wildMagicSurgeModal).toBeNull();
-  });
-
-  it('local-only keys are preserved untouched', () => {
+    // Local-only keys are preserved even when the spell channel carries others.
     const merged = mergeModalStates({ secondaryTargetModal: PROPS_A }, { teleportModal: null });
     expect(merged.secondaryTargetModal).toBe(PROPS_A);
     expect(merged.teleportModal).toBeNull();

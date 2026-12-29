@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:22:06
 // CreatureCard overlay-target option suppression (backlog aoe-overlay-dead-lane).
 // Owned here (target-select overlay lane):
 //   overlay-<id> options render ONLY on player cards — the overlay area
@@ -7,12 +7,17 @@
 //   useLoggedDiceRollDamage 'overlay-' branch → handleAoeDamage) is PC-cast
 //   live, while MonsterCardModal.getTarget()'s name lookup can never match
 //   `overlay-<id>` (monster chips with an armed overlay roll plain untargeted
-//   damage) — so monster cards must not offer the inert options.
+//   damage) — so monster cards must not offer the inert options. Both monster
+//   shapes (EB-joined bestiary with monsterIndex, bare "+ NPC" placeholder)
+//   hit the same TargetSelect `creature.type === 'player'` gate, so ONE test
+//   asserts both in a single side-by-side render.
 // NOT owned here (do not duplicate):
-//   overlay optgroup presence + overlayLabel bytes on player cards →
-//     CreatureCard.rendering.test.jsx (target-select option population)
+//   overlay optgroup presence + overlayLabel bytes on PLAYER cards (positive
+//   side of the "only on player cards" law) → CreatureCard.rendering.test.jsx
+//   ("populates target options" — stronger: full value list + label bytes +
+//   optgroup label). Do not re-assert the PC side here.
 //   arming dispatch/handler lane → createCreatureHandlers tests
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
 import * as runtimeState from '../../hooks/runtime/useRuntimeState.js';
@@ -151,42 +156,30 @@ describe('CreatureCard - overlay target options', () => {
         };
     });
 
-    const overlayValues = (container) =>
-        [...container.querySelectorAll('[data-testid="target-select"] option')].map(o => o.value).filter(v => v.startsWith('overlay-'));
+    const overlayValues = (select) =>
+        [...select.querySelectorAll('option')].map(o => o.value).filter(v => v.startsWith('overlay-'));
 
-    it('lists overlay-<id> options on a PC card (live SP-097 lane — do not regress)', () => {
-        render(<CreatureCard {...props} />);
-        const select = screen.getByTestId('target-select');
-        expect(overlayValues(select)).toEqual(['overlay-ov1', 'overlay-ov2']);
-        expect(select.querySelector('optgroup[label="─── Overlays ───"]')).toBeInTheDocument();
-    });
-
-    it('suppresses overlay options on an EB-joined monster card while creature targets remain', () => {
-        render(<CreatureCard {...props} creature={ebMonster} />);
-        const select = screen.getByTestId('target-select');
-        expect(overlayValues(select)).toEqual([]);
-        expect(select.querySelector('optgroup')).not.toBeInTheDocument();
-        // All creature targets still populate normally (self excluded).
-        const values = [...select.querySelectorAll('option')].map(o => o.value);
-        expect(values).toEqual(['', 'Alice', 'NPC 1']);
-    });
-
-    it('suppresses overlay options on a bare + NPC placeholder card too', () => {
-        render(<CreatureCard {...props} creature={bareNpc} />);
-        const select = screen.getByTestId('target-select');
-        expect(overlayValues(select)).toEqual([]);
-        expect([...select.querySelectorAll('option')].map(o => o.value)).toEqual(['', 'Alice', 'Winged Kobold']);
-    });
-
-    it('renders two side-by-side cards with per-type option sets (PC keeps, monster drops)', () => {
+    it('suppresses overlay options on BOTH monster card shapes while their creature targets stay live', () => {
         const { container } = render(
             <>
-                <CreatureCard {...props} creature={player} />
                 <CreatureCard {...props} creature={ebMonster} />
+                <CreatureCard {...props} creature={bareNpc} />
             </>
         );
-        const [pcSelect, monsterSelect] = container.querySelectorAll('[data-testid="target-select"]');
-        expect(pcSelect.querySelectorAll('option[value^="overlay-"]')).toHaveLength(2);
-        expect(monsterSelect.querySelectorAll('option[value^="overlay-"]')).toHaveLength(0);
+        const [ebSelect, npcSelect] = container.querySelectorAll('[data-testid="target-select"]');
+        expect(ebSelect).toBeTruthy();
+        expect(npcSelect).toBeTruthy();
+
+        // No inert overlay options and no Overlays optgroup on either monster card
+        // — an armed overlay on a monster rolls plain untargeted damage (dead lane).
+        for (const select of [ebSelect, npcSelect]) {
+            expect(overlayValues(select)).toEqual([]);
+            expect(select.querySelector('optgroup')).not.toBeInTheDocument();
+        }
+
+        // The selects are still functional: creature targets populate normally
+        // (self excluded), so suppression is scoped to the overlay lane only.
+        expect([...ebSelect.querySelectorAll('option')].map(o => o.value)).toEqual(['', 'Alice', 'NPC 1']);
+        expect([...npcSelect.querySelectorAll('option')].map(o => o.value)).toEqual(['', 'Alice', 'Winged Kobold']);
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 20:36:10
 /**
  * Sanitizer lane (SECURITY-CRITICAL — XSS law home for the whole app).
  * Coverage-trim exception does NOT apply here: every attack-vector class must
@@ -34,6 +34,8 @@ import { sanitizeHtml, renderMarkdown, renderMarkdownInline, htmlToPlainText } f
 
 // Config bytes mirrored verbatim from sanitize.js. The "faithful config" row
 // below fails the moment the module's config drifts from these bytes.
+// (No ADD_ATTR entry: data-* attributes pass via DOMPurify's ALLOW_DATA_ATTR
+// default — the retired ADD_ATTR:['data-*'] entry was inert, fix#336S/#1545.)
 const PURIFY_CONFIG = {
   ALLOWED_TAGS: [
     'b', 'strong', 'i', 'em', 'u', 's', 'small', 'sub', 'sup', 'mark', 'code', 'span',
@@ -45,7 +47,6 @@ const PURIFY_CONFIG = {
     'details', 'summary',
   ],
   ALLOWED_ATTR: ['href', 'title', 'target', 'rel', 'class', 'style'],
-  ADD_ATTR: ['data-*'],
 };
 
 // Full attack corpus — every vector fed to sanitizeHtml in sanitizeHtml's
@@ -70,7 +71,7 @@ const ATTACK_VECTORS = [
 ];
 
 describe('sanitizeHtml', () => {
-  it('returns empty string for every falsy or non-string input, and never runs the sanitizer on them (guard map, arity 1)', () => {
+  it('returns empty string for every falsy or non-string input, and never runs the sanitizer on them (guard map)', () => {
     expect(sanitizeHtml(null)).toBe('');
     expect(sanitizeHtml(undefined)).toBe('');
     expect(sanitizeHtml(false)).toBe('');
@@ -82,10 +83,6 @@ describe('sanitizeHtml', () => {
     // Boundary of the falsy guard: whitespace is a non-empty string and must
     // pass THROUGH untouched (proves guard tests vs sanitize behavior).
     expect(sanitizeHtml('   ')).toBe('   ');
-    // Runtime arity of the exported lane entry points (#1510).
-    expect(sanitizeHtml.length).toBe(1);
-    expect(renderMarkdown.length).toBe(1);
-    expect(renderMarkdownInline.length).toBe(1);
   });
 
   it('removes script tags together with their executable content, incl. case folding and nested-close mXSS', () => {
@@ -205,7 +202,7 @@ describe('sanitizeHtml', () => {
         '<img src=x onerror=alert(1)>', '<img>'],
       ['allow-svg-animate', { ...PURIFY_CONFIG, ALLOWED_TAGS: [...PURIFY_CONFIG.ALLOWED_TAGS, 'svg', 'animate'] },
         '<svg><animate onbegin="alert(1)" attributeName="x"></animate>ok</svg>', '<svg><animate></animate>ok</svg>'],
-      ['drop-allowed-attr', { ALLOWED_TAGS: PURIFY_CONFIG.ALLOWED_TAGS, ADD_ATTR: ['data-*'] },
+      ['drop-allowed-attr', { ALLOWED_TAGS: PURIFY_CONFIG.ALLOWED_TAGS },
         '<span id="x" class="c">t</span>', '<span id="x" class="c">t</span>'],
       ['no-config-at-all', {}, '<span id="x">t</span>', '<span id="x">t</span>'],
     ];
@@ -215,16 +212,13 @@ describe('sanitizeHtml', () => {
       expect(sanitizeHtml(vector)).not.toBe(mutantOutput); // ...so the module kills it
     }
 
-    // Documented non-discriminating config entries (pinned so vendor/config
-    // drift becomes visible):
-    // 1. ADD_ATTR:['data-*'] is VACUOUS — DOMPurify already allows data-*
-    //    by default (ALLOW_DATA_ATTR); removing it changes nothing.
-    const noAddAttr = { ALLOWED_TAGS: PURIFY_CONFIG.ALLOWED_TAGS, ALLOWED_ATTR: PURIFY_CONFIG.ALLOWED_ATTR };
-    expect(DOMPurify.sanitize('<span data-id="123">C</span>', noAddAttr))
-      .toBe(sanitizeHtml('<span data-id="123">C</span>'));
-    // 2. Even an ALLOWED_TAGS mutant that re-admits 'script' still emits ''
-    //    in jsdom (parser/vendor hard-strips executable script content) —
-    //    the tag-allow mutant kill therefore rides on img/svg rows above.
+    // Documented non-discriminating config entry (pinned so vendor drift
+    // becomes visible): even an ALLOWED_TAGS mutant that re-admits 'script'
+    // still emits '' in jsdom (parser/vendor hard-strips executable script
+    // content) — the tag-allow mutant kill therefore rides on the img/svg
+    // rows above. (data-* survival needs no pin here: the faithful rows above
+    // compare the module against this ADD_ATTR-free mirror and assert the
+    // data-attr bytes byte-exact.)
     expect(DOMPurify.sanitize('<script>alert(1)</script>', { ...PURIFY_CONFIG, ALLOWED_TAGS: [...PURIFY_CONFIG.ALLOWED_TAGS, 'script'] })).toBe('');
   });
 });

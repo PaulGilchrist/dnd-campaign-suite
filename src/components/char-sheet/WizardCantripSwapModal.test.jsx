@@ -1,12 +1,14 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 19:52:58
 // WizardCantripSwapModal isolated lane (the High Elf wizard-cantrip swap picker
-// — owner ruling 2026-12-27, PARITY): the picker's current-cantrip display, the
-// eligible Wizard-cantrip list, the current-cantrip-disabled face (the book
-// replaces it with a DIFFERENT cantrip), cancel, the committed latch during the
-// host confirm, and the honest loading / empty-list faces. The host
-// (CharSpecialActions.jsx useLineageConfirms) awaits changeElfisLineageCantrip
-// with this modal still open and unmounts LAST — the ref latch guards same-tick
-// re-entry. The handler module is mocked (the picker's data legs live in
-// elfishLineageHandler.test.js).
+// — owner ruling 2026-12-27, PARITY): the picker's faces — lineage + current
+// cantrip with the known cantrip DISABLED (the book replaces it with a
+// DIFFERENT cantrip), one enabled button per eligible Wizard cantrip, Cancel,
+// the committed latch during the host confirm, and the honest loading /
+// empty-list faces. The host (CharSpecialActions.jsx useLineageConfirms) awaits
+// changeElfisLineageCantrip with this modal still open and unmounts LAST — the
+// ref latch guards same-tick re-entry. The handler module is mocked (the
+// picker's data legs live in elfishLineageHandler.test.js).
 // Owned elsewhere (do not re-pin here):
 // - elfishLineageHandler.test.js — handle() routing, getElfisLineageWizardCantrip,
 //   getWizardCantripOptions, changeElfisLineageCantrip validate-first pins.
@@ -63,25 +65,20 @@ describe('WizardCantripSwapModal', () => {
         resolveElfishLineage.mockReturnValue('High Elf');
     });
 
-    it('renders the lineage + current cantrip, one button per Wizard cantrip, and Cancel', async () => {
+    it('renders lineage + current cantrip, one enabled button per eligible cantrip with the known one disabled, and Cancel', async () => {
         renderModal();
         await waitFor(() => {
             expect(cantripButton('Fire Bolt')).toBeInTheDocument();
         });
         expect(screen.getByText(/High Elf lineage/)).toBeInTheDocument();
         expect(screen.getByText(/current cantrip:/)).toBeInTheDocument();
-        expect(cancelButton()).toBeInTheDocument();
-        expect(screen.queryByText(/already committed/)).not.toBeInTheDocument();
-    });
-
-    it('disables the currently-known cantrip (the book replaces it with a DIFFERENT one)', async () => {
-        renderModal();
-        await waitFor(() => {
-            expect(cantripButton('Fire Bolt')).toBeInTheDocument();
-        });
+        // The book replaces the known cantrip with a DIFFERENT one: the current
+        // cantrip is the only disabled face.
         expect(cantripButton('Prestidigitation')).toBeDisabled();
         expect(cantripButton('Fire Bolt')).toBeEnabled();
         expect(cantripButton('Minor Illusion')).toBeEnabled();
+        expect(cancelButton()).toBeInTheDocument();
+        expect(screen.queryByText(/already committed/)).not.toBeInTheDocument();
     });
 
     it('clicking a cantrip confirms through the host with the cantrip + playerStats + campaignName', async () => {
@@ -106,47 +103,44 @@ describe('WizardCantripSwapModal', () => {
     // modal open and unmounts LAST. The ref guards same-tick re-entry; the state
     // drives every face's disabled + the committed note. HELD: the confirm cannot
     // reject (validate-then-sync setRuntimeValue legs only — #519 assessment).
-    describe('Committed latch during dispatch', () => {
-        it('same-tick double-press dispatches once, commits every face inert, and holds through the settle', async () => {
-            let resolve;
-            const promise = new Promise(r => { resolve = r; });
-            const handleWizardCantripSwapConfirm = vi.fn(() => promise);
-            render(
-                <WizardCantripSwapModal
-                    wizardCantripSwapModal={makePayload()}
-                    handleWizardCantripSwapConfirm={handleWizardCantripSwapConfirm}
-                    handleWizardCantripSwapSkip={vi.fn()}
-                />
-            );
-            await waitFor(() => {
-                expect(cantripButton('Fire Bolt')).toBeInTheDocument();
-            });
-
-            // Same-tick double-press: both clicks dispatch BEFORE React can re-render
-            // the committed state — the ref latch is the only guard in this window.
-            act(() => {
-                const btn = cantripButton('Fire Bolt');
-                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-            });
-            expect(handleWizardCantripSwapConfirm).toHaveBeenCalledTimes(1);
-            expect(handleWizardCantripSwapConfirm).toHaveBeenCalledWith('Fire Bolt', playerStats, campaignName);
-
-            // Committed face: every cantrip + Cancel inert for the whole pending
-            // window, plus the family committed-note.
-            expect(cantripButton('Fire Bolt')).toBeDisabled();
-            expect(cantripButton('Minor Illusion')).toBeDisabled();
-            expect(cancelButton()).toBeDisabled();
-            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
-
-            // The confirm resolves: the HELD latch survives the settle flush (the
-            // host unmount is outside this island) — no further dispatch lands.
-            await act(async () => {
-                resolve(undefined);
-            });
-            expect(handleWizardCantripSwapConfirm).toHaveBeenCalledTimes(1);
-            expect(cantripButton('Fire Bolt')).toBeDisabled();
+    it('same-tick double-press dispatches once, commits every face inert, and holds through the settle', async () => {
+        let resolve;
+        const promise = new Promise(r => { resolve = r; });
+        const handleWizardCantripSwapConfirm = vi.fn(() => promise);
+        render(
+            <WizardCantripSwapModal
+                wizardCantripSwapModal={makePayload()}
+                handleWizardCantripSwapConfirm={handleWizardCantripSwapConfirm}
+                handleWizardCantripSwapSkip={vi.fn()}
+            />
+        );
+        await waitFor(() => {
+            expect(cantripButton('Fire Bolt')).toBeInTheDocument();
         });
+
+        // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+        // the committed state — the ref latch is the only guard in this window.
+        act(() => {
+            const btn = cantripButton('Fire Bolt');
+            btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(handleWizardCantripSwapConfirm).toHaveBeenCalledTimes(1);
+
+        // Committed face: every cantrip + Cancel inert for the whole pending
+        // window, plus the family committed-note.
+        expect(cantripButton('Fire Bolt')).toBeDisabled();
+        expect(cantripButton('Minor Illusion')).toBeDisabled();
+        expect(cancelButton()).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // The confirm resolves: the HELD latch survives the settle flush (the
+        // host unmount is outside this island) — no further dispatch lands.
+        await act(async () => {
+            resolve(undefined);
+        });
+        expect(handleWizardCantripSwapConfirm).toHaveBeenCalledTimes(1);
+        expect(cantripButton('Fire Bolt')).toBeDisabled();
     });
 
     it('shows an honest loading face while the Wizard spell list resolves', () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:49:11
 // Backlog 2026-10-31 (stat-blind referee dice) — client-side actor-stats
 // projection. Fixtures mirror the REAL character-file shape on disk
 // (public/campaigns/test-campaign/*.json): abilities as
@@ -40,10 +40,15 @@ describe('projectActorStats — real character-file data', () => {
         expect(projectActorStats(WIZARD).proficiencyBonus).toBe(6);
     });
 
-    it('passes skill proficiency + expertise through so the model can compose checks', () => {
-        const stats = projectActorStats(WIZARD);
-        expect(stats.skillProficiencies).toEqual(['Arcana', 'History', 'Sleight of Hand']);
+    it('skill lists pass through trimmed; empty ones are omitted; long ones cap at 25', () => {
+        const stats = projectActorStats({ ...WIZARD, skillProficiencies: ['  Arcana  ', 'x'.repeat(60)], expertSkills: ['Arcana'] });
+        expect(stats.skillProficiencies).toEqual(['Arcana', 'x'.repeat(40)]); // trimmed + 40-char per-skill slice
         expect(stats.expertSkills).toEqual(['Arcana']);
+        const noSkills = projectActorStats({ ...WIZARD, skillProficiencies: [], expertSkills: undefined });
+        expect(noSkills.skillProficiencies).toBeUndefined();
+        expect(noSkills.expertSkills).toBeUndefined();
+        const many = projectActorStats({ ...WIZARD, skillProficiencies: Array.from({ length: 40 }, (_, i) => `S${i}`) });
+        expect(many.skillProficiencies).toHaveLength(25);
     });
 
     it('level-20 Barbarian/Monk epic boons raise the score (+4, cap 25)', () => {
@@ -52,6 +57,7 @@ describe('projectActorStats — real character-file data', () => {
             abilities: [{ name: 'Strength', baseScore: 20, featIncrease: 4, backgroundIncrease: 0, miscIncrease: 0 }],
         };
         expect(projectActorStats(barb).abilityMods.str).toBe(7); // 24+4 → 25 → +7
+        expect(projectActorStats({ ...barb, level: 19 }).abilityMods.str).toBe(5); // boon needs level > 19: 24 capped at 20
         const wizardStr = { ...WIZARD, class: { name: 'Wizard' } };
         expect(projectActorStats(wizardStr).abilityMods.str).toBe(-1); // no boon for Wizards
     });
@@ -73,13 +79,5 @@ describe('projectActorStats — stats-less inputs never change the wire shape', 
         expect(projectActorStats({ name: 'Rakan' })).toBeNull();
         expect(projectActorStats({ name: 'Rakan', abilities: [] })).toBeNull();
         expect(projectActorStats({ name: 'Rakan', abilities: [{ name: 'Ghost' }] })).toBeNull();
-    });
-
-    it('omits empty skill lists; caps long ones', () => {
-        const noSkills = projectActorStats({ ...WIZARD, skillProficiencies: [], expertSkills: undefined });
-        expect(noSkills.skillProficiencies).toBeUndefined();
-        expect(noSkills.expertSkills).toBeUndefined();
-        const many = projectActorStats({ ...WIZARD, skillProficiencies: Array.from({ length: 40 }, (_, i) => `S${i}`) });
-        expect(many.skillProficiencies).toHaveLength(25);
     });
 });

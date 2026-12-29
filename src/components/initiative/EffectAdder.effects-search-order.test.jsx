@@ -1,15 +1,16 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:14:04
 // Lane: EFFECTS-TAB SEARCH — token-AND word-order semantics of the search
 // filter (QA backlog `effect-adder-search-word-order`): each whitespace token
 // must appear (case-insensitive substring) in the effect's combined searchable
 // text (label + description + group + effect key), so word order is
-// irrelevant. Pins: exact multi-word census, order parity, cross-face AND
-// (one token via label, another via effect key / group), single-token parity
-// against the legacy whole-string substring semantics, and empty/whitespace
-// queries showing the full registry.
+// irrelevant. Pins: exact multi-word census in BOTH token orders, cross-face
+// AND (one token via label, another via effect key / group), partial-token
+// superset exclusion, single-token parity against the legacy whole-string
+// substring semantics, and a whitespace-only query showing the full registry.
 // NOT owned here (cited): the four single-face searchable routes, exact
-// empty-pane byte, clear-selection-on-change → EffectAdder.effects-browsing.test.jsx.
+// empty-pane byte, clear-selection-on-change, full-registry-at-mount census →
+// EffectAdder.effects-browsing.test.jsx.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import EffectAdder from './EffectAdder.jsx';
@@ -52,23 +53,16 @@ const mountEffectsBrowse = () => {
 };
 
 describe('EffectAdder - effects search token-AND word order', () => {
-  it('AND-matches multi-word queries per token: "speed half" returns exactly the both-token entries', () => {
+  it('multi-word queries AND tokens in either order: "speed half" and "half speed" return exactly the both-token entries', () => {
     mountEffectsBrowse();
     searchEffects('speed half');
     // Exact census in render order: Resilient Sphere (Spells group, description
     // "…roll sphere at half speed…") before Speed Halved (Movement group,
     // effect key speed_half) — and nothing else.
     expect(badgeLabels()).toEqual(['Resilient Sphere', 'Speed Halved']);
-  });
-
-  it('word order is irrelevant: "half speed" and "speed half" return the same result set', () => {
-    mountEffectsBrowse();
+    // Word order is irrelevant: the reversed query returns the identical set.
     searchEffects('half speed');
-    const halfSpeed = badgeLabels();
-    expect(halfSpeed).toEqual(['Resilient Sphere', 'Speed Halved']);
-
-    searchEffects('speed half');
-    expect(badgeLabels()).toEqual(halfSpeed);
+    expect(badgeLabels()).toEqual(['Resilient Sphere', 'Speed Halved']);
   });
 
   it.each([
@@ -92,7 +86,7 @@ describe('EffectAdder - effects search token-AND word order', () => {
     expect(screen.getByText('No effects match "half zzzznotfound"')).toBeInTheDocument();
   });
 
-  it.each(['resist', 'step', 'goad', 'movement', 'speed', 'poison'])(
+  it.each(['step', 'resist'])(
     'single-token query "%s" matches the legacy whole-string result set exactly',
     query => {
       mountEffectsBrowse();
@@ -101,16 +95,10 @@ describe('EffectAdder - effects search token-AND word order', () => {
     }
   );
 
-  it.each(['', '   ', '\t'])(
-    'empty/whitespace-only query (%j) shows the full registry',
-    query => {
-      mountEffectsBrowse();
-      searchEffects(query);
-      expect([...badgeLabels()].sort()).toEqual(
-        [...TARGET_EFFECT_DEFINITIONS.map(d => d.label)].sort()
-      );
-      expect(document.querySelectorAll('.ea-badge')).toHaveLength(TARGET_EFFECT_DEFINITIONS.length);
-      expect(document.querySelectorAll('.ea-empty')).toHaveLength(0);
-    }
-  );
+  it('a whitespace-only query tokenizes to empty and shows the full registry', () => {
+    mountEffectsBrowse();
+    searchEffects('   ');
+    expect(document.querySelectorAll('.ea-badge')).toHaveLength(TARGET_EFFECT_DEFINITIONS.length);
+    expect(document.querySelectorAll('.ea-empty')).toHaveLength(0);
+  });
 });

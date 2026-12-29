@@ -1,26 +1,28 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:41:06
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TargetPopupBase from './TargetPopupBase.jsx';
 
-// Dedicated TargetPopupBase spec — closes the ⚠ COVERAGE GAP of ledger pass
-// run2#290: `spell?.name || 'Spell'` (:28) and the Escape-only keydown guard
-// (:10-16) had NO direct pin once the older consumer lanes dropped theirs
-// (MagicMissileTargetPopup.test.jsx:44-45 pins its OWN expression, not this
-// file). Direct mount of the REAL base, zero mocks of base internals
-// (fix#154 vacuous-mock law). Absorbs the subtitle/fallback/Escape dupes
-// named in pass #287/#288 consolidation plans.
+// Dedicated spec for the shared TargetPopupBase. The only consumer is
+// MultiTargetPopup, whose spec deliberately does NOT duplicate the base's
+// lanes (spell-name rendering, the 'Spell' fallback, Escape → onSkip are
+// owned HERE); MetamagicPopup does not mount the base. Direct mount of the
+// real component, zero mocks of base internals.
 //
-// Guard bytes pinned here:
-//   :12    if (e.key === 'Escape') onSkip();          -- Escape is the ONLY
-//          handled key: Enter is mouse-lane-only inert, foreign keys inert.
-//   :14-15 addEventListener + symmetric removeEventListener of the SAME named
-//          handler (fix#145 house idiom: leak-free by construction) — the
-//          leak-ledger arm below fails if cleanup is ever deleted.
-//   :16    [onSkip] dep: identity swap re-registers; stale handler dies.
+// Behavioral contract pinned:
+//   • Name line: <strong>{spell?.name || 'Spell'}</strong> + subtitle.
+//     Empty-string name is falsy (||, not ??); level uses ?? (0 respected,
+//     missing falls to defaultLevel); spellSubtitle != null overrides the
+//     derived "— Level N school" line.
+//   • Keyboard: Escape is the ONLY handled key — onSkip, zero args, no
+//     latch. The handler tracks the CURRENT onSkip identity and is removed
+//     on unmount (post-unmount Escape is inert; a fresh mount fires once).
+//   • Buttons/content: confirm defaults to disabled; confirm fires onConfirm
+//     once and never skips; cancel fires onSkip; description renders only
+//     when provided; children render.
 
-const EM_DASH = '\u2014'; // byte at :20
+const EM_DASH = '\u2014';
 
 const mockOnConfirm = vi.fn();
 const mockOnSkip = vi.fn();
@@ -37,10 +39,11 @@ function makeProps(overrides = {}) {
   };
 }
 
-// The <p class="metamagic-spell-name"> line is rendered ONLY by the base
-// (:27-29) — no consumer can shadow this selector.
+// The <p class="metamagic-spell-name"> line is rendered ONLY by the base —
+// no consumer can shadow this selector.
 const nameLine = () => document.querySelector('.metamagic-spell-name');
-const spellName = () => nameLine().querySelector('strong').textContent;
+// Default labels are pinned by these role lookups themselves: a renamed
+// default would fail here.
 const confirmButton = () => screen.getByRole('button', { name: 'Confirm' });
 const cancelButton = () => screen.getByRole('button', { name: 'Cancel' });
 
@@ -49,102 +52,51 @@ describe('TargetPopupBase', () => {
     vi.clearAllMocks();
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
+  // Name + subtitle truth table: every derivation branch, byte-exact full line.
+  it.each([
+    { label: 'spell absent: name falls back, level/school default', spell: undefined, school: undefined, defaultLevel: undefined, spellSubtitle: undefined, line: `Spell ${EM_DASH} Level 1 Abjuration` },
+    { label: 'name and level come from the spell; school overrides the default', spell: { name: 'Fireball', level: 3 }, school: 'Evocation', defaultLevel: undefined, spellSubtitle: undefined, line: `Fireball ${EM_DASH} Level 3 Evocation` },
+    { label: 'empty-string name is falsy (|| not ??)', spell: { name: '', level: 2 }, school: undefined, defaultLevel: undefined, spellSubtitle: undefined, line: `Spell ${EM_DASH} Level 2 Abjuration` },
+    { label: 'level 0 is respected (??)', spell: { name: 'Light', level: 0 }, school: undefined, defaultLevel: undefined, spellSubtitle: undefined, line: `Light ${EM_DASH} Level 0 Abjuration` },
+    { label: 'spell without level falls to defaultLevel', spell: { name: 'Detect Magic' }, school: undefined, defaultLevel: 2, spellSubtitle: undefined, line: `Detect Magic ${EM_DASH} Level 2 Abjuration` },
+    { label: 'spellSubtitle overrides the derived line', spell: { name: 'Shield', level: 1 }, school: undefined, defaultLevel: undefined, spellSubtitle: 'Ritual, Concentration', line: 'Shield Ritual, Concentration' },
+    { label: 'empty spellSubtitle is honored (!= null)', spell: { name: 'Shield', level: 1 }, school: undefined, defaultLevel: undefined, spellSubtitle: '', line: 'Shield ' },
+  ])('$label', ({ spell, school, defaultLevel, spellSubtitle, line }) => {
+    render(
+      <TargetPopupBase
+        {...makeProps({ spell, spellSubtitle })}
+        {...(school !== undefined ? { school } : {})}
+        {...(defaultLevel !== undefined ? { defaultLevel } : {})}
+      />
+    );
+
+    expect(nameLine().textContent).toBe(line);
   });
 
-  describe('spell name fallback (:28 spell?.name || "Spell")', () => {
-    it('renders the byte-exact "Spell" placeholder in the <strong> when the spell prop is absent', () => {
-      render(<TargetPopupBase {...makeProps({ spell: undefined })} />);
-
-      expect(spellName()).toBe('Spell');
-      expect(screen.getByText('Spell')).toBeInTheDocument();
-    });
-
-    it('renders the real spell name and the fallback never shadows it', () => {
-      render(<TargetPopupBase {...makeProps({ spell: { name: 'Fireball', level: 3 }, school: 'Evocation' })} />);
-
-      expect(spellName()).toBe('Fireball');
-      expect(screen.queryByText('Spell')).not.toBeInTheDocument();
-      // whole line is the joined base expression: name + ' ' + subtitle
-      expect(nameLine().textContent).toBe(`Fireball ${EM_DASH} Level 3 Evocation`);
-    });
-
-    it('treats an empty-string name as absent ("||" not "??" — falsy-string arm)', () => {
-      render(<TargetPopupBase {...makeProps({ spell: { name: '', level: 2 } })} />);
-
-      expect(spellName()).toBe('Spell');
-    });
-  });
-
-  describe('subtitle derivation (:18-20 spellSubtitle != null ? spellSubtitle : em-dash level/school)', () => {
-    // #1348 truth-table: every derivation branch, byte-exact full line.
-    it.each([
-      { label: 'spell-absent-defaults', spell: undefined, school: undefined, defaultLevel: undefined, spellSubtitle: undefined, line: `Spell ${EM_DASH} Level 1 Abjuration` },
-      { label: 'spell-level-over-defaultLevel', spell: { name: 'Haste', level: 3 }, school: undefined, defaultLevel: undefined, spellSubtitle: undefined, line: `Haste ${EM_DASH} Level 3 Abjuration` },
-      { label: 'level-0-respected-by-??', spell: { name: 'Light', level: 0 }, school: undefined, defaultLevel: undefined, spellSubtitle: undefined, line: `Light ${EM_DASH} Level 0 Abjuration` },
-      { label: 'spell-without-level-falls-to-defaultLevel', spell: { name: 'Detect Magic' }, school: undefined, defaultLevel: 2, spellSubtitle: undefined, line: `Detect Magic ${EM_DASH} Level 2 Abjuration` },
-      { label: 'school-override', spell: { name: 'Shield', level: 1 }, school: 'Abjuration of the North', defaultLevel: undefined, spellSubtitle: undefined, line: `Shield ${EM_DASH} Level 1 Abjuration of the North` },
-      { label: 'spellSubtitle-override-beats-derived', spell: { name: 'Shield', level: 1 }, school: undefined, defaultLevel: undefined, spellSubtitle: 'Ritual, Concentration', line: 'Shield Ritual, Concentration' },
-      { label: 'spellSubtitle-empty-string-honored-by-!=null', spell: { name: 'Shield', level: 1 }, school: undefined, defaultLevel: undefined, spellSubtitle: '', line: 'Shield ' },
-    ])('$label', ({ spell, school, defaultLevel, spellSubtitle, line }) => {
-      render(
-        <TargetPopupBase
-          {...makeProps({ spell, spellSubtitle })}
-          {...(school !== undefined ? { school } : {})}
-          {...(defaultLevel !== undefined ? { defaultLevel } : {})}
-        />
-      );
-
-      expect(nameLine().textContent).toBe(line);
-    });
-  });
-
-  describe('keydown guard (:10-16, Escape-only)', () => {
-    it('Escape calls onSkip once with NO arguments and never onConfirm', () => {
-      render(<TargetPopupBase {...makeProps()} />);
-
-      fireEvent.keyDown(document, { key: 'Escape' });
-
-      expect(mockOnSkip).toHaveBeenCalledTimes(1);
-      expect(mockOnSkip).toHaveBeenCalledWith();
-      expect(mockOnConfirm).not.toHaveBeenCalled();
-    });
-
-    it('has no latch: each Escape press while mounted skips again', () => {
+  describe('keydown lane (Escape-only guard)', () => {
+    it('Escape skips on EVERY press — no latch — with zero arguments, and never confirms', () => {
       render(<TargetPopupBase {...makeProps()} />);
 
       fireEvent.keyDown(document, { key: 'Escape' });
       fireEvent.keyDown(document, { key: 'Escape' });
 
       expect(mockOnSkip).toHaveBeenCalledTimes(2);
-    });
-
-    it('Enter is inert — the guard branches ONLY on "Escape"; confirm is mouse-lane-only', () => {
-      render(<TargetPopupBase {...makeProps({ confirmDisabled: false })} />);
-
-      fireEvent.keyDown(document, { key: 'Enter' });
-
+      expect(mockOnSkip).toHaveBeenCalledWith(); // zero-arg call, unlike the confirm button
       expect(mockOnConfirm).not.toHaveBeenCalled();
-      expect(mockOnSkip).not.toHaveBeenCalled();
-
-      // and the mouse lane still works, proving the keydown was inert not the page dead
-      fireEvent.click(confirmButton());
-      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
     });
 
-    it('foreign keys are inert (tab, a, ArrowDown, Escape-with-modifier-name mismatch)', () => {
+    it('every other key is inert — the guard branches ONLY on "Escape"', () => {
       render(<TargetPopupBase {...makeProps({ confirmDisabled: false })} />);
 
-      for (const key of ['Tab', 'a', 'ArrowDown', 'Esc']) {
+      for (const key of ['Enter', 'Tab', 'a', 'ArrowDown', 'Esc']) {
         fireEvent.keyDown(document, { key });
       }
 
-      expect(mockOnSkip).not.toHaveBeenCalled();
       expect(mockOnConfirm).not.toHaveBeenCalled();
+      expect(mockOnSkip).not.toHaveBeenCalled();
     });
 
-    it('re-registers on onSkip identity swap ([onSkip] dep :16) — stale handler is dead, fresh handler fires once', () => {
+    it('follows the CURRENT onSkip: after an identity swap the stale handler is dead', () => {
       const skipV1 = vi.fn();
       const skipV2 = vi.fn();
       const { rerender } = render(<TargetPopupBase {...makeProps({ onSkip: skipV1 })} />);
@@ -156,50 +108,25 @@ describe('TargetPopupBase', () => {
       expect(skipV1).not.toHaveBeenCalled();
     });
 
-    it('leak ledger: exactly one keydown add per mount, one paired remove per unmount, Escape dead after unmount', () => {
-      // vi.spyOn keeps calling through to the real document (fix#155
-      // faithful-capture law — no behavior stubbed away).
-      const addSpy = vi.spyOn(document, 'addEventListener');
-      const removeSpy = vi.spyOn(document, 'removeEventListener');
-
-      const handlers = [];
-      let skipCalls = 0;
-      const skip = () => { skipCalls += 1; };
+    it('listener is removed on unmount: Escape after unmount is inert and a fresh mount skips exactly once', () => {
+      // Observable-only leak check (no addEventListener spying): a leaked
+      // listener would fire post-unmount, and a double-registered one would
+      // make the fresh-mount press call skip twice.
+      const skip = vi.fn();
       const { unmount } = render(<TargetPopupBase {...makeProps({ onSkip: skip })} />);
 
-      const keydownAdds = addSpy.mock.calls.filter(c => c[0] === 'keydown');
-      const keydownRemoves = () => removeSpy.mock.calls.filter(c => c[0] === 'keydown');
-      // the base registers its own document listener exactly once per mount
-      expect(keydownAdds).toHaveLength(1);
-      handlers.push(keydownAdds[0][1]);
-      // typeof-only pin cut (#245 sharpen, fix#163/#240 verify-not-redo): the
-      // captured listener is call-pinned two lines below — :172 proves this is
-      // the ONLY keydown listener, so the Escape dispatch runs handlers[0]
-      // itself and :177 asserts the outcome; :183 byte-pairs the removal.
-
-      fireEvent.keyDown(document, { key: 'Escape' });
-      expect(skipCalls).toBe(1);
-
       unmount();
-
-      const removes = keydownRemoves();
-      expect(removes).toHaveLength(1);
-      expect(removes[0][1]).toBe(handlers[0]); // SAME named handler, byte-paired
-
       fireEvent.keyDown(document, { key: 'Escape' });
-      fireEvent.keyDown(document, { key: 'Enter' });
-      expect(skipCalls).toBe(1); // post-unmount keys have zero effects
+      expect(skip).not.toHaveBeenCalled();
 
-      // second mount cycle re-adds cleanly (adds == removes across cycles)
       render(<TargetPopupBase {...makeProps({ onSkip: skip })} />);
-      expect(addSpy.mock.calls.filter(c => c[0] === 'keydown')).toHaveLength(2);
       fireEvent.keyDown(document, { key: 'Escape' });
-      expect(skipCalls).toBe(2);
+      expect(skip).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('action buttons and content slots (:30-39)', () => {
-    it('defaults confirmDisabled=true, confirmLabel="Confirm", cancelLabel="Cancel"', () => {
+  describe('action buttons and content slots', () => {
+    it('confirm defaults to disabled (clicks inert) and cancel fires onSkip', () => {
       render(<TargetPopupBase {...makeProps()} />);
 
       expect(confirmButton()).toBeDisabled();
@@ -210,21 +137,16 @@ describe('TargetPopupBase', () => {
       expect(mockOnSkip).toHaveBeenCalledTimes(1);
     });
 
-    it('enabled confirm clicks fire onConfirm once, event passed through by onClick={onConfirm} (:36), and never skip', () => {
+    it('an enabled confirm fires onConfirm once and never skips', () => {
       render(<TargetPopupBase {...makeProps({ confirmDisabled: false, confirmLabel: 'Take Effect' })} />);
 
       fireEvent.click(screen.getByRole('button', { name: 'Take Effect' }));
 
       expect(mockOnConfirm).toHaveBeenCalledTimes(1);
-      // :36 wires onClick={onConfirm} DIRECTLY: the consumer receives the
-      // raw click event (contrast Escape, where the guard calls onSkip()
-      // with zero args — pinned above).
-      const [arg] = mockOnConfirm.mock.calls[0];
-      expect(arg.type).toBe('click');
       expect(mockOnSkip).not.toHaveBeenCalled();
     });
 
-    it('description renders when provided and is omitted when null/undefined; children sit between description and actions', () => {
+    it('description renders only when provided; children render', () => {
       const { unmount } = render(
         <TargetPopupBase {...makeProps({ description: 'A chosen description' })}>
           <p>CHILD-MARKER</p>

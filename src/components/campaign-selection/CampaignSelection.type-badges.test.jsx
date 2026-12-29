@@ -1,8 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:41:30
 // Type badges on the campaign list (campaign-meta lane): Arena/Starter rows
-// are visually distinct BEFORE opening, standard rows stay unbadged. Service
-// lane itself is covered by campaigns-meta.test.js + campaignService reads.
+// carry their registry badge BEFORE opening; untyped rows stay bare. The real
+// CAMPAIGN_TYPE_BADGES registry is used (no duplicated mock) — same pattern as
+// sse-sync.test.jsx. The service-level defensive {} default lives in
+// campaignMetaService.test.js; SSE badge refresh lives in sse-sync.test.jsx.
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CampaignSelection from './CampaignSelection.jsx';
@@ -15,12 +17,10 @@ vi.mock('../../services/campaign/campaignService.js', () => ({
   loadCharacters: vi.fn(async () => []),
 }));
 
-vi.mock('../../services/campaign/campaignMetaService.js', () => ({
+// Keep the real CAMPAIGN_TYPE_BADGES (rendered by the rows), mock only the fetch.
+vi.mock('../../services/campaign/campaignMetaService.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   getCampaignTypes: vi.fn(async () => ({})),
-  CAMPAIGN_TYPE_BADGES: {
-    arena: { label: 'Arena Battle', icon: 'fa-solid fa-shield-halved', cls: 'arena' },
-    starter: { label: 'Starter Adventure', icon: 'fa-solid fa-seedling', cls: 'starter' },
-  },
 }));
 
 async function renderSelection(types) {
@@ -38,22 +38,22 @@ beforeEach(() => {
 });
 
 describe('campaign list type badges', () => {
-  it('badges arena and starter rows and leaves standard rows bare', async () => {
+  it('badges arena and starter rows and leaves untyped rows bare', async () => {
     const { container } = await renderSelection({ 'qa-arena': 'arena', 'qa-starter': 'starter' });
 
-    // Accessible name concatenates the row label + badge without a space.
+    // Badged rows: the accessible name carries the label + badge text, and the
+    // row + chip classes come from the real registry — the styling contract
+    // CampaignSelection.css keys off (deferred here by sse-sync.test.jsx).
     expect(screen.getByRole('button', { name: /qa-arena\s*Arena Battle/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /qa-starter\s*Starter Adventure/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Frostfall' })).toBeInTheDocument();
-
     expect(container.querySelector('.campaign-button--arena .campaign-type-badge--arena')).toHaveTextContent('Arena Battle');
     expect(container.querySelector('.campaign-button--starter .campaign-type-badge--starter')).toHaveTextContent('Starter Adventure');
-    expect(container.querySelector('.campaign-button--standard')).not.toBeInTheDocument();
-    expect(container.querySelector('.campaign-type-badge--standard')).not.toBeInTheDocument();
-  });
 
-  it('renders every row unbadged when the type map is empty (read failure default)', async () => {
-    const { container } = await renderSelection({});
-    expect(container.querySelectorAll('.campaign-type-badge')).toHaveLength(0);
+    // Untyped row (Frostfall — absent from the type map): the bare branch of
+    // the badge wiring — base class only, no badge class, no badge chip.
+    const frostfall = screen.getByRole('button', { name: 'Frostfall' });
+    expect(frostfall).toHaveClass('campaign-button');
+    expect(frostfall.className).not.toContain('campaign-button--');
+    expect(frostfall.querySelector('.campaign-type-badge')).toBeNull();
   });
 });

@@ -1,15 +1,17 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-28 20:18:47
 // Lane: useMapDrops — EXTERNAL drop-target contract (side-panel palette → map SVG, Map.jsx onDrop).
 //   Drag/drop split (do not duplicate here): useItemDragging.test.js owns placedItems pointer-drag
 //   (#905, onTokenMoveLanded commit); usePlayerDragging.test.js owns mapData.players pointer-drag;
 //   Map-tool-handlers.test.jsx owns the DOM onDrop→handleDrop wiring. This hook receives text/plain
 //   payloads only — no file/upload transport lives here (no FileReader/fetch in src/components/map).
-// old->new map (21->16->13, 2026-11-28 pass): earlier 21->16 sweep collapsed the
-//   early-return/payload/snap/guid fan-out. This pass: inert-drops + whitespace-refusal
-//   merged (one presence gate); "valid drops intact" retired (legs ≡ exact-payload,
-//   furniture-payload, and edge-cell tests); character + npc/furniture clamp tests
-//   merged (clamp math runs once, branch-independent, before type dispatch).
+// old->new map (21->16->13->10, 2026-12-28 pass): 21->16 collapsed the
+//   early-return/payload/snap/guid fan-out; 16->13 merged the presence gate and
+//   the clamp fan-out. This pass: furniture exact-payload + rotation-matrix +
+//   fresh-guid tests merged into ONE furniture-branch contract test (one code
+//   path, three assertion facets); edge-cell no-log test merged into the clamp
+//   boundary law (one board-geometry test, clamped + edge legs — furniture is
+//   not a movement obstacle, so the leg order is interference-free).
 //   Law pins kept: whitespace-only dragData REFUSED (strict-presence fix#39 — no phantom type:'   ' item),
 //   non-finite grid coords REFUSED loud (numeric law fix#121 — no NaN cells persisted), nameless
 //   'character:' REFUSED (same-class). Unknown non-empty types stay lawful ("treat unknown types
@@ -97,9 +99,9 @@ describe('useMapDrops', () => {
     const offGrid = dropAt(result, 'table', null);
     const spaces = dropAt(result, '   ');
     const tabsNewlines = dropAt(result, ' \t\n ');
-    dropAt(result, 'character:');
-    dropAt(result, 'character:   ');
-    for (const event of [empty, offGrid, spaces, tabsNewlines]) {
+    const nameless = dropAt(result, 'character:');
+    const namelessSpaces = dropAt(result, 'character:   ');
+    for (const event of [empty, offGrid, spaces, tabsNewlines, nameless, namelessSpaces]) {
       expect(event.preventDefault).toHaveBeenCalledTimes(1);
     }
     expect(setMapData).not.toHaveBeenCalled();
@@ -190,79 +192,65 @@ describe('useMapDrops', () => {
     expect(placedItems.map((i) => i.visible)).toEqual([false, false]);
   });
 
-  it('drops furniture at floored cells with the exact payload and treats unknown types as furniture', () => {
+  // Furniture branch contract (the lane's fallback branch — unknown non-empty
+  // types stay lawful furniture; ItemsPanel has no exported manifest to
+  // validate against): floored cells, exact payload, rotation 0 ONLY for the
+  // rotatable palette types, a fresh guid re-read per drop, visible per
+  // isLocalhost (the hidden leg is the non-localhost test above).
+  it('drops furniture: floored cell, exact payload, rotation 0 for rotatable types only, fresh guid per item, unknown types as furniture', () => {
+    const rotatable = ['table', 'bed', 'stairs', 'altar', 'bookshelf', 'torch', 'chair', 'arrowSlitWall'];
+    guidFn.mockReturnValueOnce('guid-a').mockReturnValueOnce('guid-b');
     const result = getHook();
-    dropAt(result, 'table', { gridX: 7.4, gridY: 2.9 });
+    dropAt(result, 'table', { gridX: 7.4, gridY: 2.9 }); // rotatable + fractional cell
     expect(placedItems[0]).toEqual({
-      id: 'mock-guid-001',
+      id: 'guid-a',
       type: 'table',
       gridX: 7,
       gridY: 2,
       visible: true,
       rotation: 0,
     });
-    dropAt(result, 'unknown-thing', { gridX: 2, gridY: 4 });
-    expect(placedItems[1].type).toBe('unknown-thing');
-    expect(placedItems[1].gridX).toBe(2);
-    expect(placedItems[1].visible).toBe(true);
-  });
-
-  it('gives rotation 0 to the rotatable palette types and leaves the rest unrotated', () => {
-    const rotatable = ['table', 'bed', 'stairs', 'altar', 'bookshelf', 'torch', 'chair', 'arrowSlitWall'];
-    const result = getHook();
-    for (const type of rotatable) {
-      dropAt(result, type);
-    }
-    dropAt(result, 'wall');
-    expect(placedItems.map((i) => i.rotation)).toEqual([...rotatable.map(() => 0), undefined]);
-  });
-
-  it('assigns a fresh guid to every dropped item', () => {
-    guidFn.mockReturnValueOnce('guid-a').mockReturnValueOnce('guid-b');
-    const result = getHook();
-    dropAt(result, 'npc');
-    dropAt(result, 'chair');
-    expect(placedItems.map((i) => i.id)).toEqual(['guid-a', 'guid-b']);
+    for (const type of rotatable.slice(1)) dropAt(result, type);
+    dropAt(result, 'wall'); // palette type outside the rotatable set
+    dropAt(result, 'unknown-thing', { gridX: 2, gridY: 4 }); // unknown => furniture
+    expect(placedItems[1].id).toBe('guid-b'); // guid re-read per drop, never cached
+    expect(placedItems.map((i) => i.rotation)).toEqual([...rotatable.map(() => 0), undefined, undefined]);
+    expect(placedItems.at(-1)).toMatchObject({ type: 'unknown-thing', gridX: 2, gridY: 4, visible: true });
   });
 
   // Grid-bounds law (backlog 2026-11-03 CK): out-of-grid drops CLAMP to the
   // nearest edge cell — the relocation pattern the pointer-drag seams already
   // use (usePlayerDragging.js clampToGrid, useItemDragging.js:93-94) — and the
   // clamp is loud (console.error, fix#121 family). Never persist negative or
-  // ≥gridSize cells. In-grid drop math is byte-unchanged above.
-  // Clamp math runs once, before the type dispatch, so one test covers all
-  // payload kinds: exact log bytes pinned on the character legs (the CK repro),
-  // clamped cells pinned on the npc/furniture legs.
-  it('clamps out-of-grid drops of every kind to the nearest edge cell, loud, both negative and oversized axes', () => {
+  // ≥gridSize cells. The boundary half of the same law: cells 0 and
+  // gridSize-1 (and the fractional floor onto them) pass through BYTE-
+  // UNCHANGED and SILENT. Clamp math runs once, before the type dispatch, so
+  // one test covers all payload kinds: exact log bytes pinned on the
+  // character legs (the CK repro), clamped cells pinned on the npc/furniture
+  // legs. Furniture is not a movement obstacle (computeMovementObstacles =
+  // effective walls + closed doors only), so the edge-cell character legs
+  // placed after npc/furniture cannot be snapped by them.
+  it('clamps out-of-grid drops of every kind to the nearest edge cell (loud) while edge-cell and in-grid floors pass silent', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const result = getHook();
     dropAt(result, 'character:ElderPaladin', { gridX: -3.4, gridY: 10.9 }); // left of canvas (the CK repro)
     dropAt(result, 'character:Aria', { gridX: 42, gridY: -1 });
     dropAt(result, 'npc', { gridX: -1, gridY: 29.5 });
     dropAt(result, 'table', { gridX: 30, gridY: 100.9 });
-    expect(errSpy).toHaveBeenCalledTimes(4);
+    dropAt(result, 'character:Zero', { gridX: 0.5, gridY: 0.5 }); // floor onto the 0,0 edge — must NOT log
+    dropAt(result, 'character:Max', { gridX: 29.9, gridY: 29 }); // floor onto the 29,29 edge — must NOT log
+    expect(errSpy).toHaveBeenCalledTimes(4); // only the four clamped drops logged
     expect(errSpy.mock.calls[0][0]).toContain('clamped out-of-grid drop (-4, 10) to (0, 10)');
     expect(errSpy.mock.calls[1][0]).toContain('clamped out-of-grid drop (42, -1) to (29, 0)');
     expect(mapData.players).toEqual([
       { id: 'elderpaladin', name: 'ElderPaladin', gridX: 0, gridY: 10 },
       { id: 'aria', name: 'Aria', gridX: 29, gridY: 0 },
+      { id: 'zero', name: 'Zero', gridX: 0, gridY: 0 },
+      { id: 'max', name: 'Max', gridX: 29, gridY: 29 },
     ]);
     expect(placedItems.map((i) => [i.type, i.gridX, i.gridY])).toEqual([
       ['npc', 0, 29],
       ['table', 29, 29],
-    ]);
-    errSpy.mockRestore();
-  });
-
-  it('keeps edge-cell and in-grid drops byte-unchanged: cells 0 and gridSize-1 never log', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const result = getHook();
-    dropAt(result, 'character:Zero', { gridX: 0.5, gridY: 0.5 });
-    dropAt(result, 'character:Max', { gridX: 29.9, gridY: 29 });
-    expect(errSpy).not.toHaveBeenCalled();
-    expect(mapData.players).toEqual([
-      { id: 'zero', name: 'Zero', gridX: 0, gridY: 0 },
-      { id: 'max', name: 'Max', gridX: 29, gridY: 29 },
     ]);
     errSpy.mockRestore();
   });

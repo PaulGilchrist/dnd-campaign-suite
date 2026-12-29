@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:41:34
 // Starter-seed client lane: GET unwraps { seed } → value-or-null; PUT sends the
 // { seed } envelope the route expects and surfaces server error text.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -22,15 +22,13 @@ beforeEach(() => {
 });
 
 describe('loadStarterSeed', () => {
-  it('returns the seed document when present', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ seed: { version: 1, seed: 3 } }));
-    await expect(loadStarterSeed(CAMPAIGN)).resolves.toEqual({ version: 1, seed: 3 });
+  it.each([
+    ['a starter campaign', { seed: { version: 1, seed: 3 } }, { version: 1, seed: 3 }],
+    ['a regular campaign', { seed: null }, null],
+  ])('GETs the route and unwraps { seed } for %s', async (_label, body, expected) => {
+    fetchMock.mockResolvedValue(jsonResponse(body));
+    await expect(loadStarterSeed(CAMPAIGN)).resolves.toEqual(expected);
     expect(fetchMock).toHaveBeenCalledWith(URL);
-  });
-
-  it('returns null for a regular campaign (seed:null answer)', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ seed: null }));
-    await expect(loadStarterSeed(CAMPAIGN)).resolves.toBeNull();
   });
 
   it('throws the server error on failure', async () => {
@@ -40,12 +38,13 @@ describe('loadStarterSeed', () => {
 });
 
 describe('saveStarterSeed', () => {
-  it('PUTs the { seed } envelope', async () => {
+  it('PUTs the { seed } envelope the route expects', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ message: 'ok' }));
-    await saveStarterSeed(CAMPAIGN, { version: 1 });
+    await expect(saveStarterSeed(CAMPAIGN, { version: 1 })).resolves.toEqual({ message: 'ok' });
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toBe(URL);
     expect(opts.method).toBe('PUT');
+    expect(opts.headers['Content-Type']).toBe('application/json');
     expect(JSON.parse(opts.body)).toEqual({ seed: { version: 1 } });
   });
 

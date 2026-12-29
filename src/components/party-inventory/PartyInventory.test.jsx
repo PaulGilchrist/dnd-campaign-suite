@@ -1,13 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-26
-// Core-view smoke tests for PartyInventory. Lane-level behaviors live in the
-// sibling suites: currency chips/debounce (chip-delta-lane, currency-debounce,
-// rapid-currency), move/give confirms (move-confirmation, give-confirmation),
-// add/edit/delete intents + reconcile (item-intent-lane, delete-item-log,
-// failed-save-reconcile, stale-save-banner), labels (row-labels), autofill
-// (equipment-autofill), read-only view (localhost-readonly), modal background
-// (modal-background), player purse (player-currency).
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+// @maintained-by-ai 2026-12-28 20:14:40
+// Core-view smoke tests for PartyInventory. This file owns: the item table's
+// NAME-SORT law (the fixture arrives deliberately unsorted), the From Players
+// backpack list + the ×1 DEFAULT move-amount arm (entry without itemMeta), the
+// EQUIPMENT arm of the name typeahead (source tag + pick → name → autofill
+// end-to-end), and item-table SSE repaints.
+// Lane laws live in the sibling suites and are NOT duplicated here: currency
+// totals/chips (currency-move-amount purseByLabel — all four chips by label),
+// itemMeta→move-amount (row-labels, Move 2 ×), the present-count arm
+// (move-confirmation), the magic typeahead arm (catalog-picker), description
+// autofill (equipment-autofill), currency chips/debounce (chip-delta-lane,
+// currency-debounce, rapid-currency), move/give confirms (move-confirmation,
+// give-confirmation), add/edit/delete intents + reconcile (item-intent-lane,
+// delete-item-log, failed-save-reconcile, stale-save-banner), read-only view
+// (localhost-readonly), modal background (modal-background), player purse
+// (player-currency).
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
 
@@ -79,31 +87,29 @@ beforeEach(() => {
   sseHandler = null;
 });
 
-async function renderReady(props = defaultProps) {
-  const result = render(<PartyInventory {...props} />);
+async function renderReady() {
+  render(<PartyInventory {...defaultProps} />);
   await screen.findByText('Party Inventory');
-  return result;
 }
 
 describe('PartyInventory', () => {
-  it('renders currency totals and items sorted by name', async () => {
+  it('renders the item table sorted by name regardless of the server order', async () => {
     await renderReady();
-    const card = screen.getByText('Party Currency').closest('.pi-currency-card');
-    expect(within(card).getByText('50')).toBeTruthy();
     const rows = screen.getAllByRole('row');
     const itemNames = rows.slice(1).map(r => r.cells[0].textContent.trim());
+    // The fixture arrives deliberately unsorted (Torch before Antitoxin) — only
+    // the view's name sort can produce this order.
     expect(itemNames).toEqual(['Antitoxin', 'Torch']);
   });
 
-  it('lists the selected player backpack with itemMeta quantities and a ×1 default', async () => {
+  it('lists the selected player backpack; an entry without itemMeta defaults to a ×1 move amount', async () => {
     await renderReady();
     fireEvent.change(screen.getByLabelText('Choose player'), { target: { value: 'War Cleric' } });
-    expect(await screen.findByText("Thieves' Tools")).toBeTruthy();
-    // itemMeta quantity drives the row's default move amount…
-    expect(screen.getByRole('button', {
-      name: 'Move 3 × Rope, Hempen from War Cleric to party inventory', exact: true,
-    })).toBeInTheDocument();
-    // …and a backpack entry with no itemMeta at all defaults to 1.
+    await screen.findByText("Thieves' Tools");
+    await screen.findByText('Rope, Hempen');
+    // Quantity is PER ENTRY: the meta'd Rope keeps its itemMeta amount (that
+    // law is pinned in row-labels — Move 2 ×), and the entry with NO itemMeta
+    // defaults to 1 — the meta quantity never leaks across rows.
     expect(screen.getByRole('button', {
       name: "Move 1 × Thieves' Tools from War Cleric to party inventory", exact: true,
     })).toBeInTheDocument();
@@ -115,9 +121,15 @@ describe('PartyInventory', () => {
     const nameInput = screen.getByLabelText(/Name/);
     fireEvent.focus(nameInput);
     fireEvent.change(nameInput, { target: { value: 'Rope' } });
-    const suggestion = await screen.findByText('Rope, Hempen');
+    // The EQUIPMENT arm of the shared suggestion list (the magic arm and its
+    // source tag are pinned in catalog-picker): the row carries its own tag…
+    const suggestion = await screen.findByRole('button', { name: /Rope, Hempen/ });
+    expect(suggestion.textContent).toContain('Equipment');
+    // …picking it fills the name…
     fireEvent.mouseDown(suggestion);
     expect(nameInput.value).toBe('Rope, Hempen');
+    // …and lands the one autofill lane end-to-end (the lane's own law, against
+    // the real disk catalog, is owned by equipment-autofill).
     const desc = screen.getByLabelText('Description');
     await waitFor(() => expect(desc.value).toContain('hempen rope'));
   });
@@ -131,7 +143,7 @@ describe('PartyInventory', () => {
       sseHandler({ key: 'inventory-test-campaign', data: next });
     });
     // Additions and removals from another window's write both repaint here.
-    expect(await screen.findByText('Ziggurat Map')).toBeTruthy();
+    await screen.findByText('Ziggurat Map');
     expect(screen.queryByText('Antitoxin')).not.toBeInTheDocument();
   });
 });

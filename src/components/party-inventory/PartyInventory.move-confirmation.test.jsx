@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-28 20:28:50
 // Item-move confirmation legs. QA backlog 2026-11-24 (lane sweep) retired both native
 // window.confirms on these lanes — confirmSpy throws if one fires here (regression).
 // Covered laws:
@@ -8,9 +8,12 @@
 //    Move CTA stays disabled until an explicit pick; qty prefills the whole stack. The
 //    ask fires ONLY on the final submit click — never on modal open or qty/player edits —
 //    naming qty + item + destination player, and the copy tracks live modal qty state.
+//    Yes = the atomic transfer with BOTH dialogs closed: the confirm clears synchronously
+//    on the Yes click, the move modal closes in the transfer's finally.
 //  • From-Players `To Party` item row: the ask names qty + item + source player + party
 //    destination. Refusing = zero writes, modal intact; accepting executes the atomic
-//    /transfer exactly as before (one POST, server-stamped audit row).
+//    /transfer exactly as before (one POST, server-stamped audit row), and the confirm
+//    dialog unmounts on Yes.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -169,6 +172,9 @@ describe('PartyInventory party→player Move confirm', () => {
     expect(mockTransferInventory).not.toHaveBeenCalled();
     yes(dialog);
     expect(confirmSpy).not.toHaveBeenCalled();
+    // The confirm clears SYNCHRONOUSLY on Yes — the dialog unmounts immediately; only
+    // the POST leg below is async (a lingering confirm over a closed modal is a bug).
+    expect(screen.queryByRole('dialog', { name: 'Move to Player' })).toBeNull();
     await waitFor(() => {
       expect(mockTransferInventory).toHaveBeenCalledWith('test-campaign', {
         direction: 'party-to-player',
@@ -220,6 +226,9 @@ describe('PartyInventory player→party `To Party` confirm', () => {
     fireEvent.click(toParty);
     yes(openConfirm('Move to Party', 'Move 2 × Hempen Rope from War Cleric to party inventory?'));
     expect(confirmSpy).not.toHaveBeenCalled();
+    // The confirm clears SYNCHRONOUSLY on Yes — the dialog unmounts immediately
+    // (give-lane parity: the ask never lingers over the completed move).
+    expect(screen.queryByRole('dialog', { name: 'Move to Party' })).toBeNull();
     await waitFor(() => {
       expect(mockTransferInventory).toHaveBeenCalledWith('test-campaign', {
         direction: 'player-to-party',

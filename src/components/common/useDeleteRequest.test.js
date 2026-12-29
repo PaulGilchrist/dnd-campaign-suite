@@ -1,11 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:42:25
 // Lane: useDeleteRequest — the shared pendingDelete staging mechanics
 // (backlog 2026-11-01 BA extraction of the 37112c75b inline seam). OWNED
 // here: arm stores the descriptor (state + ref), cancel is fully inert (the
 // confirm closure NEVER runs), confirm fires the closure exactly once and
-// disarms, re-arm replaces the pending descriptor (last wins, no queue), and
-// same-tick confirm acts on the EXACTLY-armed descriptor via the ref mirror
+// disarms (a second confirm is inert), and same-tick re-arm is last-wins
+// with the confirm acting on the EXACTLY-armed descriptor via the ref mirror
 // before any state commit. Lane wiring rides the consumers' tests
 // (usePlacedItems / usePoiManagement / useSpellOverlay).
 import { renderHook, act } from '@testing-library/react';
@@ -26,48 +26,31 @@ describe('useDeleteRequest', () => {
         expect(confirm).not.toHaveBeenCalled();
     });
 
-    it('confirm runs the staged closure exactly once, then clears the arm', () => {
+    it('confirm runs the staged closure exactly once, then clears the arm; a second confirm is inert', () => {
         const { result } = renderHook(() => useDeleteRequest());
         const confirm = vi.fn();
         act(() => { result.current.requestDelete({ label: 'x', confirm }); });
         act(() => { result.current.confirmDelete(); });
         expect(confirm).toHaveBeenCalledTimes(1);
         expect(result.current.pendingDelete).toBeNull();
-        // A second confirm after disarm is inert (no ghost re-fire).
+        // Nothing armed anymore (the confirm-with-nothing path) — no ghost re-fire.
         act(() => { result.current.confirmDelete(); });
         expect(confirm).toHaveBeenCalledTimes(1);
     });
 
-    it('re-arm replaces the descriptor (last wins); confirm fires only the newest', () => {
+    it('same-tick re-arm is last wins; confirm fires only the newest descriptor via the ref mirror before commit', () => {
         const { result } = renderHook(() => useDeleteRequest());
         const first = vi.fn();
         const second = vi.fn();
         act(() => {
             result.current.requestDelete({ label: 'first', confirm: first });
             result.current.requestDelete({ label: 'second', confirm: second });
-        });
-        expect(result.current.pendingDelete.label).toBe('second');
-        act(() => { result.current.confirmDelete(); });
-        expect(first).not.toHaveBeenCalled();
-        expect(second).toHaveBeenCalledTimes(1);
-    });
-
-    it('confirm in the SAME tick as the arm acts on the armed descriptor (ref mirror)', () => {
-        const { result } = renderHook(() => useDeleteRequest());
-        const confirm = vi.fn();
-        act(() => {
-            result.current.requestDelete({ label: 'same tick', confirm });
-            // pendingDelete state has not committed yet, but the ref has.
+            // pendingDelete state has not committed yet, but the ref mirror has
+            // the latest descriptor — confirm must act on it, exactly once.
             result.current.confirmDelete();
         });
-        expect(confirm).toHaveBeenCalledTimes(1);
-    });
-
-    it('confirm with nothing armed is inert', () => {
-        const { result } = renderHook(() => useDeleteRequest());
-        expect(() => {
-            act(() => { result.current.confirmDelete(); });
-        }).not.toThrow();
+        expect(first).not.toHaveBeenCalled();
+        expect(second).toHaveBeenCalledTimes(1);
         expect(result.current.pendingDelete).toBeNull();
     });
 });

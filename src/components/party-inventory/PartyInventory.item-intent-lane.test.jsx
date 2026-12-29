@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-28 20:32:54
 // Regression (bug-inventory-item-save-concurrent-snapshot-last-writer-wins): item writes
 // used to POST the tab's CURRENT FULL item list and the server replaced inventory.items
 // verbatim — a stale window's snapshot silently erased concurrent rows. Writes are now
@@ -153,18 +153,20 @@ describe('PartyInventory item-intent lane (snapshot-clobber regression)', () => 
 
   it('a modal add posts ONE add intent with the locally minted id — never a full list', async () => {
     await renderReady();
-    // Same clobber-window setup: another window's row exists server-side only.
-    serverItems.push({ id: 'coin1', name: 'QA Concurrent Coin', quantity: 1, description: '' });
 
     await addItem('Goblin Idol');
     await waitFor(() => expect(mockApplyItemIntent).toHaveBeenCalledTimes(1));
     const [campaign, intent] = mockApplyItemIntent.mock.calls[0];
     expect(campaign).toBe('test-campaign');
+    // Exact equality forbids any item-list key: the payload can NEVER ride a snapshot.
+    // (Ledger merge law — unmentioned rows survive — is owned by the setQty test above.)
     expect(intent).toEqual({
       action: 'add',
       item: { id: expect.any(String), name: 'Goblin Idol', quantity: 1, description: '' },
     });
-    expect(serverItems.map(i => i.name)).toEqual(['Goblin Idol', 'QA Concurrent Coin', 'QA Lantern']);
+    // The ack lands the row on the ledger beside the pre-existing one.
+    expect(serverItems.map(i => i.name)).toEqual(['Goblin Idol', 'QA Lantern']);
+    expect(await screen.findByText('Goblin Idol')).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
@@ -195,9 +197,8 @@ describe('PartyInventory item-intent lane (snapshot-clobber regression)', () => 
     expect(serverItems[0]).toEqual({ id: 'a1', name: 'QA Lantern', quantity: 4, description: '' });
   });
 
-  it('a delete posts ONE row-delete intent carrying its rollback snapshot — a concurrent row survives', async () => {
+  it('a delete posts ONE row-delete intent carrying its rollback snapshot — only the named row is removed', async () => {
     await renderReady();
-    serverItems.push({ id: 'coin1', name: 'QA Concurrent Coin', quantity: 1, description: '' });
 
     // The row button arms the shared in-app confirm; Yes, Delete is the only writer
     // (dialog copy, audit-row ordering and the no-native-confirm law are owned by
@@ -205,13 +206,18 @@ describe('PartyInventory item-intent lane (snapshot-clobber regression)', () => 
     fireEvent.click(rowOf('QA Lantern').getByTitle('Delete "QA Lantern" from party inventory'));
     const dialog = screen.getByRole('dialog', { name: 'Delete Party Item' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete' }));
-    // The wire names ONE target plus the pre-delete snapshot the reject-leg rollback
-    // restores — never a full item list.
+    // The wire names ONE target plus the pre-delete inventory snapshot the reject-leg
+    // rollback restores (PartyInventory.failed-save-reconcile) — never a full item
+    // list riding the write.
     await waitFor(() => expect(mockApplyItemIntent).toHaveBeenCalledWith('test-campaign', {
-      action: 'delete', id: 'a1', name: 'QA Lantern', previous: expect.anything(),
+      action: 'delete',
+      id: 'a1',
+      name: 'QA Lantern',
+      previous: expect.objectContaining({
+        items: [expect.objectContaining({ id: 'a1', name: 'QA Lantern', quantity: 1 })],
+      }),
     }));
-    // The intent named only its target: the concurrent window's row survived.
-    expect(serverItems.map(i => i.name)).toEqual(['QA Concurrent Coin']);
+    expect(serverItems).toEqual([]);
   });
 
   it('a setQty racing a concurrent delete 409s loudly and adopts the merged truth — no resurrection', async () => {

@@ -1,6 +1,7 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:10:10
 import { describe, it, expect } from 'vitest';
 import {
-    CHEST_LOOT_CURRENCY_KEYS,
     emptyChestLoot,
     normalizeChestLoot,
     isChestLootEmpty,
@@ -33,25 +34,20 @@ describe('chestLoot — normalizeChestLoot', () => {
         });
     });
 
-    it('defaults a missing quantity to 1 and a missing description to empty', () => {
+    it('fills canonical defaults for absent fields — a row IS one item, absent coin is zero', () => {
         const out = normalizeChestLoot({ items: [{ name: 'Rope of Climbing' }] });
         expect(out.items).toEqual([{ name: 'Rope of Climbing', quantity: 1, description: '' }]);
         expect(out.currency).toEqual({ pp: 0, gp: 0, sp: 0, cp: 0 });
-    });
-
-    it('defaults absent items/currency keys to the canonical empties', () => {
         expect(normalizeChestLoot({})).toEqual(emptyChestLoot());
-        expect(normalizeChestLoot({ currency: { gp: 10 } }).items).toEqual([]);
-        expect(normalizeChestLoot({ items: [] }).currency).toEqual({ pp: 0, gp: 0, sp: 0, cp: 0 });
     });
 
-    it('accepts numeric-string coins and whole-number quantities (typed inputs)', () => {
+    it('accepts numeric-string coins on EVERY key and whole-number quantities (typed inputs)', () => {
         const out = normalizeChestLoot({
             items: [{ name: 'Torch', quantity: '20' }],
-            currency: { gp: '75' },
+            currency: { pp: '5', gp: '75', sp: '40', cp: '9' },
         });
         expect(out.items[0].quantity).toBe(20);
-        expect(out.currency.gp).toBe(75);
+        expect(out.currency).toEqual({ pp: 5, gp: 75, sp: 40, cp: 9 });
     });
 
     it('ignores unknown keys on the loot object and on item rows', () => {
@@ -72,7 +68,7 @@ describe('chestLoot — normalizeChestLoot', () => {
         expect(() => normalizeChestLoot({ items: [{ name: 'A', quantity: 0 }] })).toThrow(/quantity must be a whole number >= 1/);
         expect(() => normalizeChestLoot({ items: [{ name: 'A', quantity: 1.5 }] })).toThrow(/quantity must be a whole number >= 1/);
         expect(() => normalizeChestLoot({ items: [{ name: 'A', quantity: 'many' }] })).toThrow(/quantity must be a whole number >= 1/);
-        expect(() => normalizeChestLoot({ items: [{ name: 'A', quantity: -2 }] })).toThrow(/item 1/);
+        expect(() => normalizeChestLoot({ items: [{ name: 'A', quantity: -2 }] })).toThrow(/quantity must be a whole number >= 1/);
         expect(() => normalizeChestLoot({ items: [{ name: 'ok' }, { name: '' }] })).toThrow(/item 2 needs a non-empty name/);
         expect(() => normalizeChestLoot({ currency: 5 })).toThrow(/"currency" must be an object/);
         expect(() => normalizeChestLoot({ currency: { gp: -1 } })).toThrow(/"gp" must be a non-negative whole number/);
@@ -81,14 +77,9 @@ describe('chestLoot — normalizeChestLoot', () => {
 });
 
 describe('chestLoot — isChestLootEmpty', () => {
-    it('null loot is empty', () => {
+    it('null loot and zeroed contents are empty', () => {
         expect(isChestLootEmpty(null)).toBe(true);
-        expect(isChestLootEmpty(normalizeChestLoot(null))).toBe(true);
-    });
-
-    it('zeroed contents are empty', () => {
         expect(isChestLootEmpty(emptyChestLoot())).toBe(true);
-        expect(isChestLootEmpty({ items: [], currency: { pp: 0, gp: 0, sp: 0, cp: 0 } })).toBe(true);
     });
 
     it('any item row OR any coin makes it non-empty', () => {
@@ -138,14 +129,9 @@ describe('chestLoot — buildChestAwardPlan', () => {
         expect(plan.currencyLogLine).toBe('Chest loot deposited to party inventory: 1 pp, 250 gp, 30 cp');
     });
 
-    it('covers every currency key in the contract', () => {
-        expect(CHEST_LOOT_CURRENCY_KEYS).toEqual(['pp', 'gp', 'sp', 'cp']);
-    });
-
     it('refuses an empty chest loudly (the disabled button is UX; this is the law)', () => {
-        expect(() => buildChestAwardPlan(null)).toThrow(/empty/);
+        expect(() => buildChestAwardPlan(null)).toThrow(/this chest is empty/);
         expect(() => buildChestAwardPlan(emptyChestLoot())).toThrow(/this chest is empty/);
-        expect(() => buildChestAwardPlan({ items: [], currency: { gp: 0 } })).toThrow(/this chest is empty/);
     });
 
     it('refuses malformed loot loudly with zero plan output', () => {

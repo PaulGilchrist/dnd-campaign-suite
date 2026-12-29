@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:19:28
 // savePrompt.logSaveDismissed — the shared dismissal log-row producer of the
 // save-dismissed sweep family (2026-11-05). Modal producers without their own
 // refusal helper route the queue's `save-dismissed` broadcast through HERE, so
@@ -47,8 +47,9 @@ describe('savePrompt — logSaveDismissed row', () => {
             saveType: 'WIS',
             reason: 'save was dismissed — no effect',
         });
-        expect(entry.description).toContain("PlayerAlly's WIS save (DC 14) against Hypnotic Pattern was dismissed before rolling — no effect.");
-        expect(entry.type).not.toBe('save_result');
+        // Exact audit copy pin: the description is the log's only human-readable
+        // trace of an abandoned save — every interpolated field must appear.
+        expect(entry.description).toBe("PlayerAlly's WIS save (DC 14) against Hypnotic Pattern was dismissed before rolling — no effect.");
     });
 
     it('swallows a log-service rejection (the dismissal drain must not die on logging)', async () => {
@@ -58,6 +59,8 @@ describe('savePrompt — logSaveDismissed row', () => {
         await expect(logSaveDismissed('test-campaign', {
             casterName: 'W', abilityName: 'A', targetName: 'T', saveDc: 12, saveType: 'WIS',
         })).resolves.toBeUndefined();
+        // The row WAS attempted (not skipped) — its failure is swallowed, not avoided.
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
         expect(errSpy).toHaveBeenCalled();
     });
 });

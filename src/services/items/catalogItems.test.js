@@ -1,10 +1,12 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:09:55
 // catalogItems — the shared catalog shape behind CatalogItemPickerModal.
 // Fixtures mirror the REAL on-disk shapes: equipment.json rows carry
 // equipment_category/cost/weight and string-array descriptions (or no
 // description key at all — 144 such rows per the autofill backlog); magic-
 // items.json rows carry an HTML `description`, `type`, `rarity`, numeric
 // `price` (null = Priceless) and requiresAttunement.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
     CATALOG_SOURCE_EQUIPMENT,
     CATALOG_SOURCE_MAGIC,
@@ -56,22 +58,16 @@ const MAGIC = [
     },
 ];
 
-describe('equipmentDescriptionText', () => {
-    it('joins string arrays with blank lines (the PartyInventory autofill idiom)', () => {
+describe('description text flattening', () => {
+    it('equipment: joins string arrays with blank lines, passes strings, maps missing to empty', () => {
         expect(equipmentDescriptionText(['a', 'b'])).toBe('a\n\nb');
-    });
-    it('passes strings through and maps missing keys to empty string', () => {
         expect(equipmentDescriptionText('plain')).toBe('plain');
         expect(equipmentDescriptionText(undefined)).toBe('');
         expect(equipmentDescriptionText(null)).toBe('');
     });
-});
 
-describe('magicItemDescriptionText', () => {
-    it('flattens the catalog HTML to plain text with paragraph breaks', () => {
+    it('magic: flattens the catalog HTML to plain text; missing description is empty', () => {
         expect(magicItemDescriptionText(MAGIC[0])).toBe('Contents never spill out.\n\nWeighs 15 lb. when loaded.');
-    });
-    it('returns empty string for a missing description', () => {
         expect(magicItemDescriptionText({ name: 'No Desc' })).toBe('');
     });
 });
@@ -111,23 +107,30 @@ describe('buildCatalogEntries', () => {
         expect(entries.find(e => e.name === 'No Price Row').chips).toEqual(['Ring', 'common']);
     });
 
-    it('tolerates empty or absent catalog inputs', () => {
+    it('absent inputs render the empty list; a present-but-wrong shape refuses loudly', () => {
         expect(buildCatalogEntries([], [])).toEqual([]);
         expect(buildCatalogEntries(undefined, undefined)).toEqual([]);
+
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            expect(buildCatalogEntries({ not: 'an array' }, undefined)).toEqual([]);
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('not an array');
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 });
 
 describe('filterCatalogEntries', () => {
     const entries = buildCatalogEntries(EQUIPMENT, MAGIC);
 
-    it('matches case-insensitive name substrings (the wizards\' predicate)', () => {
+    it('matches trimmed case-insensitive substrings of name AND index (the wizards\' predicate)', () => {
         expect(filterCatalogEntries(entries, { query: 'BAG' }).map(e => e.name)).toEqual(['Bag of Holding']);
-        expect(filterCatalogEntries(entries, { query: 'g of' }).map(e => e.name)).toEqual(['Bag of Holding']);
-        expect(filterCatalogEntries(entries, { query: 'STONE' }).map(e => e.name)).toEqual(['Ioun Stone']);
-    });
-
-    it('matches the index slug as well as the name', () => {
+        expect(filterCatalogEntries(entries, { query: '  g of  ' }).map(e => e.name)).toEqual(['Bag of Holding']);
         expect(filterCatalogEntries(entries, { query: 'bag_of_holding' }).map(e => e.name)).toEqual(['Bag of Holding']);
+        expect(filterCatalogEntries(entries, { query: 'STONE' }).map(e => e.name)).toEqual(['Ioun Stone']);
+        expect(filterCatalogEntries(entries, { query: 'nonexistent' })).toEqual([]);
     });
 
     it('scopes by source and by category, both pass through on \'all\'', () => {
@@ -137,8 +140,7 @@ describe('filterCatalogEntries', () => {
             .toEqual(['Abacus', 'Hempen Rope']);
         expect(filterCatalogEntries(entries, { category: 'Adventuring Gear' }).map(e => e.name))
             .toEqual(['Abacus', 'Hempen Rope']);
-        expect(filterCatalogEntries(entries, { source: CATALOG_SOURCE_MAGIC, category: 'Wondrous Item' }))
-            .toHaveLength(2);
+        expect(filterCatalogEntries(entries, { source: 'all', category: 'all' })).toHaveLength(4);
     });
 
     it('combines query + source + category (a scoped miss is empty, not a fallback)', () => {
@@ -151,11 +153,8 @@ describe('filterCatalogEntries', () => {
 describe('catalogCategoryOptions', () => {
     const entries = buildCatalogEntries(EQUIPMENT, MAGIC);
 
-    it('merges equipment categories with magic types for the all-sources dropdown', () => {
+    it('merges equipment categories with magic types for \'all\' and scopes per source', () => {
         expect(catalogCategoryOptions(entries, 'all')).toEqual(['Adventuring Gear', 'Wondrous Item']);
-    });
-
-    it('scopes the options per source', () => {
         expect(catalogCategoryOptions(entries, CATALOG_SOURCE_EQUIPMENT)).toEqual(['Adventuring Gear']);
         expect(catalogCategoryOptions(entries, CATALOG_SOURCE_MAGIC)).toEqual(['Wondrous Item']);
     });
@@ -170,13 +169,12 @@ describe('catalogCategoryOptions', () => {
 });
 
 describe('findMagicItemByName', () => {
-    it('finds on trimmed case-insensitive whole-name match', () => {
+    it('finds on trimmed case-insensitive whole-name match and never substring-matches', () => {
         expect(findMagicItemByName(MAGIC, '  bag of HOLDING ')).toBe(MAGIC[0]);
-    });
-    it('never substring-matches (the equipment autofill no-substring law)', () => {
         expect(findMagicItemByName(MAGIC, 'Bag')).toBeNull();
         expect(findMagicItemByName(MAGIC, 'of Holding')).toBeNull();
     });
+
     it('returns null for empty names and absent data', () => {
         expect(findMagicItemByName(MAGIC, '')).toBeNull();
         expect(findMagicItemByName(MAGIC, undefined)).toBeNull();

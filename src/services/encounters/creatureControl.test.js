@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:41:37
 // Lane: creatureControl.js controller resolution (Phase 2). Precedence table:
 // explicit assignment > player-sourced summoned te > form sources > summonedBy
 // (player caster only) > null. Owned elsewhere: assignment writes + logging
@@ -23,9 +23,11 @@ describe('getCreatureController', () => {
     });
 
     it('explicit controller wins over every derived lane', () => {
-        const zombie = { name: 'Zombie', type: 'npc', controller: 'Bob', summonedBy: 'Alice' };
+        const base = { name: 'Zombie', type: 'npc', controller: 'Bob' };
         const te = [{ effect: 'summoned', source: 'Alice' }];
-        expect(getCreatureController(zombie, roster, te)).toBe('Bob');
+        expect(getCreatureController({ ...base, summonedBy: 'Alice' }, roster, te)).toBe('Bob');
+        expect(getCreatureController({ ...base, wildShapeSource: 'Alice' }, roster)).toBe('Bob');
+        expect(getCreatureController({ ...base, shapechangeSource: 'Alice' }, roster)).toBe('Bob');
     });
 
     it('player-sourced summoned te controls non-player creatures', () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-28 20:25:20
 // Regression lock for bug-player-clients-can-write-party-inventory — the Party
 // Inventory view must be READ-ONLY on non-localhost (network) clients: no +/-
 // currency chips, no Give, no Add Item, no item-row qty stepper/Edit/Move/Delete
@@ -71,13 +71,13 @@ describe('PartyInventory — party-write affordances are GM-gated (player views 
   it('hides every currency adjust chip and Give but keeps the treasury balances readable', async () => {
     await renderReady({ isLocalhost: false });
 
-    for (const currency of ['pp', 'gp', 'sp', 'cp']) {
-      for (const amount of [1, 10, 100]) {
-        expect(screen.queryByTitle(`Add ${amount} ${currency}`)).not.toBeInTheDocument();
-        expect(screen.queryByTitle(`Remove ${amount} ${currency}`)).not.toBeInTheDocument();
-      }
-    }
-    expect(screen.queryByText('Give')).not.toBeInTheDocument();
+    // One anchored sweep over EVERY chip title the GM view would render (all four
+    // coins × 1/10/100) — the gate is a single per-row isLocalhost branch, so any
+    // regression re-shows chips and this regex catches every add/remove pair.
+    expect(screen.queryAllByTitle(/^(Add|Remove) \d+ (pp|gp|sp|cp)$/)).toHaveLength(0);
+    // Give buttons carry accessible names like "Give Gold to a player" — query by
+    // role/name, never by bare glyph text.
+    expect(screen.queryAllByRole('button', { name: /^Give / })).toHaveLength(0);
 
     // The read face stays: players can still consult the treasury.
     const card = screen.getByText('Party Currency').closest('.pi-currency-card');
@@ -95,7 +95,9 @@ describe('PartyInventory — party-write affordances are GM-gated (player views 
     expect(screen.queryByRole('button', { name: 'Edit "Antitoxin"' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Move "Antitoxin" to player' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete "Torch" from party inventory' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Quantity')).not.toBeInTheDocument();
+    // (No "Quantity" text probe: the Qty column header is always rendered and the
+    // stepper's label lives in an aria-label — the Increase/Decrease label queries
+    // above are the real pin that no stepper exists on the player view.)
 
     // The items themselves stay visible for the players to read.
     expect(screen.getByText('Antitoxin')).toBeInTheDocument();
@@ -118,8 +120,10 @@ describe('PartyInventory — party-write affordances are GM-gated (player views 
     mockLoadInventory.mockResolvedValue({ currency: { pp: 0, gp: 0, sp: 0, cp: 0 }, items: [] });
     await renderReady({ isLocalhost: false });
 
-    // Exact copy pin: the GM variant appends `Click "Add Item" to record loot.`
-    expect(screen.getByText('No shared items yet.').textContent).toBe('No shared items yet.');
+    // Exact-copy pin: getByText's default matcher is full-string, so this only
+    // resolves when the player variant renders ALONE — the GM variant appends
+    // `Click "Add Item" to record loot.` and would fail the match.
+    expect(screen.getByText('No shared items yet.')).toBeInTheDocument();
   });
 
   it('fails closed: a missing isLocalhost prop never renders write affordances', async () => {

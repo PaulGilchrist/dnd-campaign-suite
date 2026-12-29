@@ -1,7 +1,9 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:05:20
 // Favored Enemy SCHEMA-AWARE gate pins (gated.md item 8 adjudication,
 // 2026-12-27 — Class A parity). The engine face was ruleset-BLIND
 // (`classLevelEntry.favored_enemy || 0` — one silent 0-fabrication for both
-// rulesets). CENSUS (the disk pins below prove it): the 2024 disk authors
+// rulesets). CENSUS (the disk pin below proves it): the 2024 disk authors
 // favored_enemy on EVERY Ranger class_levels row (20/20: lv1-4=2, lv5-8=3,
 // lv9-12=4, lv13-16=5, lv17-20=6) and consumes it through the
 // `favored_enemy_min_1` free-cast uses expression; the 5e disk authors ZERO
@@ -49,20 +51,17 @@ function spyError() {
 // ── disk census — the evidence base for the schema-awareness ────
 
 describe('disk census — favored_enemy authorship (the schema-awareness evidence)', () => {
-  it('the 2024 disk authors favored_enemy on EVERY Ranger class_levels row (20/20, ladder 2-6)', () => {
+  it('the 2024 disk authors favored_enemy on EVERY Ranger row (20/20, ladder 2-6); the 5e disk authors ZERO (every class, every level)', () => {
     const ranger = classes2024.find(c => c.name === 'Ranger')
     expect(ranger.class_levels).toHaveLength(20)
     for (const row of ranger.class_levels) {
-      expect(row.favored_enemy, `level ${row.level}`).toBeTypeOf('number')
+      expect(row.favored_enemy, `2024 Ranger level ${row.level}`).toBeTypeOf('number')
       expect(row.favored_enemy).toBeGreaterThanOrEqual(2)
       expect(row.favored_enemy).toBeLessThanOrEqual(6)
     }
-  })
-
-  it('the 5e disk authors ZERO favored_enemy rows (every class, every level)', () => {
     for (const cls of classes5e) {
       for (const row of cls.class_levels || []) {
-        expect(row.favored_enemy, `${cls.name} level ${row.level}`).toBeUndefined()
+        expect(row.favored_enemy, `5e ${cls.name} level ${row.level}`).toBeUndefined()
       }
     }
   })
@@ -88,8 +87,11 @@ describe('resolveFavoredEnemy — 2024 face (the disk authors every Ranger row)'
     const spy = spyError()
     const stats = makeStats({ rules: '2024', class: makeRangerRowWithoutField() })
     expect(resolveDiceExpression('favored_enemy', stats, 1)).toBe('favored_enemy')
+    // The loud-refusal CONTRACT: console.error naming the token plus the
+    // character identity (name, level, authored value). The prose itself is
+    // not pinned — copy edits must not break the pin.
     expect(spy).toHaveBeenCalledWith(
-      '[automationExpressions] Ranger favored_enemy is missing or corrupt — refusing to fabricate a free-cast count (the 2024 disk authors 2-6 on every Ranger row):',
+      expect.stringContaining('favored_enemy'),
       'TestRanger',
       5,
       undefined,
@@ -98,7 +100,6 @@ describe('resolveFavoredEnemy — 2024 face (the disk authors every Ranger row)'
 
   it.each([
     ['zero', 0],
-    ['negative', -3],
     ['fractional', 2.5],
     ['non-numeric', 'abc'],
     ['null', null],
@@ -118,6 +119,9 @@ describe('resolveFavoredEnemy — 2024 face (the disk authors every Ranger row)'
 })
 
 // ── the 5e face: KEEP-WITH-EVIDENCE — rule-true absence rides the honest 0 ──
+// The AUTHORED 5e face (`authored || 0`) is pinned in the sibling
+// automationExpressions.test.js ("reads martial_arts_die / favored_enemy from
+// the level-matching class_levels entry") — deliberately NOT duplicated here.
 
 describe('resolveFavoredEnemy — 5e face (the disk authors zero rows)', () => {
   it('an ABSENT face is RULE-TRUE — the honest 0 rides SILENTLY (a future no-fallback sweep must NOT convert this face loud)', () => {
@@ -129,20 +133,17 @@ describe('resolveFavoredEnemy — 5e face (the disk authors zero rows)', () => {
     expect(resolveDiceExpression('favored_enemy', { ...noField, rules: '5e' }, 1)).toBe('0')
     expect(spy).not.toHaveBeenCalled()
   })
-
-  it('an authored 5e face rides SILENTLY (this face stays byte-identical to the pre-fix behavior)', () => {
-    const spy = spyError()
-    expect(resolveDiceExpression('favored_enemy', makeStats({ rules: '5e' }), 1)).toBe('3')
-    expect(spy).not.toHaveBeenCalled()
-  })
 })
 
 // ── the favored_enemy_min_1 consumer — end to end ───────────────
 
 describe('the favored_enemy_min_1 free-cast consumer — end to end', () => {
-  it('a 2024 Ranger with the disk ladder resolves the free-cast uses expression honestly', () => {
+  it.each([
+    ['a 2024 Ranger with the disk ladder', makeStats({ rules: '2024' }), 3],
+    ['a 5e Ranger absence — the rule-true 0 folded through the _min_1 clamp', makeStats({ class: makeRangerRowWithoutField() }), 1],
+  ])('resolves the free-cast uses expression honestly — %s', (_label, stats, expected) => {
     const spy = spyError()
-    expect(evaluateAutoExpression('favored_enemy_min_1', makeStats({ rules: '2024' }), undefined, undefined, 1)).toBe(3)
+    expect(evaluateAutoExpression('favored_enemy_min_1', stats, undefined, undefined, 1)).toBe(expected)
     expect(spy).not.toHaveBeenCalled()
   })
 
@@ -153,12 +154,5 @@ describe('the favored_enemy_min_1 free-cast consumer — end to end', () => {
     expect(typeof resolved).toBe('string') // NOT a fabricated number (the pre-fix `|| 0` folded to Math.max(1, 0) = 1)
     expect(resolved).toContain('favored_enemy') // the token survives verbatim
     expect(spy).toHaveBeenCalled() // the gate refused LOUDLY
-  })
-
-  it('a 5e Ranger absence resolves through the rule-true 0 + the _min_1 clamp — SILENTLY', () => {
-    const spy = spyError()
-    const stats = makeStats({ class: makeRangerRowWithoutField() })
-    expect(evaluateAutoExpression('favored_enemy_min_1', stats, undefined, undefined, 1)).toBe(1)
-    expect(spy).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:01:49
 // Copy pin for the shared rejected-load notice (backlog map-fresh-fallback-
 // silent): both loaders and the acceptance criteria key off these exact
 // bytes — "Could not load" + the quoted map name + the fresh-copy

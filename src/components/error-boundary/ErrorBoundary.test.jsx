@@ -1,11 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:26:01
 /**
  * Contract tests for the ErrorBoundary view-outlet crash containment:
  *
- *  - Fallback contract: a throwing child renders the "reload the view" card
- *    (error icon + message + .error-boundary-reload-btn) instead of blanking.
- *  - Log contract: componentDidCatch console.errors the caught error.
+ *  - Fallback + log contract: a throwing child renders the "reload the view"
+ *    card (error icon + message + .error-boundary-reload-btn) instead of
+ *    blanking, and componentDidCatch console.errors the caught error.
  *  - Recovery contract: with the underlying error gone, clicking the reload
  *    button clears the fallback and renders healthy children (the child
  *    subtree never committed, so reset re-mounts it fresh).
@@ -35,26 +35,19 @@ describe('ErrorBoundary', () => {
     consoleSpy.mockRestore();
   });
 
-  it('renders the reload-the-view fallback when a child throws', () => {
+  it('renders the reload-the-view fallback and logs the caught error when a child throws', () => {
     shouldThrow = true;
     render(
       <ErrorBoundary>
         <ProbeView />
       </ErrorBoundary>
     );
+    // Fallback contract: the card replaces the crashed subtree.
     expect(screen.getByText(/ran into an error/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /reload the view/i })).toBeInTheDocument();
     expect(document.querySelector('.error-boundary .ct-empty-state i')).toBeTruthy();
     expect(screen.queryByText('view healthy')).not.toBeInTheDocument();
-  });
-
-  it('logs the caught error via componentDidCatch', () => {
-    shouldThrow = true;
-    render(
-      <ErrorBoundary>
-        <ProbeView />
-      </ErrorBoundary>
-    );
+    // Log contract: the caught error itself is console.error'd.
     const logged = consoleSpy.mock.calls.flat();
     expect(logged.some(a => a instanceof Error && a.message === 'QA boundary probe')).toBe(true);
   });

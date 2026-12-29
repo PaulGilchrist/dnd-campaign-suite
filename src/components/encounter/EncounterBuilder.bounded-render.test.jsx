@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:00:52
 /* Lane: bounded bestiary render (EN backlog 2026-11-08 — ~640 monster-checkbox
  * rows rendered unfiltered behind the search box). Locks the two faces:
  *   • bounded-empty-state face: with an empty search and no narrowing filter,
@@ -10,7 +10,9 @@
  * Also pinned: rows selected beyond the cap stay visible so their checkbox
  * never hides, and any dropdown/CR filter counts as narrowing (full render).
  * Sibling lanes (not restated): filtering semantics — helpers.test; selected-
- * monster force-listing under an excluding type filter — remaining.test. */
+ * monster force-listing under an excluding type filter AND the Join-gate
+ * open/close itself — remaining.test (here a checkbox click is observed via
+ * the checkbox's own checked state, not the gate). */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -102,16 +104,26 @@ beforeEach(() => {
 });
 
 describe('EncounterBuilder - bounded bestiary render', () => {
-  it('paints a capped slice with the narrow affordance when the search box is empty', () => {
+  it('mounts the capped slice with the narrow affordance; clearing a narrowed search re-bounds to it', () => {
     mountBuilder();
+    // Bounded empty state: cap rows + the affordance; the tail is not in the DOM.
     expect(census()).toBe(RENDER_CAP);
     expect(screen.getByTestId('monster-table-cap-notice')).toHaveTextContent(
       `Showing first ${RENDER_CAP} of 60 — type to narrow`
     );
-    expect(rowFor('Beast 01')).toBeTruthy();
     expect(rowFor('Beast 50')).toBeTruthy();
-    // Rows past the cap are NOT in the DOM at all.
     expect(rowFor('Beast 51')).toBeUndefined();
+    expect(rowFor('Beast 60')).toBeUndefined();
+
+    // Narrow to a single match, then clear: the capped face returns.
+    const input = screen.getByLabelText('Search monsters');
+    fireEvent.change(input, { target: { value: 'Beast 60' } });
+    expect(census()).toBe(1);
+    expect(rowFor('Beast 60')).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: '' } });
+    expect(census()).toBe(RENDER_CAP);
+    expect(screen.getByTestId('monster-table-cap-notice')).toBeInTheDocument();
     expect(rowFor('Beast 60')).toBeUndefined();
   });
 
@@ -126,22 +138,12 @@ describe('EncounterBuilder - bounded bestiary render', () => {
     expect(rowFor('Beast 59')).toBeTruthy();
     expect(rowFor('Beast 60')).toBeUndefined();
 
-    // Working checkbox: selecting Beast 59 opens the Join gate.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Beast 59' }));
-    expect(screen.getByRole('button', { name: 'Join Encounter' })).toBeInTheDocument();
-  });
-
-  it('clearing the search re-bounds to the capped face with the affordance', () => {
-    mountBuilder();
-    const input = screen.getByLabelText('Search monsters');
-    fireEvent.change(input, { target: { value: 'Beast 60' } });
-    expect(census()).toBe(1);
-    expect(rowFor('Beast 60')).toBeTruthy();
-
-    fireEvent.change(input, { target: { value: '' } });
-    expect(census()).toBe(RENDER_CAP);
-    expect(screen.getByTestId('monster-table-cap-notice')).toBeInTheDocument();
-    expect(rowFor('Beast 60')).toBeUndefined();
+    // Working checkbox under the filter: selecting Beast 59 checks it directly
+    // (the Join-gate open/close itself is owned by remaining.test).
+    const box = screen.getByRole('checkbox', { name: 'Select Beast 59' });
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(box.checked).toBe(true);
   });
 
   it('keeps a selected row beyond the cap visible after clearing the search', () => {

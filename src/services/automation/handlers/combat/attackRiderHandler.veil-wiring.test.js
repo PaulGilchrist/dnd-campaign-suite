@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:06:32
 // attackRiderHandler.veil-wiring.test.js — S316/S317 Psychic Veil FORCED-SAVE
 // ender wiring at attackRiderHandler's two live endPsychicVeil call sites:
 // handleRiderSave (:911 — every saveType-bearing rider option) and the
@@ -6,7 +8,9 @@
 // Book authority: 2024 PHB Soulknife 13 — "This invisibility ends early
 // immediately after you deal damage to a creature or you force a creature to
 // make a saving throw." The ACT ends it; the save outcome is irrelevant
-// (pinned on both legs below). This is the lane the psychicVeilService.test.js
+// (pinned on both legs below), and the trigger is the FORCED SAVE alone —
+// pinned negatively too: Stalker's Flurry's saveless Sudden Strike face must
+// leave the veil standing. This is the lane the psychicVeilService.test.js
 // header's "pinned in their own lanes" claim points at for these two seams.
 // MODEL SHAPE: savePath.psychic-veil.test.js (S317) — psychicVeilService is
 // deliberately NOT mocked: the REAL ender runs against the store stub, so each
@@ -27,7 +31,6 @@ const CAMPAIGN = 'test-campaign';
 const SAVE_DC = 15; // stands in for the live-resolved rider save DC
 
 const store = {};
-const logs = [];
 const pcQueue = [];
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -47,10 +50,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
-    addEntry: vi.fn((campaignName, entry) => {
-        logs.push(entry);
-        return Promise.resolve();
-    }),
+    addEntry: vi.fn(() => Promise.resolve()),
 }));
 
 // buildSaveDc's real math is owned by savePrompt tests; here it stands in for
@@ -105,6 +105,7 @@ vi.mock('./massFearHandler.js', () => ({
 
 import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { createSaveListener } from '../../../automation/common/savePrompt.js';
 import { resolveMassFear } from './massFearHandler.js';
 
 // ── Fixtures (exact canonical 2024 Devious Strikes option bytes,
@@ -130,6 +131,15 @@ const MASS_FEAR_OPTION = {
     condition: 'frightened',
     duration: 'until_start_of_next_turn',
     range: '10_ft',
+};
+
+// Stalker's Flurry's SAVELESS face — the same level-11 feature (2024
+// classes.json) that grants Mass Fear, with NO saveType: the book's
+// forced-save trigger never fires on it, so the veil must survive.
+const SUDDEN_STRIKE_OPTION = {
+    name: 'Sudden Strike',
+    effect: 'sudden_strike',
+    range: '5_ft',
 };
 
 function makeAction(option) {
@@ -193,7 +203,6 @@ function expectVeilEnded() {
 
 beforeEach(() => {
     for (const k of Object.keys(store)) delete store[k];
-    logs.length = 0;
     pcQueue.length = 0;
     store['campaign.targetEffects'] = [];
     store['Goblin.activeConditions'] = [];
@@ -233,14 +242,41 @@ describe('attackRiderHandler — S316 Psychic Veil forced-save ender wiring (the
         expectVeilEnded();
         // The delegation still happens with the caster/target thread — the
         // wiring did not short-circuit it (massFearHandler internals are its
-        // own lane's). The strip census above already proves the ender fired
-        // exactly once on this face (the option's saveType must NOT double-fire
-        // through handleRiderSave — the delegation returns first).
+        // own lane's). Exactly-once is pinned HERE, not by the strip census:
+        // the ender is latch-gated (a second call after the buff row is gone
+        // is a silent no-op — psychicVeilService.js), so a double fire would
+        // leave an identical census. The real guards: this face must NOT also
+        // drive handleRiderSave's save (no second prompt), and the delegation
+        // runs exactly once.
+        expect(createSaveListener).not.toHaveBeenCalled();
         expect(resolveMassFear).toHaveBeenCalledTimes(1);
         expect(resolveMassFear).toHaveBeenCalledWith(expect.objectContaining({
             campaignName: CAMPAIGN,
             casterName: 'TestHero',
             primaryTargetName: 'Goblin',
         }));
+    });
+
+    it("saveless face (Sudden Strike — Stalker's Flurry's no-saveType option): the veil SURVIVES — the book trigger is forcing a saving throw, not any rider use", async () => {
+        stubVeiledHolder();
+
+        await handle({
+            name: "Stalker's Flurry",
+            description: 'Sudden Strike or Mass Fear rider on a hit.',
+            automation: { type: 'attack_rider', options: [SUDDEN_STRIKE_OPTION] },
+        }, makePlayerStats(), CAMPAIGN, 'map');
+
+        // The face DISPATCHED (the rider ran) — the survival claims below are
+        // not a vacuous early bail.
+        expect(store['TestHero.pendingSuddenStrike']).toBe(true);
+        // Zero strip writes on the holder, veil + conditions untouched in the
+        // store, no veil end row, no save prompt — the ender stays gated to
+        // the two save-forcing call sites.
+        expect(callsFor('activeBuffs')).toEqual([]);
+        expect(callsFor('activeConditions')).toEqual([]);
+        expect(store['TestHero.activeBuffs']).toEqual([VEIL, OTHER_BUFF]);
+        expect(store['TestHero.activeConditions']).toEqual(['invisible', 'poisoned']);
+        expect(addEntry.mock.calls.filter(c => c[1].abilityName === 'Psychic Veil')).toEqual([]);
+        expect(createSaveListener).not.toHaveBeenCalled();
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 19:44:47
+// @maintained-by-ai 2026-12-28 20:38:37
 // Plan .opencode/plans/map-resize.md — the pure resize module's contract:
 // geometry per direction/mode, the per-kind lane renumbering (shift / prune /
 // clamp), the hex seam-blended strip generation, and every refusal. The module
@@ -136,11 +136,20 @@ describe('indoor resize', () => {
     expect(mapData.terrain).toEqual({ '4,9': 'rough' });
     // Legacy room rows nest the coordinates under `rect`.
     expect(mapData.rooms[0].rect).toMatchObject({ x: 1, y: 7, w: 3, h: 3 });
+    // parentHex/parentTerrain address the PARENT OUTDOOR board's hex grid, not
+    // this board's — a resize must never touch them; the boolean flags ride
+    // through, as does the view trio.
+    expect(mapData.parentHex).toEqual({ col: 9, row: 9 });
+    expect(mapData.parentTerrain).toBe('forest');
+    expect(mapData.lighting).toBe(true);
+    expect(mapData.lastKnownMode).toBe(false);
+    expect(mapData).toMatchObject({ zoom: 1, panX: 0, panY: 0 });
   });
 
+  // NE is covered in full detail by the test above; the remaining directions
+  // pin each direction's distinct delta.
   it.each([
     // [direction, amount, new gridSize, expected token position]
-    ['NE', 5, 25, { gridX: 5, gridY: 11 }], // strip north+east → content down (0, +N)
     ['NW', 6, 26, { gridX: 11, gridY: 12 }], // strip north+west → content down+east (+N, +N)
     ['SE', 4, 24, { gridX: 5, gridY: 6 }], // strip south+east → content put (0, 0)
     ['SW', 4, 24, { gridX: 9, gridY: 6 }], // strip south+west → content east (+N, 0)
@@ -148,14 +157,6 @@ describe('indoor resize', () => {
     const { mapData } = resizeMapDocument(indoorDoc(), { direction, amount, mode: 'grow' });
     expect(mapData.gridSize).toBe(gridSize);
     expect(mapData.placedItems[0]).toMatchObject(token);
-  });
-
-  it('does NOT touch parentHex/parentTerrain (outdoor-board coords) or the boolean flags', () => {
-    const { mapData } = resizeMapDocument(indoorDoc(), { direction: 'NW', amount: 6, mode: 'grow' });
-    expect(mapData.parentHex).toEqual({ col: 9, row: 9 });
-    expect(mapData.parentTerrain).toBe('forest');
-    expect(mapData.lighting).toBe(true);
-    expect(mapData.lastKnownMode).toBe(false);
   });
 
   it('shrink prunes out-of-bounds lanes and CLAMPS player tokens, keeping in-bounds ones', () => {
@@ -260,9 +261,10 @@ describe('hex resize lane shifts', () => {
     expect(mapData.seed).toBe(42);
   });
 
+  // NE is covered in full detail by the test above; the remaining directions
+  // pin each direction's distinct delta.
   it.each([
     // [direction, amount, expected forest key, gridSize, hexCols]
-    ['NE', 4, '4,9', 14, 13], // strip north+east → content down (0, +N)
     ['NW', 4, '8,9', 14, 13], // strip north+west → content down+east (+N, +N)
     ['SE', 4, '4,5', 14, 13], // strip south+east → content put (0, 0)
     ['SW', 4, '8,5', 14, 13], // strip south+west → content east (+N, 0)
@@ -323,10 +325,9 @@ describe('hex resize refusals', () => {
     const base = hexDoc();
     // The refusal copy is the reworked journey gate (owner ruling 2026-12-27:
     // the old `path` clause is GONE with the manual-step model).
-    expect(resizeMapDocument({ ...base, travelState: { travelMode: 'traveling' } }, { direction: 'SE', amount: 4, mode: 'grow' }).error)
-      .toMatch(/journey in progress/);
-    expect(resizeMapDocument({ ...base, travelState: { travelMode: 'traveling' } }, { direction: 'SE', amount: 4, mode: 'grow' }).error)
-      .toMatch(/end travel \(close travel mode\) or retire the trip/);
+    const traveling = resizeMapDocument({ ...base, travelState: { travelMode: 'traveling' } }, { direction: 'SE', amount: 4, mode: 'grow' }).error;
+    expect(traveling).toMatch(/journey in progress/);
+    expect(traveling).toMatch(/end travel \(close travel mode\) or retire the trip/);
     expect(resizeMapDocument({ ...base, travelState: { travelMode: 'inactive', destination: { col: 1, row: 1 } } }, { direction: 'SE', amount: 4, mode: 'grow' }).error)
       .toMatch(/journey in progress/);
     // The manual-step migration (owner ruling 2026-12-27): a doc whose ONLY

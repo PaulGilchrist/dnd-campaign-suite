@@ -1,11 +1,15 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
-// Backlog 2026-11-01 — referee actor select "no actor" option: the combobox
-// carries an explicit blank-first option, selecting it omits the actorStats
-// key from the ask POST body entirely (the stats-less control lane moves from
-// API-only to UI), and the default/selected-actor projection is untouched.
-// Server-side gating (ACTOR STATS line only with actorStats) is locked by
-// promptBuilder.test.js and campaigns-ai.test.js — not re-tested here.
+// @maintained-by-ai 2026-12-28 21:54:48
+// Backlog 2026-11-01 — the referee actor select's "(No actor)" lane and the
+// actorStats wiring at the component boundary (real askAiReferee client,
+// fetch stubbed — the designated home of the actorStats body branching per
+// aiClient.referee-rejection.test.js): the combobox carries an explicit
+// blank-first option; selecting it sends characterName '' with the actorStats
+// key omitted entirely; the ask follows the SELECTED character's projection
+// (not roster position); a no-actor choice never latches. The projection
+// CONTRACT itself is unit-locked in services/ai/actorStats.test.js, and the
+// server-side ACTOR STATS prompt gating in promptBuilder.test.js +
+// campaigns-ai.test.js — not re-tested here.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
@@ -42,7 +46,8 @@ const DICE = { type: 'dice', expression: '1d20+5', explanation: 'swing', confide
 
 const res = (body, ok = true, status = ok ? 200 : 500) => ({ ok, status, json: async () => body });
 
-/** Stats-carrying roster row (raw character-file shape) so projection is non-null. */
+/** Stats-carrying roster row (raw character-file shape, mirrors the real
+ *  DivinationWizard.json) so the projection is non-null. */
 const WIZARD = {
     name: 'DivinationWizard',
     level: 20,
@@ -59,13 +64,10 @@ const WIZARD = {
     skillProficiencies: ['Arcana', 'History'],
     expertSkills: ['Arcana'],
 };
-const EXPECTED_STATS = {
-    name: 'DivinationWizard',
-    abilityMods: { str: -1, dex: -1, con: 0, int: 5, wis: 0, cha: -1 },
-    proficiencyBonus: 6,
-    skillProficiencies: ['Arcana', 'History'],
-    expertSkills: ['Arcana'],
-};
+
+/** Minimal SECOND stats-carrying row: its whole projection is small enough to
+ *  pin exactly, proving the ask follows the SELECTED character, not roster[0]. */
+const CLERIC = { name: 'LifeCleric', level: 3, abilities: [{ name: 'Charisma', baseScore: 16 }] };
 
 function stubFetch() {
     const fetchMock = vi.fn(async (url) => {
@@ -104,47 +106,58 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('AiRefereeSection — no-actor option (backlog 2026-11-01)', () => {
-    it('actor combobox carries an explicit "(No actor)" blank first option', async () => {
+    it('the select carries "(No actor)" as an explicit blank-first option, then the roster — default is the first PC', () => {
         stubFetch();
-        render(<AiRefereeSection campaignName={CN} characters={[WIZARD]} />);
+        render(<AiRefereeSection campaignName={CN} characters={[WIZARD, CLERIC]} />);
         const select = actorSelect();
-        const options = Array.from(select.options).map(o => ({ value: o.value, text: o.textContent }));
-        expect(options[0]).toEqual({ value: '', text: '(No actor)' });
-        expect(options[1]).toEqual({ value: 'DivinationWizard', text: 'DivinationWizard' });
+        expect(Array.from(select.options).map(o => ({ value: o.value, text: o.textContent }))).toEqual([
+            { value: '', text: '(No actor)' },
+            { value: 'DivinationWizard', text: 'DivinationWizard' },
+            { value: 'LifeCleric', text: 'LifeCleric' },
+        ]);
+        expect(select).toHaveValue('DivinationWizard');
     });
 
-    it('default unchanged: first roster PC pre-selected, actorStats still projected and sent', async () => {
+    it("an ask carries the SELECTED character's projected stats — following the selection, not roster position", async () => {
         const fetchMock = stubFetch();
-        render(<AiRefereeSection campaignName={CN} characters={[WIZARD]} />);
-        expect(actorSelect()).toHaveValue('DivinationWizard');
+        render(<AiRefereeSection campaignName={CN} characters={[WIZARD, CLERIC]} />);
+        // Default actor: the ask rides the first PC's projection. Marks only —
+        // the projection contract itself is unit-locked in actorStats.test.js.
         askAbout('I study the rune');
-        const body = await askBody(fetchMock, 1);
-        expect(body).toEqual({ action: 'I study the rune', characterName: 'DivinationWizard', actorStats: EXPECTED_STATS });
+        expect(await askBody(fetchMock, 1)).toEqual({
+            action: 'I study the rune',
+            characterName: 'DivinationWizard',
+            actorStats: expect.objectContaining({ name: 'DivinationWizard', proficiencyBonus: 6 }),
+        });
+        // Select the second roster PC: a positional lookup would send the
+        // wizard's stats under the cleric's name — the cleric's WHOLE (tiny)
+        // projection must arrive instead.
+        fireEvent.change(actorSelect(), { target: { value: 'LifeCleric' } });
+        askAbout('I turn the undead');
+        expect(await askBody(fetchMock, 2)).toEqual({
+            action: 'I turn the undead',
+            characterName: 'LifeCleric',
+            actorStats: { name: 'LifeCleric', abilityMods: { cha: 3 }, proficiencyBonus: 2 },
+        });
     });
 
-    it('no-actor selected ⇒ the ask body OMITS the actorStats key entirely', async () => {
+    it('"(No actor)" omits the actorStats key entirely — and switching back to a PC restores it (no latch)', async () => {
         const fetchMock = stubFetch();
         render(<AiRefereeSection campaignName={CN} characters={[WIZARD]} />);
         fireEvent.change(actorSelect(), { target: { value: '' } });
         askAbout('judge this roll bare');
-        const body = await askBody(fetchMock, 1);
-        expect('actorStats' in body).toBe(false); // key absent, not null
-        expect(body).toEqual({ action: 'judge this roll bare', characterName: '' });
-        await waitFor(() => expect(screen.getByText(/AI proposes: dice/)).toBeInTheDocument()); // ruling still renders
-    });
-
-    it('toggling actor ⇄ no-actor in one session flips actorStats presence per ask', async () => {
-        const fetchMock = stubFetch();
-        render(<AiRefereeSection campaignName={CN} characters={[WIZARD]} />);
-        askAbout('with actor');
-        expect((await askBody(fetchMock, 1)).actorStats).toEqual(EXPECTED_STATS);
-
-        fireEvent.change(actorSelect(), { target: { value: '' } });
-        askAbout('no actor');
-        expect('actorStats' in await askBody(fetchMock, 2)).toBe(false);
-
+        const bare = await askBody(fetchMock, 1);
+        expect('actorStats' in bare).toBe(false); // key absent, not null
+        expect(bare).toEqual({ action: 'judge this roll bare', characterName: '' });
+        await waitFor(() => expect(screen.getByText(/AI proposes: dice/)).toBeInTheDocument()); // the stats-less lane still works end-to-end
+        // Switch-back leg: the projection is re-derived from the CURRENT
+        // selection on every ask — a no-actor choice must never latch.
         fireEvent.change(actorSelect(), { target: { value: 'DivinationWizard' } });
-        askAbout('actor again');
-        expect((await askBody(fetchMock, 3)).actorStats).toEqual(EXPECTED_STATS);
+        askAbout('now judge it for the wizard');
+        expect(await askBody(fetchMock, 2)).toEqual({
+            action: 'now judge it for the wizard',
+            characterName: 'DivinationWizard',
+            actorStats: expect.objectContaining({ name: 'DivinationWizard' }),
+        });
     });
 });

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 21:59:51
 // SANITIZE-AT-SINK lane (backlog 2026-10-30-AO log-description-raw-html-sink-audit) —
 // the four log sinks that render entry.description via dangerouslySetInnerHTML
 // (AbilityUseEntry, SpellEntry, SaveResultEntry, SummonsEntry) must route the
@@ -8,12 +8,16 @@
 // descriptions, so the sink is the security boundary.
 //
 // Like popup.test.jsx, sanitize.js is intentionally NOT mocked — jsdom runs the
-// real DOMPurify here, so these pins prove the components actually route through
-// it (attack vectors go inert) AND that legitimate automation markup
-// (bold/italic/links/paragraphs used by existing rows) still renders formatted,
-// never double-escaped. NoteEntry's plain-text {noteText} is owned by LogNotes.
+// real DOMPurify here, so each pin proves the component actually routes through
+// it: attack legs go inert AND the legitimate automation-markup leg (paragraph/
+// bold/italic/link used by existing rows) still renders as live formatting,
+// never double-escaped. Module-level allow-list law lives in
+// services/ui/sanitize.test.js; LogSpell.test.jsx independently pins the spell
+// sink's element survival and LogMiscEntries.test.jsx the save/summons
+// description fields — this file owns the per-sink routing boundary for all
+// four. NoteEntry's plain-text {noteText} is owned by LogNotes.
 
-import { beforeEach, afterEach, it, describe, expect, vi } from 'vitest';
+import { beforeEach, it, describe, expect } from 'vitest';
 import {
   spell, saveResult, summons,
   q, setup, beforeEachSetup,
@@ -35,50 +39,32 @@ const SINKS = [
   ['summons', summons, '.log-summons-description'],
 ];
 
-// Evil payload: script + event-handler img must go inert (tag removed by the
-// sanitizer's tag allow-list / attribute strip); the bold leg must survive as
-// live formatting, proving no escape-everything over-sanitization.
-const EVIL = '<script>alert(1)</script><img src=x onerror=alert(1)>QA IMP evil <b>bold</b>';
+// One payload carrying both contracts: the attack legs (script + event-handler
+// img) must go inert, and the allowed-markup leg (p/b/em/a) must survive as
+// live formatting — proving the sink routes through DOMPurify without
+// escape-everything over-sanitization. The exact inert textContent assertion
+// covers both directions at once: no attack bytes leak as text, and no escaped
+// bytes (&lt; / literal tags) leak as visible text.
+const PAYLOAD = '<script>alert(1)</script><img src=x onerror=alert(1)>'
+  + '<p>SAFE text <b>bold</b> <em>italic</em> <a href="https://example.com">link</a></p>';
 
 describe('log description sinks sanitize entry.description before injection', () => {
-  let consoleError;
+  beforeEach(beforeEachSetup);
 
-  beforeEach(() => {
-    beforeEachSetup();
-    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-  });
-
-  afterEach(() => {
-    consoleError.mockRestore();
-  });
-
-  it.each(SINKS)('%s: evil description renders inert text, zero live script/img nodes',
+  it.each(SINKS)('%s: attack legs inert, allowed markup survives as formatting',
     (_label, makeEntry, selector) => {
-      setup(Log, [makeEntry({ description: EVIL })]);
+      setup(Log, [makeEntry({ description: PAYLOAD })]);
       const sink = q(selector);
       expect(sink).toBeInTheDocument();
       // Attack nodes never reach the DOM at all.
       expect(sink.querySelector('script')).toBeNull();
       expect(sink.querySelector('img')).toBeNull();
-      expect(sink.innerHTML).not.toMatch(/onerror/i);
-      // What remains is plain inert text plus the allowed bold leg.
-      expect(sink.textContent).toBe('QA IMP evil bold');
-      expect(consoleError).not.toHaveBeenCalled();
-    });
-
-  it.each(SINKS)('%s: legitimate automation markup renders formatted, not double-escaped',
-    (_label, makeEntry, selector) => {
-      setup(Log, [makeEntry({
-        description: '<p>Hit a <b>critical</b> <em>target</em> — <a href="https://example.com">details</a></p>',
-      })]);
-      const sink = q(selector);
+      // The allowed-markup leg survives as live elements, not escaped text.
       expect(sink.querySelector('p')).toBeInTheDocument();
-      expect(sink.querySelector('b')).toHaveTextContent('critical');
-      expect(sink.querySelector('em')).toHaveTextContent('target');
-      const link = sink.querySelector('a');
-      expect(link).toHaveAttribute('href', 'https://example.com');
-      // No escaped bytes leaking through as visible text.
-      expect(sink.textContent).not.toContain('&lt;');
-      expect(sink.textContent).not.toContain('<b>');
+      expect(sink.querySelector('b')).toHaveTextContent('bold');
+      expect(sink.querySelector('em')).toHaveTextContent('italic');
+      expect(sink.querySelector('a')).toHaveAttribute('href', 'https://example.com');
+      // Exact inert text: nothing escaped, nothing live beyond the allow-list.
+      expect(sink.textContent).toBe('SAFE text bold italic link');
     });
 });

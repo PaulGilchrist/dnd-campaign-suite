@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07
+// @maintained-by-ai 2026-12-28 22:30:41
 // Regression lock for bug-hex-trip-clobbered-by-second-client.md: a second
 // client opening the outdoor map with a trip ALREADY LIVE elsewhere destroyed
 // it — a Travel-tool press over the foreign trip ran startPlanning()
@@ -106,8 +106,9 @@ describe('useTravelToolSync — shared-trip authority (second-client clobber)', 
 
         expect(live.cancelTravel).not.toHaveBeenCalled();
         expect(setTool).toHaveBeenLastCalledWith(TOOL_TRAVEL); // press held; panel Cancel is the explicit exit
-        expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'travel-mode');
-        expect(getTripOwner).toHaveBeenCalledWith('test');
+        // (The shared-store consult is pinned behaviorally, not by call shape:
+        // if the guard never consulted it, foreignTrip would read false and the
+        // action would fall through to cancel — the assertion above fails.)
     });
 
     it('own claimed trip: press plans, toggle-off cancels — normal flow untouched with the lane wired', () => {

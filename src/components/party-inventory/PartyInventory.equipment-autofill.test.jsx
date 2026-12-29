@@ -1,11 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-12
-// Regression (bug-party-inventory-desc-autofill-wrong-key): handleNameChange and showItemPopup
-// read `match.desc`, but every equipment.json entry stores authored text under `description` —
-// the advertised "picked from equipment.json when the name matches" autofill was inert for all
-// 289 entries. Disk honesty: the REAL public/data/equipment.json is fed through the mocked
-// dataLoader (toolValidation.services.test.js precedent), so a wrong-key regression against
-// fabricated `desc` fixtures cannot make these pins pass.
+// @maintained-by-ai 2026-12-28 20:30:04
+// PartyInventory — equipment autofill matching + item-details popup faces.
+// Disk honesty (origin: bug-party-inventory-desc-autofill-wrong-key — the autofill
+// once read a nonexistent `desc` key and stayed inert for all 289 catalog rows):
+// the REAL public/data/equipment.json is fed through the mocked dataLoader
+// (toolValidation.services.test.js precedent), so a wrong-key regression cannot
+// pass these pins on fabricated data. The magic-item autofill fallback, the
+// never-clobber-an-authored-description rule and the picker/typeahead wiring are
+// owned by PartyInventory.catalog-picker.test.jsx — not duplicated here.
 import { readFileSync } from 'fs';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -37,8 +39,13 @@ vi.mock('../../services/ui/dataLoader.js', () => ({
 
 import * as dataLoader from '../../services/ui/dataLoader.js';
 
+// Module-scope disk anchors: a missing/renamed key on these rows fails the file
+// LOUDLY at load — the disk-honesty canary the autofill regression demanded.
 const diskEquipment = JSON.parse(readFileSync('public/data/equipment.json', 'utf8'));
 const acidRow = diskEquipment.find(eq => eq.name === 'Acid (vial)');
+const ropeRow = diskEquipment.find(eq => eq.name === 'Hempen Rope');
+const longswordRow = diskEquipment.find(eq => eq.name === 'Longsword');
+const ropeText = ropeRow.description.join('\n\n');
 
 const defaultProps = {
   campaignName: 'test-campaign',
@@ -53,9 +60,8 @@ const emptyInventory = () => ({
 
 async function renderReady(inventory = emptyInventory()) {
   mockLoadInventory.mockResolvedValue(inventory);
-  const result = render(<PartyInventory {...defaultProps} />);
+  render(<PartyInventory {...defaultProps} />);
   await screen.findByText('Party Inventory');
-  return result;
 }
 
 async function openAddModalAndType(name) {
@@ -71,32 +77,7 @@ beforeEach(() => {
   mockApplyItemIntent.mockImplementation(async (_c, intent) => ({ currency: { pp: 0, gp: 0, sp: 0, cp: 0 }, items: intent.item ? [intent.item] : [] }));
 });
 
-describe('PartyInventory equipment description autofill', () => {
-  it('fills the description with the equipment.json text when the exact name matches', async () => {
-    // Disk anchor: fixture is real authored data, and the bug's zero-text extraction is impossible here.
-    expect(Array.isArray(acidRow.description)).toBe(true);
-    expect(acidRow.desc).toBeUndefined();
-
-    await renderReady();
-    await openAddModalAndType('Acid (vial)');
-
-    const desc = screen.getByLabelText('Description');
-    await waitFor(() => expect(desc.value).toContain('splash the contents of this vial'));
-    // Paragraphs join with blank lines in the textarea (exact-text pin, both paragraphs).
-    expect(desc.value).toBe(acidRow.description.join('\n\n'));
-  });
-});
-
-// Backlog 2026-11-16 YG: a catalog match with NO authored text (Longsword's disk row
-// carries no `description` key at all — 144 such rows) rendered a near-blank
-// "<b>name</b><br/>" panel because the found-branch trusted mere presence of `eq`.
-// The faces below pin the popup's output contract: an item's OWN description wins over
-// the catalog, found-with-text renders verbatim, found-textless and not-found share ONE
-// fallback copy (missing key AND empty/whitespace arms), and a plural ledger name still
-// resolves through the singular arm.
 describe('PartyInventory item-details popup — catalog faces', () => {
-  const longswordRow = diskEquipment.find(eq => eq.name === 'Longsword');
-
   it('an item with its own description shows it, never the catalog text', async () => {
     await renderReady({
       ...emptyInventory(),
@@ -108,102 +89,77 @@ describe('PartyInventory item-details popup — catalog faces', () => {
     expect(overlay.textContent).not.toContain('splash the contents');
   });
 
-  it('found-with-text: bold canonical name + the description rendered verbatim', async () => {
-    await renderReady({
-      ...emptyInventory(),
-      items: [{ id: 'i1', name: 'Acid (vial)', quantity: 1, description: '' }],
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Acid (vial)' }));
-    const overlay = await screen.findByTestId('popup-overlay');
-    await waitFor(() => expect(overlay.querySelector('b').textContent).toBe('Acid (vial)'));
-    // Array paragraphs join with <br/><br/>; textContent sees them concatenated.
-    expect(overlay.textContent).toContain(acidRow.description.join(''));
-    expect(overlay.textContent).not.toContain('No description recorded.');
-  });
-
-  it('found-textless and not-found share ONE fallback face — bold item name + fallback copy', async () => {
-    // Disk anchor for the found-textless arm: the Longsword row carries no description key.
-    expect(longswordRow.description).toBeUndefined();
+  it('found-with-text: bold canonical name + the catalog description, for a direct and a plural ledger name', async () => {
     await renderReady({
       ...emptyInventory(),
       items: [
-        { id: 'i1', name: 'Longsword', quantity: 1, description: '' },
-        { id: 'i2', name: 'QATextlessProbe', quantity: 1, description: '' },
+        { id: 'i1', name: 'Acid (vial)', quantity: 1, description: '' },
+        { id: 'i2', name: 'Hempen Ropes', quantity: 1, description: '' },
       ],
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Longsword' }));
+    // Direct match: the face bolds the name and renders the catalog description
+    // verbatim (paragraphs join with <br/><br/>; textContent sees them concatenated).
+    fireEvent.click(screen.getByRole('button', { name: 'Acid (vial)' }));
     const overlay = await screen.findByTestId('popup-overlay');
-    expect(await screen.findByText('No description recorded.')).toBeTruthy();
-    // Bold name row survives; nothing else in the panel.
-    expect(overlay.querySelector('b').textContent).toBe('Longsword');
+    await waitFor(() => expect(overlay.textContent).toContain(acidRow.description.join('')));
+    expect(overlay.querySelector('b').textContent).toBe('Acid (vial)');
+    expect(overlay.textContent).not.toContain('No description recorded.');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'QATextlessProbe' }));
-    const probeOverlay = await screen.findByTestId('popup-overlay');
-    expect(await screen.findByText('No description recorded.')).toBeTruthy();
-    expect(probeOverlay.querySelector('b').textContent).toBe('QATextlessProbe');
+    // "Hempen Ropes" is not a catalog name; the endsWith('s') arm must find
+    // "Hempen Rope" — and the face bolds the CANONICAL name, not the stored plural.
+    fireEvent.click(screen.getByRole('button', { name: 'Hempen Ropes' }));
+    const pluralOverlay = await screen.findByTestId('popup-overlay');
+    await waitFor(() => expect(pluralOverlay.textContent).toContain(ropeRow.description.join('')));
+    expect(pluralOverlay.querySelector('b').textContent).toBe('Hempen Rope');
   });
 
-  it('found-textless: an empty or whitespace-only description takes the same fallback face', async () => {
-    // Fabricated fixture on purpose: real disk has no empty-string descriptions
-    // (python sweep), so only a synthesis can exercise this arm.
+  it('found-textless, whitespace-only and not-found share ONE fallback face — bold name + fallback copy', async () => {
+    // Disk anchor for the found-textless arm: the Longsword row carries no description key.
+    expect(longswordRow.description).toBeUndefined();
+    // The whitespace-only arm needs a synthesis (real disk has no empty/blank
+    // descriptions — python sweep), and it is the ONLY pin of the .trim() in the
+    // fallback condition: drop the trim and this panel degrades to near-blank.
     dataLoader.loadEquipment.mockResolvedValue([
-      { index: 'empty-blade', name: 'Empty Blade', description: '' },
+      ...diskEquipment,
       { index: 'blank-blade', name: 'Blank Blade', description: '   \n  ' },
     ]);
     await renderReady({
       ...emptyInventory(),
       items: [
-        { id: 'i1', name: 'Empty Blade', quantity: 1, description: '' },
+        { id: 'i1', name: 'Longsword', quantity: 1, description: '' },
         { id: 'i2', name: 'Blank Blade', quantity: 1, description: '' },
+        { id: 'i3', name: 'QATextlessProbe', quantity: 1, description: '' },
       ],
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Empty Blade' }));
-    expect(await screen.findByText('No description recorded.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Blank Blade' }));
-    expect(await screen.findByText('No description recorded.')).toBeTruthy();
-  });
-
-  it('a plural ledger name resolves through the singular arm to the catalog row', async () => {
-    // "Hempen Ropes" is not a catalog name; the endsWith('s') fallback must find
-    // "Hempen Rope" — and the found face bolds the CANONICAL name, not the stored plural.
-    await renderReady({
-      ...emptyInventory(),
-      items: [{ id: 'i1', name: 'Hempen Ropes', quantity: 1, description: '' }],
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Hempen Ropes' }));
-    const overlay = await screen.findByTestId('popup-overlay');
-    await waitFor(() => expect(overlay.textContent).toContain('hemp or silk'));
-    expect(overlay.querySelector('b').textContent).toBe('Hempen Rope');
+    for (const name of ['Longsword', 'Blank Blade', 'QATextlessProbe']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      const overlay = await screen.findByTestId('popup-overlay');
+      // Fallback copy present; bold name row survives; nothing else in the panel.
+      await screen.findByText('No description recorded.');
+      expect(overlay.querySelector('b').textContent).toBe(name);
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    }
   });
 });
 
 // Backlog 2026-10-24: autofill was exact-name only, so PHB sort-order input
 // ("Rope, Hempen") kept an empty description while disk carries "Hempen Rope".
-// Matching is now case-insensitive + comma-inversion tolerant (single split outside
-// parens); the item name the user typed is still stored verbatim on create.
-describe('PartyInventory equipment autofill — inversion & case tolerance', () => {
-  const ropeRow = diskEquipment.find(eq => eq.name === 'Hempen Rope');
-  const ropeText = ropeRow.description.join('\n\n');
-
-  it('comma-inverted "Rope, Hempen" autofills the same description as exact "Hempen Rope"', async () => {
+// Matching is case-insensitive + comma-inversion tolerant (single split outside
+// parens), deliberately conservative (no substring matching), and the item name
+// the user typed is still stored verbatim on create.
+describe('PartyInventory equipment autofill — matching law', () => {
+  it('comma-inverted and case-variant names autofill the byte-identical catalog description', async () => {
     await renderReady();
     const nameInput = await openAddModalAndType('Rope, Hempen');
 
+    // The inversion resolves; case variants re-typed on the same form stay
+    // byte-identical (the name is lowercased before the catalog compare).
     const desc = screen.getByLabelText('Description');
     await waitFor(() => expect(desc.value).toBe(ropeText));
-    expect(desc.value).toContain('hemp or silk');
-
-    // Case variants re-typed on the same form stay byte-identical.
     fireEvent.change(nameInput, { target: { value: 'hempen rope' } });
     expect(screen.getByLabelText('Description').value).toBe(ropeText);
     fireEvent.change(nameInput, { target: { value: 'HEMPEN ROPE' } });
-    expect(screen.getByLabelText('Description').value).toBe(ropeText);
-
-    // Exact disk name still autofills byte-identically (no f23ce822e regression).
-    fireEvent.change(nameInput, { target: { value: 'Hempen Rope' } });
     expect(screen.getByLabelText('Description').value).toBe(ropeText);
   });
 

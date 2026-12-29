@@ -1,3 +1,5 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 20:11:07
 // Lane: encounterDeploy — PURE deploy planner (encounter-map-bindings Phase 3).
 // OWNED here: qty expansion, unique-name draws against existing tokens,
 // nearest-free clustering (the real findNearestValid BFS), the loud-refusal
@@ -50,22 +52,27 @@ describe('buildEncounterTokenRows — happy path', () => {
         expect(new Set(rows.map(r => r.id)).size).toBe(4);
     });
 
-    it('treats an absent qty as one unit', () => {
-        const rows = buildEncounterTokenRows(baseArgs({ roster: [{ name: 'Ogre' }] }));
-        expect(rows).toHaveLength(1);
-        expect(rows[0].name).toBe('Ogre');
+    it('treats an absent or null qty as one unit', () => {
+        const rows = buildEncounterTokenRows(baseArgs({ roster: [{ name: 'Ogre' }, { name: 'Troll', qty: null }] }));
+        expect(rows.map(r => r.name)).toEqual(['Ogre', 'Troll']);
     });
 
     it('clusters the first tokens on the nearest free cells around the drop cell', () => {
         // Empty 30×30 board, drop (5,5): the real findNearestValid BFS fills
-        // the drop cell, then its neighbours in scan order (+x before -x) —
-        // the cluster is the drop cell plus two adjacent cells.
+        // the drop cell then adjacent cells. The contract is the cluster's
+        // COMPOSITION — distinct cells, drop cell included, every cell an
+        // orthogonal neighbour of the drop (Manhattan ≤ 1) — not which
+        // neighbour the BFS scan order happens to pick first.
         const rows = buildEncounterTokenRows(baseArgs({
             roster: [{ name: 'Goblin', qty: 3 }],
         }));
         const cells = rows.map(r => `${r.gridX},${r.gridY}`);
-        expect(cells).toEqual(['5,5', '6,5', '4,5']);
         expect(new Set(cells).size).toBe(3);
+        expect(cells).toContain('5,5');
+        for (const cell of cells) {
+            const [x, y] = cell.split(',').map(Number);
+            expect(Math.abs(x - 5) + Math.abs(y - 5)).toBeLessThanOrEqual(1);
+        }
     });
 
     it('skips cells already occupied by existing tokens', () => {
@@ -104,16 +111,13 @@ describe('buildEncounterTokenRows — loud refusals (no-fallback law: zero rows 
     it('throws loudly when the board cannot host every unit', () => {
         const tokens = [];
         for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) tokens.push({ id: `t${x}${y}`, gridX: x, gridY: y });
-        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(() => buildEncounterTokenRows(baseArgs({
+        expectLoudThrow(baseArgs({
             gridSize: 3,
             gridX: 0,
             gridY: 0,
             existingTokens: tokens,
             roster: [{ name: 'Goblin', qty: 1 }],
-        }))).toThrow('the board cannot host 1 tokens');
-        expect(errSpy).toHaveBeenCalled();
-        errSpy.mockRestore();
+        }), 'the board cannot host 1 tokens');
     });
 
     it.each([

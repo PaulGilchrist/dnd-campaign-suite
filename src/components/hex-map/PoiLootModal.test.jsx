@@ -1,8 +1,11 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-28 19:56:50
 // PoiLootModal — the outdoor loot editor door (story-campaign-commands WS3).
-// Owned here: the dialog chrome (role=dialog, testid, close/Escape = plain
-// close with zero writes) and the hand-off contract — the editor's commits
-// ride onPatchItem(id, {loot}) through onApplyLoot(poiId, loot), including the
-// post-award EMPTYING commit (loot: undefined). The editor's own editing /
+// Owned here: the dialog chrome (role=dialog, testid, label-or-id accessible
+// name, close/Escape = plain close with zero writes) and the hand-off
+// contract — the editor's commits ride onPatchItem(id, {loot}) through
+// onApplyLoot(poiId, loot), including the post-award EMPTYING commit
+// (loot: undefined). The editor's own editing /
 // award-lane behavior is owned by ChestLootControls.test.jsx; this lane pins
 // only that the modal drives it against a POI row and forwards every commit.
 import { render, screen, fireEvent, act } from '@testing-library/react';
@@ -79,7 +82,12 @@ describe('PoiLootModal — chrome', () => {
         const dialog = screen.getByTestId('poi-loot-modal');
         expect(dialog).toBeInTheDocument();
         expect(dialog.getAttribute('aria-label')).toBe('Chest contents for Sunken Ruins');
-        expect(screen.getByDisplayValue('Ring of Protection')).toBeTruthy();
+        expect(screen.getByDisplayValue('Ring of Protection')).toBeInTheDocument();
+    });
+
+    it('a POI row without a label falls back to its id in the accessible name', () => {
+        renderModal({ poi: { id: 'poi-17', type: 'ruins', col: 1, row: 2, visible: true } });
+        expect(screen.getByTestId('poi-loot-modal').getAttribute('aria-label')).toBe('Chest contents for poi-17');
     });
 
     it('renders nothing when the POI row is gone (the door closes on a deleted POI)', () => {

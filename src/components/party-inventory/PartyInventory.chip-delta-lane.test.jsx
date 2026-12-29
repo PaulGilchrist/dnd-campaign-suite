@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-28 20:31:12
 // Regression (bug-inventory-chip-cross-tab-full-doc-clobber): currency-chip writes used
 // to POST the tab's WHOLE inventory snapshot through the 400ms trailing debounce, so two
 // GM windows pressing within the debounce window each carried only their own view and
@@ -8,10 +8,20 @@
 // additive signed-delta flush on the atomic server /adjust route: every press lands on
 // the SERVER's current ledger, and every accepted batch writes an audit row.
 // The server-side additive/clamp law is pinned in server/routes/inventory.test.js.
-// Trimmed 2026-12-13: the gp-only mixed-sign burst-coalescing leg is a strict subset of
-// currency-debounce's multi-coin burst test — removed here, kept once in that superset.
-// Added 2026-12-13 (queued from the modal-background pass, run2#3235): the Give CTA's
-// OWN per-coin zero-balance gate, untested anywhere until now.
+// Owns the paths NO sibling pins (re-audited 2026-12-28 against all 17 sibling suites):
+//  • delta-not-snapshot after a REMOTE echo — the cross-tab clobber repro itself;
+//  • the per-batch audit row, including its signed per-coin NAMING (+ and − legs in
+//    CURRENCIES order) — no sibling asserts the currency-row message text;
+//  • the Give CTA's per-coin zero-balance gate (dead face opens no modal, the funded
+//    face stays armed — a blanket disable would fail the Gold leg);
+//  • the currency-flush FAILURE face (one console.error + role="alert" strip with the
+//    verbatim server sentence, zero audit rows, no native alert — the item-lane failure
+//    faces live in failed-save-reconcile / delete-item-log).
+// Trimmed 2026-12-28: the removal-chip gate test (−10 cp disabled at 5 cp, click a
+// no-op) was a strict subset — the DOM gate is pinned by currency-debounce's
+// projected-balance test and rapid-currency's zero-floor test, and a disabled button
+// cannot POST. Trimmed 2026-12-13: the gp-only mixed-sign burst-coalescing leg is a
+// strict subset of currency-debounce's multi-coin burst test.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -86,13 +96,6 @@ function coinAmount(label) {
   return coinRow(label).querySelector('.pi-currency-amount').textContent;
 }
 
-// Real timers: let the 400 ms trailing debounce elapse plus the response chain settle.
-async function pastDebounceAsync() {
-  await act(async () => {
-    await new Promise(resolve => setTimeout(resolve, 500));
-  });
-}
-
 describe('PartyInventory chip delta lane (cross-tab clobber regression)', () => {
   it('a burst after a remote echo posts the +1 DELTA again — never a whole-document snapshot', async () => {
     await renderReady();
@@ -117,19 +120,6 @@ describe('PartyInventory chip delta lane (cross-tab clobber regression)', () => 
     expect(mockApplyItemIntent).not.toHaveBeenCalled();
   });
 
-  it('a removal chip above the balance is honestly gated — zero POSTs, zero rows', async () => {
-    mockLoadInventory.mockResolvedValueOnce({ currency: { pp: 0, gp: 0, sp: 0, cp: 5 }, items: [] });
-    serverCurrency.cp = 5;
-    await renderReady();
-    const remove10 = screen.getByTitle('Remove 10 cp');
-    expect(remove10.disabled).toBe(true); // 5 < 10 — the DOM gate, mirrored by the delta queue
-    fireEvent.click(remove10);
-    await pastDebounceAsync();
-    expect(mockAdjustCurrency).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(coinAmount('Copper')).toBe('5');
-  });
-
   it('the Give CTA gates per-coin at the zero balance — the dead face opens no transfer modal', async () => {
     await renderReady(); // ledger: gp 50, every other coin 0
     // Zero-balance coins are dead faces; the funded coin stays armed — a blanket
@@ -142,21 +132,28 @@ describe('PartyInventory chip delta lane (cross-tab clobber regression)', () => 
   });
 
   it('every accepted batch writes exactly one audit row naming the signed per-coin deltas', async () => {
+    // Fund copper so the batch carries a NEGATIVE coin too — the row must name both
+    // signs verbatim in CURRENCIES order ('+100 gp, -1 cp'), not just the positive leg.
+    serverCurrency.cp = 5;
     await renderReady();
     act(() => {
       screen.getByTitle('Add 100 gp').click();
       screen.getByTitle('Remove 1 cp').click();
     });
+    // ONE merged batch (both presses inside the same debounce window) = ONE row.
     await waitFor(() => {
       expect(addEntry).toHaveBeenCalledTimes(1);
     });
     expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'inventory_transfer',
-      message: 'Party currency adjusted: +100 gp',
+      message: 'Party currency adjusted: +100 gp, -1 cp',
     }));
-    // The −1 cp chip is honestly disabled at the zero floor — no POST, no row.
+    // ONE POST carrying both signed deltas; the fake server converged additively
+    // (gp 50+100 = 150, cp 5−1 = 4).
     expect(mockAdjustCurrency).toHaveBeenCalledTimes(1);
-    expect(mockAdjustCurrency.mock.calls[0][1]).toEqual({ pp: 0, gp: 100, sp: 0, cp: 0 });
+    expect(mockAdjustCurrency.mock.calls[0][1]).toEqual({ pp: 0, gp: 100, sp: 0, cp: -1 });
+    expect(serverCurrency.gp).toBe(150);
+    expect(serverCurrency.cp).toBe(4);
   });
 
   it('a rejected flush fails loudly (console.error + in-app strip) and writes no audit row', async () => {
