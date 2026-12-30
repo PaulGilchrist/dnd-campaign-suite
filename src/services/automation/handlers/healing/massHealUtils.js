@@ -14,6 +14,13 @@ import { isAffectedByPrayerOfHealing, refusePrayerOfHealingTarget, applyPrayerOf
 // clause — SRD 5.2.1 / PHB 2024 p.296). The rules-field branch keeps every
 // served face RAW-correct. Ruling history and conventions live in that module.
 import { is5eUndeadConstructContext, isUndeadOrConstruct } from '../../../rules/features/undeadConstructExclusion.js';
+// Split-party presence gate (creaturePresence.js) — the SAME predicate the
+// canonical collector getCsAndTargets folds ("Split-party law: away PCs hold no
+// slot and are not valid targets") and every other target lane (TargetSelect,
+// EffectAdder, AreaEffectTargetModalBase, metamagic) enforces. Its own module
+// (not initiativeService) so this lane always gets the REAL predicate even where
+// tests partial-mock initiativeService. bug-mass-heal-picker-includes-away-heroes.
+import { isCreaturePresent } from '../../../combat/creaturePresence.js';
 
 export function getSpellCastingMod(playerStats, spell) {
     const cantripSpellAbility = spell.spellCastingAbility || playerStats.spellAbilities?.spellCastingAbility;
@@ -159,7 +166,13 @@ export function createMassHealHandler(config) {
         // no monsterType and never match.
         const allCreatures = combatSummary.creatures || [];
         const exclusionApplies = is5eUndeadConstructContext(playerStats);
-        const eligible = allCreatures.filter(c => c.name && !(exclusionApplies && isUndeadOrConstruct(c)));
+        // Split-party law (getCsAndTargets / §236 / §598): an away PC holds no
+        // slot and is NOT a valid target — the presence gate runs alongside the
+        // undead/construct type gate so an away hero is never a candidate (no
+        // picker slot, no confirmFn leg, no heal). bug-mass-heal-picker-
+        // includes-away-heroes: the pre-fix filter checked name + type only, so
+        // a hero who left the encounter stayed listed, selectable and healable.
+        const eligible = allCreatures.filter(c => c.name && isCreaturePresent(c) && !(exclusionApplies && isUndeadOrConstruct(c)));
 
         if (eligible.length === 0) {
             return {

@@ -23,6 +23,15 @@ import { resolveHealingBonusesWithDetails, hasHealingMaximization, hasHealingMax
 // live in that module. Zero-dependency module: the factory's strict module
 // graph boundary (header above) is preserved.
 import { is5eUndeadConstructContext, isUndeadOrConstruct } from './undeadConstructExclusion.js';
+// Split-party presence gate (creaturePresence.js) — the SAME predicate the
+// canonical collector getCsAndTargets folds ("away PCs hold no slot and are not
+// valid targets"). The trigger lane's range seam is fail-open (isWithinRange
+// owner law — maps are optional), so it can NOT be what excludes an away hero;
+// the presence gate is. Imported here (NOT via massHealUtils, which would pull
+// postCastHealService past this factory's strict module-graph boundary) — its
+// own transitive graph (thiefsReflexesService → useRuntimeState/logService/
+// usesKey) keeps that boundary intact. bug-mass-heal-picker-includes-away-heroes.
+import { isCreaturePresent } from '../../combat/creaturePresence.js';
 
 // Config shape:
 //   spellName         — disk-canonical PascalCase name (name gate + log note)
@@ -276,6 +285,13 @@ export function createMassHealSpellTrigger(config) {
         const exclusionApplies = is5eUndeadConstructContext(playerStats);
         const lawful = [];
         for (const creature of requireCreatures(combatSummary)) {
+            // Split-party law (getCsAndTargets / §236 / §598): an away PC holds
+            // no slot and is NOT a valid target. This gate must run BEFORE the
+            // range seam — isWithinRange is fail-open (owner law: maps are
+            // optional), so it can never be what excludes an unplaced away token.
+            // Picker-lane twin gate: massHealUtils.createMassHealHandler.
+            // bug-mass-heal-picker-includes-away-heroes.
+            if (!isCreaturePresent(creature)) continue;
             if (exclusionApplies && isUndeadOrConstruct(creature)) continue;
             if (await isWithinRange(casterName, creature.name, rangeFt)) {
                 lawful.push(creature);
