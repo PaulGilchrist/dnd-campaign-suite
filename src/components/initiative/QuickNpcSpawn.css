@@ -22,3 +22,29 @@
     margin: 0;
     line-height: 1.55;
 }
+
+/* Already-in-initiative row cue (improve 2026-12-30): a joined NPC's row is
+   disabled + badged so it reads as NOT joinable before any press — the dimmed
+   disabled face mirrors .qms-spawn-btn:disabled; the flag is a muted inline
+   pill in the row's middle slot (row is a flex space-between trio). */
+.qms-row--joined,
+.qms-row--joined:hover {
+    opacity: 0.5;
+    cursor: not-allowed;
+    /* Kill the sibling tier's purple hover wash on the dead face (same
+       specificity, later import — QuickNpcSpawn.css loads after
+       QuickMonsterSpawn.css in the component). */
+    background-color: transparent;
+}
+
+.qms-row-flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    color: var(--color-text-muted);
+    font-size: 0.8em;
+    white-space: nowrap;
+}

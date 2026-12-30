@@ -28,7 +28,15 @@ import './QuickNpcSpawn.css'
 //
 // The "+" hotkey (Initiative.jsx keydown lane) opens this picker through the
 // imperative handle — React 19 ref-as-prop, no forwardRef ceremony.
-export default function QuickNpcSpawn({ onAddNpc, campaignName, ref }) {
+//
+// `creatures` is the host's LIVE board (combatSummary.creatures, threaded from
+// Initiative.jsx) — it drives the already-in-initiative row cue (improve
+// 2026-12-30): a joined NPC's row renders DISABLED with an "Already in
+// initiative" flag instead of looking joinable, replacing the press-and-toast
+// round trip with an honest pre-press cue. The service's own 'already'
+// short-circuit (npcCombatService.addNPCToInitiative) stays as the backstop
+// for the window where the board changes while the picker is open.
+export default function QuickNpcSpawn({ onAddNpc, campaignName, creatures = [], ref }) {
     const [open, setOpen] = React.useState(false)
     // null = the open-fetch has not settled yet; [] after settle = the honest
     // "no combat-ready NPCs" face (the Popup, never a dropdown).
@@ -144,23 +152,37 @@ export default function QuickNpcSpawn({ onAddNpc, campaignName, ref }) {
                 {npcs && (
                     <>
                         <div className='qms-scroll'>
-                            {npcs.map(npc => (
-                                <button
-                                    type='button'
-                                    key={npc.name}
-                                    className={`qms-row${selected?.name === npc.name ? ' qms-row--selected' : ''}`}
-                                    aria-pressed={selected?.name === npc.name}
-                                    // Mirrors the sibling picker's row idiom: the accessible
-                                    // name announces the action, not the glued visible spans.
-                                    aria-label={`Select ${npc.name}`}
-                                    onClick={() => setSelected(npc)}
-                                >
-                                    <span className='qms-row-name'>{npc.name}</span>
-                                    <span className='qms-row-meta'>
-                                        AC {npc.armorClass} · {resolveNPCHitPoints(npc.hitPoints)} HP
-                                    </span>
-                                </button>
-                            ))}
+                            {npcs.map(npc => {
+                                // Same board state + same predicate as the service's
+                                // 'already' short-circuit (type==='npc' + name) — the cue
+                                // can never disagree with the join verdict.
+                                const joined = creatures.some(c => c.type === 'npc' && c.name === npc.name)
+                                return (
+                                    <button
+                                        type='button'
+                                        key={npc.name}
+                                        className={`qms-row${selected?.name === npc.name ? ' qms-row--selected' : ''}${joined ? ' qms-row--joined' : ''}`}
+                                        aria-pressed={selected?.name === npc.name}
+                                        // Mirrors the sibling picker's row idiom: the accessible
+                                        // name announces the action, not the glued visible spans.
+                                        // A joined row's accessible name carries the state too.
+                                        aria-label={joined ? `${npc.name} — already in initiative` : `Select ${npc.name}`}
+                                        disabled={joined}
+                                        onClick={() => setSelected(npc)}
+                                    >
+                                        <span className='qms-row-name'>{npc.name}</span>
+                                        {joined && (
+                                            <span className='qms-row-flag'>
+                                                <i className='fa-solid fa-user-check' aria-hidden='true'></i>
+                                                Already in initiative
+                                            </span>
+                                        )}
+                                        <span className='qms-row-meta'>
+                                            AC {npc.armorClass} · {resolveNPCHitPoints(npc.hitPoints)} HP
+                                        </span>
+                                    </button>
+                                )
+                            })}
                         </div>
                         <div className='qms-controls'>
                             <button

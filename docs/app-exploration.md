@@ -86,5 +86,3 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-
-- **2026-12-30 (cycle 4):** QuickNpcSpawn picker gives no cue for NPCs already in initiative — a row for an already-joined NPC looks identical to a joinable one and only answers with the "already in initiative" toast on press. A disabled/badged row (`Already in initiative`) would save the press-and-toast round trip and match the picker's honest-cue doctrine. Non-blocking. `src/components/initiative/QuickNpcSpawn.jsx` (row render; the board state is already available to the host via `combatSummary`).

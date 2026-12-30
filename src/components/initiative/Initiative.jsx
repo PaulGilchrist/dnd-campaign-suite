@@ -463,7 +463,7 @@ function GmTrackerToolbar({
                 or an explaining popup when none qualify (the retired
                 statless-placeholder confirm lane is gone). The container's
                 "+" hotkey opens it through npcPickerRef. */}
-            <QuickNpcSpawn ref={npcPickerRef} onAddNpc={onAddNpc} campaignName={campaignName} />
+            <QuickNpcSpawn ref={npcPickerRef} onAddNpc={onAddNpc} campaignName={campaignName} creatures={creatures} />
             {/* Quick mob spawn (roadmap Item 4): bestiary picker → N
                 initiative-ready cards with real stats/art via the shared
                 encounter-join lane; works with NO
