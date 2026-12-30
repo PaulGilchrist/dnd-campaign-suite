@@ -204,7 +204,12 @@ export async function confirmPowerWordFortify({ action, playerStats, campaignNam
         const grantAmount = distribution[targetName];
         if (grantAmount <= 0) continue;
 
-        setTempHp(targetName, grantAmount, campaignName);
+        // setTempHp returns the value the bucket ACTUALLY holds (the max()
+        // no-stack rule) — when the bucket keeps a higher existing value the
+        // popup's breakdown note says so (copy-vs-effect honesty; the row
+        // shape itself is owner-ratified W-LOGFAMILY territory, untouched).
+        const bucketAmount = setTempHp(targetName, grantAmount, campaignName);
+        const keptNote = Number(bucketAmount) > Number(grantAmount) ? ` (keeps higher ${bucketAmount})` : '';
 
         // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
         // digest #7): temp HP is neither the heal hp_change family nor a bare
@@ -220,19 +225,25 @@ export async function confirmPowerWordFortify({ action, playerStats, campaignNam
             timestamp: Date.now(),
         }).catch((e) => { console.error('[powerWordFortify] Error:', e); });
 
-        results.push({ targetName, tempHpAmount: grantAmount });
+        results.push({ targetName, tempHpAmount: grantAmount, keptNote });
     }
 
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));
 
-    const breakdown = results.map(r => `${r.targetName}: ${r.tempHpAmount}`).join(', ');
+    const breakdown = results.map(r => `${r.targetName}: ${r.tempHpAmount}${r.keptNote}`).join(', ');
+    // The "distributed" headline carries the DISTRIBUTED total (the sum the
+    // breakdown actually shows) — never the pool: the picker allows partial
+    // allocation, and a pool figure there self-contradicted its own breakdown
+    // line. The pool rides as parenthetical context (the pool_exceeded
+    // refusal copy's "allocated N … pool M" convention, mirrored).
+    const distributedTotal = results.reduce((sum, r) => sum + r.tempHpAmount, 0);
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: POWER_WORD_FORTIFY_NAME,
             automationType: action.automation.type,
-            description: `${POWER_WORD_FORTIFY_NAME}: ${totalTempHp} temp HP distributed — ${breakdown || 'none'}.`,
+            description: `${POWER_WORD_FORTIFY_NAME}: ${distributedTotal} temp HP distributed (pool ${totalTempHp}) — ${breakdown || 'none'}.`,
         },
     };
 }

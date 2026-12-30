@@ -416,7 +416,7 @@ describe('confirmPowerWordFortify', () => {
     expect(result.payload.type).toBe('automation_info');
     expect(result.payload.name).toBe('Power Word Fortify');
     expect(result.payload.automationType).toBe('power_word_fortify');
-    expect(result.payload.description).toBe('Power Word Fortify: 50 temp HP distributed — Ally1: 20, Ally2: 30.');
+    expect(result.payload.description).toBe('Power Word Fortify: 50 temp HP distributed (pool 50) — Ally1: 20, Ally2: 30.');
 
     dispatchSpy.mockRestore();
   });
@@ -447,7 +447,7 @@ describe('confirmPowerWordFortify', () => {
     });
 
     expect(result.type).toBe('popup');
-    expect(result.payload.description).toBe('Power Word Fortify: 0 temp HP distributed — none.');
+    expect(result.payload.description).toBe('Power Word Fortify: 0 temp HP distributed (pool 0) — none.');
     expect(tempHpService.setTempHp).not.toHaveBeenCalled();
   });
 

@@ -25,3 +25,24 @@ Swap the headline variable: use `totalAllocated` for the "distributed" claim (ke
 
 ### Severity
 Minor UX / honesty issue — the log rows, buckets, and picker tracker are all honest; only the commit popup's headline number misrepresents the effect, and it contradicts its own breakdown line. No state or resource is affected.
+
+## Resolution
+
+**FIXED 2026-12-30.** The original diagnosis was CONFIRMED as filed: `powerWordFortifyHandler.js:235` headlined `${totalTempHp}` (the rolled pool) in the "distributed" claim while the breakdown showed the allocated amounts. Live-repro exact before the fix: cast allocated 50/120 → popup "Power Word Fortify: 120 temp HP distributed — AasimarTest: 30, AberrantSorcerer: 20."
+
+### Files changed
+- `src/services/automation/handlers/buffs/powerWordFortifyHandler.js` — popup copy only (row shape UNTOUCHED, W-LOGFAMILY territory):
+  1. Headline now carries the DISTRIBUTED total (sum of the grants the breakdown actually shows) with the pool as parenthetical context: `${distributedTotal} temp HP distributed (pool ${totalTempHp})` — mirroring the `pool_exceeded` refusal copy's "allocated N … pool M" convention. (`distributedTotal` sums `results`, so it is honest even for the defensively-skipped ≤0 grant entries that `totalAllocated` would have counted.)
+  2. SECONDARY FACET closed (fixer's discretion, copy-only): `setTempHp`'s return value (the bucket's actual post-max() value) now appends ` (keeps higher N)` to a breakdown entry when the no-stack rule keeps a higher existing value.
+- `src/services/automation/handlers/buffs/powerWordFortifyHandler.test.js` — two existing pins updated to the new copy (happy path + empty distribution).
+- `src/services/automation/handlers/buffs/powerWordFortifyHandler.popupHeadline.test.js` (NEW) — 5 regression tests: partial-allocation headline (the exact bug: asserts NOT "120 temp HP distributed" and pins "50 temp HP distributed (pool 120) — …"), full-pool honest case, no-stack "(keeps higher 30)" face, temp_hp row-shape pin (W-LOGFAMILY unchanged), over-allocation refusal control contrast.
+
+### Dual-ruleset check
+Power Word Fortify exists ONLY in the 2024 data (`public/data/2024/spells.json`); the handler is a single shared module — one fix covers both rulesets. No 5e sibling needed.
+
+### Verification
+- `npx vitest run` new + existing handler test files: 25/25 pass. Whole `handlers/buffs/` folder: EXIT 0. `npm run lint`: zero warnings.
+- Live re-verification in test-campaign (Playwright, HeroesFeastBard sheet → Power Word Fortify → Cast Spell → AasimarTest 30 + AberrantSorcerer 20 → Fortify (2)): popup now reads **"Power Word Fortify: 50 temp HP distributed (pool 120) — AasimarTest: 30, AberrantSorcerer: 20."**
+- No-stack face live-verified (second cast, AasimarTest 10 / AberrantSorcerer 50, bucket held 30): **"Power Word Fortify: 60 temp HP distributed (pool 120) — AasimarTest: 10 (keeps higher 30), AberrantSorcerer: 50."**
+- Log rows honest throughout (3 casts: temp_hp rows 30/20, 30/20, 10/50; W-LOGFAMILY shape unchanged); console errors only the documented AI_OFF narrate 403 gate.
+- Lane-scoped cleanup done via scoped PATCHes: AasimarTest.tempHp→0, AberrantSorcerer.tempHp→0, HeroesFeastBard.spell_slots_level_7→2 (entry value). Residue for the orchestrator's final Admin clears: 9 log rows from the 3 verification casts (3 `spell` + 6 `temp_hp`), the select-baked 13-PC `combatSummary` board (normal campaign-select bake), and the two zeroed `tempHp` keys.
