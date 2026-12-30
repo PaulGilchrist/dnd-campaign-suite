@@ -1424,15 +1424,17 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
             {/* Unarmed-join confirm (improve 2026-12-30): the "+ NPC" picker's
                 attack-less 'needs-weapon' refusal — the NPCs page's own shared
                 modal. `Add anyway` re-runs the join lane with the
-                host-confirmed flag; `Cancel` adds nothing and names the remedy
-                (the row lane's guidance half, minus the editor deep-link the
-                tracker has no lane to). */}
+                host-confirmed flag; `Cancel` adds nothing and names BOTH ways
+                forward — the Stats-tab weapon remedy AND re-opening the picker
+                to choose `Add anyway` (cycle-4 backlog 2026-12-30: the old copy
+                named only the weapon and never acknowledged the unarmed option
+                the user just declined). */}
             <NpcUnarmedConfirmModal
                 pending={pendingUnarmedNpc}
                 onCancel={() => {
                     const npc = pendingUnarmedNpc
                     setPendingUnarmedNpc(null)
-                    if (npc) showToast(`${npc.name} was not added — give them at least one weapon in the Stats tab.`)
+                    if (npc) showToast(`${npc.name} was not added — give them at least one weapon in the Stats tab, or re-open the picker and choose "Add anyway" to fight with an Unarmed Strike.`)
                 }}
                 onConfirm={() => {
                     const npc = pendingUnarmedNpc

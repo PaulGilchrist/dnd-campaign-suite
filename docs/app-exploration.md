@@ -86,5 +86,5 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-30 (cycle 4):** `NpcUnarmedConfirmModal` Cancel toast nudges the WRONG path — the modal offers two ways forward (Cancel, or `Add anyway` = join with Unarmed Strike), but cancelling produces the toast "`<Name>` was not added — give them at least one weapon in the Stats tab.", which only names the Stats-tab remedy and never mentions the unarmed option the user just declined. Copy could acknowledge the declined path (e.g. "…was not added. Add a weapon in the Stats tab, or re-open the picker and choose `Add anyway` to fight Unarmed."). Non-blocking. `src/components/initiative/createCreatureHandlers.js` (handleAddNpcFromRoster needs-weapon branch), `src/components/initiative/Initiative.jsx` (unarmed modal host).
+
 - **2026-12-30 (cycle 4):** QuickNpcSpawn picker gives no cue for NPCs already in initiative — a row for an already-joined NPC looks identical to a joinable one and only answers with the "already in initiative" toast on press. A disabled/badged row (`Already in initiative`) would save the press-and-toast round trip and match the picker's honest-cue doctrine. Non-blocking. `src/components/initiative/QuickNpcSpawn.jsx` (row render; the board state is already available to the host via `combatSummary`).
