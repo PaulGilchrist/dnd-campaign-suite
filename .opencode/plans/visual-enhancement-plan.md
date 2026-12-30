@@ -1,0 +1,125 @@
+# Visual Enhancement Plan — 3D Game-Time First
+
+**Written 2026-12-30. Owner-directed improvement program. DELETE THIS FILE WHEN IMPLEMENTATION IS COMPLETE (owner instruction).**
+
+## Purpose
+
+Make the app more fun, engaging, and visually attractive (AAA-standard) while keeping it
+easy to learn and use, prioritizing the surfaces players actually see during play.
+Grounded in a live Playwright visual audit of 2026-12-30 (see "Audit evidence" below).
+
+Owner principles (binding for every batch):
+
+1. **2D maps are the creation surface** (clarity + efficiency for the GM). **3D maps are the
+   game-time surface** (visual polish for everyone). Polish budget follows that split.
+2. **No palette / identity change.** Green stays the functional/state accent. Atmosphere comes
+   from lighting, materials, and geometry — never from recoloring the UI chrome.
+3. **Maps are the game.** The hex crawl / travel loop is what players jump into; map surfaces
+   get the largest share of effort.
+4. **Signed-off batches.** Changes land a few at a time. Each batch: implement → live Playwright
+   before/after screenshots at the IDENTICAL camera angle and zoom → owner reviews and signs off
+   → commit → next batch. **Nothing is committed without sign-off** (also repo git policy).
+5. **Rollback-able.** Pre-commit rollback = discard the working-tree edit. Post-commit rollback =
+   revert that one commit (with permission). Batches are ordered so reverting one never drags an
+   unrelated batch with it; any dependency is called out in the batch entry.
+6. **Assets:** Blender-generated textures/props live under `public/models/` (existing: `dice/`,
+   `pois/`, `settlements/`; new subfolders `textures/` and `props/` are sanctioned). Fully
+   offline, committed with the app. Code-first (lighting/shaders/seams) lands BEFORE asset
+   batches; texture synthesis is where procedural canvas noise visibly fails and the kit wins.
+7. **Per-batch gates:** `npm run lint` (zero warnings) + `npm run test:run` clean; live Playwright
+   verification on the ridden surface; no spontaneous console errors; feature recorded in
+   `docs/app-exploration.md` (coverage row or seed) so the next `e2e-explore` run descends it.
+
+## Audit evidence (2026-12-30, live Playwright, test-campaign sandbox)
+
+Reference boards created for before/after comparison (left in the sandbox on purpose):
+
+- `Audit Wilds` — outdoor hex, generated terrain, seed `424243`, grid 24, 5 POIs placed.
+- `Audit Keep` — indoor dungeon, generated, seed `777` (441 walls, 66 items, spawn markers).
+- `Audit Haven` — settlement board, generated, seed `31337` (roads + 8 buildings + market square).
+
+Screenshots: `.playwright-mcp/audit-*.png` (ephemeral; regenerate with the same seeds).
+
+| Surface | Already good | Breaks the illusion |
+|---|---|---|
+| Hex 3D (`HexMap3D/hex3dScene.js`) | Extruded low-poly terrain, mountain spikes, forest cones, sky, river ribbons, POI dioramas | Water/coast seams render black notches; horizon band muddy brown; flat monochrome materials; POI models read tiny at play zoom; no sun shadows |
+| Indoor 3D (`map/Map3D/Map3D.jsx`) | Extruded textured walls, tiled floors, furniture models, doors, torch lights | Wall texture is noisy canvas blotches (camouflage look); flat ambient light; boundary renders as one giant solid slab |
+| Settlement 3D (`settlement-map/Settlement3D/Settlement3D.jsx`) | Real building massing with colored roofs, extruded road ribbons, market square with fountain/stalls/trees | Perfectly flat untextured ground plane; flat sky; no shadows/contact AO; torn seams on road ribbons; plain white-text labels |
+| 2D benches | Functional generators, bind menus, road/rivers tools | Flat hard-edged hex fills; token label collisions at play zoom; bare button-list map manager; black-void campaign select; dense spreadsheet sheet |
+
+Facts confirmed during the audit (do not re-derive): roads `#A08060` and rivers `#3A82D2` are
+distinct and drawn by their own toolbar tools (Roads A*-connects city/settlement POIs; Rivers
+paints); POIs carry the right-click **bind** menu (quests/NPCs/factions/encounters/dungeons/
+settlements) — the relationship graph Phase 3 aggregates.
+
+## Phase 1 — 3D game-time upgrade
+
+Code-only batches first (lighting/atmosphere/seams), then the asset kit. Each row = one
+signed-off batch. Check the box only after owner sign-off AND commit.
+
+- [ ] **P1-01 Hex sky & horizon.** Replace muddy brown horizon band with a clean atmospheric
+  gradient; add fog depth so distance reads. Anchor: `HexMap3D/hex3dScene.js`.
+- [ ] **P1-02 Sun & shadows, all three surfaces.** Directional sun with shadow casting; contact
+  shadows under settlement buildings and indoor furniture (they currently float).
+- [ ] **P1-03 Indoor lighting mood.** Torch-vs-ambient contrast so dungeons read torch-lit;
+  keep the Torchlight toggle honest. Anchor: `Map3D/Map3D.jsx`.
+- [ ] **P1-04 Seam & tear fixes.** Water/coast black notches (hex 3D), river-ribbon tears
+  (hex 3D 2D+3D), settlement road-ribbon seams (2D+3D).
+- [ ] **P1-05 Label & marker legibility.** Backing plates behind 3D labels; POI zoom-scaling so
+  dioramas read at play zoom; party-marker polish.
+- [ ] **P1-06 Indoor boundary treatment.** Replace the giant solid slab rim with a cutaway /
+  darkened edge so the board reads as a table, not a cake.
+- [ ] **P1-07 Token presentation.** Portrait discs with allegiance rings and a designed
+  fallback replacing bare cylinders (indoor 3D + settlement 3D tokens).
+- [ ] **P1-08 Wall & floor material kit.** Proper masonry/rock/cavern wall textures + floor tiles
+  replacing the canvas-blotch noise. Assets: `public/models/textures/`. Depends: P1-02 (shadows
+  make textures read).
+- [ ] **P1-09 Hex biome textures + water shader.** Grass/forest/mountain/sand textures and an
+  animated water treatment; keep deterministic per-hex variation. Depends: P1-01, P1-04.
+- [ ] **P1-10 Settlement ground + prop kit.** Ground texture plus prop scatter (trees/rocks/
+  fences/wells/stalls/bridges). Assets: `public/models/props/`. Depends: P1-02.
+
+## Phase 2 — Creation-bench clarity (2D; clarity over beauty)
+
+- [ ] **P2-01** Indoor token label collision handling at play zoom (stack/offset/hide rules).
+- [ ] **P2-02** Map manager thumbnails (mini canvas render per map row).
+- [ ] **P2-03** Hex 2D palette/legend readability (terrain key, coast blending).
+- [ ] **P2-04** Settlement 2D ground tint/texture hint (subtle; 2D is the authoring surface).
+- [ ] **P2-05** Campaign select cards (campaign identity, last-played hook, party summary).
+- [ ] **P2-06** TV mode portrait + HP-bar redesign (replace gray initial circles; keep spotlight).
+- [ ] **P2-07** Character sheet hierarchy (collapsible sections; feature prose as cards/tooltips).
+
+## Phase 3 — Story Atlas & continuity (extends what exists; invents nothing new)
+
+- [ ] **P3-01** GM Atlas view aggregating the EXISTING bind graph: POI right-click binds,
+  encounter↔dungeon/room/quest links, dungeon ledger, session links — one navigable relationship
+  view with click-through to editors.
+- [ ] **P3-02** Sessions "loose threads" digest: open quests, unseen NPCs, faction drift,
+  carried-over hooks; flows into the planner checklist and post-play recap.
+- [ ] **P3-03** Chronicle name cross-links (entity names become navigation).
+
+## Phase 4 — Findability
+
+- [ ] **P4-01** Ctrl+K command palette: characters, NPCs, quests, spells, monsters, maps,
+  sessions, log jump.
+- [ ] **P4-02** Cross-link names wherever they appear (log rows, tracker, sheets) into the
+  palette/editors.
+
+## Phase 5 — Learnability
+
+- [ ] **P5-01** In-context rules-as-written "why" lines on rolls/saves with citation → in-app
+  drawer or companion site.
+- [ ] **P5-02** Player "on your turn" guide (actions/bonus/reactions summary).
+- [ ] **P5-03** Empty-state upgrades (Sessions, Quests, Maps, campaign select).
+
+## Out of scope
+
+- Palette/identity overhaul (owner ruling: no palette change).
+- Redesigning modals/sheets beyond hierarchy clarity.
+- AI, enforcement, or rules-engine behavior changes.
+- Production campaigns (`Frostfall`, `Testing G*`) — sandbox (`test-campaign`) only for rigs.
+
+## Completion
+
+When all batches are signed off, committed, and verified: delete this file from `.opencode/plans/`
+(owner instruction), and confirm the e2e-explore coverage rows landed in `docs/app-exploration.md`.
