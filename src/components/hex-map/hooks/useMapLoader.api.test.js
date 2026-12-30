@@ -132,6 +132,16 @@ const savedSnapshot = (overrides = {}) => ({
     ...overrides,
 });
 
+// bug-hex-map-view-ride-writes-doc fixture: the SETTLED loadedMap with the
+// placedEncounters key REMOVED — the canonical unbound shape (key ABSENT, not
+// []). Every other key is present and settled, so placedEncounters key-presence
+// is the only axis under test.
+const keylessLoadedMap = () => {
+    const doc = loadedMap();
+    delete doc.placedEncounters;
+    return doc;
+};
+
 // Renders the hook against an already-loaded map and waits for the load to
 // settle with waitFor (no raw timers), so tests exercise the post-load API.
 const renderLoadedHook = async () => {
@@ -270,6 +280,86 @@ describe('useMapLoader - API & persistence', () => {
             placedEncounters: placements,
             partyPosition: { col: 1, row: 1 },
         }));
+    });
+
+    // bug-hex-map-view-ride-writes-doc: a pure VIEW ride on a keyless doc used
+    // to rewrite the stored document — the load normalization adopted
+    // `placedEncounters: []` into the state slot while the dirty baseline held
+    // the key ABSENT, so the dirty gate saw a difference and the one "settling"
+    // PUT stamped `placedEncounters: []` (the non-canonical shape — the
+    // canonical unbound shape is key ABSENT, playbook §58) and reordered
+    // worldAtlas. The serializer now preserves key-absence: a keyless doc's
+    // empty list serializes to NO key, and the zero-edit open PUTs nothing.
+    it('zero-edit opens of a settled keyless doc emit ZERO PUTs', async () => {
+        for (let i = 0; i < 2; i++) {
+            mapsService.saveMapData.mockClear();
+            mapsService.loadMapData.mockResolvedValue(keylessLoadedMap());
+            const { result, unmount } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
+            await waitFor(() => expect(result.current.loading).toBe(false));
+            await settleAutosave();   // let any (forbidden) debounce flush land
+            expect(mapsService.saveMapData, `mount ${i} save count`).toHaveLength(0);
+            unmount();
+        }
+    });
+
+    it('a real edit of a keyless doc PUTs an envelope WITHOUT the placedEncounters key', async () => {
+        mapsService.loadMapData.mockResolvedValue(keylessLoadedMap());
+        const { result } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        // Zero-edit open: baseline key-absent == envelope key-absent — nothing
+        // to settle, nothing written (the live view-ride bug's unit twin).
+        expect(mapsService.saveMapData).not.toHaveBeenCalled();
+
+        act(() => { result.current.setWeather('rain'); });
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        const body = mapsService.saveMapData.mock.calls[0][2];
+        // TRUE key absence (not `placedEncounters: undefined` — toEqual's
+        // undefined-tolerance would pass both faces).
+        expect(Object.keys(body)).not.toContain('placedEncounters');
+        expect(body).toEqual(savedSnapshot({ weather: 'rain', placedEncounters: undefined }));
+    });
+
+    it('a doc that stores [] echoes the key through a zero-edit open and a real edit', async () => {
+        // loadedMap() stores placedEncounters: [] — the keyed-doc echo law: the
+        // stored state rides verbatim (never stripped, never re-invented).
+        const { result } = await renderLoadedHook();
+        await settleAutosave();
+        expect(mapsService.saveMapData).not.toHaveBeenCalled();
+
+        act(() => { result.current.setWeather('rain'); });
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        const body = mapsService.saveMapData.mock.calls[0][2];
+        expect(Object.keys(body)).toContain('placedEncounters');
+        expect(body.placedEncounters).toEqual([]);
+    });
+
+    it('placing an encounter on a keyless doc rides the key; removing the last placement converges back to key-absent', async () => {
+        mapsService.loadMapData.mockResolvedValue(keylessLoadedMap());
+        const { result } = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        // The GM place lane: a NON-EMPTY list always rides — a placement is the
+        // key's reason to exist.
+        const placements = [
+            { id: 'place-1', encounterId: 'goblin-ambush', col: 3, row: 4, repeat: false },
+        ];
+        act(() => { result.current.setPlacedEncounters(placements); });
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP,
+            savedSnapshot({ placedEncounters: placements }));
+
+        // Removing the last placement on a doc that was keyless at load
+        // converges back to the canonical unbound shape — the key is never
+        // fabricated, even after a place+delete cycle.
+        mapsService.saveMapData.mockClear();
+        act(() => { result.current.setPlacedEncounters([]); });
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        const body = mapsService.saveMapData.mock.calls[0][2];
+        expect(Object.keys(body)).not.toContain('placedEncounters');
     });
 
     // #800 determinism + the dirty gate (backlog 2026-10-26/11-12 VX): a doc
@@ -637,8 +727,11 @@ describe('useMapLoader - API & persistence', () => {
             partyPosition: { col: 12, row: 6 },
             seed: 7,
             generationOpts: { mode: 'terrain', gridSize: 12, seed: 7 },
-            // NO rivers/roads/marchingOrder/weather/travelState/placedEncounters
-            // keys at all — the settling write stamps every adoption default.
+            // NO rivers/roads/marchingOrder/weather/travelState keys at all —
+            // the settling write stamps every adoption default. placedEncounters
+            // is the ONE exception (bug-hex-map-view-ride-writes-doc): the
+            // canonical unbound shape is key ABSENT, so the settling write
+            // never invents a `placedEncounters: []` for a keyless doc.
         });
         const utils = renderHook(() => useMapLoader(CAMPAIGN, MAP, characters));
         await waitFor(() => expect(utils.result.current.loading).toBe(false));
@@ -659,7 +752,11 @@ describe('useMapLoader - API & persistence', () => {
             rivers: [],
             roads: [],
             pois: [],
-            placedEncounters: [],
+            // NO placedEncounters key — the canonical unbound shape is key
+            // ABSENT; the serializer never invents it for a keyless doc
+            // (bug-hex-map-view-ride-writes-doc). TRUE absence, not
+            // `undefined`: toEqual would pass both, so the key set is pinned
+            // explicitly below.
             zoom: VIEW_RESET_ZOOM,
             panX: centered.x,
             panY: centered.y,
@@ -670,6 +767,9 @@ describe('useMapLoader - API & persistence', () => {
             seed: 7,
             generationOpts: { mode: 'terrain', gridSize: 12, seed: 7 },
         });
+        // TRUE key absence (not `placedEncounters: undefined` — toEqual's
+        // undefined-tolerance would pass both faces).
+        expect(Object.keys(body)).not.toContain('placedEncounters');
 
         // Post-flush byte-identical churn (echo lane re-emitting the same
         // values) adds no further writes — the flushed bytes re-baselined.

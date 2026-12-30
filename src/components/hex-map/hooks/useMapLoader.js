@@ -68,9 +68,15 @@ function buildHexEnvelope({ displayName, gridSize, hexCols, miPerHex, terrain, r
         // envelope like the other authored collections (rivers/roads/pois):
         // load adopts the stored bytes, the whole-doc replace can never drop
         // the GM's placements, and an unrelated edit CARRIES them instead of
-        // clobbering. Keyless docs adopt the empty list (the loader's
-        // collection idiom — one settling write stamps it, then quiet).
-        placedEncounters,
+        // clobbering. The KEY's presence is the document's OWN (bug-hex-map-
+        // view-ride-writes-doc): the canonical unbound shape is key ABSENT
+        // (playbook §58), so a caller passes `undefined` for a keyless doc's
+        // empty list and this serializer OMITS the key — it never invents a
+        // `placedEncounters: []` the stored doc never had (the old "one
+        // settling write stamps it" behavior dirtied every keyless doc on a
+        // pure view ride). Any non-undefined value rides verbatim: a stored
+        // `[]` echoes its stored state, a non-empty list always rides.
+        ...(placedEncounters === undefined ? {} : { placedEncounters }),
         zoom,
         panX,
         panY,
@@ -86,6 +92,16 @@ function buildHexEnvelope({ displayName, gridSize, hexCols, miPerHex, terrain, r
         // legacy docs that never carried these keys stay byte-shape-unchanged.
         ...(carriedStamp || {}),
     };
+}
+
+// The placedEncounters envelope value for the persistence lane (bug-hex-map-
+// view-ride-writes-doc): a keyed doc echoes its stored list verbatim (including
+// a stored `[]`); a NON-EMPTY list always rides (a placement is the key's
+// reason to exist); a keyless doc's empty list serializes to NO key at all —
+// the canonical unbound shape (the builder omits undefined). Hoisted to module
+// scope so the persistence effect stays under its complexity cap.
+function placedEncountersEnvelopeValue(placedEncountersKeyed, placedEncounters) {
+    return placedEncountersKeyed || placedEncounters.length > 0 ? placedEncounters : undefined;
 }
 
 // The document keys carried through every board save untouched. Undefined values are
@@ -337,6 +353,10 @@ function applyExistingMap(existing, mapName, characters, ctx) {
     // this carried copy, so view + stamp land in the same single write.
     ctx.carriedStampRef.current = pickCarriedDocKeys(existing);
     ctx.setHeldFitVersion(existing.fitVersion ?? null);
+    // Claim the placedEncounters KEY presence for every save this session
+    // emits (canonical unbound shape = key ABSENT — a keyless doc's empty
+    // list serializes to NO key, never an invented `[]`).
+    ctx.heldPlacedEncountersKeyRef.current = existing.placedEncounters !== undefined;
 
     ctx.setMapData(existing);
     ctx.setGridSize(loadedGridSize);
@@ -519,6 +539,10 @@ function renderFreshMap(mapName, characters, ctx) {
     // drift gate below (YG backlog 2026-11-16).
     ctx.carriedStampRef.current = {};
     ctx.setHeldFitVersion(null);
+    // A fresh document stamps `placedEncounters: []` (buildInitialMapData) —
+    // the key is PRESENT from birth, so every envelope echoes it like any
+    // keyed doc (the create-via-PUT body key-matches the envelope).
+    ctx.heldPlacedEncountersKeyRef.current = true;
     // Claim the held-bytes name before the loading flip so the #800 flush
     // commit passes the persistence name guard (see applyExistingMap). While
     // `loading` is still true the persistence effect skips every commit, so
@@ -721,7 +745,17 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
         // the GM write path (the hex map's encounter-panel drag door,
         // encounter-map-bindings 2026-12-28 + the fire lane's consume stamp)
         // updates it through the whole-doc envelope.
-        [placedEncounters, setPlacedEncounters] = useState([]);
+        [placedEncounters, setPlacedEncounters] = useState([]),
+        // Whether the HELD document's stored bytes carry the `placedEncounters`
+        // KEY (claimed by every load path alongside the held bytes — the
+        // heldMapTypeRef idiom). Canonical unbound shape = key ABSENT (playbook
+        // §58; bug-hex-map-view-ride-writes-doc): the persistence envelope
+        // serializes a keyless doc's empty list to NO key (the serializer
+        // omits undefined — the CARRIED_DOC_KEYS idiom), while a doc that
+        // genuinely stores `[]` echoes its stored state. A NON-EMPTY list
+        // always rides regardless, so the GM place lane never consults this
+        // ref. Shares the declarator above for the hook's max-statements cap.
+        heldPlacedEncountersKeyRef = useRef(false);
     const [marchingOrder, setMarchingOrder] = useState([]);
     const [partyPosition, setPartyPosition] = useState(null);
     const [weather, setWeather] = useState(null);
@@ -1040,7 +1074,7 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
             setMarchingOrder, setPartyPosition, setLoading, setHeldFitVersion,
             setJourneyTrail,
             hexMapDisplayNameRef, needsResetViewRef, hexMapNameRef,
-            heldMapTypeRef,
+            heldMapTypeRef, heldPlacedEncountersKeyRef,
             travelStateRef, journeyTrailRef, lastSavedRef, resumedTripRef,
             awaitingFirstEditRef, carriedStampRef, storedViewRef,
             requeueFailedSave,
@@ -1134,7 +1168,11 @@ function useMapLoader(campaignName, mapName, characters, onLoadRejected, mapDisp
             rivers,
             roads,
             pois,
-            placedEncounters,
+            // Canonical unbound shape = key ABSENT: a keyless doc's empty list
+            // serializes to NO key (the builder omits undefined — the
+            // CARRIED_DOC_KEYS idiom); a keyed doc echoes its stored `[]`, and
+            // any non-empty list always rides (the GM place lane).
+            placedEncounters: placedEncountersEnvelopeValue(heldPlacedEncountersKeyRef.current, placedEncounters),
             zoom,
             panX,
             panY,
