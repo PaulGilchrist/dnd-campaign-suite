@@ -28,3 +28,34 @@ Cover BOTH removal doors: (1) the te-removal lane — when the removed row is `e
 
 ### Severity
 Broken feature (minor mechanics) — the GM's manual adjudication does not fully land: a player silently retains a mechanical benefit (Advantage on Stealth checks) that was part of a state the GM just removed. Not data-corruption level (the marker is change-data, sweeps cleanly, and self-heals at the next reveal seam), but it is a state-hygiene defect on a GM-facing door with a proven player-visible effect.
+
+## Resolution
+
+**FIXED 2026-12-30 (fixer lane).**
+
+### What was actually wrong (vs the original diagnosis)
+The te-badge half of the diagnosis was CONFIRMED as filed: `ConditionEffectBadges.jsx` `REMOVE_HANDLERS.target_effect` evicted the hidden te row with no Hide-marker coupling. The condition-badge half was MISLOCATED: the 2024 Invisible condition badge × is NOT in `ConditionEffectBadges` — its `REMOVE_HANDLERS.condition` arm (the only `removeAction: 'condition'` consumer) is DEAD CODE (no badge anywhere builds `removeAction: 'condition'` / `removeKey`; grepped repo-wide). The real door is `CreatureCard.jsx` `ConditionBadgeRow` → `onBreakCondition` → `Initiative.jsx:1298` → `handleAutoBreakCondition` (`createAutoBreakConditionHandler.js`), which calls `conditionSaveService.removeCondition` and logs `condition | broken | Invisible` — no marker coupling either. The leak mechanism itself (marker persists in `activeBuffs`, `CharSheet.conditionEffects` reads the bare effect key → stale "Adv (conditions)") was exactly as filed, on both doors.
+
+(Fence path notes: the Hide identity constants live at `src/services/combat/conditions/hideCheckService.js` and `src/services/automation/handlers/buffs/invisibilityShared.js` — the dispatch's `rules/features/` and `combat/conditions/` paths for those two were stale; no edits were needed in either — the fix REUSES their identity contract, it does not restate it.)
+
+### The fix
+One shared removal precedent, mirrored by both manual doors (the bug file's "manual door should not be weaker than the automatic ones"):
+- `src/services/combat/conditions/hiddenRevealService.js` — leg 2's marker filter extracted verbatim into `stripHideMarkerBuff` (the seams' `removeHiddenState` now calls it — byte-identical behavior, pinned by the existing seam tests); TWO new exports: `removeHideStealthMarker` (positive-marker gated on the `{name:'Hide', effect:'advantage_on_stealth'}` NAME+EFFECT identity — never the bare key, so a Blessing-of-the-Trickster row survives; spell-Granted invisibility carries no marker and is untouched; honest boolean return) and `creatureHasHideGrantHiddenTe` (the grant's OWN hidden te — `effect:'hidden'` + `source:'Hide'` as stamped by `hideCheckService.writeHiddenState`).
+- `src/components/initiative/ConditionEffectBadges.jsx` (te-badge × door) — the `target_effect` arm now reads the source gate BEFORE evicting the bucket and strips the marker in the same press when the removed row is the Hide grant's own (`endsHideGrant`). A GM EffectAdder manual hidden te (different source) evicts the row but leaves the grant alone. The audit row (`target-effect-removed | Hidden`) is unchanged — one row per press.
+- `src/components/initiative/createAutoBreakConditionHandler.js` (condition-badge × door) — when the broken condition is `invisible`, `removeHideStealthMarker(subjectName, campaignName)` runs after `removeCondition` — subject = the CLA-360 remapped HOLDER (never the synthetic Second Turn row). Non-invisible conditions and marker-less spell invisibility are byte-untouched.
+
+### Files changed / added
+- `src/services/combat/conditions/hiddenRevealService.js` (shared removal precedent + 2 exports)
+- `src/components/initiative/ConditionEffectBadges.jsx` (te-badge door coupling)
+- `src/components/initiative/createAutoBreakConditionHandler.js` (condition-badge door coupling — the real door; see mislocation note above)
+- NEW `src/components/initiative/ConditionEffectBadges.hidden-grant-removal.test.jsx` (door 1: grant te + marker evicted in one press, Blessing survives, audit row once; non-Hide-source te leaves the marker)
+- NEW `src/components/initiative/createAutoBreakConditionHandler.hide-marker.test.js` (door 2: marker stripped with the condition, Blessing survives; spell invisibility zero writes; non-invisible untouched; ST-row remap holds for the marker)
+
+### Verification
+- **Pre-fix live repro (test-campaign, Goblin PP 9 observer):** 2014 — FF5e Hide (force d20 20 → 22) → te `{effect:'hidden',source:'Hide',observers:['Goblin']}` + marker; × on the Hidden badge → `targetEffects:null` BUT `activeBuffs:[{name:'Hide',effect:'advantage_on_stealth'}]` LEAKED; Stealth roll popup "d20 5, 14 → 14 +2 → 16 Advantage" + "Adv (conditions)" chip (player-visible). 2024 — AasimarTest Hide → `activeConditions:["invisible"]` + marker; × on the Invisible badge → condition gone, marker LEAKED.
+- **Post-fix live re-verify (same steps, fresh page load):** door 1 — × → `targetEffects:null` AND `activeBuffs:[]`; Stealth roll single d20 ("d20 12 +2 → 14"), NO "Adv (conditions)" chip (the bug file's control leg, now the default face). Door 2 — × → `activeConditions:[]` AND `activeBuffs:[]`. Both doors' existing log rows unchanged (`target-effect-removed | Hidden` / `broken | Invisible`).
+- **Adjacent flow (shared code touched):** the automatic attack-roll reveal seam still removes BOTH legs completely — FF5e hidden + armed-target Longsword commit → `condition | removed | Hidden | "Hidden ends (made an attack roll)"` + `targetEffects:null` + `activeBuffs:[]` (attack cancelled pre-damage; Goblin untouched 7/7).
+- **Tests:** 2 new files 6/6 pass; `src/services/combat/conditions/` 26 files / 775 tests pass (all seam pins against the extracted strip); `src/components/initiative/` 162 files / 1026 tests pass. `npm run lint` exit 0, zero warnings.
+
+### Observation left for the orchestrator (not fixed here — out of scope)
+`ConditionEffectBadges.jsx` `REMOVE_HANDLERS.condition` (`removeConditionByKey` via `badge.removeKey`) is dead code — no producer builds `removeAction: 'condition'`. Class E candidate (verify-trace at the 100%-sure bar → delete + honest pin handling) if a future dispatch wants it.

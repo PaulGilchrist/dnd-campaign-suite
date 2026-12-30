@@ -27,10 +27,23 @@ import { addEntry } from '../../ui/logService.js';
 //   - useLoggedDiceRollAttack runAttackPrePhase  → revealHiddenOnAttackRoll
 //   - useSpellCastExecutor runCast               → revealHiddenOnSpellCast
 //   - applyDamage applyDamageToTarget            → revealHiddenOnDamageTaken
+//
+// MANUAL-DOOR callers (bug-hidden-badge-removal-leaks-stealth-advantage-marker):
+// the GM badge-× doors must not be WEAKER than the seams — the te-badge ×
+// (ConditionEffectBadges REMOVE_HANDLERS.target_effect) and the condition-
+// badge × (createAutoBreakConditionHandler) couple their removal to the
+// marker through the SAME name+effect identity via removeHideStealthMarker
+// (and the te door's source gate through creatureHasHideGrantHiddenTe), so a
+// manual end never leaks the grant's stealth-advantage buff.
 
 const HIDDEN_EFFECT_KEY = 'hidden';
 const HIDE_BUFF_NAME = 'Hide';
 const HIDE_BUFF_EFFECT = 'advantage_on_stealth';
+// The Hide grant's own 2014 hidden te source stamp — hideCheckService
+// .writeHiddenState → registerTargetEffect(..., 'hidden', 'Hide', …). The
+// manual te-badge door keys its marker coupling on this identity, so a GM
+// EffectAdder manual hidden row (a DIFFERENT source) never touches the grant.
+const HIDE_TE_SOURCE = 'Hide';
 
 function creatureHasHiddenTe(creatureName, campaignName) {
     const stored = getRuntimeValue('campaign', 'targetEffects', campaignName);
@@ -40,6 +53,55 @@ function creatureHasHiddenTe(creatureName, campaignName) {
 function creatureHasHideBuff(creatureName, campaignName) {
     const stored = getRuntimeValue(creatureName, 'activeBuffs', campaignName);
     return Array.isArray(stored) && stored.some(b => b && b.name === HIDE_BUFF_NAME && b.effect === HIDE_BUFF_EFFECT);
+}
+
+/**
+ * The Hide grant's OWN 2014 hidden te row (effect 'hidden', source 'Hide').
+ * The manual te-badge × door reads this BEFORE evicting the bucket — only the
+ * grant's own row couples its removal to the marker (a GM EffectAdder manual
+ * hidden row from another source leaves the grant alone).
+ */
+export function creatureHasHideGrantHiddenTe(creatureName, campaignName) {
+    const stored = getRuntimeValue('campaign', 'targetEffects', campaignName);
+    return Array.isArray(stored) && stored.some(
+        te => te && te.target === creatureName && te.effect === HIDDEN_EFFECT_KEY && te.source === HIDE_TE_SOURCE
+    );
+}
+
+/**
+ * The shared leg-2 buff strip — ONE name+effect filter for the Hide marker,
+ * owned by the reveal seams' leg 2 AND the manual badge-× door export below.
+ * Never fork this filter: the seams and the manual doors must never diverge
+ * on the marker's identity (a Blessing-of-the-Trickster row shares the effect
+ * KEY and survives every strip — name+effect is the gate, never the bare key).
+ */
+function stripHideMarkerBuff(creatureName, campaignName) {
+    const buffs = getRuntimeValue(creatureName, 'activeBuffs', campaignName);
+    const buffArray = Array.isArray(buffs) ? buffs : [];
+    const filteredBuffs = buffArray.filter(
+        b => !(b && b.name === HIDE_BUFF_NAME && b.effect === HIDE_BUFF_EFFECT)
+    );
+    setRuntimeValue(creatureName, 'activeBuffs', filteredBuffs, campaignName);
+}
+
+/**
+ * The MANUAL badge-× doors' marker coupling (bug-hidden-badge-removal-leaks-
+ * stealth-advantage-marker): the GM's manual end of a hidden state strips the
+ * Hide grant's `{ name: 'Hide', effect: 'advantage_on_stealth' }` marker with
+ * the SAME name+effect identity the reveal seams use — never the bare effect
+ * key (a Blessing-of-the-Trickster row shares the key and must survive).
+ * Positive-marker gated: a spell-Granted invisibility carries NO marker
+ * (invisibilityShared releases it at grant time), so its creature is untouched.
+ * The condition leg is the CALLER's — the condition-badge door removes the
+ * 'invisible' condition itself; the te-badge door has no condition leg.
+ * Returns true only when the marker was actually present, so a caller never
+ * claims a removal that did not happen.
+ */
+export function removeHideStealthMarker(creatureName, campaignName) {
+    if (!creatureName) return false;
+    if (!creatureHasHideBuff(creatureName, campaignName)) return false;
+    stripHideMarkerBuff(creatureName, campaignName);
+    return true;
 }
 
 /**
@@ -64,12 +126,7 @@ function removeHiddenState(creatureName, campaignName, reason) {
     // Leg 2 — the Hide-granted Invisible condition + marker buff (2024 grant).
     // ONLY when the Hide buff marker is present (spell/GI invisibility untouched).
     if (hasHideBuff) {
-        const buffs = getRuntimeValue(creatureName, 'activeBuffs', campaignName);
-        const buffArray = Array.isArray(buffs) ? buffs : [];
-        const filteredBuffs = buffArray.filter(
-            b => !(b && b.name === HIDE_BUFF_NAME && b.effect === HIDE_BUFF_EFFECT)
-        );
-        setRuntimeValue(creatureName, 'activeBuffs', filteredBuffs, campaignName);
+        stripHideMarkerBuff(creatureName, campaignName);
 
         const conditions = getRuntimeValue(creatureName, 'activeConditions', campaignName);
         const condArray = Array.isArray(conditions) ? conditions : [];

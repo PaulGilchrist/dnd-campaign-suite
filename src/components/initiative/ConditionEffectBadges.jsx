@@ -6,6 +6,7 @@ import { EFFECT_DESCRIPTIONS } from '../../services/combat/conditions/effectDesc
 import { getEffectDefinition, getEffectAdvisory } from '../../services/combat/conditions/targetEffectDefinitions.js'
 import { resolveEffectTone, conditionLabel } from '../../services/combat/conditions/conditionDisplay.js'
 import { logConditionEvent } from '../../services/encounters/combatLoggingService.js'
+import { creatureHasHideGrantHiddenTe, removeHideStealthMarker } from '../../services/combat/conditions/hiddenRevealService.js'
 import { manualEndHpMaxReduce } from '../../services/rules/features/hpMaxReduceManualEnd.js'
 import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick, BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER } from '../../services/rules/features/blindnessDeafnessService.js'
 import { is2024 } from '../../services/rules/rules-helpers.js'
@@ -877,7 +878,20 @@ function applyEffectAdvisories(badges, ctx) {
 const REMOVE_HANDLERS = {
     condition: (badge, ctx) => removeConditionByKey(ctx.creatureName, badge.removeKey, ctx.campaignName),
     target_effect: (badge, ctx) => {
+        // bug-hidden-badge-removal-leaks-stealth-advantage-marker: the Hide
+        // grant's OWN hidden te (source 'Hide') carries the
+        // {name:'Hide', effect:'advantage_on_stealth'} marker buff — the
+        // manual × must end the GRANT completely (the event-driven reveal
+        // seams in hiddenRevealService already remove both legs), or the
+        // marker leaks: no badge renders it and every Stealth check keeps
+        // rolling with "Adv (conditions)". A manually added hidden te from
+        // ANOTHER source (the GM EffectAdder convention) leaves the marker —
+        // and the 2024 grant's condition — alone; the source identity is the
+        // coupling gate.
+        const endsHideGrant = badge.effectType === 'hidden'
+            && creatureHasHideGrantHiddenTe(ctx.creatureName, ctx.campaignName)
         removeTargetEffect(ctx.creatureName, badge.effectType, ctx.campaignName)
+        if (endsHideGrant) removeHideStealthMarker(ctx.creatureName, ctx.campaignName)
         // Audit symmetry with the sibling end-lanes ('broken' / 'removed' /
         // "Concentration broken; X ends."): evicting a registry te row via the
         // manual badge-× logs its end, naming creature + registry label
