@@ -222,6 +222,17 @@ export class DiceScene {
             };
             this.audio?.playThrow();
         } catch (err) {
+            // A failed load must leave the stage bare: the documented invariant
+            // is "a failed die-asset load leaves the error message on screen
+            // with no die to click (the hit-box is never placed)". That holds
+            // for a FIRST-roll failure only because the dice array starts empty;
+            // on a RE-roll the previous die is still resting and its placed
+            // hit-box still covers page content. Clear both here so a failed
+            // re-roll renders exactly like a failed first roll (error chip, no
+            // die, no placed click-absorber). Mirrors dispose()'s teardown.
+            this.anim = null;
+            this._clearDice();
+            this._resetOverlay();
             callbacks.onError?.(err);
         }
     }
@@ -273,6 +284,20 @@ export class DiceScene {
         this.hitEl.style.top = `${minY - this.rPx}px`;
         this.hitEl.style.width = `${maxX - minX + this.rPx * 2}px`;
         this.hitEl.style.height = `${maxY - minY + this.rPx * 2}px`;
+    }
+
+    // The inverse of _placeOverlay: drop the imperatively-placed hit-box
+    // geometry so it returns to its unplaced default state (the state a
+    // FIRST-roll failure leaves it in). Called from roll()'s catch so a
+    // failed RE-roll never keeps the previous die's placed click-absorber.
+    _resetOverlay() {
+        if (!this.hitEl) {
+            return;
+        }
+        this.hitEl.style.left = '';
+        this.hitEl.style.top = '';
+        this.hitEl.style.width = '';
+        this.hitEl.style.height = '';
     }
 
     // Badge under the pair: horizontally centered between the dice, below the
