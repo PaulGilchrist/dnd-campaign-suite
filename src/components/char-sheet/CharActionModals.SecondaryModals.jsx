@@ -152,6 +152,7 @@ function SpellEffectModals({ mergedModalState, setModalState, setPopupHtml, char
             {mergedModalState.commandModal && (
                 <CommandModal
                     {...mergedModalState.commandModal}
+                    setPopupHtml={setPopupHtml}
                     onClose={() => setModalState({ commandModal: null })}
                 />
             )}

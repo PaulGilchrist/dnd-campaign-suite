@@ -219,6 +219,67 @@ function refuseUnarmedMazeCast(spell, playerStats, campaignName, setPopupHtml, h
   }).catch((e) => { console.error("[useSpellMetamagicGates:maze_refused]", e); });
 }
 
+// bug-command-no-target-silent-slot-consumption (SP-080 family extension):
+// Command's choice modal (Approach/Drop/Flee/Grovel/Halt) is NOT a target
+// picker — the armed initiative Target is the only target seam, and
+// commandHandler resolves exactly that via targetResolver.resolveTarget and
+// refuses unarmed casts with its own copy ("No target selected. Command has no
+// effect."). Before this gate the unarmed cast PAID the slot + wrote the
+// phantom cast row + fired the hidden-state reveal seam at modal open
+// (pay-no-effect leak, §CLA-208 / SP-079 deferred-pay family — the same hole
+// SP-080 closed for Maze), then CommandModal DISCARDED the handler's refusal
+// popup: the player lost a slot for a spell with no effect and zero feedback.
+// Refuse UNPAID here — the exact same target the handler will use, the
+// handler's own refusal copy, one `command_refused` audit row, zero spend.
+// Both rulesets match name-side (the disk Command rows carry NO automation
+// block — the automation.type side is the synthesized-row twin, the
+// isMazeSpell shape).
+function isCommandSpell(spell) {
+  const lower = (spell?.name || '').toLowerCase();
+  return lower === 'command' || spell?.automation?.type === 'command';
+}
+
+// Returns true when the cast was refused (unpaid) — mirrors mazeHandler's
+// refusal resolution, which runs only after this gate has already refused.
+async function refuseUnarmedCommandCastGate(spell, playerStats, campaignName, setPopupHtml) {
+  if (!isCommandSpell(spell)) return false;
+  const cs = await getCombatContext(campaignName);
+  if (!cs?.creatures || cs.creatures.length === 0) {
+    refuseUnarmedCommandCast(spell, playerStats, campaignName, setPopupHtml, 'No creatures in combat.');
+    return true;
+  }
+  const resolved = await resolveTarget(campaignName, playerStats.name);
+  if (!resolved?.target?.name) {
+    refuseUnarmedCommandCast(spell, playerStats, campaignName, setPopupHtml, 'No target selected.');
+    return true;
+  }
+  if (!cs.creatures.some(c => c.name === resolved.target.name)) {
+    refuseUnarmedCommandCast(spell, playerStats, campaignName, setPopupHtml, `Target "${resolved.target.name}" not found in combat.`);
+    return true;
+  }
+  return false;
+}
+
+function refuseUnarmedCommandCast(spell, playerStats, campaignName, setPopupHtml, head) {
+  if (setPopupHtml) {
+    setPopupHtml({
+      type: 'automation_info',
+      name: spell.name,
+      automationType: 'command_refused',
+      description: `${head} ${spell.name} has no effect.`,
+    });
+  }
+  addEntry(campaignName, {
+    type: 'automation',
+    automationType: 'command_refused',
+    reason: head.startsWith('No creatures') ? 'no_creatures' : 'no_target',
+    characterName: playerStats.name,
+    abilityName: spell.name,
+    description: `${spell.name} refused: ${head.charAt(0).toLowerCase()}${head.slice(1)} Nothing spent.`,
+    timestamp: Date.now(),
+  }).catch((e) => { console.error("[useSpellMetamagicGates:command_refused]", e); });
+}
+
 // SP-125: Warding Bond refuses untargeted casts UNPAID (SP-080 maze-refused
 // family). The chooser gate (spellGates.gateWardingBond) opens the picker when
 // candidates exist and an armed initiative target keeps the paid lane verbatim;
@@ -455,6 +516,14 @@ function isBlockedByConsumedMaterial(consumedMaterial, materialsWaived, playerSt
   return !!(consumedMaterial && !materialsWaived && !hasMaterial(playerStats, consumedMaterial.itemName));
 }
 
+// CLA-312: the EFFECTIVE cast level for free-cast authorization — the upcast
+// level when casting isUpcast, else the row's own level. Extracted verbatim
+// out of gateMetamagic (single consumer) to hold the function under the
+// complexity ceiling while the SP-080-family unarmed-refusal gates are added.
+function resolveEffectiveGateLevel(spell) {
+  return (spell.isUpcast && spell.upcastLevel) || spell.level;
+}
+
 function queueSorceryMetamagic(spell, metaCtx, { playerStats, cfSetPending }) {
   let sorcerySpell = spell;
   if (spell.level === 0 && spell.damage) {
@@ -498,7 +567,7 @@ export async function gateMetamagic(spell, metaCtx, {
 }) {
   const consumedMaterial = getConsumedMaterial(spell);
   // CLA-312: gate free-cast authorization on the EFFECTIVE cast level.
-  const gateLevel = (spell.isUpcast && spell.upcastLevel) || spell.level;
+  const gateLevel = resolveEffectiveGateLevel(spell);
   const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, spell.name, gateLevel, playerStats, campaignName);
   const materialsWaived = hasWildCompanionWaiver(playerStats, spell, freeCastAuthorized);
   // Material gate runs FIRST — before the enforcement gate and every payment
@@ -563,6 +632,14 @@ export async function gateMetamagic(spell, metaCtx, {
   // concentration). Short-circuit on spell identity so non-Maze lanes keep their
   // exact sync timing (other-paths tests assert onExecute inside a sync act()).
   if (isMazeSpell(spell) && await refuseUnarmedMazeCastGate(spell, playerStats, campaignName, setPopupHtml)) return;
+
+  // bug-command-no-target-silent-slot-consumption (SP-080 family): refuse an
+  // unarmed Command cast BEFORE any payment lane — the choice modal is not a
+  // target picker, so the armed initiative Target is the only door, and an
+  // unarmed cast used to pay the slot + write the phantom cast row + fire the
+  // reveal seam at modal open, then discard the handler's refusal popup in
+  // CommandModal. Same sync short-circuit law as the Maze line above.
+  if (isCommandSpell(spell) && await refuseUnarmedCommandCastGate(spell, playerStats, campaignName, setPopupHtml)) return;
 
   // SP-125: refuse an untargeted Warding Bond cast BEFORE any payment lane.
   // The chooser above (tryGateSpell → gateWardingBond) already collected a

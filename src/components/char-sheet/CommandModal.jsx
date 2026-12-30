@@ -10,7 +10,7 @@ const COMMAND_OPTIONS = [
     { value: 'Halt', label: 'Halt', description: 'Target doesn\'t move or take actions on its next turn' },
 ];
 
-function CommandModal({ spell, metaCtx, targetName, playerStats, campaignName, mapName, onClose }) {
+function CommandModal({ spell, metaCtx, playerStats, campaignName, mapName, setPopupHtml, onClose }) {
     const [selectedCommand, setSelectedCommand] = useState('Approach');
     const [casting, setCasting] = useState(false);
 
@@ -19,18 +19,24 @@ function CommandModal({ spell, metaCtx, targetName, playerStats, campaignName, m
         setCasting(true);
 
         try {
-            const targetInfo = targetName ? { name: targetName } : null;
             const result = await triggerCommand({
                 spell,
                 commandChoice: selectedCommand,
-                targetInfo,
                 metaCtx,
                 playerStats,
                 campaignName,
                 mapName,
             });
 
+            // CLA-389 (the Telekinetic-Movement sibling idiom,
+            // CharActionModals.SecondaryModals.jsx): a popup-type handler
+            // result must REACH the sheet popup — never be discarded. The
+            // handler's no-target face ("No target selected. Command has no
+            // effect.", reachable when the armed target is cleared between
+            // modal open and confirm) was thrown away here, leaving the cast
+            // silent (bug-command-no-target-silent-slot-consumption).
             if (result?.type === 'popup') {
+                setPopupHtml(result.payload);
                 onClose();
             }
         } catch (e) {
