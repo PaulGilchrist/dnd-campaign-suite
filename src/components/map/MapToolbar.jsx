@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import * as mapsService from '../../services/maps/mapsService.js';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
 import { FLOOR_STYLES } from '../../config/floorStyles.js';
@@ -185,6 +186,75 @@ const MapDocControls = ({ isLocalhost, gridSize, campaignName, mapName, floorSty
     );
 };
 
+// Small-screen doc-controls overflow (backlog 2026-12-29 indoor-rail audit,
+// owner ruling 2026-12-30 FULL SCOPE): the ≤1023px rail collapse hides the
+// inline doc block + the header title + the deactivated advisory (Map.css) —
+// a phone/tablet GM would lose every authoring doc-control while the tool
+// icons stay. This ⋯ toggle + overlay card is their reachable rail-mode
+// face: the SAME MapDocControls / MapDeactivatedHint components the inline
+// faces render, so every control behaves exactly as on desktop (wall style
+// re-renders the board; Resize/Floor/grid readout unchanged). The
+// MapDescRailZone idiom (📜 description toggle) applied to the doc block:
+// ≥1024px CSS hides the toggle and the card — the inline faces are the face
+// there (a card left open by a shrink→grow resize stays hidden). UI state
+// only — never persisted, never synced.
+function MapDocOverflow({
+    isLocalhost,
+    mapTitle,
+    mapIsActive,
+    onViewNewMap,
+    gridSize,
+    campaignName,
+    mapName,
+    floorStyle,
+    onFloorStyleChange,
+    wallStyle,
+    onWallStyleChange,
+    onResized,
+}) {
+    const [open, setOpen] = useState(false);
+    return (
+        <>
+            <button
+                type="button"
+                className="map-doc-overflow-toggle no-print"
+                onClick={() => setOpen((prev) => !prev)}
+                aria-pressed={open}
+                aria-label="Toggle map controls"
+                title="Map title, advisory and document controls"
+            >
+                <i className="fa-solid fa-ellipsis" aria-hidden="true"></i>
+            </button>
+            {open && (
+                <div className="map-doc-overflow no-print">
+                    <button
+                        type="button"
+                        className="map-doc-overflow-close"
+                        onClick={() => setOpen(false)}
+                        aria-label="Close map controls"
+                        title="Close"
+                    >
+                        <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
+                    <h4 className="map-doc-overflow-title">{mapTitle}</h4>
+                    <MapDeactivatedHint mapIsActive={mapIsActive} onViewNewMap={onViewNewMap} />
+                    <MapDocControls
+                        isLocalhost={isLocalhost}
+                        gridSize={gridSize}
+                        campaignName={campaignName}
+                        mapName={mapName}
+                        floorStyle={floorStyle}
+                        onFloorStyleChange={onFloorStyleChange}
+                        wallStyle={wallStyle}
+                        onWallStyleChange={onWallStyleChange}
+                        onResized={onResized}
+                    />
+                </div>
+            )}
+        </>
+    );
+}
+
 const CoordsModeToggle = ({ active, onToggle }) => (
     <button
         className={active ? 'active' : ''}
@@ -271,6 +341,10 @@ const MapToolbar = ({
     // "Back to maps"; armed stack → names the popped map (JV label fix).
     const backLabel = backToMapLabel(backMapTarget);
 
+    // One title derivation, two faces: the inline header h4 and the
+    // small-screen overflow card (MapDocOverflow) render the same bytes.
+    const mapTitle = displayName || mapsService.formatMapName(mapName) || 'Map';
+
     const toggleSpellMode = () => {
         // Defensive-only: the sole production producer (Map.jsx) always passes a
         // full overlay state. With no setSpellMode the mode can never engage, so
@@ -305,7 +379,7 @@ const MapToolbar = ({
                         <i className="fa-solid fa-arrow-left"></i>
                     </button>
                 )}
-                <h4>{displayName || mapsService.formatMapName(mapName) || 'Map'}</h4>
+                <h4>{mapTitle}</h4>
                 <MapDeactivatedHint mapIsActive={mapIsActive} onViewNewMap={onViewNewMap} />
             </div>
             <div className="map-toolbar-doc">
@@ -321,6 +395,24 @@ const MapToolbar = ({
                     onResized={onResized}
                 />
             </div>
+            {/* Small-screen doc-controls overflow (⋯ toggle + overlay card) —
+                the ≤1023px rail face of the header title + advisory + the doc
+                block above. ≥1024px CSS hides the toggle (and any open card):
+                the inline faces are the face there. */}
+            <MapDocOverflow
+                isLocalhost={isLocalhost}
+                mapTitle={mapTitle}
+                mapIsActive={mapIsActive}
+                onViewNewMap={onViewNewMap}
+                gridSize={gridSize}
+                campaignName={campaignName}
+                mapName={mapName}
+                floorStyle={floorStyle}
+                onFloorStyleChange={onFloorStyleChange}
+                wallStyle={wallStyle}
+                onWallStyleChange={onWallStyleChange}
+                onResized={onResized}
+            />
             <div className="toolbar no-print">
                 {/* Paint-family tools (Paint/Erase/Select) — toggle buttons
                     in the Spell/Ruler idiom: aria-pressed mirrors the

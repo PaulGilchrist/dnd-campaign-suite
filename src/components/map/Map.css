@@ -64,6 +64,13 @@
     order: 4;
 }
 
+/* The doc-overflow toggle takes the inline doc block's slot (same order;
+   the block is display:none at the same breakpoint and the toggle is its
+   DOM neighbour, so the tie resolves to the toggle's position). */
+.map-sidebar > .map-doc-overflow-toggle {
+    order: 4;
+}
+
 .map-sidebar > .toolbar {
     order: 5;
 }
@@ -1597,6 +1604,101 @@
     z-index: 1;
 }
 
+/* Small-screen doc-controls overflow (backlog 2026-12-29 indoor-rail audit,
+   owner ruling 2026-12-30): the ≤1023px rail collapse hides the inline doc
+   block + header title + deactivated advisory (media query below) — the ⋯
+   toggle + overlay card are their reachable rail-mode face, the
+   MapDescRailZone idiom applied to the doc controls. Base display:none keeps
+   BOTH hidden at ≥1024px, where the inline faces are the face (and a card
+   left open by a shrink→grow resize stays hidden). */
+.map-doc-overflow-toggle {
+    display: none;
+}
+
+.map-doc-overflow {
+    display: none;
+}
+
+/* Card-internal furniture. The rail's .tb-label display:none (media query)
+   must NOT eat the card's control labels — the 0-2-0 selector outranks the
+   0-1-0 rail rule at any width. Text color is NOT set: the card inherits
+   the theme-owned body color over its dark/light surface, same as the
+   inline header title. */
+.map-doc-overflow .tb-label {
+    display: inline;
+}
+
+.map-doc-overflow-title {
+    margin: 0;
+}
+
+.map-doc-overflow .grid-size-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+}
+
+/* Control chrome mirrors the map-view families: .spell-overlay-row select
+   (pickers) + the .map .toolbar button tokens (the resize door). */
+.map-doc-overflow .grid-size-input {
+    background: #333;
+    border: 1px solid #555;
+    border-radius: 4px;
+    color: #e0e0e0;
+    padding: 3px 6px;
+    font-size: 12px;
+}
+
+.map-doc-overflow .resize-map-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: #2a2a2a;
+    color: #ccc;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+/* The advisory chip wraps inside the 320px card (the inline nowrap chip is
+   sized for the header row) and the card's flex gap owns the spacing.
+   Source order beats the equal-specificity .map .map-deactivated-hint rule. */
+.map-doc-overflow .map-deactivated-hint {
+    white-space: normal;
+    margin-bottom: 0;
+}
+
+.map-doc-overflow-close {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    background: none;
+    border: none;
+    color: #ccc;
+    font-size: 14px;
+    cursor: pointer;
+    z-index: 1;
+}
+
+[data-theme="light"] .map-doc-overflow .grid-size-input {
+    background: #fff;
+    border-color: #ccc;
+    color: #333;
+}
+
+[data-theme="light"] .map-doc-overflow .resize-map-btn {
+    background: #e8e8e8;
+    border-color: #ccc;
+    color: #333;
+}
+
+[data-theme="light"] .map-doc-overflow-close {
+    color: #555;
+}
+
 @media (max-width: 1023px) {
     .map-sidebar {
         width: 48px;
@@ -1609,8 +1711,17 @@
     }
 
     .map-toolbar-header h4,
-    .map-deactivated-hint,
     .map-toolbar-doc {
+        display: none;
+    }
+
+    /* The inline advisory rides the header; its base face is
+       `.map .map-deactivated-hint` (0-2-0), which OUTRANKED the bare 0-1-0
+       selector this list used to carry — a dead-rule cascade that left a
+       clipped amber sliver in the 48px rail at ≤1023px. Match the tier,
+       scoped to the header so the doc-overflow card's own advisory (also
+       inside .map, but header-less) keeps its face as the rail-mode home. */
+    .map-toolbar-header .map-deactivated-hint {
         display: none;
     }
 
@@ -1658,6 +1769,59 @@
     [data-theme="light"] .map-desc-overlay-close {
         color: #555;
     }
+
+    /* Doc-overflow furniture (rail mode): the ⋯ toggle takes the inline doc
+       block's slot in the rail stack; the overlay card mirrors the
+       description card's geometry (anchored to .map, beside the 48px rail). */
+    .map-doc-overflow-toggle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 6px 8px;
+        border: 1px solid var(--border-color);
+        border-radius: 4px;
+        background: #2a2a2a;
+        color: #ccc;
+        font-size: 13px;
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .map-doc-overflow-toggle[aria-pressed="true"] {
+        background: var(--color-primary);
+        border-color: var(--color-primary-dark);
+        color: var(--color-text-inverse);
+    }
+
+    .map-doc-overflow {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        /* The card's declared width/max-width ARE its footprint: without
+           this the content-box math (320 + 24 padding + 2 border) pushes the
+           border 6px past a 390px viewport even though max-width caps the
+           content at calc(100% - 80px). */
+        box-sizing: border-box;
+        position: absolute;
+        top: 60px;
+        left: 60px;
+        width: 320px;
+        max-width: calc(100% - 80px);
+        max-height: 60%;
+        overflow-y: auto;
+        z-index: 30;
+        background: #2a2a2a;
+        border: 1px solid #444;
+        border-radius: 6px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+        padding: 10px 12px 8px;
+    }
+
+    [data-theme="light"] .map-doc-overflow {
+        background: var(--background-color-surface);
+        border-color: var(--border-color);
+    }
 }
 
 @media print {
@@ -1671,6 +1835,11 @@
     }
 
     .map-desc-overlay {
+        display: none;
+    }
+
+    .map-doc-overflow,
+    .map-doc-overflow-toggle {
         display: none;
     }
 }
