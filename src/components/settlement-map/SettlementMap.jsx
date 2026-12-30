@@ -240,7 +240,7 @@ function SettlementWeaveDock({
                 <DeleteConfirmModal
                     titleId="settlement-start-encounter-title"
                     title="Start Encounter"
-                    confirmLabel="Start Encounter"
+                    confirmLabel="Yes, Start"
                     onCancel={onCancelStartEncounter}
                     onConfirm={onConfirmStartEncounter}
                 >

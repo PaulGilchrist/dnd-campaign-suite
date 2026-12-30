@@ -957,8 +957,12 @@ describe('SettlementMap — encounter popover + start door', () => {
         // One modal surface at a time: the popover retires, the confirm arms.
         expect(screen.queryByTestId('settlement-building-popover')).toBeNull();
         expect(screen.getByText('Start "Goblin Ambush"? Its monsters join the initiative board.')).toBeTruthy();
+        // The UNIFIED confirm CTA — byte-identical with the hex
+        // PlacedEncounterConfirms door and the indoor
+        // EncounterTokenConfirmModals pair (2026-12-29 unification).
+        expect(screen.getByRole('button', { name: 'Yes, Start' })).toBeTruthy();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Yes, Start' }));
         await waitFor(() => expect(startSavedEncounterFromMap).toHaveBeenCalledWith({
             campaignName: 'test-campaign',
             encounterName: 'goblin-ambush',
@@ -987,7 +991,7 @@ describe('SettlementMap — encounter popover + start door', () => {
         await openBuildingPopover();
 
         fireEvent.click(screen.getByTestId('poi-popover-start-encounter'));
-        fireEvent.click(screen.getByRole('button', { name: 'Start Encounter' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Yes, Start' }));
 
         await waitFor(() => expect(screen.getByTestId('settlement-map-notice').textContent)
             .toContain('no monster roster'));

@@ -327,7 +327,7 @@ function EncounterTokenConfirmModals({ actions }) {
                 <DeleteConfirmModal
                     titleId="encounter-start-confirm-title"
                     title="Start Encounter?"
-                    confirmLabel="Start"
+                    confirmLabel="Yes, Start"
                     onCancel={actions.cancelStart}
                     onConfirm={actions.confirmStart}
                 >
@@ -348,6 +348,14 @@ function EncounterTokenConfirmModals({ actions }) {
         </>
     );
 }
+
+// Named export (the CharSheet.modals.jsx co-located-export precedent): the
+// focused confirm-CTA pin rides Map.encounter-token-confirms.test.jsx
+// without re-driving the full container harness. The confirm CTA bytes are
+// unified app-wide at "Yes, Start" (hex PlacedEncounterConfirms + the
+// settlement dock + this pair — encounter-map-bindings cosmetic
+// unification, 2026-12-29).
+export { EncounterTokenConfirmModals };
 
 function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered, onOpenSettlements, onOpenDungeons }) {
     const [gridSize, setGridSize] = useState(30);
