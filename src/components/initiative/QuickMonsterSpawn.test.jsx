@@ -185,9 +185,11 @@ describe('QuickMonsterSpawn selection + spawn', () => {
 // fabricated a 1 from blank/0/1.5/-3 straight into the join lane (and the
 // label even advertised it). The gate keeps the invalid draft VISIBLE (the
 // label shows it verbatim) and refuses the press — zero onSpawn calls, the
-// dialog stays open.
+// dialog stays open. A BLANK draft is the one exception to the verbatim
+// label (2026-12-29 qty-gating verify): there is nothing to show verbatim,
+// so the CTA falls back to the bare `Spawn` face — never a dangling `×`.
 describe('QuickMonsterSpawn quantity gate (item-qty-gate family)', () => {
-  it.each(['0', '', '1.5', '-3'])('qty %j keeps Spawn disabled — a press writes nothing and the dialog stays open, the label shows the verbatim draft', (value) => {
+  it.each(['0', '1.5', '-3'])('qty %j keeps Spawn disabled — a press writes nothing and the dialog stays open, the label shows the verbatim draft', (value) => {
     const onSpawn = mount();
     openPicker();
     fireEvent.click(screen.getByText('Goblin'));
@@ -200,6 +202,31 @@ describe('QuickMonsterSpawn quantity gate (item-qty-gate family)', () => {
     fireEvent.click(cta);
     expect(onSpawn).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('a BLANK qty draft shows the bare Spawn face — no dangling × — stays disabled, and retyping a valid count re-enables', () => {
+    const onSpawn = mount();
+    openPicker();
+    fireEvent.click(screen.getByText('Goblin'));
+    const qtyInput = screen.getByLabelText('Qty');
+    fireEvent.change(qtyInput, { target: { value: '' } });
+    // The draft stays verbatim (no snapback) — and with nothing typed there is
+    // nothing to show verbatim, so the CTA is the bare `Spawn` face.
+    expect(qtyInput.value).toBe('');
+    const cta = screen.getByRole('button', { name: /^Spawn$/ });
+    expect(cta).toBeDisabled();
+    // The old dangling-× face (`Spawn × Goblin`) must never render again.
+    expect(screen.queryByRole('button', { name: /Spawn ×/ })).not.toBeInTheDocument();
+    // A blank press writes nothing and the dialog stays open.
+    fireEvent.click(cta);
+    expect(onSpawn).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // The bare face is not a dead end: a valid retype re-labels + enables.
+    fireEvent.change(qtyInput, { target: { value: '3' } });
+    const reenabled = screen.getByRole('button', { name: 'Spawn 3× Goblin' });
+    expect(reenabled).toBeEnabled();
+    fireEvent.click(reenabled);
+    expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ index: 'goblin', name: 'Goblin' }), 3, { placeToken: false });
   });
 
   it('a valid whole number ≥ 1 enables Spawn and commits the NUMBER count', () => {

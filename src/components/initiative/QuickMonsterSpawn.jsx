@@ -229,8 +229,11 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
                             >
                                 <i className='fa-solid fa-skull' aria-hidden='true'></i>
                                 {/* Verbatim draft, never a fabricated count: an invalid qty
-                                    shows exactly what was typed and the gate refuses it. */}
-                                {selected ? ` Spawn ${qty}× ${selected.name}` : ' Spawn'}
+                                    shows exactly what was typed and the gate refuses it.
+                                    A BLANK draft has nothing to show verbatim, so it falls
+                                    back to the bare Spawn face — never a dangling `×` with
+                                    no number (QMS qty-gating verify 2026-12-29). */}
+                                {selected && qty.trim() !== '' ? ` Spawn ${qty}× ${selected.name}` : ' Spawn'}
                             </button>
                             <button type='button' className='qms-cancel-btn' onClick={onClose}>Cancel</button>
                         </div>

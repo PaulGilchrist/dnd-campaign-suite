@@ -103,7 +103,6 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-- 2026-12-29 (QMS qty-gating verify): the blank-qty CTA label renders `Spawn × Bugbear` — a dangling `×` with no number (the verbatim-draft law is technically honored — the draft is empty — but `Spawn 0×`-style copy or a bare `Spawn` would read cleaner). Disabled-state behavior is correct. `src/components/initiative/QuickMonsterSpawn.jsx`.
 
 ## SETTLEMENT-MAPS completion depth seeds (added 2026-12-16, settlement-maps Phases 0–7)
 
