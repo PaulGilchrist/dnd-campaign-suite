@@ -4,8 +4,9 @@ import { addEntry } from '../../ui/logService.js';
 
 // ── S302 — the hidden-state reveal seams (Phase 3) ───────────────────────────
 // The Hide lane's popup promises the hidden state ends "until you attack, take
-// damage…". This service owns the EVENT-DRIVEN reveal: an attack roll, a spell
-// cast, or damage taken ENDS the hidden state. Every seam LOGS (the
+// damage…". This service owns the EVENT-DRIVEN reveal: an attack roll, a
+// VERBAL-component spell cast (owner ruling 2026-12-30 — the cast seam gates
+// on 'V'), or damage taken ENDS the hidden state. Every seam LOGS (the
 // every-automation-logs law). NO TIMERS — the seams fire only on the named
 // game events (AGENTS.md no-game-timers law: nothing resolves game state on a
 // clock). Noise / "seen" stay GM-manual — the badge-remove door already works.
@@ -53,6 +54,13 @@ function creatureHasHiddenTe(creatureName, campaignName) {
 function creatureHasHideBuff(creatureName, campaignName) {
     const stored = getRuntimeValue(creatureName, 'activeBuffs', campaignName);
     return Array.isArray(stored) && stored.some(b => b && b.name === HIDE_BUFF_NAME && b.effect === HIDE_BUFF_EFFECT);
+}
+
+// The seam's inert contract (zero writes, zero logs) for a caster carrying
+// NEITHER hidden leg — shared by the cast seam's pre-gate check (the cast
+// seam must not even noise a corrupt-components row for a non-hidden caster).
+function creatureHasAnyHiddenState(creatureName, campaignName) {
+    return creatureHasHiddenTe(creatureName, campaignName) || creatureHasHideBuff(creatureName, campaignName);
 }
 
 /**
@@ -155,11 +163,33 @@ export function revealHiddenOnAttackRoll(creatureName, campaignName) {
     return removeHiddenState(creatureName, campaignName, 'made an attack roll');
 }
 
-/** Spell-cast seam: the hidden creature cast a spell (2024 book: "you cast a
- *  spell with a verbal component" ends the condition; the app's seam simplifies
- *  to any cast). */
-export function revealHiddenOnSpellCast(creatureName, campaignName) {
+/** Spell-cast seam (OWNER RULING 2026-12-30 — GATE ON VERBAL COMPONENT):
+ *  2024 PHB p.368 — the hidden state ends when "you cast a spell with a
+ *  verbal component"; a purely somatic/material cast does NOT reveal.
+ *  Ruleset-UNIFORM (one seam, one gate for 5e AND 2024 — no per-ruleset
+ *  split): the cast row's `components` array is the SAME canonical catalog
+ *  shape the cast pipeline itself uses (5e public/data/spells.json AND 2024
+ *  public/data/2024/spells.json — both carry 'V'/'S'/'M' arrays; census
+ *  2026-12-30: 2024 394/394 rows, 5e 343/344 — the single exception is the
+ *  homebrew monster-only Jallarsi's Storm of Radiance, not castable from a
+ *  sheet, so the guard is belt-and-suspenders).
+ *  No-fallback law (Class A / B5-13): a cast carrying NO usable components
+ *  array cannot prove a verbal component — loud console.error + honest
+ *  refusal (false, zero writes); NEVER a `|| 'V'`-style fabrication, never a
+ *  silent reveal. The guard sits BEHIND the inert check on purpose: the
+ *  seam's pinned contract for a NON-hidden caster is zero-writes-zero-logs
+ *  (the existing face every sibling test pins) — the refusal fires exactly
+ *  where the decision matters, a HIDDEN caster whose cast cannot be verified.
+ *  A non-V cast with VALID components is the BOOK-TRUE no-reveal (silent
+ *  false — not corrupt data, the rule itself). */
+export function revealHiddenOnSpellCast(creatureName, campaignName, components) {
     if (!creatureName) return false;
+    if (!creatureHasAnyHiddenState(creatureName, campaignName)) return false;
+    if (!Array.isArray(components) || components.length === 0) {
+        console.error('[hiddenReveal] cast carries no usable components data — verbal-component gate cannot verify a "V"; reveal REFUSED (zero writes):', creatureName);
+        return false;
+    }
+    if (!components.includes('V')) return false;
     return removeHiddenState(creatureName, campaignName, 'cast a spell');
 }
 

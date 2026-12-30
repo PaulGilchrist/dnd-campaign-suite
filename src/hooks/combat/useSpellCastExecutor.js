@@ -6,9 +6,11 @@ import { isLineOfSightEnforced, checkLineOfSight } from '../../services/combat/l
 import { isCoverEnforced } from '../../services/combat/coverService.js'
 import { getCombatSummary } from '../../services/encounters/combatData.js'
 import { getTargetFromAttacker } from '../../services/rules/combat/damageUtils.js'
-// S302 — the hidden-state reveal seam: casting a spell ENDS the caster's hidden
-// state (2024 PHB p.368: "you cast a spell with a verbal component"; the Hide
-// popup's promise). Inert when the caster carries no hidden state.
+// S302 — the hidden-state reveal seam: a spell cast with a VERBAL component
+// ENDS the caster's hidden state (owner ruling 2026-12-30 gates the seam on
+// 'V' — 2024 PHB p.368: "you cast a spell with a verbal component";
+// ruleset-uniform). Inert when the caster carries no hidden state; a non-V
+// cast is a no-op (zero writes, zero logs).
 import { revealHiddenOnSpellCast } from '../../services/combat/conditions/hiddenRevealService.js'
 
 function buildHealPopup(spell, result) {
@@ -70,12 +72,17 @@ export function useSpellCastExecutor({ rollAttack, rollDamage, playerStats, getT
             source: 'useSpellCastExecutor',
             charge: true,
         }).allowed) return;
-        // S302: the hidden-state reveal seam — casting ENDS the caster's hidden
-        // state (2024 book terminator; the Hide popup's promise). Fires at cast
-        // COMMIT — the slot is already paid here (pay-early law), so the reveal
-        // rides the same commitment moment. Inert (zero writes, zero logs) when
+        // S302: the hidden-state reveal seam — a VERBAL-component cast ENDS
+        // the caster's hidden state (owner ruling 2026-12-30: gate on 'V',
+        // 2024 PHB p.368 "you cast a spell with a verbal component"; a non-V
+        // cast leaves the hidden state untouched). Fires at cast COMMIT —
+        // the slot is already paid here (pay-early law), so the reveal rides
+        // the same commitment moment. Inert (zero writes, zero logs) when
         // the caster carries no hidden te / Hide-granted Invisible marker.
-        revealHiddenOnSpellCast(playerStats.name, campaignName);
+        // The components ride the cast row itself — the same canonical
+        // catalog shape the pipeline casts from (ruleset-aware via the
+        // character's rules field upstream in the sheet builder).
+        revealHiddenOnSpellCast(playerStats.name, campaignName, spell?.components);
         const pos = ref.current;
         const promise = executeSpellCast(spell, metaCtx, {
             rollAttack,

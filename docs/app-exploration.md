@@ -92,5 +92,4 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-- **2026-12-30 (cycle 5) — Spell-cast reveal seam fires on ANY cast; the 2024 book text it cites is verbal-component-only.** `hiddenRevealService.js:101-103` documents the simplification explicitly ("the app's seam simplifies to any cast"), but the data holds non-V spells on both rulesets (2024: 14 incl. Friends/Counterspell/Minor Illusion/Mind Spike; 5e: 8) — a hidden 2024 character casting a purely somatic spell is revealed contrary to the cited PHB p.368 text ("you cast a spell with a verbal component"). Documented-intentional, so this is an owner call, not a defect demand: either gate the seam on `components.includes('V')` or restate the simplification in the Hide popup copy so the promise matches the enforcement. Low priority — no fixture currently rides a non-V cast while hidden.
 

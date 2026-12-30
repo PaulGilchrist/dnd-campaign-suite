@@ -2,7 +2,8 @@
 // @maintained-by-ai 2026-12-27 19:09:54
 /* ------------------------------------------------------------------ */
 /*  S302 — hiddenRevealService: the event-driven reveal seams (attack  */
-/*  / spell-cast / damage-taken END the hidden state). Faces:          */
+/*  / verbal-component spell-cast / damage-taken END the hidden state). */
+/*  Faces:                                                             */
 /*   - the 2014 hidden-te leg (filter the bucket; evict-to-delete when */
 /*     the bucket empties).                                            */
 /*   - the 2024 Hide-granted Invisible leg (the Hide buff is the marker */
@@ -80,7 +81,7 @@ describe('the 2014 hidden-te leg', () => {
 
     it.each([
         ['made an attack roll', (name) => revealHiddenOnAttackRoll(name, CAMPAIGN)],
-        ['cast a spell', (name) => revealHiddenOnSpellCast(name, CAMPAIGN)],
+        ['cast a spell', (name) => revealHiddenOnSpellCast(name, CAMPAIGN, ['V', 'S'])],
         ['took damage', (name) => revealHiddenOnDamageTaken(CAMPAIGN, name, 7)],
     ])('every seam evicts the bucket outright (deleteRuntimeKey) when the hidden row was the only one — and logs the "%s" reason', (reason, fire) => {
         seedStore({ targetEffects: [{ target: ROGUE, effect: 'hidden', source: 'Hide' }] });
@@ -121,7 +122,7 @@ describe('the positive-marker gate — spell / GI invisibility is NEVER touched'
             targetEffects: [{ target: ROGUE, effect: 'invisible', source: 'Invisibility' }],
         });
         expect(revealHiddenOnAttackRoll(ROGUE, CAMPAIGN)).toBe(false);
-        expect(revealHiddenOnSpellCast(ROGUE, CAMPAIGN)).toBe(false);
+        expect(revealHiddenOnSpellCast(ROGUE, CAMPAIGN, ['V', 'S'])).toBe(false);
         expect(revealHiddenOnDamageTaken(CAMPAIGN, ROGUE, 7)).toBe(false);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(deleteRuntimeKey).not.toHaveBeenCalled();
@@ -153,7 +154,7 @@ describe('S306 — the blessed hider (Blessing of the Trickster × Hide marker)'
             activeConditions: ['invisible'],
         });
         expect(revealHiddenOnAttackRoll(ROGUE, CAMPAIGN)).toBe(false);
-        expect(revealHiddenOnSpellCast(ROGUE, CAMPAIGN)).toBe(false);
+        expect(revealHiddenOnSpellCast(ROGUE, CAMPAIGN, ['V', 'S'])).toBe(false);
         expect(revealHiddenOnDamageTaken(CAMPAIGN, ROGUE, 7)).toBe(false);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
@@ -178,7 +179,7 @@ describe('the not-hidden no-op + the damage guard', () => {
 
     it('a missing creature name is a safe no-op', () => {
         expect(revealHiddenOnAttackRoll(null, CAMPAIGN)).toBe(false);
-        expect(revealHiddenOnSpellCast(undefined, CAMPAIGN)).toBe(false);
+        expect(revealHiddenOnSpellCast(undefined, CAMPAIGN, ['V'])).toBe(false);
         expect(revealHiddenOnDamageTaken(CAMPAIGN, null, 5)).toBe(false);
     });
 });
