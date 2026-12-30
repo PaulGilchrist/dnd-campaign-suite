@@ -75,7 +75,7 @@ function NPCStatBlockForm({ formData, setFormData }) {
     <>
       <h4 className="npcs-section-title">Combat Stats</h4>
       <div className="npcs-stats-hint text-muted">
-        AC and HP are required before this NPC can join initiative — include at least one weapon attack so they can act in combat.
+        AC and HP are required before this NPC can join initiative. Weapon attacks are optional — an NPC without one can still join via the "+ NPC" picker's "Add anyway" and fight with an Unarmed Strike.
       </div>
       <div className="npcs-stats-grid">
         <div className="npcs-stat-field">
