@@ -65,8 +65,10 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   shadows under settlement buildings and indoor furniture (they currently float).
   Signed off 2026-12-30 (pass 2: owner asked softer/lighter shadows → PCFSoftShadowMap +
   ambient 0.38/0.40). Indoor furniture already cast+received; its mood is P1-03.
-- [ ] **P1-03 Indoor lighting mood.** Torch-vs-ambient contrast so dungeons read torch-lit;
+- [x] **P1-03 Indoor lighting mood.** Torch-vs-ambient contrast so dungeons read torch-lit;
   keep the Torchlight toggle honest. Anchor: `Map3D/Map3D.jsx`.
+  Signed off 2026-12-30 (owner note: entry camera too wide for torch detail — future indoor
+  before/afters must include a play-zoom shot). First cut too dark, rebalanced pre-review.
 - [ ] **P1-04 Seam & tear fixes.** Water/coast black notches (hex 3D), river-ribbon tears
   (hex 3D 2D+3D), settlement road-ribbon seams (2D+3D).
 - [ ] **P1-05 Label & marker legibility.** Backing plates behind 3D labels; POI zoom-scaling so

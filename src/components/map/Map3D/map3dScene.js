@@ -235,12 +235,14 @@ export class Map3DScene {
         controls.maxPolarAngle = Math.PI * 0.495;
         this.controls = controls;
 
-        // Room mood (item 13): a touch less flat ambient and a warm earth
-        // bounce from below — torches pop against a room that has air in it,
-        // instead of objects lit evenly in a black pit.
-        scene.add(new THREE.AmbientLight(0xffffff, 0.45));
-        scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x2a221a, 0.55));
-        const dir = new THREE.DirectionalLight(0xfff1e0, 1.15);
+        // Room mood (item 13 + P1-03): torch-lit dungeon, not evenly-lit pit.
+        // The old 0.45+0.55+1.15 fill stack out-shone the torches; the fill is
+        // now a faint COOL skylight (keeps furniture contact shadows readable)
+        // over a dark base, so warm torch pools are the dominant light and the
+        // room reads as air + flame instead of flat grey.
+        scene.add(new THREE.AmbientLight(0xffffff, 0.32));
+        scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x2a221a, 0.4));
+        const dir = new THREE.DirectionalLight(0xcfd8e6, 0.55);
         dir.position.set(320, 520, 240);
         dir.castShadow = true;
         dir.shadow.mapSize.set(2048, 2048);
@@ -1047,7 +1049,8 @@ export class Map3DScene {
         let count = 0;
         for (const item of items || []) {
             if ((item.type === 'torch' || item.type === 'firepit') && isItemVisible(item, fog, isLocalhost) && count < MAX_POINT_LIGHTS) {
-                const l = new THREE.PointLight(0xff8833, 1.3, 130, 2);
+                // P1-03: torch pools carry the room now — brighter, longer throw.
+                const l = new THREE.PointLight(0xff9440, 3, 200, 2);
                 l.position.set(this.cellX(item.gridX), 14, this.cellZ(item.gridY));
                 // Always built; setToggles flips .visible (invisible lights
                 // are skipped by the renderer), so toggling needs no rebuild.
