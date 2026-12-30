@@ -85,19 +85,15 @@ function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, h
     };
 
     const handleStartEncounter = () => {
-        if (onEncounter) {
-            // onEncounter is the ASYNC encounter-generator hook (HexMap passes
-            // useEncounterGeneration's handleStartEncounter): a throw from the
-            // outdoor-encounter generator REJECTS the returned promise, and this
-            // fire-and-forget lane has no post-resolution outcome — so normalize
-            // + catch exactly like the HexMap travel-accept lane
-            // (Promise.resolve(spawn).catch → loud console.error) instead of
-            // dropping the rejection on the floor as an unhandled rejection
-            // (test-maintain-backlog run2#3446).
-            Promise.resolve(onEncounter(position.col, position.row)).catch((e) => {
-                console.error('[PartyMarkerLayer] manual encounter spawn failed:', e);
-            });
-        }
+        // The menu item ARMS the arena-mint confirm (unified confirm family —
+        // MintEncounterConfirm): onEncounter is the synchronous arm handler
+        // (HexMap wires it to useMintEncounterConfirm's requestMint + the menu
+        // close), NOT the bare mint. The async mint lane and its
+        // Promise.resolve(...).catch rejection-normalization idiom (the
+        // dropped-unhandled-rejection fix, test-maintain-backlog run2#3446)
+        // now live in useMintEncounterConfirm.confirmMint — a throw there
+        // leaves no audit row.
+        if (onEncounter) onEncounter(position.col, position.row);
     };
 
     const handleCamp = () => {

@@ -5,6 +5,7 @@ import { generateOutdoorEncounter } from '../../../services/encounters/outdoorEn
 import { buildEncounterMapDisplayName } from '../../../services/encounters/encounterMapNaming.js';
 import { stageEventEncounterMap } from '../../../services/encounters/encounterStagingService.js';
 import { generateMonsterPlacements } from '../../../services/encounters/monsterTokenPlacement.js';
+import useMintEncounterConfirm from './useMintEncounterConfirm.js';
 
 function useEncounterGeneration({
     campaignName,
@@ -96,7 +97,18 @@ function useEncounterGeneration({
         }
     }, [campaignName, mapName, terrain, marchingOrder, onEncounterCreated, parentDisplayName]);
 
-    return { generateMonsterPlacements, handleStartEncounter };
+    // The manual-door confirm tier (unified confirm family —
+    // MintEncounterConfirm): the party-marker "Start Encounter" door ARMS this
+    // pending descriptor instead of firing the bare mint; confirm runs the SAME
+    // handleStartEncounter lane above and only then writes the one audit row;
+    // cancel is inert. Composed HERE rather than as a second hook call in
+    // HexMap — HexMap sits AT its statement/complexity ceiling (the
+    // usePlacedEncounterActions hoist precedent).
+    const mintConfirm = useMintEncounterConfirm({
+        campaignName, mapName, parentDisplayName, mintEncounterMap: handleStartEncounter,
+    });
+
+    return { generateMonsterPlacements, handleStartEncounter, ...mintConfirm };
 }
 
 export default useEncounterGeneration;

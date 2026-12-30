@@ -208,6 +208,13 @@ function makeEncounterGeneration(overrides = {}) {
     return {
         generateMonsterPlacements: vi.fn(),
         handleStartEncounter: vi.fn(),
+        // The manual-door mint-confirm tier (unified confirm family) rides the
+        // SAME hook's return: the party marker's Start Encounter door arms
+        // these instead of firing the bare mint.
+        pendingMint: null,
+        requestMint: vi.fn(),
+        cancelMint: vi.fn(),
+        confirmMint: vi.fn(),
         ...overrides,
     };
 }
@@ -532,7 +539,10 @@ describe('HexMap', () => {
             onPositionChange: expect.any(Function),
             ghostPosition: null,
             svgRef: expect.any(Object),
-            onEncounter: eg.handleStartEncounter,
+            // The Start Encounter door ARMS the mint confirm (unified confirm
+            // family — the bare fire-and-forget mint is gone); the wire's
+            // arm+menu-close behavior is pinned just below.
+            onEncounter: expect.any(Function),
             contextMenuOpen: false,
             onContextMenu: expect.any(Function),
             travelMode: 'inactive',
@@ -548,6 +558,12 @@ describe('HexMap', () => {
             // 1039 × svgHeight 519 at zoom 2, pan 0,0).
             viewPortBounds: { left: 0, top: 0, right: 1039 / 2, bottom: 519 / 2 },
         });
+        // The party-marker Start Encounter door ARMS the mint confirm (unified
+        // confirm family — the bare fire-and-forget mint is gone): the wire
+        // stages the descriptor through the generation hook's mint-confirm tier
+        // and closes the marker menu.
+        childProps.party.onEncounter(5, 3);
+        expect(eg.requestMint).toHaveBeenCalledWith(5, 3);
         // Single shared SSE connection: the container's sync handler must be
         // forwarded. The container now wraps it (maps-list events additionally
         // invalidate the linked-map probe), so pin identity via delegation.

@@ -124,38 +124,29 @@ describe('PartyMarkerLayer', () => {
             }
         });
 
-        it('Start Encounter fires the async onEncounter hook at the marker position and catches its rejection loudly; the menu stays usable', async () => {
-            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            const boom = new Error('generator exploded');
-            // onEncounter is the ASYNC encounter-generator hook (HexMap passes
-            // useEncounterGeneration's handleStartEncounter): a throw REJECTS the
-            // returned promise. The component must catch it with a loud
-            // console.error — regression pin for the dropped unhandled rejection
-            // (test-maintain-backlog run2#3446).
-            const onEncounterCalls = [];
-            const onEncounter = (...args) => {
-                onEncounterCalls.push(args);
-                return Promise.reject(boom);
-            };
+        it('Start Encounter click ARMS the encounter door — onEncounter fires once at the marker position; the menu stays usable', () => {
+            // The bare fire-and-forget mint door joined the unified confirm
+            // family: the click now ARMS the pending descriptor (HexMap wires
+            // onEncounter to useMintEncounterConfirm's requestMint + the menu
+            // close) instead of firing the async mint. The rejection-
+            // normalization idiom moved WITH the mint call into
+            // useMintEncounterConfirm.confirmMint (pinned in its own test).
+            const onEncounter = vi.fn();
             const { container } = renderMarker({ contextMenuOpen: true, travelMode: 'inactive', position: { col: 5, row: 3 }, onEncounter });
 
             fireEvent.click(container.querySelector('.party-menu-hit'));
 
-            // The call rides the marker position; the fired console.error IS the
-            // proof the rejection handler ran (a dropped rejection would leave
-            // the spy silent and the rejection unhandled — both fail this test).
-            expect(onEncounterCalls).toEqual([[5, 3]]);
-            await vi.waitFor(() => expect(errSpy).toHaveBeenCalledTimes(1));
-            expect(errSpy.mock.calls[0][0]).toContain('[PartyMarkerLayer]');
-            expect(errSpy.mock.calls[0][1]).toBe(boom);
+            // The arm rides the marker position.
+            expect(onEncounter).toHaveBeenCalledTimes(1);
+            expect(onEncounter).toHaveBeenCalledWith(5, 3);
 
-            // The component keeps functioning after the caught rejection: the
-            // marker and menu survive, and a second hit is caught the same way.
+            // The component keeps functioning: the marker and menu survive,
+            // and a second hit fires again.
             expect(container.querySelector('g.party-marker-layer')).toBeInTheDocument();
             expect(screen.getByText('Start Encounter')).toBeInTheDocument();
             fireEvent.click(container.querySelector('.party-menu-hit'));
-            await vi.waitFor(() => expect(errSpy).toHaveBeenCalledTimes(2));
-            expect(onEncounterCalls).toEqual([[5, 3], [5, 3]]);
+            expect(onEncounter).toHaveBeenCalledTimes(2);
+            expect(onEncounter).toHaveBeenLastCalledWith(5, 3);
         });
 
         // Viewport clamp — the POI menu's shipped law (POIContextMenu.jsx,

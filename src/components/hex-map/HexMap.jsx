@@ -27,6 +27,7 @@ import EncounterPanel from './EncounterPanel.jsx';
 import PlacedEncounterLayer from './PlacedEncounterLayer.jsx';
 import PlacedEncounterContextMenu from './PlacedEncounterContextMenu.jsx';
 import PlacedEncounterConfirms from './PlacedEncounterConfirms.jsx';
+import MintEncounterConfirm from './MintEncounterConfirm.jsx';
 import JourneyTrailLayer from './JourneyTrailLayer.jsx';
 import QuestPinLayer from './QuestPinLayer.jsx';
 import usePoiWeave from './hooks/usePoiWeave.js';
@@ -623,7 +624,12 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     } = poiMgmt;
 
     // ── Encounter generation ──
-    const { generateMonsterPlacements, handleStartEncounter } = useEncounterGeneration({
+    // The manual-door mint-confirm tier (pendingMint/requestMint/cancelMint/
+    // confirmMint — the party-marker Start Encounter door's unified confirm
+    // family) rides the SAME hook: HexMap sits AT its statement/complexity
+    // ceiling, so the tier is composed through the generation hook's return
+    // instead of a second hook call (the usePlacedEncounterActions precedent).
+    const { generateMonsterPlacements, handleStartEncounter, pendingMint, requestMint, cancelMint, confirmMint } = useEncounterGeneration({
         campaignName, mapName, terrain, marchingOrder, onEncounterCreated, parentDisplayName
     });
 
@@ -1429,7 +1435,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             hexCols={hexCols} hexRows={hexRows}
                             onPositionChange={handlePartyReposition}
                             svgRef={svgRef}
-                            onEncounter={handleStartEncounter}
+                            // The Start Encounter menu item ARMS the mint confirm
+                            // (unified confirm family) and closes the marker menu —
+                            // the bare fire-and-forget mint door is gone; confirm
+                            // mints + writes the audit row in useMintEncounterConfirm.
+                            onEncounter={(col, row) => { requestMint(col, row); setPartyContextMenu(null); }}
                             contextMenuOpen={partyContextMenu !== null && partyContextMenu.col === (travelRenderPos(travelMgmt.believedPosition, partyPosition)?.col) && partyContextMenu.row === (travelRenderPos(travelMgmt.believedPosition, partyPosition)?.row)}
                             onContextMenu={(col, row) => setPartyContextMenu({ col, row })}
                             travelMode={travelMgmt.travelMode}
@@ -1542,6 +1552,18 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         onStartConfirm={placedActions.confirmStart}
                         onDeleteCancel={placedActions.cancelDelete}
                         onDeleteConfirm={placedActions.confirmDelete}
+                    />
+
+                    {/* The party-marker Start Encounter door's mint confirm — the
+                        arena-mint tier of the unified confirm family (same chrome,
+                        same "Yes, Start" CTA). The gate lives INSIDE the hoisted
+                        component (the PlacedEncounterConfirms precedent), so this
+                        render stays branch-free: Cancel is inert, confirm mints the
+                        arena + writes the one audit row (useMintEncounterConfirm). */}
+                    <MintEncounterConfirm
+                        pending={pendingMint}
+                        onCancel={cancelMint}
+                        onConfirm={confirmMint}
                     />
 
                     {/* Journey-trail reset confirm + the story popover + the

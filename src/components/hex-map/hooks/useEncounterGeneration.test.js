@@ -297,4 +297,20 @@ describe('useEncounterGeneration', () => {
             expect(saveMapData).toHaveBeenCalledTimes(1);
         });
     });
+
+    // The manual-door mint-confirm tier (unified confirm family): the hook
+    // composes useMintEncounterConfirm and exposes its members flat — the
+    // party-marker "Start Encounter" door arms through them (HexMap sits AT
+    // its statement ceiling, so the tier rides this hook's return). The tier's
+    // behavior is owned by useMintEncounterConfirm.test.js; this pin locks the
+    // composition seam (the surface HexMap destructures).
+    describe('manual-door mint-confirm surface', () => {
+        it('exposes the mint-confirm members the party-marker door arms through', () => {
+            const { result } = setup();
+            expect(result.current.pendingMint).toBe(null);
+            expect(typeof result.current.requestMint).toBe('function');
+            expect(typeof result.current.cancelMint).toBe('function');
+            expect(typeof result.current.confirmMint).toBe('function');
+        });
+    });
 });
