@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-29 18:35:09
 // CreatureHp leaf contract — HP display bytes + input commit semantics (props-in/callback-out).
 // Owned here (input lane):
 //   status badge thresholds DEAD/BLOODIED/OK vs effective max (incl. floor-half boundary)
@@ -15,6 +15,11 @@
 //     once; the creature prop is never mutated — #854 removed direct creature writes
 //     (ESM strict mode: any reintroduced mutation throws, so the unmutated-prop pins
 //     cover what the old frozen-object test proved)
+//   max HP blur guard (Class-A, owner ruling B5-13 no-fallback): blank/0/negative/non-whole/
+//     non-numeric on blur REFUSES the commit — loud console.error, input re-syncs to the
+//     committed effective max, onChange never fires (zero board writes / zero hp_change
+//     rows); incl. the live-Aid face where the old `parseInt || 1` fabrication stamped a
+//     negative base max (1 − 5 = −4)
 //   defaults: currentHp ?? 0, maxHp ?? 1 reflected in bytes across lanes
 //   runtime aid/heroesFeast sum into effective max display + bloodied threshold
 //   fresh-mount settle gate (improvement 2026-11-16 XB): player rows flagged hpPending by
@@ -172,6 +177,50 @@ describe('CreatureHp', () => {
         fireEvent.blur(input);
         expect(props.onChange).toHaveBeenCalledWith('Goblin', 7, 5);
         expect(creature.maxHp).toBe(7);
+    });
+
+    // Class-A blur guard (owner ruling B5-13 no-fallback): the max HP blur used to
+    // commit `parseInt(value) || 1` — a fabricated max for blank/0/negative/non-whole/
+    // non-numeric input, and with a live Aid/Heroes' Feast buff the fabricated 1 minus
+    // the buff stamped a NEGATIVE base max (1 − 5 = −4). Blur IS the commit point, so
+    // the guard refuses invalid input AT the source: onChange never fires (the sole
+    // write path — no board write, no hp_change row downstream), the loud console.error
+    // fires once, and the uncontrolled input re-syncs to the committed effective max.
+    it.each`
+        inputValue | label
+        ${''}      | ${'blank'}
+        ${'0'}     | ${'zero'}
+        ${'-3'}    | ${'negative'}
+        ${'1.5'}   | ${'non-whole'}
+        ${'abc'}   | ${'non-numeric'}
+    `('max HP blur of $label ("$inputValue") refuses the commit — console.error, input re-syncs to the committed max, onChange never fires', ({ inputValue }) => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const creature = { ...npc, currentHp: 7, maxHp: 12 };
+        render(<CreatureHp {...props} creature={creature} />);
+        const input = maxInput('Goblin');
+        input.value = inputValue;
+        fireEvent.blur(input);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(props.onChange).not.toHaveBeenCalled();
+        expect(input.value).toBe('12'); // re-synced committed value, never the fabricated input
+        expect(creature.maxHp).toBe(12);
+        expect(creature.currentHp).toBe(7);
+        errorSpy.mockRestore();
+    });
+
+    it('max HP blur with a live Aid buff refuses blank input — the fabricated 1 minus the buff can never stamp a negative base max', () => {
+        mockAid(5);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const creature = { ...npc, currentHp: 7, maxHp: 7 };
+        render(<CreatureHp {...props} creature={creature} />);
+        const input = maxInput('Goblin');
+        expect(input.value).toBe('12'); // effective max = base 7 + Aid 5
+        input.value = '';
+        fireEvent.blur(input);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(props.onChange).not.toHaveBeenCalled(); // the old `|| 1` lane committed base max −4 here
+        expect(input.value).toBe('12'); // re-synced, never the fabricated value
+        errorSpy.mockRestore();
     });
 
     it('undefined HP defaults to 0 current / 1 max across lanes', () => {

@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 18:24:30
 // interceptionHandler MAIN lane: early-return GATE behavior only — exact refusal
 // message, the one fleet refusal row, the zero-write census, and gate-order
 // probes proving the press short-circuited at the claimed gate.
@@ -65,6 +65,7 @@ import * as damageRollback from '../../common/damageRollback.js';
 import * as targetResolver from '../../common/targetResolver.js';
 import * as logService from '../../../ui/logService.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
+import * as diceRoller from '../../../dice/diceRoller.js';
 
 // Zero-commit census for the early-return refusals: no gate may write the runtime
 // store or heal. (The addExpiration-never pin lives in .consumption.test.js — the
@@ -397,6 +398,80 @@ describe('interceptionHandler', () => {
                 reason: 'self_is_target',
                 characterName: playerName,
                 description: 'Interception refused: you are the one attacked — it can only be used when a creature attacks a target other than you. Nothing spent.',
+            }));
+        });
+    });
+
+    describe('zero-damage damage gate (no_damage_dealt)', () => {
+        // totalDamage census family: findLastAttack ALWAYS returns totalDamage
+        // as a number, and 0 is engine-produced, not corrupt-only — (a) a
+        // zero-damage hit (an ally attacked through immunity / the HAM
+        // clamp-to-0 / full ward absorption: actualDamage 0 stamped, types
+        // stamped) or (b) a MISS record (hit:false + rollType:'attack' —
+        // recordGateRefusal never checks `hit`; no damage fields → 0). No gate
+        // before the reduction lane rejected falsy/≤0 totalDamage, and the
+        // fabricated 0 used to roll the 1d10+PB reduction anyway, stamp the
+        // round latch, CHARGE the reaction (resolved:true), and log
+        // "reduce damage by N … healed 0 HP". Fixed behavior: loud refusal +
+        // ZERO writes + NO charge + NO false log row — one gate subsumes both
+        // the miss and immunity paths.
+        it.each([
+            {
+                label: 'zero-damage hit (immunity-absorbed — actualDamage 0, types stamped)',
+                record: {
+                    attackEvent: { ...makeCombatSummary().lastAttack, primaryDamage: 0, rawDamage: 0, actualDamage: 0 },
+                    attackerName,
+                    targetName: defenderName,
+                    primaryDamage: 0,
+                    secondaryDamage: 0,
+                    totalDamage: 0,
+                    damageTypes: ['slashing'],
+                },
+            },
+            {
+                label: 'miss record (hit:false, no damage fields)',
+                record: {
+                    attackEvent: { rollType: 'attack', attackerName, targetName: defenderName, d20: 4, bonus: 5, hit: false, targetAc: 16 },
+                    attackerName,
+                    targetName: defenderName,
+                    primaryDamage: 0,
+                    secondaryDamage: 0,
+                    totalDamage: 0,
+                    damageTypes: [],
+                },
+            },
+        ])('refuses a $label with the no_damage_dealt face, zero writes, no charge', async ({ record }) => {
+            damageRollback.findLastAttack.mockResolvedValue(record);
+
+            const result = await handle(makeAction(), makePlayerStats(shieldStats), campaignName, mapName);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Interception');
+            expect(result.payload.description).toBe(
+                'Interception cannot be used — the last attack dealt no damage. There is no damage to reduce.'
+            );
+            // No reaction charge: the committed-use envelope (resolved:true)
+            // rides the success face only.
+            expect(result.resolved).toBeUndefined();
+            // Zero-write census past the latch read: the ONLY runtime-store
+            // touch is the latch read itself; no stamp, no heal, and the
+            // reduction dice never roll (the fabricated 0 used to consume them).
+            expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'interceptionUsedRound');
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            // Exactly one refusal row; the 'no_damage_dealt' token + why-string
+            // are REUSED byte-exact (dreadAmbushHandler:148 /
+            // psionicStrikeHandler:98 fleet twins).
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'interception_refused',
+                reason: 'no_damage_dealt',
+                characterName: playerName,
+                description: 'Interception refused: the last attack dealt no damage. Nothing spent.',
             }));
         });
     });

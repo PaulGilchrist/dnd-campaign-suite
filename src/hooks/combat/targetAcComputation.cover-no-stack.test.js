@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 17:32:23
 // RAW no-stacking law (PHB 2024 "Cover": when a target has cover from more
 // than one source, only the greatest degree applies) across the COVER
 // CHANNEL INTERSECTION: the §8.3 enforcement-zones stamp (campaign
@@ -38,10 +38,10 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../services/ui/utils.js', () => ({
     default: {
-        DEBUG_FORCE_CRIT: false,
         getName: (n) => n || 'Unknown',
         guid: () => 'test-guid',
     },
+    DEBUG_FORCE_CRIT: false,
 }));
 
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({

@@ -20,11 +20,9 @@ import TravelRouteCard from './TravelRouteCard.jsx';
 // that legitimately lands at 0 (extreme weather) keeps the honest sentence
 // (criterion: the causing condition still holds). A LIVE refusal (press FM
 // at budget 0) still renders verbatim: the press never raises the budget.
-// resolve the possibly-parked lazy getter like TravelForcedMarchStatus does.
 const staleZeroBudgetRefusal = (dailyBudget, lastMessage) => {
   if (lastMessage !== FM_ZERO_BUDGET_MESSAGE) return false;
-  const budget = typeof dailyBudget === 'function' ? dailyBudget() : dailyBudget;
-  return typeof budget === 'number' && budget > 0;
+  return typeof dailyBudget === 'number' && dailyBudget > 0;
 };
 
 // Exhausted-banner question gate (backlog 2026-10-30-AN): at party-max
@@ -107,9 +105,6 @@ function TravelExtremeWeatherBanner({ weather, travelBlocked, onForceCamp }) {
 // per-hex helper backlog 2026-11-11 JU).
 function TravelForcedMarchStatus({ forcedMarchHours, dailyBudget }) {
   if (!(forcedMarchHours > 0)) return null;
-  // resolveInitialTravelState can park the lazy getter in the synced value
-  // until a bake lands — resolve it like buildPublishSnapshot does.
-  const budget = typeof dailyBudget === 'function' ? dailyBudget() : dailyBudget;
   return (
     <div className="travel-panel-exhaustion">
       <span className="travel-exhaustion-label">
@@ -117,7 +112,7 @@ function TravelForcedMarchStatus({ forcedMarchHours, dailyBudget }) {
       </span>
       <span className="travel-exhaustion-value">{forcedMarchHours} / 6 stacks</span>
       <span className="travel-exhaustion-budget">
-        <i className="fa-solid fa-hourglass-half"></i> Daily budget: {budget} hex{budget === 1 ? '' : 'es'}
+        <i className="fa-solid fa-hourglass-half"></i> Daily budget: {dailyBudget} hex{dailyBudget === 1 ? '' : 'es'}
       </span>
     </div>
   );

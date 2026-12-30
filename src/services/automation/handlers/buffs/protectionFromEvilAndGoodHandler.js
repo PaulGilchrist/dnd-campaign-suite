@@ -57,11 +57,13 @@ function refuseMissingProtectionDuration(action) {
 // never fabricates). The disk rows (BOTH rulesets) author range 'Touch'
 // top-level, and every dispatch lane threads the sheet row (action.spell.range),
 // so a row without one is corrupt: the retired `spell.range || 'Touch'` tail
-// silently fabricated the range onto the picker popup AND (via
-// activateProtection) the activation buff row. Owner adjudication lineage
-// (#1092 S16, 2026-12-22): the row is the sole author — the handler must never
-// author ANY range (a book-true default is still a fabrication; the corrupt-only
-// face refuses).
+// silently fabricated the range onto the picker popup. (The companion claim
+// that it ALSO reached the activation buff row was FALSE against the current
+// source — computeToggledBuffs enumerates the buff-row keys and never reads
+// auto.range; Class E 2026-12-29 deleted the inert pass-through. See
+// activateProtection.) Owner adjudication lineage (#1092 S16, 2026-12-22): the
+// row is the sole author — the handler must never author ANY range (a book-true
+// default is still a fabrication; the corrupt-only face refuses).
 function resolveProtectionRange(spell) {
     const range = spell?.range;
     return typeof range === 'string' && range.trim() !== '' ? range : null;
@@ -84,10 +86,12 @@ function resolveProtectionRange(spell) {
 // Loud console.error + honest popup carrying NO spend claim + ZERO writes —
 // the #1153 post-spend reference shape. Shared by handle() (the picker lane) +
 // applyProtectionFromEvilAndGood() (the post-spend confirm lane); both call
-// sites take the console-only shape (one row class → one shape). Range ALSO
-// rides the activation buff row — so the guard covers BOTH entry points and
-// the validated face threads into activateProtection as a bare pass-through
-// (the #1074 faces idiom).
+// sites take the console-only shape (one row class → one shape). The guard
+// covers BOTH entry points because each lane builds its face from the row
+// before any write. Range does NOT ride the activation buff row —
+// computeToggledBuffs never reads auto.range, so the former pass-through into
+// activateProtection was INERT and is deleted (Class E 2026-12-29); the
+// #1110 refusal guards stay.
 function refuseMissingProtectionRange(action) {
     console.error('[protectionFromEvilAndGoodHandler] Spell row carries no range — refusing the cast with zero writes (never fabricate):', action.spell);
     return {
@@ -161,11 +165,11 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     if (!duration) return refuseMissingProtectionDuration(action);
 
     // Class A #1110 (S35) → 2026-12-27 no-false-claim extension: validate-first
-    // — the fabricated range never launders into the activation buff row (range
-    // rides the buff row — the #1092 twin; zero writes + NO spend claim on
-    // refusal — the post-spend confirm lane is DOUBLY paid). The validated face
-    // threads into activateProtection as a bare pass-through (the #1074 faces
-    // idiom).
+    // — a corrupt/missing range refuses here with zero writes + NO spend claim
+    // (the post-spend confirm lane is DOUBLY paid). Range does NOT ride the
+    // activation buff row (computeToggledBuffs never reads auto.range — Class E
+    // 2026-12-29 deleted the inert pass-through); the guard stays as this
+    // lane's corrupt-shape backstop.
     const range = resolveProtectionRange(spell);
     if (!range) return refuseMissingProtectionRange(action);
 
@@ -189,7 +193,7 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
     const wasAlreadyActive = activeBuffs.some(b => b.name === SPELL_NAME && b.effect === 'protection_from_evil_and_good');
 
     if (!wasAlreadyActive) {
-        await activateProtection({ duration, range, spellSaveDc, casterName, targetName, combatSummary, campaignName });
+        await activateProtection({ duration, spellSaveDc, casterName, targetName, combatSummary, campaignName });
     } else {
         await deactivateProtection({ casterName, targetName, combatSummary, campaignName, duration });
     }
@@ -211,13 +215,15 @@ export async function applyProtectionFromEvilAndGood(action, playerStats, campai
 // Object-param shape (the guardianOfFaithHandler buildGuardianBuffRow /
 // armorOfAgathys maybeDealAgathysCold idiom) — the Class A #1078 duration
 // pass-through pushed the positional count past the eslint max-params cap.
-// Class A #1110: `range` joins the pass-through set — the caller's
-// validate-first-proven face (the retired `spell.range || 'Touch'` buff-row
-// fabrication; the #1074 faces idiom). Class A #1151 (S67): `spell` LEAVES
-// the param set — its only read was the retired casting_time face below.
-// #481 FIX #5: `spellSaveDc` joins the pass-through set — the caller's
-// resolve-first face for the concentration stamp (the retired literal `0`).
-async function activateProtection({ duration, range, spellSaveDc, casterName, targetName, combatSummary, campaignName }) {
+// Class E 2026-12-29 (#1110 correction): `range` NEVER joins the pass-through
+// set — computeToggledBuffs enumerates the buff-row keys and never reads
+// auto.range, so the former pass-through was INERT and is deleted (the retired
+// `|| 'Touch'` fabrication only ever reached the picker popup). Class A #1151
+// (S67): `spell` LEAVES the param set — its only read was the retired
+// casting_time face below. #481 FIX #5: `spellSaveDc` joins the pass-through
+// set — the caller's resolve-first face for the concentration stamp (the
+// retired literal `0`).
+async function activateProtection({ duration, spellSaveDc, casterName, targetName, combatSummary, campaignName }) {
     // SP-094: activeBuffs + warded types land in ONE merged store write so they
     // persist together (§5 single-write discipline — no racing per-key POSTs).
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
@@ -236,9 +242,13 @@ async function activateProtection({ duration, range, spellSaveDc, casterName, ta
         // lanes; buff expiry is expiration/concentration-driven). The buff row
         // now carries buffToggle's honest `castingTime: ''` mapping for the
         // absent field.
-        // Class A #1110: bare pass-through of the caller's validate-first-
-        // proven range (the retired `|| 'Touch'` buff-row fabrication).
-        range,
+        // Class E 2026-12-29 (#1110 correction): the former `range`
+        // pass-through is DELETED — INERT census: computeToggledBuffs
+        // (buffToggle.js) enumerates the buff-row keys and never reads
+        // auto.range, so the value never reached the buff row; the comment's
+        // "Range ALSO rides the activation buff row" claim was FALSE. The
+        // #1110 refusal guards stay (picker-popup face + corrupt-shape
+        // backstop); the range face is never authored here.
     }, casterName);
     setRuntimeObject(targetName, {
         activeBuffs: newBuffs,

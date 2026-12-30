@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 10:45:05
+// @maintained-by-ai 2026-12-29 18:59:37
 // MAIN LANE #1978 (trio close; #1978-IMPROVE-AND-TRIM 2026-11-27, 46->25 titles;
 // 2026-12-13 IMPROVE-AND-TRIM pass, 25->22 titles; 2026-12-25 IMPROVE-AND-TRIM
 // pass — see TRIM LOG below) —
@@ -623,6 +623,40 @@ describe('summonSpiritHandler', () => {
             }
         });
 
+        // Class A (no-fallback law) regression — the LEVEL face of the same family:
+        // applyThrallTempHp bakes the caster's level into the Create Thrall temp-HP
+        // grant (warlock level + CHA), and the retired `(level || 0)` tail FABRICATED
+        // a 0 level term on a missing level (a string level string-concatenated
+        // tempHp). The census proved level CAN be missing in practice: the UPLOAD lane
+        // persists a character with NO level validation and the server guard
+        // missingCharacterSections omits level. The validate-first gate in
+        // performSummon refuses LOUDLY before the creature is built: loud
+        // console.error + refusal popup, ZERO writes. Rules-true finite levels ride
+        // unchanged (every healthy fixture in this file owns that face).
+        it.each([
+            ['missing level', undefined],
+            ['null level', null],
+            ['non-numeric level', 'abc'],
+        ])('confirmSummonSpirit refuses with %s: loud refusal, zero creature writes', async (_label, level) => {
+            loadMonsters.mockResolvedValue(mockMonsters);
+            const combatSummary = getCombatSummary(mockCampaignName);
+            const beforeCount = combatSummary.creatures.length;
+            const action = makeAction({ metaCtx: { slotLevel: 3 } });
+            const corruptStats = { ...mockPlayerStats, level };
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await confirmSummonSpirit(action, corruptStats, mockCampaignName, 'Bestial Spirit (Land)');
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('requires a valid character level');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[summonSpirit] Character level is missing or corrupt');
+                // Zero-write census: no creature pushed to the board.
+                expect(combatSummary.creatures.length).toBe(beforeCount);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         describe('SP-114 Summon Aberration concentration + CLA-066 Create Thrall', () => {
             const aberrantVariants = [{ name: 'Aberrant Spirit (Mind Flayer)', monsterIndex: 'aberrant-spirit-mind-flayer' }];
 
@@ -775,6 +809,43 @@ describe('summonSpiritHandler', () => {
                     expect(result.payload.description).toContain('requires a valid Charisma modifier');
                     expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
                     expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[summonSpirit] Charisma modifier is missing or corrupt');
+                    // Zero-write census: no creature pushed, no temp HP, no log rows.
+                    expect(combatSummary.creatures.length).toBe(beforeCount);
+                    expect(setTempHpOnKey).not.toHaveBeenCalled();
+                    expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            // Class A (no-fallback law) regression — the Create Thrall temp-HP face on
+            // a LEVEL-less caster: the census proved the UPLOAD lane persists level-less
+            // characters, so a missing level reaches this grant. The retired
+            // `(level || 0)` tail would fabricate a 0 level term (tempHp = 0 + CHA);
+            // the guard refuses BEFORE the grant: loud refusal, ZERO writes — no
+            // creature push, no temp HP, no create_thrall log rows (W13-A — a corrupt
+            // row is NOT a grant face). The WIS/CHA rows stay healthy — the level is
+            // the sole defect. A valid level still resolves (the legacy class_levels
+            // thrall test above owns that face: level 5 + rule-true CHA 0 = 5 THP).
+            it.each([
+                ['missing level', undefined],
+                ['null level', null],
+                ['non-numeric level', 'abc'],
+            ])('Create Thrall refuses with %s: no fabricated temp HP, zero writes', async (_label, level) => {
+                loadMonsters.mockResolvedValue(mockMonsters);
+                const combatSummary = getCombatSummary(mockCampaignName);
+                const beforeCount = combatSummary.creatures.length;
+                const corruptThrallWarlock = {
+                    ...createThrallWarlock,
+                    level,
+                };
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await confirmSummonSpirit(makeAberrantAction(), corruptThrallWarlock, mockCampaignName, 'Aberrant Spirit (Mind Flayer)');
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toContain('requires a valid character level');
+                    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                    expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[summonSpirit] Character level is missing or corrupt');
                     // Zero-write census: no creature pushed, no temp HP, no log rows.
                     expect(combatSummary.creatures.length).toBe(beforeCount);
                     expect(setTempHpOnKey).not.toHaveBeenCalled();

@@ -315,6 +315,28 @@ export async function onAbjurationSpellCast(action, playerStats, spellName, spel
                 },
             };
         }
+        // Validate-first guard — the LEVEL face of the same corrupt-row family (the
+        // intMod guard above owns the INT face): the ward-pool seed (maxHp =
+        // wizardLevel * 2 + intMod) consumes playerStats.level BARE — a missing/null
+        // level NaNs the whole seed (a NaN ward committed to the active/max/hp
+        // runtime writes + the log's "Ward HP: NaN"), and the census proved level CAN
+        // be missing (the UPLOAD lane persists level-less characters with no level
+        // validation). Refuse loudly, ZERO writes (no active/max/hp seed, no log
+        // rows, NO refusal-log row — a corrupt row is not an exhaustion face).
+        // Rules-true finite levels fold unchanged. The RESTORE leg never consumes
+        // level — deliberately NOT guarded here (no over-refusal).
+        if (!Number.isFinite(wizardLevel)) {
+            console.error('[arcaneWardHandler] Refusing ward creation — the wizard level is missing or corrupt:', playerName, playerStats.level);
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Arcane Ward',
+                    description: 'Arcane Ward could not be created — its level is invalid. No ward was created.',
+                    automation: action.automation,
+                },
+            };
+        }
         // Create new ward
         const maxHp = wizardLevel * 2 + intMod;
         await setRuntimeValue(playerName, ARCAN_WARD_ACTIVE_KEY, true, campaignName);

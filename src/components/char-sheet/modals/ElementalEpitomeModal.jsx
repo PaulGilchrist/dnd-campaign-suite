@@ -25,15 +25,17 @@ function ElementalEpitomeModal({ action, playerStats, campaignName, currentResis
     // same-tick double-press on Choose re-fired the apply (double activeBuffs
     // write + double epitomeResistanceType write + double ability_use row)
     // AND re-fired onClose. State drives both footer faces' disabled + the
-    // committed note; the ref guards same-tick re-entry. The latch HOLDS:
-    // applyResistanceChoice cannot reject on production props (only
-    // setRuntimeValue — every network leg .catch'd — plus a caught addEntry
-    // leg; the undefined-action reject exposure is the pre-existing
-    // documented test FLAG, not this family), and onClose fires
-    // unconditionally after the await, so the host unmounts on settle — no
-    // surviving release face (contrast BastionOfLawModal's catch-release).
-    // No host-advance reset: the host unmounts this modal, never re-renders
-    // it in place.
+    // committed note; the ref guards same-tick re-entry. The await is wrapped
+    // try/catch/finally (bug-list batch #501 fix): the reject faces are real —
+    // the handler derefs `action.name` on undefined action (handler jsx:62,
+    // before addEntry's own .catch attaches) and any setRuntimeValue leg can
+    // throw — so the catch logs the failure honestly (no fabricated success,
+    // no silent swallow) and the finally fires onClose UNCONDITIONALLY: a
+    // rejection can never strand the modal open with both footer faces latched
+    // inert. The latch HOLDS: exactly one apply + one onClose for the whole
+    // cycle, no surviving release face (contrast BastionOfLawModal's
+    // catch-release — this modal never re-enables, it always closes). No
+    // host-advance reset: the host unmounts this modal, never re-renders it.
     const [dispatched, setDispatched] = useState(false);
     const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
@@ -44,11 +46,16 @@ function ElementalEpitomeModal({ action, playerStats, campaignName, currentResis
         if (!selected || dispatchedRef.current) return;
         dispatchedRef.current = true;
         setDispatched(true);
-        const result = await applyResistanceChoice(action, playerStats, campaignName, selected);
-        if (result?.type === 'popup' && onConfirm) {
-            onConfirm(result.payload);
+        try {
+            const result = await applyResistanceChoice(action, playerStats, campaignName, selected);
+            if (result?.type === 'popup' && onConfirm) {
+                onConfirm(result.payload);
+            }
+        } catch (error) {
+            console.error('[ElementalEpitome] Apply failed:', error);
+        } finally {
+            onClose();
         }
-        onClose();
     };
 
     return (

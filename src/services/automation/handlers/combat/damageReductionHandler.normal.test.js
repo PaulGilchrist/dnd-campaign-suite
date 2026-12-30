@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 18:24:30
 // damageReductionHandler — NORMAL (flat/typed) reduction lane of the damageReduction quint.
 // Lane map (handle() flow in damageReductionHandler.js):
 //   - equipment gates (requiresShield / requiresShieldOrWeapon) -> damageReductionHandler.test.js
@@ -8,11 +8,12 @@
 //   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
 //   - redirectAttack missile-throw leg (2014 ki→ranged attack) -> damageReductionHandler.missile-throw.test.js
 //   - THIS FILE: attackTriggerRefusal (unknown-trigger fail-closed, no-attack,
-//     target-scope gates), matchesTrigger (non-falling branches — canonical
-//     home), rollReductionExpression (numeric + dice paths, loud unresolvable
-//     refusal), applyDeflectHeal/logDeflectHeal (ability_use + hp_change
-//     logging), popup composition, and the Dampen Elements 'resistance'
-//     halving sentinel (30-ft ally scope + damaged-creature heal routing).
+//     target-scope gates, no_damage_dealt zero-damage gate), matchesTrigger
+//     (non-falling branches — canonical home), rollReductionExpression
+//     (numeric + dice paths, loud unresolvable refusal), applyDeflectHeal/
+//     logDeflectHeal (ability_use + hp_change logging), popup composition,
+//     and the Dampen Elements 'resistance' halving sentinel (30-ft ally scope
+//     + damaged-creature heal routing).
 //     Ruling context for each pinned behavior lives inline at the test.
 // Turn-based only; no game timers.
 
@@ -80,6 +81,7 @@ import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
+import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -389,9 +391,15 @@ describe('damageReductionHandler - normal damage reduction', () => {
       { name: 'piercing', damageTypes: ['Piercing'], trigger: 'bludgeoning_piercing_slashing_damage', expectMatch: true },
       { name: 'slashing', damageTypes: ['Slashing'], trigger: 'bludgeoning_piercing_slashing_damage', expectMatch: true },
       { name: 'fire (no match)', damageTypes: ['Fire'], trigger: 'bludgeoning_piercing_slashing_damage', expectMatch: false },
-      { name: 'any_damage via damageTypes', damageTypes: ['Fire'], totalDamage: 0, trigger: 'any_damage', expectMatch: true },
+      // totalDamage census family: the zero-damage fixtures that used to ride
+      // this table ('any_damage via damageTypes' totalDamage 0, 'any_damage
+      // without damage', 'zero damage vs chosen-resistance trigger') no longer
+      // REACH matchesTrigger — attackTriggerRefusal's no_damage_dealt damage
+      // gate refuses them first (the typed zero-damage stamp used to pass the
+      // `types.length > 0 || totalDamage > 0` leg — the :602 fail-claim the
+      // census disproved). Their fixed-behavior faces are pinned in the
+      // 'zero-damage damage gate' describe below.
       { name: 'any_damage via totalDamage', damageTypes: [], totalDamage: 10, trigger: 'any_damage', expectMatch: true },
-      { name: 'any_damage without damage', damageTypes: [], totalDamage: 0, trigger: 'any_damage', expectMatch: false },
       { name: 'ranged weapon', damageTypes: ['Piercing'], trigger: 'ranged_weapon_attack_hit', weaponType: 'ranged', expectMatch: true },
       { name: 'melee weapon (no match)', damageTypes: ['Slashing'], trigger: 'ranged_weapon_attack_hit', weaponType: 'melee', expectMatch: false },
       // fixpass#709 rider 3 (OWNER RULING SESSION 25 WAVE 1): the Dampen
@@ -412,7 +420,6 @@ describe('damageReductionHandler - normal damage reduction', () => {
       { name: 'bludgeoning vs nonmagical B/P/S trigger', damageTypes: ['Bludgeoning'], trigger: 'nonmagical_bludgeoning_piercing_slashing', expectMatch: true },
       { name: 'fire (no match) vs nonmagical B/P/S trigger', damageTypes: ['Fire'], trigger: 'nonmagical_bludgeoning_piercing_slashing', expectMatch: false },
       { name: 'damage taken vs chosen-resistance trigger', damageTypes: ['Fire'], totalDamage: 10, trigger: 'damage_taken_of_chosen_resistance_type', expectMatch: true },
-      { name: 'zero damage vs chosen-resistance trigger', damageTypes: [], totalDamage: 0, trigger: 'damage_taken_of_chosen_resistance_type', expectMatch: false },
       { name: 'attack roll vs ally-hit trigger', damageTypes: ['Slashing'], trigger: 'creature_hits_ally_within_5ft', rollType: 'attack', expectMatch: true },
       { name: 'save record (no match) vs ally-hit trigger', damageTypes: ['Slashing'], trigger: 'creature_hits_ally_within_5ft', expectMatch: false },
     ];
@@ -485,6 +492,117 @@ describe('damageReductionHandler - normal damage reduction', () => {
       expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('made_up_trigger'));
       expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
       errorSpy.mockRestore();
+    });
+  });
+
+  // ── Zero-damage damage gate (totalDamage census family — no_damage_dealt) ──
+
+  // attackTriggerRefusal's damage gate: findLastAttack ALWAYS returns
+  // totalDamage as a number, and 0 is engine-produced, not corrupt-only — a
+  // zero-damage hit (immunity / Hand-of-Ultimate-Mercy clamp-to-0 / full
+  // Arcane-Ward absorption stamps actualDamage 0 with damageTypes stamped
+  // unconditionally) or a miss record (hit:false, no damage fields). The typed
+  // trigger arms used to pass a typed zero-damage stamp (damageTypes
+  // membership; 'any_damage' / chosen-resistance check `types.length > 0 ||
+  // totalDamage > 0`), and 'creature_hits_ally_within_5ft' keys on rollType
+  // only — a miss record passed. The fabricated 0 ran rollReductionExpression
+  // anyway, then either FIRED the redirect flow (Focus/Ki spend + redirect
+  // damage rolled at another creature for a 0-damage attack) or logged
+  // "reduce damage by X" + the resolved:true charge. Fixed behavior: loud
+  // refusal + ZERO writes + NO charge — and the gate sits INSIDE
+  // attackTriggerRefusal, BEFORE gateFallingReaction's round-latch stamp
+  // (the falling row below pins the load-bearing placement).
+  describe('zero-damage damage gate (no_damage_dealt)', () => {
+    const ZERO_DAMAGE_POPUP = 'The last attack dealt no damage. Defensive Reaction can only be used when the attack deals damage.';
+
+    it.each([
+      {
+        label: 'typed zero-damage stamp (immunity-absorbed hit) vs any_damage',
+        record: {
+          attackEvent: { targetName: 'TestHero', attackerName: 'Goblin', rollType: 'attack', hit: true },
+          targetName: 'TestHero',
+          totalDamage: 0,
+          primaryDamage: 0,
+          secondaryDamage: 0,
+          damageTypes: ['Fire'],
+        },
+        automation: { reductionExpression: '1d4', trigger: 'any_damage' },
+      },
+      {
+        label: 'miss record (hit:false, no damage fields) vs creature_hits_ally_within_5ft',
+        record: {
+          attackEvent: { targetName: 'TestHero', attackerName: 'Goblin', rollType: 'attack', hit: false },
+          targetName: 'TestHero',
+          totalDamage: 0,
+          damageTypes: [],
+        },
+        automation: { reductionExpression: '1d4', trigger: 'creature_hits_ally_within_5ft' },
+      },
+      {
+        label: 'zero-damage falling record vs falling (latch must stay unstamped)',
+        record: {
+          attackEvent: { targetName: 'TestHero', trigger: 'falling' },
+          trigger: 'falling',
+          targetName: 'TestHero',
+          totalDamage: 0,
+          damageTypes: ['bludgeoning'],
+        },
+        automation: { reductionExpression: '2d6', trigger: 'falling' },
+      },
+    ])('refuses a $label — refusal face, zero writes, no charge', async ({ record, automation }) => {
+      damageRollback.findLastAttack.mockResolvedValue(record);
+
+      const result = await handle(makeAction(automation), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.description).toBe(ZERO_DAMAGE_POPUP);
+      // No reaction charge: the committed-use face (resolved:true) is reserved
+      // for a real reduction.
+      expect(result.resolved).toBeUndefined();
+      // ZERO writes: no heal, no reduction roll (the fabricated 0 used to
+      // consume both), no latch read or stamp (the gate precedes
+      // gateFallingReaction), and the single log row is the fleet refusal —
+      // token + why byte-exact (the file's charAt-lowercase idiom); no
+      // ability_use/hp_change rows ride.
+      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(runtimeState.getRuntimeValue).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'defensive_reaction_refused',
+        reason: 'no_damage_dealt',
+        characterName: 'TestHero',
+        abilityName: 'Defensive Reaction',
+        description: 'Defensive Reaction refused: the last attack dealt no damage. Defensive Reaction can only be used when the attack deals damage. Nothing spent.',
+      }));
+      const loggedTypes = logService.addEntry.mock.calls.map(c => c[1].type);
+      expect(loggedTypes).toEqual(['automation']);
+    });
+
+    // A genuine positive-damage event STILL resolves past the gate — the
+    // surviving trigger-table rows ('any_damage via totalDamage', 'damage
+    // taken vs chosen-resistance trigger') pin the matchesTrigger legs; this
+    // pin proves the gate's pass-through leg end to end (reduce + heal +
+    // committed-use charge).
+    it('still resolves a genuine positive-damage record past the gate', async () => {
+      damageRollback.findLastAttack.mockResolvedValue({
+        attackEvent: { targetName: 'TestHero', attackerName: 'Goblin', rollType: 'attack', hit: true },
+        targetName: 'TestHero',
+        totalDamage: 10,
+        primaryDamage: 10,
+        secondaryDamage: 0,
+        damageTypes: ['Slashing'],
+      });
+
+      const result = await handle(makeAction({ reductionExpression: '1d4', trigger: 'any_damage' }), makePlayerStats(), campaignName, null);
+
+      expect(result.payload.description).toContain('Reduce damage by');
+      expect(result.resolved).toBe(true);
+      expect(applyHealing.applyHealingToTarget).toHaveBeenCalled();
     });
   });
 

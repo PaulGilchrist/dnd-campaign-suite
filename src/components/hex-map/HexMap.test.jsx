@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 16:04:53
+// @maintained-by-ai 2026-12-29 17:56:01
 // HexMap container lane — rendering/loading transition + document-scale legend, toolbar wiring
 // (name/back/panels/viewport buttons), tool-conditional SVG pointer·context routing,
 // background-click cleanup, delete-dialog lifecycle, exact child prop forwarding + SSE funnel
@@ -541,6 +541,12 @@ describe('HexMap', () => {
             // only by closing the panel).
             onCamp: expect.any(Function),
             onCancelTravel: tm.cancelTravel,
+            // Viewport clamp (the POIContextMenu / PlacedEncounterContextMenu
+            // family standard, wired to the party marker's edge menu): the
+            // pan/zoom-derived visible world rect — clamp conditional on
+            // presence. Same zoom/pan mock as the POI pin above (svgWidth
+            // 1039 × svgHeight 519 at zoom 2, pan 0,0).
+            viewPortBounds: { left: 0, top: 0, right: 1039 / 2, bottom: 519 / 2 },
         });
         // Single shared SSE connection: the container's sync handler must be
         // forwarded. The container now wraps it (maps-list events additionally

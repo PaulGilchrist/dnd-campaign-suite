@@ -412,6 +412,35 @@ async function attackTriggerRefusal(auto, lastAttack, playerName, featureName, c
             return triggerNoticePopup(featureName, auto, refusalText);
         }
     }
+
+    // Zero-damage damage gate (totalDamage census family — no_damage_dealt):
+    // findLastAttack ALWAYS returns totalDamage as a number, and 0 is
+    // engine-produced, not corrupt-only — (a) a zero-damage hit (a target
+    // attacked through immunity / the Hand-of-Ultimate-Mercy clamp-to-0 / full
+    // Arcane-Ward absorption: applyDamage stamps actualDamage 0 via
+    // recordActualDamageInLastAttack, and damageTypes ride unconditionally via
+    // buildLastAttackUpdate); (b) a miss record (hit:false, no damage fields →
+    // 0). No gate above rejects falsy/≤0 totalDamage: the typed arms check
+    // damageTypes membership (a zero-damage stamp CARRIES types), and
+    // 'any_damage' / chosen-resistance check `types.length > 0 || totalDamage
+    // > 0` (a typed zero-damage stamp PASSES — the :602 claim that they "fail
+    // the any_damage gate" was disproven by the code). The fabricated 0 used
+    // to run rollReductionExpression anyway and then either FIRE the redirect
+    // flow (Focus/Ki SPEND + redirect damage rolled at another creature for a
+    // 0-damage attack) or log "reduce damage by X" + the resolved:true charge.
+    // Validate-first HERE — placement is LOAD-BEARING: this must precede
+    // matchesTrigger's return, gateFallingReaction's round-latch stamp, and
+    // every downstream heal/write. Loud refusal + ZERO writes (no heal, no
+    // latch, no ability_use/hp_change row, no charge). Token 'no_damage_dealt'
+    // REUSED — this file's interveneShieldTriggerRefusal zero_on_success lane
+    // (the direction-agnostic damage-zero blocker; fleet: reactionDamageHandler
+    // gateAdjacentDamageReaction / giantAncestryUtils attackerHitRefusal).
+    if (!(lastAttack.totalDamage > 0)) {
+        const refusalText = `The last attack dealt no damage. ${featureName} can only be used when the attack deals damage.`;
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_damage_dealt', why: refusalText.charAt(0).toLowerCase() + refusalText.slice(1) });
+        return triggerNoticePopup(featureName, auto, refusalText);
+    }
+
     if (!matchesTrigger(lastAttack, auto.trigger)) {
         return triggerRefusal(auto, featureName, playerName, campaignName);
     }
@@ -461,7 +490,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const fallingRefusal = await gateFallingReaction({ auto, combatContext, playerName, usedRoundKey, featureName, campaignName });
     if (fallingRefusal) return fallingRefusal;
 
-    const totalDamage = lastAttack.totalDamage || 0;
+    // The gate inside attackTriggerRefusal proves totalDamage > 0 — the retired
+    // `|| 0` tail was dead (Class-E: it fabricated a 0 only on the now-refused
+    // zero-damage record).
+    const totalDamage = lastAttack.totalDamage;
+    // primaryDamage/secondaryDamage are DISPLAY-ONLY (the buildAttackDetailsHTML
+    // "N primary + M secondary" line — no committed value rides them); their
+    // `|| 0` tails stay per the census same-wave note.
     const primaryDamage = lastAttack.primaryDamage || 0;
     const secondaryDamage = lastAttack.secondaryDamage || 0;
 
@@ -599,8 +634,11 @@ function buildAttackDetailsHTML({ lastAttack, targetName, totalDamage, primaryDa
 // duplicated; the fleet twin is reactionDamageHandler's energyRedirection
 // (matchingTypes[0] threaded through modal copy + apply + log). Typeless is
 // unreachable by construction (every damage-bearing stamper syncs
-// primaryDamageType; zero-damage stamps fail the any_damage gate, AoE stamps
-// fail the targetName gate) — no fallback branch per the no-fallback law.
+// primaryDamageType; zero-damage stamps are refused by the no_damage_dealt
+// damage gate in attackTriggerRefusal BEFORE any trigger matching — the
+// census DISPROVED the former "fail the any_damage gate" claim, a typed
+// zero-damage stamp used to pass — and AoE stamps fail the targetName gate) —
+// no fallback branch per the no-fallback law.
 // Signature note: the redundant `auto` param (always action.automation — a
 // derived value passed beside its source) collapses into an internal
 // derivation, keeping the positional signature at the max-params ceiling.

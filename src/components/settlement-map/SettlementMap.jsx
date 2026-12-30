@@ -35,6 +35,7 @@ import { parseCellKey, findBuildingOverlap } from '../../services/maps/settlemen
 import { settlementSpriteHref } from '../../services/maps/settlementSprites.js';
 import { placementAnchorFor, createBuildingRow } from '../../services/maps/settlementAuthoring.js';
 import { buildTokenStackOffsets } from '../../services/maps/tokenStackOffsets.js';
+import { visibleWorldRect } from '../../services/maps/menuViewportClamp.js';
 import useZoomPan from '../map/hooks/useZoomPan.js';
 import useRuler from '../map/hooks/useRuler.js';
 import useNpcImageCache from '../map/hooks/useNpcImageCache.js';
@@ -677,6 +678,13 @@ function SettlementMap({
                             onRemoveItem={tokenActions.removeItemToken}
                             onRenameItem={tokenActions.openRename}
                             setSelectedToken={tokenActions.setSelectedToken}
+                            // Visible world rect = the svg's viewBox — the same
+                            // pan/zoom camera law Map.jsx feeds its menus
+                            // (backlog 2026-11-17 viewport-clamp family): the
+                            // menu clamps its origin into this rect so a token
+                            // near the visible edge keeps its whole panel
+                            // on-board.
+                            viewPortBounds={visibleWorldRect(panX, panY, zoom, svgSize)}
                         />
                     )}
                 </svg>

@@ -11,44 +11,60 @@
 //     (the MonsterNameAutocomplete popover opens in the board owner) + Remove.
 //
 // The menu renders in SVG space at the token's cell (gridCenter + 10 — the
-// indoor placement law); the RENAME row hands the owner the pointer's DOM
-// coords for the fixed-position autocomplete popover.
+// indoor placement law), viewport-clamped by the shared menuViewportClamp
+// helper so the WHOLE panel stays inside the board's visible viewBox; the
+// RENAME row hands the owner the pointer's DOM coords for the fixed-position
+// autocomplete popover.
 import { useEffect, useRef } from 'react';
 import MenuOption from '../common/MenuOption.jsx';
 import { useMenuRoving } from '../../hooks/ui/useMenuRoving.js';
 import { TokenCosmeticsControls } from '../map/PlayerContextMenu.jsx';
 import { isTokenOwnedHere } from '../../services/maps/tokenOwnership.js';
+import { clampMenuToViewport } from '../../services/maps/menuViewportClamp.js';
 import { SETTLEMENT_CELL_SIZE } from '../../config/settlementConfig.js';
 
 const MENU_WIDTH = 120;
 
 // Menu geometry model (the indoor menuModelFor twin, one author row shorter):
-// the author row keeps its historical +24 y; the cosmetics block starts
-// beneath it (GM) or at the top (visitor-only cosmetics).
-function menuModelFor({ token, campaignName, isLocalhost, localCharacterName, menuY }) {
+// the author row keeps its historical +24 y; the cosmetics block hangs off
+// the CLAMPED menuY as an offset (cosmeticsTopOffset) — beneath the author
+// row (GM) or at the top (visitor-only cosmetics) — so the swatch row rides
+// the panel when the clamp pulls the origin back in.
+function menuModelFor({ token, campaignName, isLocalhost, localCharacterName }) {
     const isPlayer = token.kind === 'player';
     const canAuthor = isLocalhost;
     const canCosmetics = isPlayer && Boolean(token.name) && Boolean(campaignName)
         && (isLocalhost || isTokenOwnedHere({ isLocalhost, localCharacterName, playerName: token.name }));
     const open = Boolean(token) && (canAuthor || canCosmetics);
-    const cosmeticsTop = menuY + (canAuthor && isPlayer ? 50 : 26);
-    const menuHeight = isPlayer
-        ? (canAuthor ? (canCosmetics ? 86 : 40) : (canCosmetics ? 62 : 0))
-        : 70;
-    return { canAuthor, canCosmetics, open, menuHeight, cosmeticsTop };
+    return {
+        canAuthor,
+        canCosmetics,
+        open,
+        menuHeight: isPlayer
+            ? (canAuthor ? (canCosmetics ? 86 : 40) : (canCosmetics ? 62 : 0))
+            : 70,
+        cosmeticsTopOffset: canAuthor && isPlayer ? 50 : 26,
+    };
 }
 
 function SettlementTokenContextMenu({
     selectedToken, campaignName, isLocalhost = true, localCharacterName,
-    onRemovePlayer, onRemoveItem, onRenameItem, setSelectedToken,
+    onRemovePlayer, onRemoveItem, onRenameItem, setSelectedToken, viewPortBounds,
 }) {
     const menuRef = useRef(null);
     const token = selectedToken;
-    const menuX = token ? token.gridX * SETTLEMENT_CELL_SIZE + SETTLEMENT_CELL_SIZE / 2 + 10 : 0;
-    const menuY = token ? token.gridY * SETTLEMENT_CELL_SIZE + SETTLEMENT_CELL_SIZE / 2 + 10 : 0;
-    const { canAuthor, canCosmetics, open, menuHeight, cosmeticsTop } = menuModelFor({
-        token, campaignName, isLocalhost, localCharacterName, menuY,
+    const rawMenuX = token ? token.gridX * SETTLEMENT_CELL_SIZE + SETTLEMENT_CELL_SIZE / 2 + 10 : 0;
+    const rawMenuY = token ? token.gridY * SETTLEMENT_CELL_SIZE + SETTLEMENT_CELL_SIZE / 2 + 10 : 0;
+    const { canAuthor, canCosmetics, open, menuHeight, cosmeticsTopOffset } = menuModelFor({
+        token, campaignName, isLocalhost, localCharacterName,
     });
+    // Viewport clamp — the shipped menu law (the SAME shared helper the indoor
+    // menus ride): the origin is pulled back into the host's visible world
+    // rect (the viewBox SettlementMap.jsx computes) by the menu's OWN
+    // width/height; no viewPortBounds → raw anchor verbatim.
+    const { x: menuX, y: menuY } = clampMenuToViewport(
+        rawMenuX, rawMenuY, MENU_WIDTH, menuHeight, viewPortBounds);
+    const cosmeticsTop = menuY + cosmeticsTopOffset;
     const handleMenuKeyDown = useMenuRoving(
         menuRef,
         open ? `${token.id}:${menuX}:${menuY}` : null,

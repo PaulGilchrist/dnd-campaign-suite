@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26
+// @maintained-by-ai 2026-12-29 17:32:23
 // CLA-320 hitResolution seam (hitResolution.js runHomingStrikes/attemptHomingStrike):
 // Soulknife lv9 Soul Blades "Homing Strikes" — on a Psychic Blade miss, roll the
 // psionic die and add it; hit vs EFFECTIVE AC spends 1 Psionic Energy; natural 1
@@ -27,10 +27,10 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../services/ui/utils.js', () => ({
     default: {
-        DEBUG_FORCE_CRIT: false,
         getName: (n) => n || 'Unknown',
         guid: () => 'test-guid',
     },
+    DEBUG_FORCE_CRIT: false,
 }));
 
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({

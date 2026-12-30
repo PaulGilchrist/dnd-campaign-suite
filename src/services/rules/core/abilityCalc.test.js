@@ -1,5 +1,9 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
+// Last-write note 2026-12-29 (corrupt-level → NaN → fabricated-0 max-HP chain —
+// abilityCalc.getHitPoints LEVEL-face no-fallback guard landed; added the
+// corrupt-level refusal pin below; the @maintained-by-ai marker above is
+// preserved untouched).
 import { describe, it, expect, vi } from 'vitest';
 import { getAbilities, getHitPoints, getCarryingCapacity } from './abilityCalc.js';
 import * as raceRules from '../../character/race-rules/index.js';
@@ -294,6 +298,38 @@ describe('abilityCalc (5e)', () => {
       expect(getHitPoints(makeStats({
         abilities: [{ name: 'Constitution', baseScore: 10, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0, bonus: undefined }],
       }))).toBe(10);
+    });
+
+    // Class A (no-fallback law) — the LEVEL face of the corrupt-row family (the
+    // landed idiom: summonSpiritHandler.js:650 / attackRollBonuses.js:333):
+    // the UPLOAD lane persists characters with no level validation, so a
+    // missing/corrupt level reached the HP arithmetic ungated — NaN flowed into
+    // playerStats.hitPoints, and the seed leg's retired `|| 0` tail (NaN is
+    // falsy) folded it into a fabricated {0,0} max-HP bucket (unhealable,
+    // combat-entry-dead). The guard refuses loudly with NaN so the seed leg
+    // (trackedResources.addCoreResources) refuses too. Raw Number.isFinite —
+    // a numeric-string level is the corrupt face the family refuses. LEVEL
+    // ONLY: hit_die is out of adjudicated scope (the seed-leg guard is its
+    // catch-all).
+    it('refuses loudly with NaN when level is missing or corrupt (undefined/"5"/NaN); finite level rides unchanged', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        for (const [label, level] of [['undefined', undefined], ['non-numeric "5"', '5'], ['NaN', NaN]]) {
+          spy.mockClear();
+          // Explicit level override: makeStats' `|| 1` default would launder
+          // undefined/NaN back to a legal level.
+          expect(getHitPoints({ ...makeStats(), level }), label).toBeNaN();
+          const loud = spy.mock.calls.filter(c => String(c[0]).includes('[abilityCalc] getHitPoints: refusing to compute max HP'));
+          expect(loud, label).toHaveLength(1);
+        }
+
+        // Happy path unchanged: a finite level computes the rule HP, silently.
+        spy.mockClear();
+        expect(getHitPoints(makeStats({ level: 5 }))).toBe(34);
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('folds static and expression max_hp_increase passives into the computed HP', () => {

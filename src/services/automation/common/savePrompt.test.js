@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 00:02:31
+// @maintained-by-ai 2026-12-29 17:42:56
 // Deterministic unit tests for savePrompt.js's CONSTRUCTION/DISPATCH lane:
 // buildSaveDc arithmetic, createSaveListener's exact sendSavePrompt payload
 // (the modal contract) + promptId routing, and the registerLiveSaveListener/
@@ -209,6 +209,31 @@ describe('buildSaveDc', () => {
                 expect(errSpy).toHaveBeenCalledTimes(2);
                 expect(String(errSpy.mock.calls[0][0])).toContain('playerStats');
                 expect(getAbilityModifier).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+
+        // Owner ruling 2026-12-29 (A3): BOTH prof-null faces (the spell_save_dc
+        // recompute + the ability face) convert to the #481 honest-absence
+        // shape — a missing/non-finite PB is a DATA BUG: validatedProficiency
+        // logs it loudly (the discoverability mechanism for e2e exploration)
+        // and the face returns honest NULL, NEVER the retired sentinel-10.
+        // Strongest form: toBeNull() is decisive against the resurrected
+        // sentinel-10 AND a silent 0-PB fabrication (8+mod+0); the per-row
+        // errSpy count + message leg against a silent refusal.
+        it.each([
+            ['spell_save_dc face', { saveDc: 'spell_save_dc' }],
+            ['ability face', { saveDc: 'ability', saveAbility: 'STR' }],
+        ])('refuses a missing/non-finite PB with honest null + loud console.error — the %s', (_label, auto) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                expect(buildSaveDc(auto, makePlayerStats({ proficiency: undefined }))).toBeNull();
+                expect(buildSaveDc(auto, makePlayerStats({ proficiency: NaN }))).toBeNull();
+                expect(errSpy).toHaveBeenCalledTimes(2);
+                for (const [msg] of errSpy.mock.calls) {
+                    expect(String(msg)).toContain('missing or corrupt proficiency');
+                }
             } finally {
                 errSpy.mockRestore();
             }

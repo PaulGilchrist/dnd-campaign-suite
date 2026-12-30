@@ -63,6 +63,19 @@ function refuseUnlessGm(req, res) {
 //     verified against all 12 test-campaign JSONs) or a numeric `bonus`
 //     (already-derived shape) each count as score data. Rejects the
 //     `score`-only impostor the backlog named.
+// Level extension (Class C write-boundary gap, adjudicated 2026-12-29): level
+// is NOT an engine throw site — it is the input to every rules computation,
+// and a missing or corrupt level computes NaN through the proficiency/HP math
+// instead of throwing. The landed load-time guards refuse loudly on exactly
+// those rows — abilityCalc.js:62 (getHitPoints), summonSpiritHandler.js:650,
+// trackedResources.js:306 (addCoreResources) — all raw Number.isFinite, no
+// coercion. The wizard lane already gates Save on a numeric level
+// (src/config/utils.js validateLevel); the Upload lane (readAndParseUploads
+// validates only valid-JSON + truthy name) and raw POST/PUT bypassed it. This
+// guard is the write-side mirror of the wizard standard: a missing or
+// non-finite level is refused here with the same strictness idiom — a
+// numeric-string level is the corrupt face the load-time guards refuse, so no
+// coercion at this boundary either.
 // Reject such payloads at the write boundary instead of poisoning the sheet.
 const STANDARD_ABILITIES = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma'];
 
@@ -75,6 +88,11 @@ const hasNumericScore = (entry) => !!entry && typeof entry === 'object'
 function missingCharacterSections(character) {
     const namedObject = (v) => v && typeof v === 'object' && !Array.isArray(v) && typeof v.name === 'string' && v.name.trim() !== '';
     const missing = [];
+    // Raw Number.isFinite — the strictness idiom of the landed load-time level
+    // guards (abilityCalc.js:62 / summonSpiritHandler.js:650 / trackedResources.js:306):
+    // no coercion, so a numeric-string level ("5") is the same refused face as
+    // a missing one.
+    if (!Number.isFinite(character.level)) missing.push('level (a number)');
     if (!namedObject(character.race)) missing.push('race (an object with a name)');
     if (!namedObject(character.class)) missing.push('class (an object with a name)');
     else if (!namedObject(character.class.major) && !namedObject(character.class.subclass)) {

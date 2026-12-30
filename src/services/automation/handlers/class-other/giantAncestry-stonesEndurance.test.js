@@ -6,10 +6,12 @@
 //   1. the heal body, end-to-end on the honest default fixtures (roll 5 + CON 2,
 //      damage 15 → heal 7): the 1d12 roll, the min(roll+CON, damage) boundary, the
 //      use spend, and exactly the ability_use + sourceName healing rows;
-//   2. the shared stonesEnduranceDamageGate wiring — ONE refusal pin on the gate's
-//      defining target-direction face (not_target_of_last_attack), proving the gate
-//      runs before any roll/spend (family convention: one wiring pin per lane —
-//      stormsThunder pins its byte-identical twin the same way);
+//   2. the shared stonesEnduranceDamageGate wiring — refusal pins on the gate's
+//      two defining faces (target direction: not_target_of_last_attack; damage
+//      direction: no_damage_dealt on a zero-damage hit — the fold that proves
+//      the handler's post-gate totalDamage read positive, the Batch #501
+//      dead-`|| 0`-tail retire's safety invariant), proving the gate runs before
+//      any roll/spend;
 //   3. the shared ancestryNoUsesPopup zero-uses refusal — the Long-Rest popup +
 //      the no_uses_remaining row, with the trigger never probed (family precedent:
 //      each lane owns its own handler's zero face — firesBurn / cloudsJaunt /
@@ -155,6 +157,38 @@ describe("Stone's Endurance steady-state lane", () => {
             automationType: 'stones_endurance_refused',
             name: "Stone's Endurance",
             description: "Stone's Endurance refused — not_target_of_last_attack: Stone's Endurance can only be used when you were the target of the attack and took damage.",
+        }));
+        expectNoWrites();
+    });
+
+    // The gate's damage-direction face: a hit that dealt NO damage
+    // (totalDamage 0 — the healthy zero face; a MISSING totalDamage is
+    // bit-identical at the gate's `|| 0` fold, the trim precedent) is refused
+    // BEFORE any roll/spend. This pin is the safety invariant of the Batch
+    // #501 dead-`|| 0`-tail retire in handleStonesEnduranceDirect — the
+    // handler's post-gate totalDamage read is proven positive BY this fold;
+    // if the gate's damage check ever weakens, this pin fails instead of a
+    // use being spent on a zero-damage record.
+    it('damage-gate wiring: refuses a zero-damage hit before any roll/spend with one no_damage_dealt refusal row', async () => {
+        makeUsesMock('stonesEnduranceUses', 3);
+        findLastAttack.mockResolvedValue({
+            attackEvent: { rollType: 'attack', attackerName: 'Orc' },
+            attackerName: 'Orc',
+            targetName: 'TestHero',
+            totalDamage: 0,
+        });
+
+        const result = await handleStonesEnduranceDirect(directAction, makePlayerStats(), 'campaign');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe("Stone's Endurance requires that you took damage from the attack. No damage was dealt.");
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+            type: 'automation',
+            automationType: 'stones_endurance_refused',
+            name: "Stone's Endurance",
+            description: "Stone's Endurance refused — no_damage_dealt: Stone's Endurance requires that you took damage from the attack. No damage was dealt.",
         }));
         expectNoWrites();
     });

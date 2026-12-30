@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-29 18:56:15
 // Contract tests for useWizardAbilities: step-5 point-buy validation, the three
 // handler APIs (base-score / misc-bonus edits gated by the 8–15 range, the
 // 27-point budget and the 20 total-score cap), and the 5e race-buff sync
@@ -288,12 +288,26 @@ describe('useWizardAbilities', () => {
       expect(mockUpdateAbility).toHaveBeenCalledWith(2, 'baseScore', 15);
     });
 
-    it('should default to 8 when value is not a valid number', () => {
+    it('should refuse with no commit when value is not a valid number', () => {
       const { result } = renderWizardAbilities(makeFormData(defaultAbilities()), 5, mockSetErrors, mockUpdateAbility);
 
       result.current.onAbilityBaseScoreChange(3, 'abc');
 
-      expect(mockUpdateAbility).toHaveBeenCalledWith(3, 'baseScore', 8);
+      expect(mockUpdateAbility).not.toHaveBeenCalled();
+    });
+
+    it('should refuse with no commit base score 0 — the falsy-8 fabrication is gone', () => {
+      const { result } = renderWizardAbilities(makeFormData(defaultAbilities()), 5, mockSetErrors, mockUpdateAbility);
+
+      // '0' parses to 0, which is FALSY: the old `|| 8` fallback fabricated 8,
+      // which passed the 8–15 range gate + points gate and committed a durable
+      // wrong base score — while the sibling '5' was honestly refused. This is
+      // the REACHABLE face (wizard step-5 typing; the 'abc' face above is
+      // UI-unreachable behind the component's NaN gate). The range gate now
+      // refuses '0' exactly like '5' (no commit); valid 8–15 still commits.
+      result.current.onAbilityBaseScoreChange(3, '0');
+
+      expect(mockUpdateAbility).not.toHaveBeenCalled();
     });
 
     it('should reject base scores outside 8–15', () => {

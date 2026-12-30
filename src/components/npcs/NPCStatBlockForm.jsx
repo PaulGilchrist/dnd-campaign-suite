@@ -7,7 +7,15 @@ function NPCStatBlockForm({ formData, setFormData }) {
   };
 
   const handleAbilityScoreChange = (ability, value) => {
-    const score = parseInt(value) || 0;
+    // Mirrors the AC idiom in npcFormUtils.js cleanNPCData — never fabricate:
+    // invalid/blank input is refused loudly and the last valid score is kept.
+    // A defaulted 0 would render a -5 modifier and commit an invalid score
+    // into the durable npcs.json.
+    const score = Number(value);
+    if (!Number.isInteger(score) || score < 1) {
+      console.error(`[Ability Score] NPC "${formData.name}" has invalid ${ability} score: "${value}". Keeping the last valid score.`);
+      return;
+    }
     setFormData((prev) => ({
       ...prev,
       abilityScores: { ...prev.abilityScores, [ability]: score },

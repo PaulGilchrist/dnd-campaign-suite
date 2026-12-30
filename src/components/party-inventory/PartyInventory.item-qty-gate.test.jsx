@@ -10,6 +10,10 @@
 // the same silent `parseInt || 1` rewrite (clamped to [1, stack], no user feedback). The
 // landed gate shape now covers this leg too: the draft keeps the typed value verbatim and
 // the Move CTA stays disabled until the quantity is a whole number within [1, party stack].
+// Owner ruling 2026-12-29 (RUN8 triage A1): the ROW stepper's auto-save lane is the third
+// leg of this family — the typed quantity stays a VERBATIM draft and a per-row confirm
+// button gated on the same whole-number ≥ 1 check commits it. The `parseInt(v, 10) || 1`
+// fabrication (blank/0/1.5 → a manufactured 1) is retired; invalid input never commits.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -259,5 +263,91 @@ describe('PartyInventory move-modal quantity gate (family extension of the item-
     fireEvent.click(increase);
     expect(qty.value).toBe('1');
     expect(move.disabled).toBe(false);
+  });
+});
+
+// Owner ruling 2026-12-29 (RUN8 triage A1): the ROW stepper's auto-save lane is now
+// confirm-gated — the SAME shape as the Edit/Move modal legs above. The typed quantity
+// stays a VERBATIM draft (no `parseInt || 1` coercion on the draft); a per-row confirm
+// button (rendered only while a draft is pending) stays DISABLED until the draft is a
+// whole number ≥ 1; only the confirm commits, through the existing setQty intent lane.
+// The retired auto-save fabricated a committed 1 from blank/0/1.5 — invalid input must
+// NEVER reach the ledger. The ± press lane is unchanged: an explicit numeric command
+// commits from the committed stack immediately and discards a pending draft.
+describe('PartyInventory row-stepper quantity gate (confirm-gated auto-save lane)', () => {
+  const confirmName = 'Confirm quantity of QA Lantern';
+
+  function rowOf() {
+    return within(screen.getByText('QA Lantern').closest('tr'));
+  }
+
+  function rowQtyInput() {
+    return rowOf().getByLabelText('Quantity');
+  }
+
+  it('a clean row shows no confirm button; every invalid typed qty keeps the input VERBATIM with the confirm gated — no setQty intent ever arms', async () => {
+    await renderReady();
+    const qty = rowQtyInput();
+    // Seeded committed quantity, no draft yet → nothing to confirm, no button.
+    expect(qty.value).toBe('1');
+    expect(rowOf().queryByRole('button', { name: confirmName })).not.toBeInTheDocument();
+
+    for (const bad of ['0', '-3', '1.5', '']) {
+      fireEvent.change(qty, { target: { value: bad } });
+      // No silent rewrite: the input still shows exactly what was typed (never 1, never clamped).
+      expect(qty.value).toBe(bad);
+      // A draft is pending → the confirm button exists but stays gated.
+      const confirm = rowOf().getByRole('button', { name: confirmName });
+      expect(confirm.disabled).toBe(true);
+      // Disabled form controls swallow the click: the setQty lane never arms.
+      fireEvent.click(confirm);
+      expect(mockApplyItemIntent).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a whole number ≥ 1 re-enables confirm and the commit posts the VALIDATED number as a NUMBER; the draft clears and the input reads the committed value', async () => {
+    await renderReady();
+    const qty = rowQtyInput();
+    fireEvent.change(qty, { target: { value: '0' } });
+    expect(rowOf().getByRole('button', { name: confirmName }).disabled).toBe(true);
+
+    fireEvent.change(qty, { target: { value: '3' } });
+    expect(qty.value).toBe('3');
+    const confirm = rowOf().getByRole('button', { name: confirmName });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+
+    // The wire payload is the NUMBER the gate validated — never the raw string, never a
+    // fabricated fallback (the retired lane committed `parseInt || 1` on every keystroke).
+    await waitFor(() => {
+      expect(mockApplyItemIntent).toHaveBeenCalledWith('test-campaign', {
+        action: 'setQty', id: 'a1', quantity: 3, name: 'QA Lantern',
+      });
+    });
+    // Draft cleared: the input now reads the (optimistically applied) committed quantity
+    // and the confirm affordance is gone until the next keystroke.
+    await waitFor(() => expect(qty.value).toBe('3'));
+    expect(rowOf().queryByRole('button', { name: confirmName })).not.toBeInTheDocument();
+  });
+
+  it('a ± press still commits immediately from the committed stack and discards a pending draft — the input snaps to the new committed value', async () => {
+    await renderReady();
+    const qty = rowQtyInput();
+    // A VALID but unconfirmed draft: 9 is gated-open, yet nothing has committed.
+    fireEvent.change(qty, { target: { value: '9' } });
+    expect(rowOf().getByRole('button', { name: confirmName }).disabled).toBe(false);
+    expect(mockApplyItemIntent).not.toHaveBeenCalled();
+
+    fireEvent.click(rowOf().getByLabelText('Increase quantity of QA Lantern'));
+
+    // The press commits from the COMMITTED stack (1 + 1 = 2) — not from the draft — and
+    // clears it: the input snaps back to the new committed value, confirm gone.
+    await waitFor(() => {
+      expect(mockApplyItemIntent).toHaveBeenCalledWith('test-campaign', {
+        action: 'setQty', id: 'a1', quantity: 2, name: 'QA Lantern',
+      });
+    });
+    await waitFor(() => expect(qty.value).toBe('2'));
+    expect(rowOf().queryByRole('button', { name: confirmName })).not.toBeInTheDocument();
   });
 });

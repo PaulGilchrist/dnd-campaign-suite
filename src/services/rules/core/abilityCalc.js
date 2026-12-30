@@ -45,6 +45,24 @@ export async function getAbilities(playerStats) {
 export function getHitPoints(playerStats) {
     const constitution = playerStats.abilities?.find((ability) => ability.name === 'Constitution');
     const conBonus = constitution?.bonus || 0;
+    // Class A (no-fallback law) — the LEVEL face of the corrupt-row family (the
+    // landed idiom: summonSpiritHandler.js:650 / attackRollBonuses.js:333; the
+    // seed-leg twin is trackedResources.addCoreResources): the UPLOAD lane
+    // persisted characters with no level validation (the server guard
+    // missingCharacterSections omitted level until the 2026-12-29 boundary extension — pre-fix on-disk rows keep this face reachable), so a missing/corrupt level reached
+    // this arithmetic ungated — `(hit_die/2+1) * (undefined - 1)` = NaN, and
+    // the seed leg's retired `|| 0` tail folded the NaN into a fabricated {0,0}
+    // max-HP bucket. Validate-first: non-finite → loud console.error + honest
+    // NaN, so the seed leg refuses loudly instead of fabricating. Raw
+    // Number.isFinite (no coercion — a numeric-string level is the corrupt face
+    // the family refuses). LEVEL ONLY: hit_die is out of adjudicated scope (the
+    // seed-leg guard is its catch-all). The `constitution?.bonus || 0` above
+    // is a PINNED intentional contract (fix#352(b) ruleset-parity —
+    // abilityCalc2024.js:85-92): never change it, never guard it.
+    if (!Number.isFinite(playerStats.level)) {
+        console.error('[abilityCalc] getHitPoints: refusing to compute max HP — level is missing or corrupt (class:', playerStats.class?.name, 'raw level:', playerStats.level, ')');
+        return NaN;
+    }
     let hitPoints = playerStats.class.hit_die + ((playerStats.class.hit_die / 2 + 1) * (playerStats.level - 1)) + (conBonus * playerStats.level);
 
      // Check for racial hit point bonus (e.g., Hill Dwarf Dwarven Toughness)

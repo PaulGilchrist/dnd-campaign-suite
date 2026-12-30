@@ -9,6 +9,15 @@ import * as mapsService from '../../services/maps/mapsService.js'
 import { filterMonsters, isBestiaryNarrowed, capBestiaryRows, compareMonsters } from '../../services/encounters/monsterBestiarySearch.js'
 import './QuickMonsterSpawn.css'
 
+// The item-qty-gate family's whole-number check — mirrored locally from
+// PartyInventory.jsx's isWholeQuantity (module-scoped there, not exported; that
+// file is the read-only precedent for this lane — same mirror rationale as
+// WizardStepInventory.jsx). Whole integer ≥ 1, or not a quantity.
+function isWholeQuantity(value) {
+    const qty = Number(value);
+    return Number.isInteger(qty) && qty >= 1;
+}
+
 // Quick mob spawn (roadmap Item 4, 2026-11-19): "+ Monster" next to "+ NPC" on
 // the initiative tracker. Type a published monster's name, pick the row, set a
 // quantity, Spawn — N initiative-ready cards with the monster's REAL stat block
@@ -125,7 +134,12 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
         return { capped, hiddenCount: filtered.length - capped.length }
     }, [monsters, searchQuery, selected, narrowed])
 
-    const count = Math.max(1, parseInt(qty, 10) || 1)
+    // Item-qty-gate family (owner ruling 2026-12-29, RUN8 triage A1 idiom): the
+    // typed qty is a VERBATIM draft (no typing snapback) and the Spawn CTA is
+    // gated on the whole-quantity ≥ 1 check — the retired
+    // `Math.max(1, parseInt(qty, 10) || 1)` fabricated a count of 1 from
+    // blank/0/1.5/-3 straight into the join lane.
+    const qtyValid = isWholeQuantity(qty)
 
     const handleSelect = (monster) => setSelected(monster)
 
@@ -137,9 +151,12 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
     // posture did exactly that). The handler owns the outcome report: green
     // `N× <name> joined initiative` / red `Failed to spawn` toast. A press
     // with nothing selected stays validation-blocked (CTA disabled + guard).
+    // An invalid qty draft joins the same validation-blocked face; the count
+    // handed to onSpawn is Number() of the VALIDATED draft — never a
+    // fabricated fallback.
     const handleSpawn = () => {
-        if (!selected) return
-        onSpawn(selected, count, { placeToken })
+        if (!selected || !qtyValid) return
+        onSpawn(selected, Number(qty), { placeToken })
         onClose()
     }
 
@@ -212,10 +229,12 @@ function MonsterPickerModal({ onClose, onSpawn, mapName, campaignName }) {
                                 type='button'
                                 className='qms-spawn-btn'
                                 onClick={handleSpawn}
-                                disabled={!selected}
+                                disabled={!selected || !qtyValid}
                             >
                                 <i className='fa-solid fa-skull' aria-hidden='true'></i>
-                                {selected ? ` Spawn ${count}× ${selected.name}` : ' Spawn'}
+                                {/* Verbatim draft, never a fabricated count: an invalid qty
+                                    shows exactly what was typed and the gate refuses it. */}
+                                {selected ? ` Spawn ${qty}× ${selected.name}` : ' Spawn'}
                             </button>
                             <button type='button' className='qms-cancel-btn' onClick={onClose}>Cancel</button>
                         </div>

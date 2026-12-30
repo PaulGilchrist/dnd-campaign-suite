@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-29 17:32:23
 // Stuck-listener rollback leak (consolidated item 13 facet): the Unbreakable
 // Majesty CHA-save gate in hitResolution.runUnbreakableMajesty awaited a RAW
 // `save-result` window listener with no `save-dismissed` companion — the
@@ -42,10 +42,10 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../services/ui/utils.js', () => ({
     default: {
-        DEBUG_FORCE_CRIT: false,
         getName: (n) => n || 'Unknown',
         guid: () => 'test-guid-1234',
     },
+    DEBUG_FORCE_CRIT: false,
 }));
 
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({

@@ -883,7 +883,18 @@ export function createCreatureHandlers({
     // +NPC lane's UI gating.
     const handleQuickSpawnMonster = async function handleQuickSpawnMonster(monster, qty, options = {}) {
         if (!combatSummary || !monster) return false
-        const count = Math.max(1, parseInt(qty, 10) || 1)
+        // Honest-refusal belt (item-qty-gate family, the A1 idiom): the picker
+        // gates its Spawn CTA on whole-quantity ≥ 1; this guard keeps the lane
+        // honest if it is ever invoked programmatically — the retired
+        // `parseInt(qty, 10) || 1` fabrication (blank/0/1.5/-3 → a manufactured
+        // 1) must never reach the join lane. The isWholeQuantity predicate
+        // (PartyInventory.jsx idiom) inlined here because this file's import
+        // surface is outside this fix's fence.
+        const count = Number(qty)
+        if (!Number.isInteger(count) || count < 1) {
+            console.error(`[handleQuickSpawnMonster] refusing spawn — qty must be a whole number ≥ 1, got ${JSON.stringify(qty)}`)
+            return false
+        }
         const namesBefore = new Set(combatSummary.creatures.map(c => c.name))
         let summary
         try {

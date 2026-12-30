@@ -1,5 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-29 10:27:56
+// Last-write note 2026-12-29 (LEVEL-face no-fallback fix — resolveArcaneWardMax):
+// added the corrupt-level ward refusal pin; the @maintained-by-ai marker above
+// is preserved untouched.
+// Last-write note 2026-12-29 (MAX-HP-face no-fallback fix — addCoreResources
+// hitPoints `|| 0` retired): the favoredEnemy schema test's silence assertion
+// now needs a hydrated fixture — both ranger arms carry an explicit finite
+// hitPoints (the corrupt face is pinned by the base lane's dedicated test);
+// the @maintained-by-ai marker above is preserved untouched.
 // ADDITIONAL-resource lane for src/services/rules/trackedResources.js.
 // The registry golden + two-way Venn + core/martial/divine ladders live in
 // trackedResources.test.js (base lane); subclass-keyed seeds (_Star_Map,
@@ -313,6 +321,53 @@ describe('computeTrackedResources — additional seed lanes', () => {
     errSpy.mockRestore();
   });
 
+  // Class A (no-fallback law) — the LEVEL face of resolveArcaneWardMax (the
+  // INT face is pinned by the corrupt-INT row in the table above; this is the
+  // `(2 * level) + intMod` sibling — the landed LEVEL-face idiom is
+  // summonSpiritHandler.js:650 / attackRollBonuses.js:333). The UPLOAD lane
+  // persists characters with no level validation, so a corrupt level on an
+  // arcane_ward holder is reachable: the retired face seeded
+  // `(2 * undefined) + INT` = NaN into the load-time arcaneWardMax/
+  // arcaneWardHp pool. Validate-first refuses LOUDLY and seeds NOTHING
+  // (ABSENT — the corrupt face never seeds a fabricated max), while the
+  // sibling core faces in the same call still seed.
+  it('arcaneWardHp/arcaneWardMax: corrupt level (undefined/"3"/NaN) on a holder refuses loudly and seeds NOTHING; finite level rides unchanged', () => {
+    getClassFeatures.mockReturnValue(undefined);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const holder = (level) => basePlayerStats({
+        class: { name: 'Wizard' },
+        abilities: [{ name: 'Intelligence', bonus: 3 }],
+        automation: { passives: [{ type: 'arcane_ward' }] },
+        hitPoints: 30,
+        level,
+      });
+      for (const [label, level] of [['undefined', undefined], ['non-numeric "3"', '3'], ['NaN', NaN]]) {
+        errSpy.mockClear();
+        const result = computeTrackedResources(holder(level));
+        // Loud refusal naming the ward face + the corrupt raw level.
+        const loud = errSpy.mock.calls.filter(c => String(c[0]).includes('[trackedResources] resolveArcaneWardMax: refusing to seed the arcane ward — the character level'));
+        expect(loud, label).toHaveLength(1);
+        // Honest refusal: both ward keys ABSENT — never a NaN/fabricated max.
+        expect(result, label).not.toHaveProperty('arcaneWardMax');
+        expect(result, label).not.toHaveProperty('arcaneWardHp');
+        // The sibling core faces in the same call still seed normally.
+        expect(result.hitPoints, label).toEqual({ current: 30, max: 30 });
+        expect(result.spell_slots_level_1, label).toEqual({ current: 0, max: 0 });
+      }
+
+      // Happy path unchanged: a finite level folds the formula (2*6 + 3 = 15)
+      // silently — the rules-true face is byte-identical to the pre-fix fold.
+      errSpy.mockClear();
+      const ok = computeTrackedResources(holder(6));
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(ok.arcaneWardMax).toEqual({ current: 15, max: 15 });
+      expect(ok.arcaneWardHp).toEqual({ current: 15, max: 15 });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   // PRESENCE half only (the absence-gate lives in the base lane's
   // 'mysticArcanum keys appear ONLY when BOTH' test, never retyped here).
   // arcanumPool defaults missing levels to 0 (the partial row is the killer
@@ -384,7 +439,11 @@ describe('computeTrackedResources — additional seed lanes', () => {
   // + honest floor; 5e absence = rule-true → silent floor (KEEP-WITH-EVIDENCE, the
   // 5e rows above are byte-identical to the pre-fix face — do NOT convert loud).
   it('favoredEnemyUses: 2024 schema-aware gate — authored rides silent, absent refuses LOUD + honest floor, 5e stays silent', () => {
-    const ranger2024 = (classLevels) => basePlayerStats({ name: 'TestRanger', rules: '2024', class: { name: 'Ranger', class_levels: classLevels, major: {}, subclass: {} } });
+    // hitPoints: finite — a hydrated character always carries the
+    // rules-engine stamp, so the hitPoints face stays silent and this test's
+    // console assertions pin ONLY the favored_enemy face (the corrupt-max-HP
+    // refusal is pinned by the base lane's dedicated test).
+    const ranger2024 = (classLevels) => basePlayerStats({ name: 'TestRanger', rules: '2024', class: { name: 'Ranger', class_levels: classLevels, major: {}, subclass: {} }, hitPoints: 35 });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       // authored face rides SILENTLY — the pool is the column value.
@@ -402,7 +461,7 @@ describe('computeTrackedResources — additional seed lanes', () => {
       // the honest floor rides SILENTLY (a future no-fallback sweep must NOT
       // convert this face loud; the table above already pins the 5e bytes).
       errSpy.mockClear();
-      const ranger5e = basePlayerStats({ name: 'TestRanger', class: { name: 'Ranger', class_levels: [{ level: 5 }], major: {}, subclass: {} } });
+      const ranger5e = basePlayerStats({ name: 'TestRanger', class: { name: 'Ranger', class_levels: [{ level: 5 }], major: {}, subclass: {} }, hitPoints: 35 });
       expectPool(ranger5e, ['favoredEnemyUses'], { current: 1, max: 1 }, '5e absent');
       expect(errSpy).not.toHaveBeenCalled();
     } finally {

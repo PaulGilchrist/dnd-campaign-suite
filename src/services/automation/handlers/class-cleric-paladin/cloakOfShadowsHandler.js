@@ -77,6 +77,29 @@ export async function handle(action, playerStats, campaignName) {
         || getClassFeatures(playerStats)?.maxFocusPoints || 0;
     const currentFocus = Number(getRuntimeValue(playerName, 'focusPoints', campaignName) ?? maxFocus);
 
+    // Validate-first guard (fixpass⚠#480 twin-family census — CLASS C extension
+    // of the superiorDefenseHandler / reactionDamageHandler consumeResourceCost
+    // focus-spend finiteness idiom — same `||`-ladder resolve chain): a corrupt
+    // focus face reaches here non-finite — the stored bucket via Number() (NaN)
+    // or a corrupt-TRUTHY class face via the `||` ladder ('abc' → NaN) — and
+    // `NaN < 3` is FALSE: the insufficient gate FAILS OPEN and the spend below
+    // would write NaN−3 into the focusPoints bucket. Refuse loudly naming the
+    // defect, ZERO writes, no refusal-log row (a corrupt store is NOT an
+    // exhaustion face — family law PP143). Finiteness, not typeof.
+    if (!Number.isFinite(currentFocus)) {
+        console.error('[cloakOfShadowsHandler] Refusing Focus Point spend — resolved focusPoints is not a finite number:', playerName, currentFocus);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} could not be used — its focus counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (currentFocus < 3) {
         return {
             type: 'popup',

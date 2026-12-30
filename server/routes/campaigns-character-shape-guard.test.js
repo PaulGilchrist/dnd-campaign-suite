@@ -1,3 +1,8 @@
+// Last-write note 2026-12-29 (LEVEL-face write-boundary gap — missingCharacterSections
+// now requires a finite numeric level; added the level refusal pins below for both
+// write lanes. The pre-existing pins keep passing untouched — level-less probe
+// bodies simply gain "level" in the 400's missing list, which their toContain
+// assertions tolerate).
 // Regression tests for bug-charsheet-stale-body-minimal-payload: POST create
 // and PUT save/rename must REJECT character bodies missing sections the rules
 // engine loads unconditionally (race/class objects with names, inventory
@@ -228,6 +233,35 @@ describe('campaignsCharacter — character shape guard (stale-body impostor bug)
             expect(getMockFs().writeFileSync).not.toHaveBeenCalled();
         });
 
+        it('rejects a level-less character (every other section valid) naming level, disk-inert', async () => {
+            mockFreshCampaignDir();
+
+            const body = { ...valid5e, name: 'Levelless Level' };
+            delete body.level;
+
+            const res = await request(createTestApp())
+                .post('/api/campaigns/test-campaign')
+                .send({ character: body });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toContain('Character is missing required data');
+            expect(res.body.error).toContain('level');
+            expect(getMockFs().writeFileSync).not.toHaveBeenCalled();
+            expect(publish).not.toHaveBeenCalled();
+        });
+
+        it('rejects a non-numeric level (the string "5") — no coercion at this boundary', async () => {
+            mockFreshCampaignDir();
+
+            const res = await request(createTestApp())
+                .post('/api/campaigns/test-campaign')
+                .send({ character: { ...valid5e, name: 'String Leveler', level: '5' } });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toContain('level');
+            expect(getMockFs().writeFileSync).not.toHaveBeenCalled();
+        });
+
         it('still creates a well-formed character whose six entries each carry a numeric bonus (derived-form contract)', async () => {
             mockFreshCampaignDir();
 
@@ -336,6 +370,26 @@ describe('campaignsCharacter — character shape guard (stale-body impostor bug)
             expect(res.status).toBe(400);
             expect(res.body.error).toContain('Character is missing required data');
             expect(res.body.error).toContain('abilities');
+            expect(mfs.writeFileSync).not.toHaveBeenCalled();
+            expect(mfs.unlinkSync).not.toHaveBeenCalled();
+            expect(publish).not.toHaveBeenCalled();
+        });
+
+        it('rejects a PUT body missing level (every other section valid) naming level, disk-inert', async () => {
+            const mfs = getMockFs();
+            mfs.existsSync.mockReturnValue(true);
+            mfs.readFileSync.mockReturnValue(JSON.stringify(valid5e));
+
+            const body = { ...valid5e };
+            delete body.level;
+
+            const res = await request(createTestApp())
+                .put('/api/campaigns/test-campaign/Shape_Guard_Five.json')
+                .send(body);
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toContain('Character is missing required data');
+            expect(res.body.error).toContain('level');
             expect(mfs.writeFileSync).not.toHaveBeenCalled();
             expect(mfs.unlinkSync).not.toHaveBeenCalled();
             expect(publish).not.toHaveBeenCalled();

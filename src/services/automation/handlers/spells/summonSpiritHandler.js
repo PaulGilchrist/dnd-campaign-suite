@@ -367,14 +367,17 @@ function resolveSummonFlags(playerStats, action) {
 }
 
 function applyThrallTempHp(creature, playerStats, campaignName) {
-    // Class A (modifier-laundering family): the chaModifier face — the retired `|| 0` tail
-    // FABRICATED a 0 CHA term into the Create Thrall temp-HP grant (warlock level + CHA).
-    // The resolver is Number-normalized; the caller (performSummon) validates finiteness
-    // and refuses the WHOLE summon loudly BEFORE this grant (zero writes: no creature
-    // push, no temp HP), so a corrupt/missing Charisma row never reaches setTempHpOnKey.
-    // Rules-true 0/negative CHA is finite and folds signed unchanged.
+    // Class A (modifier-laundering family): BOTH consumed faces of the Create Thrall
+    // temp-HP grant (warlock level + CHA) are guarded at the caller (performSummon) —
+    // the chaModifier face (the retired `|| 0` tail FABRICATED a 0 CHA term) and the
+    // LEVEL face (the retired `(level || 0)` tail FABRICATED a 0 level term, and a
+    // string level string-concatenated tempHp). The resolvers are raw/Number-normalized
+    // and the caller validates finiteness, refusing the WHOLE summon loudly BEFORE this
+    // grant (zero writes: no creature push, no temp HP), so a corrupt/missing row never
+    // reaches setTempHpOnKey. Rules-true 0/negative CHA and finite levels fold signed
+    // unchanged.
     const chaMod = getCharismaModifier(playerStats);
-    const tempHp = (playerStats.level || 0) + chaMod;
+    const tempHp = playerStats.level + chaMod;
     setTempHpOnKey(creature.name, 'tempHp', tempHp, campaignName);
     return tempHp;
 }
@@ -630,6 +633,23 @@ async function performSummon(action, playerStats, campaignName, variant) {
     if (!Number.isFinite(chaModifier)) {
         console.error('[summonSpirit] Charisma modifier is missing or corrupt — refusing to summon with a fabricated CHA modifier (the spirit creature carries the caster CHA and Create Thrall temp HP bakes it):', casterName, playerStats.abilities);
         return infoPopup(action, `${action.name} requires a valid Charisma modifier — the character row is corrupt. Summon refused.`);
+    }
+
+    // Class A (no-fallback law) — the LEVEL face of the same corrupt-row family:
+    // applyThrallTempHp bakes the caster's level into the Create Thrall temp-HP grant
+    // (warlock level + CHA — a committed setTempHpOnKey write + two create_thrall log
+    // rows), and the retired `(level || 0)` tail FABRICATED a 0 level term on a missing
+    // level (a string level string-concatenated tempHp). The census proved level CAN be
+    // missing in practice: the UPLOAD lane persisted a character with NO level validation
+    // (readAndParseUploads checks only JSON+name) and the server guard
+    // missingCharacterSections omitted level until the 2026-12-29 boundary extension — pre-fix on-disk rows keep a level-less character persistable,
+    // loadable, and playable. Refuse loudly BEFORE the creature is built — zero writes
+    // (no creature push, no temp HP, no combatSummary storage, no log rows, NO
+    // refusal-log row — W13-A: a corrupt row is NOT a cast face). Rules-true finite
+    // levels ride unchanged.
+    if (!Number.isFinite(playerStats.level)) {
+        console.error('[summonSpirit] Character level is missing or corrupt — refusing to summon with a fabricated level term (Create Thrall temp HP bakes warlock level + Charisma modifier):', casterName, playerStats.level);
+        return infoPopup(action, `${action.name} requires a valid character level — the character row is corrupt. Summon refused.`);
     }
 
     const creature = buildSpiritCreature({ monster, displayName, casterName, initiativeValue, slotLevel, auto, playerStats, options: { noConcentration, createThrall, thrallHexBonus: resolveThrallHexBonus(playerStats), warlockLevel: playerStats.level, chaModifier, halveHp } });

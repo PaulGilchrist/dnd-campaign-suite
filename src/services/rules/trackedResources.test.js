@@ -1,5 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-29 00:51:05
+// Last-write note 2026-12-29 (LEVEL-face no-fallback fix — addCoreResources
+// shortRestHitDice `|| 0` retired): added the corrupt-level refusal pin below;
+// the @maintained-by-ai marker above is preserved untouched.
+// Last-write note 2026-12-29 (MAX-HP-face no-fallback fix — addCoreResources
+// hitPoints `|| 0` retired): flipped the 'hitPoints missing -> {0,0}' arm to
+// the loud-refusal form, added the dedicated corrupt-max-HP refusal pin, and
+// gave the Venn/focus/short-rest happy-path fixtures an explicit finite
+// hitPoints (a hydrated character always carries the rules-engine stamp); the
+// @maintained-by-ai marker above is preserved untouched.
 // Canonical lane for src/services/rules/trackedResources.js — the seed-registry
 // face of the resource system. Registry shape: key -> { current, max }, seeded
 // once per character load (App.jsx -> applyServerOverride ->
@@ -204,8 +213,103 @@ describe('computeTrackedResources', () => {
       l9: { current: 0, max: 0 }, // ?? 0 for absent spellAbilities entries
     });
 
-    // hitPoints missing -> 0 (falsy default), still present as a pool.
-    expect(computeTrackedResources(basePlayerStats({ level: 1 })).hitPoints).toEqual({ current: 0, max: 0 });
+    // Class A (no-fallback law) — the MAX-HP face flip: a missing max HP is
+    // CORRUPT (the rules engine stamps playerStats.hitPoints on every hydrated
+    // load — rules.js getPlayerStats runs before this compute), and the
+    // retired `|| 0` tail FOLDED the NaN into a fabricated {0,0} bucket. The
+    // honest face: loud refusal + BOTH HP keys ABSENT (pinned in full by the
+    // dedicated corrupt-max-HP test below).
+    const hpSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const corruptHp = computeTrackedResources(basePlayerStats({ level: 1 }));
+      const loud = hpSpy.mock.calls.filter(c => String(c[0]).includes('[trackedResources] addCoreResources: refusing to seed hitPoints'));
+      expect(loud).toHaveLength(1);
+      expect(corruptHp).not.toHaveProperty('hitPoints');
+      expect(corruptHp).not.toHaveProperty('currentHitPoints');
+    } finally {
+      hpSpy.mockRestore();
+    }
+  });
+
+  // Class A (no-fallback law) — the LEVEL face of the shortRestHitDice seed
+  // (the addCoreResources `|| 0` tail retired here; the landed LEVEL-face
+  // idiom is summonSpiritHandler.js:650 / attackRollBonuses.js:333). The
+  // UPLOAD lane persists characters with no level validation, so a corrupt
+  // level is reachable at this seed seam: the old `|| 0` FABRICATED a 0
+  // hit-dice pool; the honest face is a loud refusal + the key ABSENT (never
+  // a fabricated 0), while the sibling faces in the same call seed normally.
+  it('shortRestHitDice: corrupt level (undefined/"3"/NaN) refuses loudly and seeds NOTHING for the key; finite level rides unchanged', () => {
+    getClassFeatures.mockReturnValue(undefined);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const [label, level] of [['undefined', undefined], ['non-numeric "3"', '3'], ['NaN', NaN]]) {
+        errSpy.mockClear();
+        const result = computeTrackedResources(basePlayerStats({ level, hitPoints: 35 }));
+        // Loud refusal naming the face + the corrupt raw value.
+        const loud = errSpy.mock.calls.filter(c => String(c[0]).includes('[trackedResources] addCoreResources: refusing to seed shortRestHitDice'));
+        expect(loud, label).toHaveLength(1);
+        // Honest refusal: the key is ABSENT — never a fabricated {0,0}.
+        expect(result, label).not.toHaveProperty('shortRestHitDice');
+        // The OTHER faces in the same call still seed normally.
+        expect(result.hitPoints, label).toEqual({ current: 35, max: 35 });
+        expect(result.currentHitPoints, label).toEqual({ current: 35, max: 35 });
+        expect(result.spell_slots_level_1, label).toEqual({ current: 0, max: 0 });
+      }
+
+      // Happy path unchanged: a finite level seeds the pool verbatim, silently
+      // (finite hitPoints — a hydrated character always carries the
+      // rules-engine stamp; the corrupt face is pinned by the tests below).
+      errSpy.mockClear();
+      const ok = computeTrackedResources(basePlayerStats({ level: 8, hitPoints: 35 }));
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(ok.shortRestHitDice).toEqual({ current: 8, max: 8 });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  // Class A (no-fallback law) — the MAX-HP face of the same corrupt-row family
+  // (the siblings landed today: the shortRestHitDice LEVEL guard above and
+  // resolveArcaneWardMax's guards in Additional; the idiom is
+  // summonSpiritHandler.js:650 / attackRollBonuses.js:333). The rules engine
+  // stamps playerStats.hitPoints = getHitPoints(...) (rules.js getPlayerStats,
+  // before this compute via rulesFactory.js:145) and a corrupt level — the
+  // UPLOAD lane persists characters with no level validation — makes it NaN;
+  // the retired `|| 0` tail (NaN is falsy) then FOLDED it into a fabricated
+  // {0,0} hitPoints/currentHitPoints bucket, which made the character
+  // unhealable and combat-entry-dead, persisted by the first full-store POST.
+  // Validate-first: non-finite → loud console.error + honest refusal — seed
+  // NEITHER key (the keys stay ABSENT, never a fabricated 0), while the
+  // sibling faces in the same call (spell slots, shortRestHitDice) seed
+  // normally. Raw Number.isFinite — a numeric-string max HP is the corrupt
+  // face the family refuses.
+  it('hitPoints/currentHitPoints: corrupt max HP (undefined/NaN/"40") refuses loudly and seeds NOTHING for either key; finite max HP rides unchanged', () => {
+    getClassFeatures.mockReturnValue(undefined);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const [label, hitPoints] of [['undefined', undefined], ['NaN', NaN], ['non-numeric "40"', '40']]) {
+        errSpy.mockClear();
+        const result = computeTrackedResources(basePlayerStats({ level: 5, hitPoints }));
+        // Loud refusal naming the face + the corrupt raw value.
+        const loud = errSpy.mock.calls.filter(c => String(c[0]).includes('[trackedResources] addCoreResources: refusing to seed hitPoints'));
+        expect(loud, label).toHaveLength(1);
+        // Honest refusal: BOTH HP keys ABSENT — never a fabricated {0,0}.
+        expect(result, label).not.toHaveProperty('hitPoints');
+        expect(result, label).not.toHaveProperty('currentHitPoints');
+        // The sibling faces in the same call still seed normally.
+        expect(result.spell_slots_level_1, label).toEqual({ current: 0, max: 0 });
+        expect(result.shortRestHitDice, label).toEqual({ current: 5, max: 5 });
+      }
+
+      // Happy path unchanged: a finite max HP seeds {current,max} verbatim, silently.
+      errSpy.mockClear();
+      const ok = computeTrackedResources(basePlayerStats({ level: 5, hitPoints: 35 }));
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(ok.hitPoints).toEqual({ current: 35, max: 35 });
+      expect(ok.currentHitPoints).toEqual({ current: 35, max: 35 });
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('registry Venn both directions: owned-only seeds; declared exceptions are the documented latch sets', () => {
@@ -215,10 +319,16 @@ describe('computeTrackedResources', () => {
     // (GATED_TRACKED_KEYS), so this Fiend-patron Warlock compute yields the
     // universal core lane + its owned Warlock/Fiend keys and nothing else.
     getClassFeatures.mockReturnValue({ arcanumLevels: { level6: 1, level7: 1, level8: 1, level9: 1 } });
+    // hitPoints: a hydrated character always carries the rules-engine stamp
+    // (rules.js getPlayerStats runs before this compute) — the fixture mirrors
+    // it so the universal core lane seeds truthfully (the corrupt face is
+    // pinned by the dedicated test above; without it the guard would refuse
+    // the pair and this test's "12 universal core keys" set would shift).
     const result = computeTrackedResources(basePlayerStats({
       class: wizardClass({ name: 'Warlock', major: { name: 'Fiend' } }),
       automation: {},
       proficiency: 2,
+      hitPoints: 35,
     }));
 
     const computedKeys = Object.keys(result);
@@ -317,8 +427,12 @@ describe('computeTrackedResources', () => {
   // row authors no focus_points by rule).
   it('corrupt focus_points face refuses loudly and seeds nothing from itself; absent face stays silent', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // hitPoints: finite — a hydrated character always carries the rules-engine
+    // stamp, so the hitPoints face stays silent and this test's console
+    // assertions pin ONLY the focus_points face.
     const rowWithFP = (focus_points) => basePlayerStats({
       class: wizardClass({ class_levels: [{ level: 5, focus_points }] }),
+      hitPoints: 35,
     });
 
     // Corrupt face + funded features rung: loud refusal naming the defect;
@@ -345,6 +459,7 @@ describe('computeTrackedResources', () => {
     getClassFeatures.mockReturnValue({ maxFocusPoints: 4 });
     const absent = computeTrackedResources(basePlayerStats({
       class: wizardClass({ class_levels: [{ level: 5 }] }),
+      hitPoints: 35,
     }));
     expect(errorSpy).not.toHaveBeenCalled();
     expect(absent.focusPoints).toEqual({ current: 4, max: 4 });

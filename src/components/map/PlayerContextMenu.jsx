@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import MenuOption from '../common/MenuOption.jsx';
 import { useMenuRoving } from '../../hooks/ui/useMenuRoving';
 import { normalizeLightSetting } from '../../services/maps/lighting.js';
+import { clampMenuToViewport } from '../../services/maps/menuViewportClamp.js';
 import { useSyncedState } from '../../hooks/runtime/useSyncedState.js';
 import {
     TOKEN_COSMETICS_KEY,
@@ -142,8 +143,10 @@ export function TokenCosmeticsControls({ playerName, campaignName, menuX, cosmet
 // only with a campaignName (without one the runtime lane has no home and the
 // legacy authoring-only face renders — the shape the pre-Item-5 tests pin).
 // Row stacking: author rows keep their historical y offsets (+24/+46); the
-// cosmetics block starts beneath them (GM) or at the top (visitor-only).
-function menuModelFor({ player, campaignName, isLocalhost, localCharacterName, menuY }) {
+// cosmetics block hangs off the CLAMPED menuY as an offset
+// (cosmeticsTopOffset), so the swatch row rides the panel when the clamp
+// pulls the origin back in.
+function menuModelFor({ player, campaignName, isLocalhost, localCharacterName }) {
     const canAuthor = isLocalhost;
     const canCosmetics = Boolean(player?.name) && Boolean(campaignName)
         && (isLocalhost || isTokenOwnedHere({ isLocalhost, localCharacterName, playerName: player.name }));
@@ -153,7 +156,7 @@ function menuModelFor({ player, campaignName, isLocalhost, localCharacterName, m
         canCosmetics,
         open,
         menuHeight: canAuthor ? (canCosmetics ? 104 : 58) : (canCosmetics ? 62 : 0),
-        cosmeticsTop: menuY + (canAuthor ? 72 : 26),
+        cosmeticsTopOffset: canAuthor ? 72 : 26,
     };
 }
 
@@ -162,7 +165,7 @@ function menuModelFor({ player, campaignName, isLocalhost, localCharacterName, m
 // render keeps its full authoring face. Map.jsx ALWAYS passes the real origin
 // (players[] authoring rows are dropped for visitor opens of their own token
 // — flushSave drops those writes client-side and the server 403s them).
-function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, handleRemovePlayer, handleCyclePlayerLight, setSelectedPlayer, campaignName, isLocalhost = true, localCharacterName }) {
+function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, handleRemovePlayer, handleCyclePlayerLight, setSelectedPlayer, campaignName, isLocalhost = true, localCharacterName, viewPortBounds }) {
     const menuRef = useRef(null);
     // selectedPlayer is the open-time snapshot; the Light label must name the
     // CURRENT stored setting, so the row re-reads the live players[] doc
@@ -171,10 +174,19 @@ function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, 
     const player = selectedPlayer
         ? players.find(p => p.id === selectedPlayer.id) || selectedPlayer
         : null;
-    const menuX = player ? gridCenterX(player.gridX) + 10 : 0;
-    const menuY = player ? gridCenterY(player.gridY) + 10 : 0;
-    const { canAuthor, canCosmetics, open, menuHeight, cosmeticsTop } =
-        menuModelFor({ player, campaignName, isLocalhost, localCharacterName, menuY });
+    const rawMenuX = player ? gridCenterX(player.gridX) + 10 : 0;
+    const rawMenuY = player ? gridCenterY(player.gridY) + 10 : 0;
+    const { canAuthor, canCosmetics, open, menuHeight, cosmeticsTopOffset } =
+        menuModelFor({ player, campaignName, isLocalhost, localCharacterName });
+    // Viewport clamp — the shipped menu law (POIContextMenu / ItemContextMenu /
+    // PartyMarkerLayer family, now the ONE shared helper
+    // services/maps/menuViewportClamp.js): the origin is pulled back into the
+    // host's visible world rect (the viewBox Map.jsx computes) by the menu's
+    // OWN width/height so the WHOLE panel renders inside the board; no
+    // viewPortBounds → raw anchor verbatim.
+    const { x: menuX, y: menuY } = clampMenuToViewport(
+        rawMenuX, rawMenuY, MENU_WIDTH, menuHeight, viewPortBounds);
+    const cosmeticsTop = menuY + cosmeticsTopOffset;
     // Keyboard kit (Item 5 menu rows must be reachable, audit Item-6 #4 law):
     // open-focus + Arrow/Home/End rove + close-restore ride the shared hook;
     // Enter/Space activation lives in MenuOption/SwatchOption.

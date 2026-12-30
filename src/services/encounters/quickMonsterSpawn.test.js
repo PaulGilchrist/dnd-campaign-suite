@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-25
+// @maintained-by-ai 2026-12-29 18:37:19
 // Quick mob spawn service (roadmap Item 4). The heart of the acceptance is
 // REUSE: quickSpawnMonster runs the REAL encounterToInitiative join lane
 // (only its network/dice/log boundaries are mocked — same harness shape as
@@ -29,6 +29,11 @@
 // the foe-free opener — is pinned by the ack-window + encounter-seam suites
 // through this same producer and lane); added the one previously unpinned
 // reachable stamp branch: the partial-saturation shortfall.
+// 2026-12-29 item-qty-gate family (owner ruling RUN8 triage A1): the
+// invalid-qty refusal belt is pinned at the bottom — the picker's CTA gate +
+// handleQuickSpawnMonster's guard are the upstream faces; this service guard
+// is the LAST belt before the join lane, and a refusal must produce zero
+// traffic (the guard runs before any read, join or write).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports (mirrors encounterToInitiative.test.js) ──────────
@@ -319,6 +324,42 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
     const rows = putBody().placedItems;
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ type: 'npc', name: 'Goblin 1', visible: true });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+});
+
+// ── Invalid-qty refusal belt (item-qty-gate family, 2026-12-29) ────────────
+// The retired `Math.max(1, parseInt(qty, 10) || 1)` fabricated a 1 from
+// blank/0/1.5/-3 and drove a real-statblock join. The belt refuses loudly
+// with ZERO traffic — the guard runs before any read, join or write.
+describe('quickSpawnMonster — invalid-qty refusal belt', () => {
+  let errorSpy;
+
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it.each(['0', '', '1.5', '-3', 'seven'])('qty %j refuses loudly with zero writes — the join lane is never reached', async (qty) => {
+    await expect(quickSpawnMonster(GOBLIN, qty, [], 'test-campaign')).rejects.toThrow(/whole number ≥ 1/);
+
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(loadCombatSummary).not.toHaveBeenCalled();
+    expect(mapsService.loadMapData).not.toHaveBeenCalled();
+    expect(mapsService.saveMapData).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('refusing spawn'));
+  });
+
+  it('undefined refuses loudly with zero writes', async () => {
+    await expect(quickSpawnMonster(GOBLIN, undefined, [], 'test-campaign')).rejects.toThrow(/whole number ≥ 1/);
+
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('refusing spawn'));
+  });
+
+  it('a valid whole qty still joins — the string draft rides as Number(qty)', async () => {
+    const summary = await quickSpawnMonster(GOBLIN, '2', [], 'test-campaign');
+
+    expect(summary.creatures.map(c => c.name).sort()).toEqual(['Goblin 1', 'Goblin 2']);
     expect(errorSpy).not.toHaveBeenCalled();
   });
 });

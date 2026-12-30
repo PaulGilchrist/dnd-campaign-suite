@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 17:48:59
 // Deterministic: handle() is pure over mocked getRuntimeValue/evaluateAutoExpression/
 // getCombatContext; the save DC rides the REAL buildSaveDc (savePrompt.js unmocked —
 // the handler delegates the row's authored DC contract instead of a baked CHA formula;
@@ -266,19 +266,40 @@ describe('stepsOfTheFeyHandler.handle', () => {
     describe('save DC calculation', () => {
         // The handler delegates the row's DC contract to the REAL buildSaveDc; these
         // two degenerate-stats cases are the only real-resolver coverage of its
-        // default legs (missing proficiency → 0, ability miss → 0). Recommended
-        // future home: savePrompt.test.js (its buildSaveDc block mocks the ability
-        // lookup, so it cannot pin these) — then drop them from here.
+        // corrupt-PB refusal and ability-miss default legs. A3 (owner ruling
+        // 2026-12-29, landed): a missing proficiency is refused LOUDLY (console.error)
+        // and resolves to the #481 honest NULL — the retired DC-10 fabrication
+        // (8 + 2 + `|| 0`) is STRUCK. The ability-miss row is the OTHER face:
+        // proficiency is valid there, so a real (smaller) DC resolves with NO refusal.
+        // Recommended future home: savePrompt.test.js (its buildSaveDc block mocks
+        // the ability lookup, so it cannot pin these) — then drop them from here.
         it.each([
-            ['missing proficiency', { proficiency: undefined }, 10], // 8 + 2 (CHA) + 0
+            ['missing proficiency', { proficiency: undefined }, null], // A3: honest null + loud refusal — never 8 + 2 + 0
             ['missing Charisma bonus', { abilities: [] }, 11], // 8 + 0 (no CHA) + 3 (prof)
         ])('defaults cleanly with %s', async (_label, statsOverrides, expectedDc) => {
             setupUses(1);
             setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
 
-            const result = await handle(makeAction(), makePlayerStats(statsOverrides), campaignName, null);
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeAction(), makePlayerStats(statsOverrides), campaignName, null);
 
-            expect(result.payload.saveDc).toBe(expectedDc);
+                if (expectedDc === null) {
+                    // A3 honest-absence face: saveDc is null AND the refusal is loud.
+                    expect(result.payload.saveDc).toBeNull();
+                    expect(errSpy).toHaveBeenCalledWith(
+                        '[buildSaveDc] automation "free_cast" has a missing or corrupt proficiency — refusing to fabricate a proficiency bonus (derived from level, +2..+6):',
+                        playerName,
+                        undefined
+                    );
+                } else {
+                    // Valid-PB face: a real DC resolves, silently (no refusal).
+                    expect(result.payload.saveDc).toBe(expectedDc);
+                    expect(errSpy).not.toHaveBeenCalled();
+                }
+            } finally {
+                errSpy.mockRestore();
+            }
         });
 
         // fixpass#615 mutant guard: the DC's ability comes from the row's saveAbility

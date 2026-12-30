@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-29 18:37:19
 // Quick-monster-spawn picker (roadmap Item 4). Component lane only: the
 // bestiary comes through useMonstersData (mocked — the loader lane is owned
 // by its own tests), filtering is asserted at the PICKER face to prove the
@@ -176,6 +176,41 @@ describe('QuickMonsterSpawn selection + spawn', () => {
     openPicker();
     expect(screen.getByText(/Loading bestiary/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Search monsters')).not.toBeInTheDocument();
+  });
+});
+
+// Item-qty-gate family (owner ruling 2026-12-29, RUN8 triage A1 idiom): the
+// typed qty is a verbatim draft and the Spawn CTA is gated on the
+// whole-quantity ≥ 1 check — the retired `Math.max(1, parseInt(qty, 10) || 1)`
+// fabricated a 1 from blank/0/1.5/-3 straight into the join lane (and the
+// label even advertised it). The gate keeps the invalid draft VISIBLE (the
+// label shows it verbatim) and refuses the press — zero onSpawn calls, the
+// dialog stays open.
+describe('QuickMonsterSpawn quantity gate (item-qty-gate family)', () => {
+  it.each(['0', '', '1.5', '-3'])('qty %j keeps Spawn disabled — a press writes nothing and the dialog stays open, the label shows the verbatim draft', (value) => {
+    const onSpawn = mount();
+    openPicker();
+    fireEvent.click(screen.getByText('Goblin'));
+    const qtyInput = screen.getByLabelText('Qty');
+    fireEvent.change(qtyInput, { target: { value } });
+    // Verbatim draft — no typing snapback.
+    expect(qtyInput.value).toBe(value);
+    const cta = screen.getByRole('button', { name: `Spawn ${value}× Goblin` });
+    expect(cta).toBeDisabled();
+    fireEvent.click(cta);
+    expect(onSpawn).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('a valid whole number ≥ 1 enables Spawn and commits the NUMBER count', () => {
+    const onSpawn = mount();
+    openPicker();
+    fireEvent.click(screen.getByText('Goblin'));
+    fireEvent.change(screen.getByLabelText('Qty'), { target: { value: '12' } });
+    const cta = screen.getByRole('button', { name: 'Spawn 12× Goblin' });
+    expect(cta).toBeEnabled();
+    fireEvent.click(cta);
+    expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ index: 'goblin', name: 'Goblin' }), 12, { placeToken: false });
   });
 });
 

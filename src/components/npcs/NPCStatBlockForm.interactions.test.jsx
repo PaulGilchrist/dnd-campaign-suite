@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
+// @maintained-by-ai 2026-12-29 19:04:38
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import NPCStatBlockForm from './NPCStatBlockForm';
@@ -111,19 +111,35 @@ describe('NPCStatBlockForm interactions', () => {
   });
 
   describe('ability scores', () => {
-    it('updates scores as integers, preserving the rest, and defaults invalid input to 0', () => {
+    it('updates scores as integers, preserving the rest', () => {
       const { container, getState } = setup();
       const abilityInputs = abilitiesGrid(container).getAllByRole('spinbutton');
       fireEvent.change(abilityInputs[0], { target: { value: '18' } });
       fireEvent.change(abilityInputs[2], { target: { value: '20' } });
-      let scores = getState().abilityScores;
+      const scores = getState().abilityScores;
       expect(scores.str).toBe(18);
       expect(scores.con).toBe(20);
       expect(scores.dex).toBe(14);
       expect(scores.int).toBe(8);
-      for (const value of ['', 'abc']) {
-        fireEvent.change(abilityInputs[0], { target: { value } });
-        expect(getState().abilityScores.str).toBe(0);
+    });
+
+    it('refuses blank and invalid input: keeps the last valid score, never commits 0, logs loudly', () => {
+      const { container, getState } = setup();
+      const abilityInputs = abilitiesGrid(container).getAllByRole('spinbutton');
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        fireEvent.change(abilityInputs[0], { target: { value: '18' } });
+        expect(getState().abilityScores.str).toBe(18);
+        // Blank, non-numeric, zero/negative, and non-whole inputs are all
+        // refused — the committed score stays at the last valid value, never 0.
+        for (const value of ['', 'abc', '0', '-3', '3.5']) {
+          fireEvent.change(abilityInputs[0], { target: { value } });
+          expect(getState().abilityScores.str).toBe(18);
+        }
+        const refusals = errorSpy.mock.calls.filter(([message]) => message.includes('[Ability Score]'));
+        expect(refusals).toHaveLength(5);
+      } finally {
+        errorSpy.mockRestore();
       }
     });
   });

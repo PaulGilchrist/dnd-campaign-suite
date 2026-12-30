@@ -1,5 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-27 21:02:40
+// Last-write note 2026-12-29 (census tails (a)/(b) — superiorHunterDefenseHandler
+// applied-damage base fix: the 2014 halve base, the 2024 trigger gate, and every
+// "(Last damage taken: ...)" claim face moved from the RAW primaryDamage to the
+// record's canonical applied face — findLastAttack totalDamage, actualDamage-
+// first. PIN FLIPS: the resisted-hit heal test (raw-base 5 → applied-base 3) and
+// the dominant-type popup number pins (raw leg → totalDamage). NEW faces:
+// immunity hits both editions (2024 refusal / 5e legal-use-zero-heal) + the 2024
+// resisted-hit applied claim):
 // Behavioral contract for superiorHunterDefenseHandler, organized by rule face:
 // trigger-gate refusals (spend nothing), the CLA-371 hit gate + reaction latch,
 // the 2024 resistance lane (B2-9(a)) incl. the CLA-345 merged buff+expiration
@@ -171,6 +179,43 @@ describe('superiorHunterDefenseHandler', () => {
                 secondaryDamage: 0,
                 totalDamage: 0,
                 damageTypes: [],
+            });
+
+            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
+
+            expect(result.payload.description).toContain('triggers only when you take damage');
+            expect(result.payload.description).toContain('dealt you no damage');
+            expect(result.payload.description).toContain('Reaction is not spent');
+            expect(result.resolved).toBeUndefined();
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'superior_hunters_defense_refused',
+                description: expect.stringContaining('dealt you no damage'),
+            }));
+            expect(setRuntimeObject).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            // Zero-burn guard: trigger-gate refusals never stamp the latch.
+            expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
+        });
+
+        // Census tail (b) 2026-12-29: "When you take damage" — an immunity /
+        // full-resistance hit (raw roll 12, APPLIED 0) is NOT a trigger. The
+        // gate measures the record's canonical applied face (totalDamage,
+        // actualDamage-first), never the raw legs the old primary+secondary sum
+        // measured. MUTANT: revert the gate to raw primary+secondary → this
+        // reddens (the gate would fire on an event that dealt nothing).
+        it('2024: immunity hit (raw 12, applied 0) — zero damage taken is not a trigger; refusal, no spend', async () => {
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { damageType: 'fire', primaryDamageType: 'fire', hit: true, damageApplied: false, targetName: 'Test Ranger' },
+                attackerName: 'Goblin',
+                targetName: 'Test Ranger',
+                primaryDamage: 12,   // RAW roll — pre-resistance
+                secondaryDamage: 0,
+                totalDamage: 0,      // APPLIED — the engine stamped actualDamage 0 (immunity floor)
+                damageTypes: ['fire'],
+                primaryDamageType: 'fire',
+                secondaryDamageType: null,
             });
 
             const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
@@ -490,13 +535,17 @@ describe('superiorHunterDefenseHandler', () => {
             expect(shdBuffs[0].resistanceTypes).toEqual(['acid']);
         });
 
-        // resolveResistedDamage: the dominant type rides the grant — secondary
-        // wins on ties (secondaryDamage >= primaryDamage), primary wins outright.
+        // resolveDominantDamageType: the dominant type rides the grant —
+        // secondary wins on ties (secondaryDamage >= primaryDamage), primary
+        // wins outright. Census tail 2026-12-29 (PIN FLIP): the popup's
+        // "(Last damage taken: ...)" number rides the record's canonical
+        // applied face (totalDamage — the fixtures stamp the applied total as
+        // the raw sum), never the dominant RAW leg the old popup quoted.
         it.each([
-            { label: 'secondary exceeds primary', primaryType: 'Slashing', secondaryType: 'Necrotic', primaryDamage: 11, secondaryDamage: 17, type: 'Necrotic', raw: 17 },
-            { label: 'primary exceeds secondary', primaryType: 'Slashing', secondaryType: 'Necrotic', primaryDamage: 17, secondaryDamage: 11, type: 'Slashing', raw: 17 },
-            { label: 'equal amounts tie-break to secondary', primaryType: 'Fire', secondaryType: 'Cold', primaryDamage: 10, secondaryDamage: 10, type: 'Cold', raw: 10 },
-        ])('2024: grants resistance to the dominant damage type — $label', async ({ primaryType, secondaryType, primaryDamage, secondaryDamage, type, raw }) => {
+            { label: 'secondary exceeds primary', primaryType: 'Slashing', secondaryType: 'Necrotic', primaryDamage: 11, secondaryDamage: 17, type: 'Necrotic' },
+            { label: 'primary exceeds secondary', primaryType: 'Slashing', secondaryType: 'Necrotic', primaryDamage: 17, secondaryDamage: 11, type: 'Slashing' },
+            { label: 'equal amounts tie-break to secondary', primaryType: 'Fire', secondaryType: 'Cold', primaryDamage: 10, secondaryDamage: 10, type: 'Cold' },
+        ])('2024: grants resistance to the dominant damage type — $label', async ({ primaryType, secondaryType, primaryDamage, secondaryDamage, type }) => {
             getRuntimeValue.mockReturnValue([]);
             damageRollback.findLastAttack.mockResolvedValue({
                 attackEvent: { damageType: primaryType, primaryDamageType: primaryType, secondaryDamageType: secondaryType, primaryDamage, secondaryDamage, targetName: 'Test Ranger' },
@@ -513,7 +562,7 @@ describe('superiorHunterDefenseHandler', () => {
             const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
 
             expect(result.payload.description).toContain(`Resistance to ${type} damage`);
-            expect(result.payload.description).toContain(`${raw} ${type}`);
+            expect(result.payload.description).toContain(`${primaryDamage + secondaryDamage} ${type}`);
             expect(setRuntimeObject).toHaveBeenCalledWith(
                 'Test Ranger',
                 expect.objectContaining({
@@ -556,6 +605,32 @@ describe('superiorHunterDefenseHandler', () => {
             // The 2024 text grants resistance only — no retroactive heal.
             expect(applyHealingToTarget).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({ type: 'hp_change' }));
+        });
+
+        // Census tail (b) 2026-12-29: a RESISTED hit (raw roll 12, APPLIED 6)
+        // DOES take damage → the trigger fires; the popup claims the applied 6,
+        // never the raw 12 (Class D: "(Last damage taken: ...)" states what was
+        // ACTUALLY taken). MUTANT: revert the claim face to raw → reddens.
+        it('2024: a RESISTED hit (raw 12, applied 6) fires the gate and claims the applied number', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { damageType: 'fire', primaryDamageType: 'fire', hit: true, damageApplied: true, targetName: 'Test Ranger' },
+                attackerName: 'Goblin',
+                targetName: 'Test Ranger',
+                primaryDamage: 12,  // RAW roll — pre-resistance
+                secondaryDamage: 0,
+                totalDamage: 6,     // APPLIED — fire resistance halved it
+                damageTypes: ['fire'],
+                primaryDamageType: 'fire',
+                secondaryDamageType: null,
+            });
+
+            const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), 'test-campaign');
+
+            expect(result.payload.description).toContain('Resistance to fire damage');
+            expect(result.payload.description).toContain('(Last damage taken: 6 fire)');
+            expect(result.payload.description).not.toContain('12');
+            expect(result.resolved).toBe(true); // committed use — charges the reaction
         });
     });
 
@@ -647,19 +722,27 @@ describe('superiorHunterDefenseHandler', () => {
             expect(notes.join(' ')).not.toContain('untyped');
         });
 
-        // One fixture distinguishing every damage number: the popup quotes
-        // totalDamage (15), the heal is half the RESISTED amount (primary 10 →
-        // 5), and the hp_change row's HP context falls back to computedStats.
-        it('halves the resisted damage: totalDamage rides the popup, the heal is half the resisted amount, hp_change falls back to computedStats', async () => {
+        // Census tail (a) flip 2026-12-29 (PIN FLIP — the old pin blessed the
+        // RAW-base heal: floor(raw primary/2)): one fixture distinguishing
+        // every damage number. The record's raw legs are primary 10 + secondary
+        // 5, but the engine's applied face (actualDamage → findLastAttack
+        // totalDamage, actualDamage-first) is 7 — the 2014 halve base is the
+        // damage the attack DEALT ("halve the attack's damage against you" —
+        // 2014 PHB/SRD 5.1). Heal = floor(7/2) = 3: never floor(raw primary
+        // 10/2) = 5 (the old fabricated base that fully negated a resisted
+        // attack) and never half the raw sum 15 = 7. The popup, heal text, and
+        // hp_change note all quote the applied 7; the HP context falls back to
+        // computedStats. MUTANT: revert the base to raw → this reddens.
+        it('halves the damage ACTUALLY TAKEN: the heal rides the record\'s APPLIED totalDamage (7 → 3), not the raw legs (10/5); hp_change falls back to computedStats', async () => {
             getRuntimeValue.mockImplementation((name, key) => (key === 'activeBuffs' ? [] : undefined));
-            applyHealingToTarget.mockResolvedValue({ actualHeal: 5, oldHp: 10, newHp: 15 });
+            applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 10, newHp: 13 });
             damageRollback.findLastAttack.mockResolvedValue({
                 attackEvent: { damageType: 'Slashing', primaryDamageType: 'Slashing', secondaryDamageType: null, primaryDamage: 10, secondaryDamage: 5, targetName: 'Test Ranger' },
                 attackerName: 'Orc',
                 targetName: 'Test Ranger',
                 primaryDamage: 10,
                 secondaryDamage: 5,
-                totalDamage: 15,
+                totalDamage: 7, // APPLIED — the engine stamped actualDamage 7 (post-resistance)
                 damageTypes: ['Slashing'],
                 primaryDamageType: 'Slashing',
                 secondaryDamageType: null,
@@ -668,24 +751,63 @@ describe('superiorHunterDefenseHandler', () => {
             const playerStats = makePlayerStats({ computedStats: { currentHp: 10, maxHp: 20 } });
             const result = await handle(makeAction(), playerStats, 'test-campaign');
 
-            // Heal = half the RESISTED amount (secondary has no type → primary
-            // 10 is resisted), not half the total.
-            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 5, 'test-campaign');
-            expect(result.payload.description).toContain('15 Slashing');
-            expect(result.payload.description).toContain('Retroactively healed for 5 HP');
+            // Heal = half the APPLIED 7 → 3 (floor), not half the raw primary
+            // 10 (5) and not half the raw sum 15 (7).
+            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 3, 'test-campaign');
+            expect(result.payload.description).toContain('7 Slashing');
+            expect(result.payload.description).toContain('Retroactively healed for 3 HP');
             expect(result.resolved).toBe(true); // committed use — charges the reaction
-            // The heal log row carries HP from the computedStats fallback.
+            // The heal log row carries HP from the computedStats fallback and
+            // quotes the applied base (Class D: claim what was taken).
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'hp_change',
-                delta: 5,
+                delta: 3,
                 currentHp: 10,
                 maxHp: 20,
                 isHealing: true,
-                note: expect.stringContaining('5 HP from 10 Slashing damage halved'),
+                note: expect.stringContaining('3 HP from 7 Slashing damage halved'),
             }));
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'ability_use',
-                description: expect.stringContaining('Retroactively healed for 5 HP'),
+                description: expect.stringContaining('Retroactively healed for 3 HP'),
+            }));
+        });
+
+        // Census tail (a) 2026-12-29: the 2014 trigger is HIT-based — an
+        // immunity hit (raw roll 12, APPLIED 0) still fires it: a LEGAL use
+        // (latch + ability_use land, the reaction is spent) that halves ZERO
+        // damage — NO heal write, NO hp_change row. The old raw base fabricated
+        // a floor(12/2) = 6 HP heal from an attack that dealt nothing.
+        // MUTANT: revert the base to raw → the heal write reddens this.
+        it('5e: immunity hit (raw 12, applied 0) — legal use, ZERO heal write, no hp_change row', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { damageType: 'fire', primaryDamageType: 'fire', hit: true, damageApplied: false, targetName: 'Test Ranger' },
+                attackerName: 'Goblin',
+                targetName: 'Test Ranger',
+                primaryDamage: 12,   // RAW roll — pre-resistance
+                secondaryDamage: 0,
+                totalDamage: 0,      // APPLIED — the engine stamped actualDamage 0 (immunity floor)
+                damageTypes: ['fire'],
+                primaryDamageType: 'fire',
+                secondaryDamageType: null,
+            });
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            // Legal use — the attack hit, the trigger fired, the reaction spent.
+            expect(result.payload.description).toContain("halved the attack's fire damage");
+            expect(result.payload.description).toContain('(Last damage taken: 0 fire)');
+            expect(result.payload.description).not.toContain('healed');
+            expect(result.resolved).toBe(true);
+            expect(setRuntimeValue).toHaveBeenCalledWith('Test Ranger', '_Superior_Hunters_Defense_usedRound', { round: 1, activeCreature: 'Test Ranger' }, 'test-campaign');
+            // ZERO heal: the chokepoint is never entered, no hp_change row.
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({ type: 'hp_change' }));
+            // The ability_use row lands (the use is legal) with no heal claim.
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'ability_use',
+                description: expect.stringContaining("halving the attack's fire damage against you."),
             }));
         });
 

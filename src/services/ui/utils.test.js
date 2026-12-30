@@ -21,7 +21,8 @@ import utils, { DEBUG_FORCE_CRIT } from './utils.js';
 //     (SpellOverlay.test.js secure branch via a randomUUID spy;
 //     SpellOverlay.nonSecureOrigin.test.js fallback arm end-to-end).
 //     Do NOT duplicate them here.
-//   • DEBUG_FORCE_CRIT — named export consumed by bonusAttacksHandler.js:943,
+//   • DEBUG_FORCE_CRIT — named export consumed by hitResolution.js:476
+//     (computeIsCrit), bonusAttacksHandler.js:943,
 //     concentrationBonusAttackHandler.js:286, warMagicSpellHandler.js:276:
 //     flipping it true would force every d20 into a critical.
 
@@ -105,10 +106,10 @@ describe('utils', () => {
     });
 
     it('pins the live DEBUG_FORCE_CRIT debug byte to false', () => {
-        // Named export consumed by 3 production handlers
-        // (bonusAttacksHandler.js:943, concentrationBonusAttackHandler.js:286,
-        // warMagicSpellHandler.js:276): flipping it true would force every d20
-        // into a critical.
+        // Named export consumed by hitResolution.js:476 (computeIsCrit) and 3
+        // production handlers (bonusAttacksHandler.js:943,
+        // concentrationBonusAttackHandler.js:286, warMagicSpellHandler.js:276):
+        // flipping it true would force every d20 into a critical.
         expect(DEBUG_FORCE_CRIT).toBe(false);
     });
 });

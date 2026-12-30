@@ -1,5 +1,9 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
+// Last-write note 2026-12-29 (corrupt-level → NaN → fabricated-0 max-HP chain —
+// abilityCalc2024.getHitPoints: flipped the silent-d8-floor pin to the loudest
+// NaN-refusal form and added the corrupt-level refusal pin; the
+// @maintained-by-ai marker above is preserved untouched).
 import { describe, it, expect, vi } from 'vitest';
 import { getAbilities, getHitPoints, getCarryingCapacity } from './abilityCalc2024.js';
 import { getCarryingCapacity as baseGetCarryingCapacity } from './carryingCapacity.js';
@@ -268,14 +272,54 @@ describe('abilityCalc2024', () => {
       }
     });
 
-    it('parses string hit_point_die, falls back to hit_die, defaults invalid to d8', () => {
+    it('parses string hit_point_die, falls back to hit_die, refuses an unparseable die loudly with NaN', () => {
       expect(getHitPoints(makeStats({ class: { hit_point_die: 'd12' } }))).toBe(12);
 
       // hit_point_die missing -> hit_die fallback (getHitPoints)
       expect(getHitPoints(makeStats({ conBonus: 1, class: { hit_point_die: undefined, hit_die: 'd8' } }))).toBe(9);
 
-      // unparseable die defaults to d8; level 2 distinguishes it from d10
-      expect(getHitPoints(makeStats({ level: 2, class: { hit_point_die: 'invalid' } }))).toBe(13); // 8 + 5
+      // Class A (no-fallback law) — the silent d8 floor is RETIRED: hit dice
+      // vary by class (d6-d12+), so there is no rules-true d8 default and an
+      // unparseable die is a CORRUPT row, not a grant. Loudest form: NaN
+      // return + exactly ONE loud console.error naming the face and the raw
+      // value. Level 2 previously distinguished the phantom d8 (13 = 8 + 5) —
+      // the honest face refuses instead. The 5e twin never had a floor.
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(getHitPoints(makeStats({ level: 2, class: { hit_point_die: 'invalid' } }))).toBeNaN();
+        const loud = spy.mock.calls.filter(c => String(c[0]).includes('[abilityCalc2024] getHitPoints: refusing to compute max HP'));
+        expect(loud).toHaveLength(1);
+        expect(String(loud[0][0])).toContain('the class hit die is missing or unparseable');
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    // Class A (no-fallback law) — the LEVEL face, the identical guard to the 5e
+    // twin (abilityCalc.test.js pins the same law for abilityCalc.js): a
+    // missing/corrupt level reached the HP arithmetic ungated — NaN flowed into
+    // playerStats.hitPoints, and the seed leg's retired `|| 0` tail folded it
+    // into a fabricated {0,0} max-HP bucket. Raw Number.isFinite — a
+    // numeric-string level is the corrupt face the family refuses. LEVEL ONLY.
+    it('refuses loudly with NaN when level is missing or corrupt (undefined/"5"/NaN); finite level rides unchanged', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        for (const [label, level] of [['undefined', undefined], ['non-numeric "5"', '5'], ['NaN', NaN]]) {
+          spy.mockClear();
+          // Explicit level override: makeStats' `?? 1` default would launder
+          // undefined back to a legal level.
+          expect(getHitPoints({ ...makeStats(), level }), label).toBeNaN();
+          const loud = spy.mock.calls.filter(c => String(c[0]).includes('[abilityCalc2024] getHitPoints: refusing to compute max HP'));
+          expect(loud, label).toHaveLength(1);
+        }
+
+        // Happy path unchanged: a finite level computes the rule HP, silently.
+        spy.mockClear();
+        expect(getHitPoints(makeStats({ level: 5, conBonus: 2 }))).toBe(44);
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('stacks subrace and class.major per-level HP bonuses', () => {

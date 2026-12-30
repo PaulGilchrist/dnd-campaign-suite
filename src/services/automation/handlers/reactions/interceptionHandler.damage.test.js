@@ -1,11 +1,14 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 09:10:46
+// @maintained-by-ai 2026-12-29 18:24:30
 // interceptionHandler sextet — lane: DAMAGE MATH + HEAL AMOUNTS.
 // Owns: computeInterceptionReduction (roll + bonus → reduction; reduced-damage
 // floor 0; heal capped at original damage), resolveInterceptionDamageBonus
 // (pre-computed / proficiency / numeric / invalid → 0), the 1d10 default
-// expression, null-roll safety, and the two applyHealingToTarget skip legs
-// (zero original damage, unnamed target). Repo-wide 'Interception damage
+// expression, null-roll safety, the applyHealingToTarget skip leg (unnamed
+// target), and the zero-damage record's no_damage_dealt refusal BEFORE the
+// reduction lane (totalDamage census family — this lane formerly pinned the
+// fabricated-0 committed-use face here; the handler now refuses the record
+// before any roll/latch/log). Repo-wide 'Interception damage
 // reduction' numeric pins and applyHealing amount pins live here.
 // NOT owned here: gates (interceptionHandler.test.js), round latch
 // (consumption), popup copy incl. the heal note (description), log row
@@ -268,25 +271,47 @@ describe('interceptionHandler damage & healing', () => {
         );
     });
 
-    it.each([
-        {
-            label: 'the original damage is zero',
-            record: () => makeAttackRecord({
-                attackEvent: { primaryDamage: 0, rawDamage: 0, actualDamage: 0 },
-                primaryDamage: 0,
-                totalDamage: 0,
-                damageTypes: [],
-            }),
-        },
-        {
-            label: 'the attack record names no target',
-            record: () => makeAttackRecord({
-                attackEvent: { targetName: null },
-                targetName: null,
-            }),
-        },
-    ])('skips the heal — $label', async ({ record }) => {
-        damageRollback.findLastAttack.mockResolvedValue(record());
+    // totalDamage census family flip (no_damage_dealt): the zero-damage record
+    // used to ride the heal-skip it.each below — "the committed-use face still
+    // renders (the reduction lane ran), only the heal is skipped" — rolling the
+    // 1d10+PB reduction over a fabricated 0, stamping the round latch, charging
+    // the reaction, and logging "healed 0 HP". The handler's new damage gate
+    // refuses the record BEFORE the reduction lane, so the zero-damage face is
+    // pinned here instead (the heal-skip lane keeps the positive-damage
+    // 'no target' leg — a real reduction still resolves).
+    it('refuses the zero-damage record before the reduction lane — no roll, no latch, no log claim', async () => {
+        damageRollback.findLastAttack.mockResolvedValue(makeAttackRecord({
+            attackEvent: { primaryDamage: 0, rawDamage: 0, actualDamage: 0 },
+            primaryDamage: 0,
+            totalDamage: 0,
+            damageTypes: [],
+        }));
+
+        const result = await handle(makeAction(), makeShieldUser(), campaignName, mapName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('the last attack dealt no damage');
+        // No reaction charge + zero writes: the reduction dice never roll, no
+        // round-latch stamp, no heal, and the single log row is the fleet
+        // refusal (token + why-string byte-exact, dreadAmbush/psionicStrike).
+        expect(result.resolved).toBeUndefined();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'interception_refused',
+            reason: 'no_damage_dealt',
+            description: 'Interception refused: the last attack dealt no damage. Nothing spent.',
+        }));
+    });
+
+    it('skips the heal — the attack record names no target', async () => {
+        damageRollback.findLastAttack.mockResolvedValue(makeAttackRecord({
+            attackEvent: { targetName: null },
+            targetName: null,
+        }));
 
         const result = await handle(makeAction(), makeShieldUser(), campaignName, mapName);
 

@@ -36,9 +36,12 @@ export function setSavePromptBucket(campaignName, key, nextValue) {
 // No-fallback law (charter Class A — gated.md item 2 / ledger #479, the
 // spell-save-DC formula family): PB is a corrupt-absence carrier (derived from
 // level, +2..+6 — never 0, never absent). Validate the raw face at the ONE
-// site that can see it; a corrupt/missing face is refused LOUDLY (this
-// module's error-sentinel idiom) — never fabricated. Returns the validated
-// PB, or null when the caller must emit the sentinel.
+// site that can see it; a corrupt/missing face is refused LOUDLY — never
+// fabricated. Returns the validated PB, or null when the caller must refuse
+// honestly. Owner ruling 2026-12-29 (A3): every player SHOULD have a PB, so
+// a missing one is a DATA BUG — this loud log is the discoverability
+// mechanism an exploration needs to find the corrupt row and fix it properly;
+// the callers return the #481 honest NULL, never the retired sentinel-10.
 function validatedProficiency(playerStats, label) {
     const prof = Number(playerStats.proficiency);
     if (Number.isInteger(prof) && prof > 0) return prof;
@@ -50,13 +53,15 @@ function validatedProficiency(playerStats, label) {
 // 8 + spellcasting-mod + validated PB. The `?? CHA` ability face is the pinned
 // contract (savePrompt.test.js:152-162 — "uses CHA ability modifier with
 // proficiency"); the PB face is Class A-validated (ledger #479) — the retired
-// `|| 0` tail is struck, loud sentinel refusal on a corrupt face.
+// `|| 0` tail is struck; a corrupt face refuses LOUDLY (validatedProficiency
+// logs it) + honestly — owner ruling 2026-12-29 (A3): NULL, never the retired
+// sentinel-10 (the #481 honest-absence shape).
 function resolveSpellSaveDcFace(playerStats, autoType) {
     if (playerStats.spellAbilities?.saveDc != null) {
         return playerStats.spellAbilities.saveDc;
     }
     const prof = validatedProficiency(playerStats, `Spell "${autoType || 'unknown'}"`);
-    if (prof == null) return 10;
+    if (prof == null) return null;
     const spellMod = playerStats.spellAbilities?.modifier ?? getAbilityModifier(playerStats.abilities, 'CHA');
     return 8 + spellMod + prof;
 }
@@ -89,10 +94,13 @@ export function buildSaveDc(auto, playerStats) {
         const abilityBonus = getAbilityModifier(playerStats.abilities, ability);
         // No-fallback law (charter Class A — gated item 2 / ledger #479): the
         // retired `|| 0` tail FABRICATED a DC-0-PB term onto a corrupt/absent
-        // proficiency — validate-first, loud refusal via this module's
-        // error-sentinel idiom, never a fabricated number.
+        // proficiency — validate-first, loud refusal, never a fabricated
+        // number. Owner ruling 2026-12-29 (A3): the refusal is the #481
+        // honest-absence shape — validatedProficiency's loud log is the
+        // discoverability mechanism; this face returns NULL, never the retired
+        // sentinel-10.
         const prof = validatedProficiency(playerStats, `automation "${auto.type || 'unknown'}"`);
-        if (prof == null) return 10;
+        if (prof == null) return null;
         return 8 + abilityBonus + prof;
      }
     if (auto.saveDc === 'spell_save_dc') {

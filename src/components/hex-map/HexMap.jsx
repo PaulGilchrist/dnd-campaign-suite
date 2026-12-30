@@ -1425,6 +1425,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             // see the truth face; the one GM-private face in the
                             // travel lane).
                             ghostPosition={lostGhostPos(isLocalhost, travelMgmt.believedPosition, partyPosition)}
+                            viewPortBounds={viewPortBounds}
                         />
                         {/* R12 shared decision face (owner ruling 2026-12-27):
                             a cost chip on every adjacent hex of the party's

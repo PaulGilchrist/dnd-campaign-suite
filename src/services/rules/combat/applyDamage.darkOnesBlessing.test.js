@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 12:23:58
+// @maintained-by-ai 2026-12-29 18:59:37
 // LANE — Dark One's Blessing damage-trigger CONSUMER seam: applyDamage.js reaches
 // checkDarkOnesBlessing (darkOnesBlessingService.js) after HP lands. This lane owns
 // the kill-trigger gating, the THP grant tuples, and the log bytes. The rider NEVER
@@ -437,6 +437,56 @@ describe('Dark One\'s Blessing — corrupt Charisma row: grant forfeited, loud, 
       const forfeitCalls = errSpy.mock.calls.filter(c => String(c[0]).includes('[darkOnesBlessing]'));
       expect(forfeitCalls).toHaveLength(1);
       expect(String(forfeitCalls[0][0])).toContain('[darkOnesBlessing] Temp HP grant forfeited — Charisma modifier is missing or corrupt');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});
+
+// Class A (no-fallback law) regression — the LEVEL face of the kill-grant family:
+// resolveWarlockLevel returns computed.level BARE, and the grant amount
+// (Math.max(1, CHA + level)) commits it to the tempHp buffer + both log rows. The
+// census proved level CAN be missing in practice (the UPLOAD lane persists
+// level-less characters with no level validation) — a missing/null level NaNs the
+// amount (a NaN tempHp buffer committed). Like the CHA face, this is a KILL-RIDER
+// (the damage already landed), so the validate-first guard forfeits ONLY the grant:
+// loud console.error, ZERO writes (no tempHp write, no temp_hp/ability_use rows),
+// NO refusal-log row. The kill rides — damage bytes intact. Rules-true finite levels
+// ride the clamp unchanged (the ACTIVE + falsifier tests own those faces).
+describe('Dark One\'s Blessing — corrupt level row: grant forfeited, loud, kill rides', () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    {
+      title: 'missing level -> no grant (the kill rides)',
+      warlock: () => makeFiendWarlock('NoLevelWarlock', 3, undefined),
+    },
+    {
+      title: 'null level -> no grant (the kill rides)',
+      warlock: () => makeFiendWarlock('NullLevelWarlock', 3, null),
+    },
+    {
+      title: 'non-numeric level -> no grant (the kill rides)',
+      warlock: () => makeFiendWarlock('CorruptLevelWarlock', 3, 'abc'),
+    },
+  ])('$title', async ({ warlock }) => {
+    getAllyList.mockReturnValue([]);
+    stubStore();
+    const warlockChar = warlock();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const victim = makeCreature('Goblin', 5);
+      await applyTo(victim, 10, ['Slashing'], [warlockChar, { name: victim.name, computedStats: { resistances: [], immunities: [] } }], warlockChar.name);
+
+      expect(victim.currentHp).toBe(0); // the kill rides — damage bytes intact, rider absent
+      expect(tempHpWrites()).toEqual([]); // ZERO temp-HP writes — the NaN/fabricated amount never lands
+      expect(blessingRows()).toEqual([]); // no temp_hp sibling row, no ability_use row
+      // Exactly ONE darkOnesBlessing console.error — the forfeit (the .some()-tolerant
+      // count keeps unrelated lane noise from masking it; the message bytes are pinned).
+      const forfeitCalls = errSpy.mock.calls.filter(c => String(c[0]).includes('[darkOnesBlessing]'));
+      expect(forfeitCalls).toHaveLength(1);
+      expect(String(forfeitCalls[0][0])).toContain('[darkOnesBlessing] Temp HP grant forfeited — warlock level is missing or corrupt');
     } finally {
       errSpy.mockRestore();
     }

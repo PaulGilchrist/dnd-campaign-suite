@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-29 18:59:05
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WizardStepInventory from './WizardStepInventory.jsx';
@@ -105,17 +105,67 @@ describe('WizardStepInventory', () => {
     expect(screen.queryByTestId('equipment-search-modal')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['100', 100],
-    ['', 0],
-    ['10.5', 10],
-  ])('gold input "%s" commits parsed integer %i', (value, expected) => {
-    const props = createMockProps();
-    render(<WizardStepInventory {...props} />);
-    fireEvent.change(screen.getByRole('spinbutton', { name: /Gold Pieces/i }), {
-      target: { value },
+  // Confirm-gated gold commit (item-qty-gate family, owner ruling 2026-12-29
+  // same-shape census site 1 — Class-A/C sibling of the A1 quantity fix; mirrors
+  // the ItemQuantityField idiom in this file): the retired per-keystroke
+  // `parseInt(v) || 0` onChange FABRICATED a committed 0 from a blank/cleared
+  // Gold field straight into the durable character JSON (create + edit lanes;
+  // the wizard validators skip `inventory`). The typed gold now stays a verbatim
+  // draft and only a whole-number ≥ 0 confirm commits — blank never commits.
+  // The old pin (`'' → 0`, `'10.5' → 10` per keystroke) is RETIRED with the lane.
+  describe('gold confirm gate (no fabricated commit)', () => {
+    const confirmName = 'Confirm gold pieces';
+
+    it('a clean field shows no confirm button; typing alone never commits — every invalid draft keeps the input VERBATIM with the confirm gated', () => {
+      const props = createMockProps();
+      render(<WizardStepInventory {...props} />);
+      const gold = screen.getByRole('spinbutton', { name: /^Gold Pieces$/i });
+      // Seeded committed display, no draft yet.
+      expect(gold.value).toBe('15');
+      expect(screen.queryByRole('button', { name: confirmName })).not.toBeInTheDocument();
+
+      for (const bad of ['', '-5', '10.5']) {
+        fireEvent.change(gold, { target: { value: bad } });
+        // No silent rewrite: the input still shows exactly what was typed (never 0, never clamped).
+        expect(gold.value).toBe(bad);
+        // A draft is pending → the confirm button exists but stays gated.
+        const confirm = screen.getByRole('button', { name: confirmName });
+        expect(confirm.disabled).toBe(true);
+        // Disabled form controls swallow the click: no fabricated gold commits.
+        fireEvent.click(confirm);
+        expect(props.onInventoryChange).not.toHaveBeenCalledWith('gold', expect.anything());
+      }
     });
-    expect(props.onInventoryChange).toHaveBeenCalledWith('gold', expected);
+
+    it('a whole number ≥ 0 re-enables confirm and the commit carries the VALIDATED number as a NUMBER; the draft clears and the input reads the committed value', () => {
+      const props = createMockProps();
+      const { rerender } = render(<WizardStepInventory {...props} />);
+      const gold = screen.getByRole('spinbutton', { name: /^Gold Pieces$/i });
+
+      // Typing a VALID number alone still never commits — the draft waits for confirm.
+      fireEvent.change(gold, { target: { value: '100' } });
+      expect(gold.value).toBe('100');
+      expect(props.onInventoryChange).not.toHaveBeenCalledWith('gold', expect.anything());
+
+      // 0 is a VALID explicit gold amount (unlike a blank draft) — confirm enables.
+      fireEvent.change(gold, { target: { value: '0' } });
+      expect(screen.getByRole('button', { name: confirmName }).disabled).toBe(false);
+
+      fireEvent.change(gold, { target: { value: '250' } });
+      const confirm = screen.getByRole('button', { name: confirmName });
+      expect(confirm.disabled).toBe(false);
+      fireEvent.click(confirm);
+
+      // The committed value carries the NUMBER the gate validated — never the raw
+      // string, never a fabricated fallback.
+      expect(props.onInventoryChange).toHaveBeenCalledWith('gold', 250);
+
+      // Draft cleared: the input reads the round-tripped committed gold and the
+      // confirm affordance is gone until the next keystroke.
+      rerender(<WizardStepInventory {...props} formData={{ inventory: { gold: 250 } }} />);
+      expect(gold.value).toBe('250');
+      expect(screen.queryByRole('button', { name: confirmName })).not.toBeInTheDocument();
+    });
   });
 
   it.each([
@@ -303,7 +353,11 @@ describe('WizardStepInventory', () => {
       });
       const { rerender } = render(<WizardStepInventory {...props} />);
 
+      // Quantity commits are confirm-gated (item-qty-gate family): typing stages a
+      // verbatim draft and the per-row confirm button commits the validated number
+      // through the same updateItemMeta patch lane.
       fireEvent.change(screen.getByLabelText('Quantity for Torch'), { target: { value: '4' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm quantity of Torch' }));
       // Untouched rope meta is copied through with its lowercase key preserved.
       expect(props.onInventoryChange).toHaveBeenCalledWith('itemMeta', {
         rope: { quantity: 2, description: 'hempen' },
@@ -325,12 +379,66 @@ describe('WizardStepInventory', () => {
       });
     });
 
-    it.each([['0'], ['-5']])('clamps quantity "%s" up to 1', (value) => {
-      const props = createMockProps();
-      render(<WizardStepInventory {...props} />);
-      fireEvent.change(screen.getByLabelText('Quantity for Torch'), { target: { value } });
-      expect(props.onInventoryChange).toHaveBeenCalledWith('itemMeta', {
-        Torch: { quantity: 1, description: '' },
+    // Confirm-gated quantity commit (item-qty-gate family, owner ruling 2026-12-29
+    // RUN8 triage A1 — mirrors the landed PartyInventory ItemQtyCell idiom): the
+    // retired per-keystroke `Math.max(1, parseInt || 1)` onChange FABRICATED a
+    // committed 1 from blank/0/1.5 straight into the durable character JSON. The
+    // typed quantity now stays a verbatim draft and only a whole-number ≥ 1 confirm
+    // commits — through the same updateItemMeta patch lane.
+    describe('quantity confirm gate (no fabricated commit)', () => {
+      const confirmName = 'Confirm quantity of Torch';
+
+      it('a clean row shows no confirm button; every invalid typed qty keeps the input VERBATIM with the confirm gated — the itemMeta lane never arms', () => {
+        const props = createMockProps();
+        render(<WizardStepInventory {...props} />);
+        const qty = screen.getByLabelText('Quantity for Torch');
+        // Seeded committed display (no meta entry → the 1 default), no draft yet.
+        expect(qty.value).toBe('1');
+        expect(screen.queryByRole('button', { name: confirmName })).not.toBeInTheDocument();
+
+        for (const bad of ['0', '-5', '1.5', '']) {
+          fireEvent.change(qty, { target: { value: bad } });
+          // No silent rewrite: the input still shows exactly what was typed (never 1, never clamped).
+          expect(qty.value).toBe(bad);
+          // A draft is pending → the confirm button exists but stays gated.
+          const confirm = screen.getByRole('button', { name: confirmName });
+          expect(confirm.disabled).toBe(true);
+          // Disabled form controls swallow the click: no fabricated quantity commits.
+          fireEvent.click(confirm);
+          expect(props.onInventoryChange).not.toHaveBeenCalledWith('itemMeta', expect.anything());
+        }
+      });
+
+      it('a whole number ≥ 1 re-enables confirm and the commit carries the VALIDATED number as a NUMBER; the draft clears and the input reads the committed value', () => {
+        const props = createMockProps();
+        const { rerender } = render(<WizardStepInventory {...props} />);
+        const qty = screen.getByLabelText('Quantity for Torch');
+
+        fireEvent.change(qty, { target: { value: '0' } });
+        expect(screen.getByRole('button', { name: confirmName }).disabled).toBe(true);
+
+        fireEvent.change(qty, { target: { value: '3' } });
+        expect(qty.value).toBe('3');
+        const confirm = screen.getByRole('button', { name: confirmName });
+        expect(confirm.disabled).toBe(false);
+        fireEvent.click(confirm);
+
+        // The committed patch carries the NUMBER the gate validated — never the raw
+        // string, never a fabricated fallback.
+        expect(props.onInventoryChange).toHaveBeenCalledWith('itemMeta', {
+          Torch: { quantity: 3, description: '' },
+        });
+
+        // Draft cleared: the input reads the round-tripped committed quantity and the
+        // confirm affordance is gone until the next keystroke.
+        rerender(
+          <WizardStepInventory
+            {...props}
+            formData={{ inventory: { gold: 15, itemMeta: { Torch: { quantity: 3, description: '' } } } }}
+          />
+        );
+        expect(qty.value).toBe('3');
+        expect(screen.queryByRole('button', { name: confirmName })).not.toBeInTheDocument();
       });
     });
 

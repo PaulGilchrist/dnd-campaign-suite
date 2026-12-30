@@ -1,9 +1,13 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 08:29:32
+// @maintained-by-ai 2026-12-29 18:11:46
 // Deterministic unit tests for the Wrath of the Sea automation handler: pure control
 // flow over fully-mocked runtime/log/combat/dice boundaries. rangeToFeet and
-// sweepClassForRounds are REAL — the 5-ft Emanation / 15-ft push defaults and the
-// 'combat' sweep class resolve through the real ladders. Pins the exact server-first
+// sweepClassForRounds are REAL — the 5-ft Emanation range and the 15-ft push
+// distance resolve through the real ladders off the row's AUTHORED tokens
+// ('5_ft' / '15_ft'); the retired silent `?? DEFAULT_*` fabrication tails are
+// gone (no-fallback law, B5-13) — corrupt/absent tokens refuse loudly (pinned
+// below). The 'combat' sweep class still resolves through the real ladder.
+// Pins the exact server-first
 // runtime keys (wildShapeUses, wrathOfTheSeaActive, _Wrath_of_the_Sea_usedRound,
 // aquaticAffinityEmanationRange — the Aquatic Affinity emanation grant),
 // refusal side-effect guards, popup/HTML strings (three-state success wording +
@@ -112,17 +116,28 @@ function makePlayerStats(overrides = {}) {
     };
 }
 
+// Canonical row shape: the disk row authors `range: "5_ft"` AND
+// `effectValue: "15_ft"` (2024/classes.json, Circle of the Sea). The fixtures
+// author both too — the corrupt/absent-row-range and corrupt/absent-row-
+// effectValue faces now refuse loudly (no-fallback law, B5-13) instead of
+// silently fabricating 5/15, so every fixture riding containment or the push
+// face must author the canonical tokens (no-legacy policy: incomplete fixtures
+// migrate with the fix; valid-data behavior is byte-identical — the real
+// rangeToFeet ladder resolves '5_ft' → 5 and '15_ft' → 15). The manifest leg
+// likewise consumes the row's `duration` ('10_minutes' canonical) — a
+// missing/non-minutes token now refuses loudly (pinned below), so the non-ally
+// fixture authors it too.
 function mockAllyAttack() {
     return {
         name: 'Wrath of the Sea',
-        automation: { type: 'wrath_of_the_sea', allyAttack: true },
+        automation: { type: 'wrath_of_the_sea', allyAttack: true, range: '5_ft', effectValue: '15_ft' },
     };
 }
 
 function mockNonAllyAttack() {
     return {
         name: 'Wrath of the Sea',
-        automation: { type: 'wrath_of_the_sea' },
+        automation: { type: 'wrath_of_the_sea', range: '5_ft', effectValue: '15_ft', duration: '10_minutes' },
     };
 }
 
@@ -232,7 +247,7 @@ describe('wrathOfTheSeaHandler', () => {
                         name: 'Wrath of the Sea',
                         automationType: 'wrath_of_the_sea',
                         description: "Wrath of the Sea: the stored ally save DC / Wisdom modifier is invalid — the attack could not be made. Nothing spent.",
-                        automation: { type: 'wrath_of_the_sea', allyAttack: true },
+                        automation: { type: 'wrath_of_the_sea', allyAttack: true, range: '5_ft', effectValue: '15_ft' },
                     },
                 });
                 expect(consoleErrorSpy).toHaveBeenCalledWith(
@@ -444,8 +459,14 @@ describe('wrathOfTheSeaHandler', () => {
             }));
         });
 
+        // Migration (no-fallback law, B5-13): the retired ternary default
+        // (`match ? parseInt(...) : DEFAULT_WRATH_MINUTES`) silently fabricated
+        // 10 minutes on a missing duration token; the manifest leg now refuses a
+        // corrupt/absent token loudly (pinned below), so the canonical face
+        // AUTHORS the token ('10_minutes' — the disk row's value) instead of
+        // riding the default. The authored-5_minutes case is unchanged.
         it.each([
-            { label: 'default 10 minutes', duration: undefined, rounds: 100 },
+            { label: 'canonical 10_minutes token', duration: '10_minutes', rounds: 100 },
             { label: 'authored 5_minutes token', duration: '5_minutes', rounds: 50 },
         ])('manifest leg registers the $label expiration clock (rounds $rounds, until combat)', async ({ duration, rounds }) => {
             getRuntimeValue.mockImplementation((name, key) => {
@@ -464,6 +485,55 @@ describe('wrathOfTheSeaHandler', () => {
             // sweepClassForRounds (100 or 50 rounds ⇒ 'combat';
             // drain matrix: parkedSitesG3DrainMatrix.test.js).
             expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds, until: 'combat' });
+        });
+
+        // No-fallback law (charter Class A — B5-13, the resolveEmanationRangeFt
+        // precedent): the retired ternary default SILENTLY FABRICATED 10 minutes
+        // on a corrupt/absent row duration token, and the fabricated minutes were
+        // CONSUMED — wrathRounds → addExpiration's emanation clock rounds + its
+        // derived sweep class. The canonical row authors `duration: "10_minutes"`
+        // (2024/classes.json), so this face is corrupt-only (a missing OR
+        // non-minutes token). FAIL CLOSED: the clock resolves BEFORE the spend —
+        // loud console.error + defect-naming popup, ZERO writes (no Wild Shape
+        // spend, no expiration clock, no log row), NO refusal-log row.
+        it.each([
+            ['a missing duration token', undefined],
+            ['a non-minutes token', '1_hour'],
+        ])('a corrupt/absent row duration (%s) refuses loudly with zero writes and no refusal row', async (_label, duration) => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === playerName && key === 'wrathOfTheSeaActive') return false;
+                if (name === playerName && key === 'wildShapeUses') return 4;
+                return undefined;
+            });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = {
+                    name: 'Wrath of the Sea',
+                    automation: { type: 'wrath_of_the_sea', duration },
+                };
+                const result = await handle(action, makePlayerStats(), campaignName);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Wrath of the Sea',
+                        description: 'Wrath of the Sea: the row authors no valid duration — the activation could not be made. Nothing spent.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[wrathOfTheSeaHandler] Refusing Wrath of the Sea activation — the row authors no parseable minutes duration (corrupt/absent row; never fabricate):',
+                    playerName,
+                    duration,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addExpiration).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(rollExpression).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 
@@ -551,9 +621,13 @@ describe('wrathOfTheSeaHandler', () => {
         it('renders the results-DC save-ability label from the row saveType, not a hardcoded CON', async () => {
             setupWrathActivePath();
 
+            // Migration (no-fallback law, B5-13): the fixture authors the
+            // canonical `range: '5_ft'` + `effectValue: '15_ft'` — containment
+            // and the push face now refuse a corrupt/absent row token loudly
+            // instead of silently fabricating 5/15.
             const action = {
                 name: 'Wrath of the Sea',
-                automation: { type: 'wrath_of_the_sea', saveType: 'WIS' },
+                automation: { type: 'wrath_of_the_sea', saveType: 'WIS', range: '5_ft', effectValue: '15_ft' },
             };
             const result = await handle(action, makePlayerStats(), campaignName);
 
@@ -749,6 +823,11 @@ describe('wrathOfTheSeaHandler', () => {
             setupArmedAttack();
             isWithinRange.mockResolvedValue(false);
 
+            // Migration (no-fallback law, B5-13): the 5 in the containment gate
+            // now comes from the row's authored canonical `range: '5_ft'`
+            // (mockNonAllyAttack) resolved through the REAL rangeToFeet ladder —
+            // never from the retired `?? DEFAULT_EMANATION_RANGE_FT` fabrication
+            // tail. The out-of-range verdict itself is unchanged.
             const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
@@ -769,6 +848,99 @@ describe('wrathOfTheSeaHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.anything(), campaignName);
             // Zero-burn guard: the containment refusal never stamps the latch.
             expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
+        });
+
+        // No-fallback law (charter Class A — B5-13): the retired
+        // `?? DEFAULT_EMANATION_RANGE_FT` tail SILENTLY FABRICATED a 5-foot
+        // Emanation on a corrupt/absent row range, and the fabricated 5 was
+        // CONSUMED — resolveEmanationRangeFt → resolveEmanationContainment →
+        // isWithinRange decides the committed containment verdict. The canonical
+        // row authors `range: "5_ft"` (2024/classes.json), so this face is
+        // corrupt-only — double corruption: no Aquatic-Affinity grant AND no
+        // parseable row range. FAIL CLOSED: loud console.error naming the face +
+        // the existing defect-naming containment refusal popup, ZERO writes, NO
+        // refusal-log row (a corrupt row is NOT an out_of_range row). Mirror of
+        // the file's validate-first idiom (the corrupt granted-bucket pin in the
+        // Aquatic Affinity describe below).
+        it.each([
+            ['a missing range', undefined],
+            ['a non-numeric range string', 'abc'],
+        ])('a corrupt/absent row emanation range (%s) refuses loudly with zero writes and no refusal row', async (_label, range) => {
+            setupArmedAttack();
+            const action = {
+                name: 'Wrath of the Sea',
+                automation: { type: 'wrath_of_the_sea', range },
+            };
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(action, makePlayerStats(), campaignName);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('could not be made');
+                expect(result.payload.description).toContain('Nothing spent.');
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[wrathOfTheSeaHandler] Refusing Emanation containment — the row authors no parseable range:',
+                    playerName,
+                    range,
+                );
+                expect(isWithinRange).not.toHaveBeenCalled();
+                expect(rollD20).not.toHaveBeenCalled();
+                expect(applyDamageToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(sendSavePrompt).not.toHaveBeenCalled();
+                expect(registerPendingSavePrompt).not.toHaveBeenCalled();
+                // Zero-burn guard: the corrupt-row refusal never stamps the latch.
+                expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // No-fallback law (charter Class A — B5-13, the resolveEmanationRangeFt
+        // precedent): the retired `?? DEFAULT_PUSH_DISTANCE_FT` tail SILENTLY
+        // FABRICATED a 15-foot push on a corrupt/absent row effectValue, and the
+        // fabricated 15 was CONSUMED — resolveNpcSaveAndDamage →
+        // registerTargetEffect's push value/movedDistanceFt + the log row's
+        // pushedDistanceFt. The canonical row authors `effectValue: "15_ft"`
+        // (2024/classes.json), so this face is corrupt-only. FAIL CLOSED: loud
+        // console.error naming the face + the defect-naming refusal popup BEFORE
+        // the latch stamp or any save/damage write, ZERO writes, NO refusal-log
+        // row (a corrupt row is NOT a feature-refusal row). Mirror of the
+        // corrupt-row-range pin above.
+        it.each([
+            ['a missing push distance', undefined],
+            ['a non-numeric push distance string', 'abc'],
+        ])('a corrupt/absent row push distance (%s) refuses loudly with zero writes and no refusal row', async (_label, effectValue) => {
+            setupArmedAttack();
+            const action = {
+                name: 'Wrath of the Sea',
+                automation: { type: 'wrath_of_the_sea', range: '5_ft', effectValue },
+            };
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(action, makePlayerStats(), campaignName);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('could not be made');
+                expect(result.payload.description).toContain('Nothing spent.');
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[wrathOfTheSeaHandler] Refusing Wrath of the Sea attack — the row authors no parseable push distance (corrupt/absent effectValue; never fabricate):',
+                    playerName,
+                    effectValue,
+                );
+                expect(registerTargetEffect).not.toHaveBeenCalled();
+                expect(rollD20).not.toHaveBeenCalled();
+                expect(applyDamageToTarget).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(sendSavePrompt).not.toHaveBeenCalled();
+                expect(registerPendingSavePrompt).not.toHaveBeenCalled();
+                // Zero-burn guard: the corrupt-row refusal never stamps the latch.
+                expect(oncePerTurn.markOncePerTurn).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
 
         it('stamps the round latch at the trigger BEFORE damage is applied', async () => {
@@ -941,7 +1113,7 @@ describe('wrathOfTheSeaHandler', () => {
             setupArmedAttackWithAquaticGrant(undefined);
             const action = {
                 name: 'Wrath of the Sea',
-                automation: { type: 'wrath_of_the_sea', range: '5_ft' },
+                automation: { type: 'wrath_of_the_sea', range: '5_ft', effectValue: '15_ft' },
             };
 
             await handle(action, makePlayerStats(), campaignName);

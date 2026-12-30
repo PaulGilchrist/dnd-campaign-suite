@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 17:34:23
 // Unit lane for the Cloak of Shadows handler (monk Way of Shadow, 3-focus toggle).
 // Pins the toggle semantics: deactivation removes the buff by action name, strips
 // invisible without touching other conditions, clears the campaign
@@ -168,6 +168,42 @@ describe('cloakOfShadowsHandler', () => {
                 'Not enough Focus Points. Need 3, have 2.',
             );
             expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
+        // fixpass⚠#480 twin-family census (CLASS C extension — the
+        // superiorDefenseHandler / reactionDamageHandler focus-spend twin): a
+        // corrupt focus face coerces to NaN through Number(), and `NaN < 3` is
+        // FALSE — the insufficient gate FAILS OPEN and the spend would write
+        // NaN−3 into focusPoints. Validate-first: loud console.error +
+        // defect-naming popup, ZERO writes, no refusal-log row (PP143: a corrupt
+        // store is NOT an exhaustion face). Three faces: the stored bucket
+        // (non-numeric string), the stored bucket (Infinity), and the class
+        // ladder's corrupt-TRUTHY face via the `||` chain. Finiteness, not typeof.
+        it.each([
+            ['the stored bucket is a non-numeric string', { activeBuffs: [], focusPoints: 'abc' }, makePlayerStats(), NaN],
+            ['the stored bucket is infinite', { activeBuffs: [], focusPoints: Infinity }, makePlayerStats(), Infinity],
+            ['the class ladder authors a corrupt face', { activeBuffs: [] }, makePlayerStats({ class: { class_levels: [{ level: 17, focus_points: 'abc' }] } }), NaN],
+        ])('refuses activation loudly with zero writes when %s', async (_label, runtimeValues, ps, expectedCorrupt) => {
+            mockRuntime(runtimeValues);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeAction(), ps, campaignName);
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(
+                    'Cloak of Shadows could not be used — its focus counter is invalid. Nothing was spent.',
+                );
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[cloakOfShadowsHandler] Refusing Focus Point spend — resolved focusPoints is not a finite number:',
+                    playerName, expectedCorrupt,
+                );
+                // Zero writes (no focus spend, no grant stamps) and no
+                // refusal-log row — a corrupt store is NOT an exhaustion face.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(addExpiration).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 

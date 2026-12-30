@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-24
+// @maintained-by-ai 2026-12-29 18:24:30
 // CLA-315 lane companion: Feather Fall reaction — retroactive undo of a stamped
 // trigger:'falling' lastAttack (heal through the applyHealingToTarget chokepoint)
 // behind a reaction-economy latch (`_Feather_Fall_negatedStamp`, latch-before-write).
@@ -137,6 +137,37 @@ describe('featherFallHandler', () => {
 
     expect(result).toEqual(refusalPopup(reason));
     expect(addEntry).toHaveBeenCalledWith(campaignName, refusalLog(reason));
+    expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  // Zero-damage fall gate (totalDamage census family — no_damage_dealt): the
+  // trigger + target gates pass, but the record's totalDamage is an
+  // engine-produced 0 — (a) immunity-absorbed fall (applyDamage clamps to 0,
+  // stamps actualDamage 0, trigger:'falling' preserved) or (b) orphan chain
+  // header (fallDamage.js stamps before apply; a null apply leaves it). The
+  // fabricated 0 used to consume the FALL_STAMP write, log "healed 0 HP (fall
+  // damage 0)", and CHARGE the reaction via resolved:true. Fixed behavior:
+  // loud refusal + ZERO writes + NO charge + NO false log claim.
+  it.each([
+    ['immunity-absorbed fall (types stamped, actualDamage 0)', fallingAttack({ totalDamage: 0, damageTypes: ['bludgeoning'] })],
+    ['orphan chain header (apply returned null — no damage fields)', { attackEvent: { trigger: 'falling', timestamp: STAMP }, trigger: 'falling', targetName: 'TestHero', totalDamage: 0 }],
+  ])('zero-damage fall (%s): no_damage_dealt refusal, zero stamp/heal/log-claim/charge', async (_label, lastAttack) => {
+    damageRollback.findLastAttack.mockResolvedValue(lastAttack);
+
+    const result = await handle(action, caster, campaignName);
+
+    expect(result).toEqual(refusalPopup('The fall dealt no damage — there is no falling damage to negate.'));
+    // No reaction charge: the committed-use face is reserved for a real negation.
+    expect(result.resolved).toBeUndefined();
+    // Exactly ONE row — the refusal carrying the fleet token; no ability_use claim.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'feather_fall_refused',
+      reason: 'no_damage_dealt',
+      description: 'Feather Fall: The fall dealt no damage — there is no falling damage to negate.',
+    }));
     expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });

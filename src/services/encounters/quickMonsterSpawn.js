@@ -9,6 +9,16 @@ import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import * as mapsService from '../maps/mapsService.js';
 import { buildSpawnTokenRows, renumberSeriesToken } from '../maps/spawnTokenPlacement.js';
 
+// The item-qty-gate family's whole-number check — mirrored locally from
+// PartyInventory.jsx's isWholeQuantity (module-scoped there, not exported; that
+// file is the read-only precedent for this lane — same mirror rationale as
+// WizardStepInventory.jsx / QuickMonsterSpawn.jsx). Whole integer ≥ 1, or not
+// a quantity.
+function isWholeQuantity(value) {
+    const qty = Number(value);
+    return Number.isInteger(qty) && qty >= 1;
+}
+
 // Quick mob spawn (roadmap Item 4, 2026-11-19): the tracker's "+ Monster"
 // picker spawns N initiative-ready cards of ONE published monster through the
 // SAME encounter-expansion lane the Encounter Builder's Join rides —
@@ -96,7 +106,18 @@ async function stampSpawnTokens({ campaignName, baseName, spawnedNames, combatSu
 }
 
 export async function quickSpawnMonster(monster, qty, characters, campaignName, options = {}) {
-    const count = Math.max(1, parseInt(qty, 10) || 1);
+    // Honest-refusal belt (item-qty-gate family, the A1 idiom — the picker's
+    // CTA gate and handleQuickSpawnMonster's guard are the upstream faces):
+    // the retired `Math.max(1, parseInt(qty, 10) || 1)` must never fabricate a
+    // count into addMonstersToInitiative. The guard runs BEFORE any read, join
+    // or write — a refusal produces zero traffic.
+    if (!isWholeQuantity(qty)) {
+        console.error(`[quickMonsterSpawn] refusing spawn — qty must be a whole number ≥ 1, got ${JSON.stringify(qty)}`);
+        throw new Error(`quickSpawnMonster: qty must be a whole number ≥ 1 (got ${JSON.stringify(qty)})`);
+    }
+    // Number() is a coercion of the VALIDATED draft (ItemQtyCell idiom) — the
+    // join payload is never the raw string, never a fabricated fallback.
+    const count = Number(qty);
     const placeToken = Boolean(options.placeToken);
     // Opt-in lane only: the pre-read boards the names the join is about to
     // mint. Option OFF performs byte-identical historical traffic.

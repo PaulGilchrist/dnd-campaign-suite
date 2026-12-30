@@ -31,11 +31,12 @@ describe('filterMonsters', () => {
     expect(filterMonsters(MONSTERS, { searchQuery: 'TRIB' }).map(m => m.index)).toEqual(['goblin']);
   });
 
-  it('filters type and size case-insensitively; environment matches the data vocabulary value exactly; size never excludes un-sized rows', () => {
-    // Environment options are derived from the same data values they filter
-    // (exact `.includes` in the source — no case folding), so the contract is
-    // exact-value matching; type/size fold case because users type them.
+  it('filters environment, type and size case-insensitively; size never excludes un-sized rows', () => {
+    // All three filters fold case on both sides (same normalization idiom —
+    // `.toLowerCase()` on each side), so environment matches the data
+    // vocabulary regardless of the case the filter value arrives in.
     expect(filterMonsters(MONSTERS, { environmentFilter: 'underdark' }).map(m => m.index)).toEqual(['kobold']);
+    expect(filterMonsters(MONSTERS, { environmentFilter: 'UNDERDARK' }).map(m => m.index)).toEqual(['kobold']);
     expect(filterMonsters(MONSTERS, { typeFilter: 'Humanoid' }).map(m => m.index)).toEqual(['goblin', 'kobold', 'orc']);
     // Real data authors capitalized sizes ('Medium'); matching folds case.
     const sized = [

@@ -6,9 +6,10 @@ import PartyMarkerLayer from './PartyMarkerLayer.jsx';
 import { hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 
 // Unit-contract file for PartyMarkerLayer: render guard, hex-center wiring,
-// prop-driven menu visibility/actions, and the drag lane. The right-click
-// GESTURE (pointer capture seam, menu mounting through the svg root) is owned
-// by PartyMarkerLayer.context-menu-real-mouse.test.jsx — not duplicated here.
+// prop-driven menu visibility/actions, the viewport clamp on both menu faces,
+// and the drag lane. The right-click GESTURE (pointer capture seam, menu
+// mounting through the svg root) is owned by
+// PartyMarkerLayer.context-menu-real-mouse.test.jsx — not duplicated here.
 
 // House convention (RiverLayer.test.jsx): the console.error spy in the
 // rejection-lane pin below is restored here, not by hand.
@@ -17,6 +18,9 @@ afterEach(() => {
 });
 
 const HEX_SIZE = 30;
+// 1200×941 visible world rect — the same jsdom analog the POIContextMenu
+// viewport-clamp tier uses (its live 941-px viewport measurement).
+const BOUNDS = { left: 0, top: 0, right: 1200, bottom: 941 };
 
 function makeProps(overrides = {}) {
     return {
@@ -67,6 +71,13 @@ function simulateDrag({ travelMode = 'inactive', button = 0, svgPoint = { x: 60,
         release: () => fireEvent.pointerUp(document),
     };
 }
+
+// Viewport-clamp pin helpers (house shape, POIContextMenu.viewport-clamp.
+// test.jsx): the panel rect is the FIRST rect inside .party-context-menu
+// (the transparent hit rect follows); attrs are read as numbers.
+const panelRect = (container) => container.querySelector('.party-context-menu rect');
+const rectAttrs = (el) => ['x', 'y', 'width', 'height'].reduce(
+    (acc, a) => ({ ...acc, [a]: Number(el.getAttribute(a)) }), {});
 
 describe('PartyMarkerLayer', () => {
     describe('rendering', () => {
@@ -145,6 +156,72 @@ describe('PartyMarkerLayer', () => {
             fireEvent.click(container.querySelector('.party-menu-hit'));
             await vi.waitFor(() => expect(errSpy).toHaveBeenCalledTimes(2));
             expect(onEncounterCalls).toEqual([[5, 3], [5, 3]]);
+        });
+
+        // Viewport clamp — the POI menu's shipped law (POIContextMenu.jsx,
+        // pinned by POIContextMenu.viewport-clamp.test.jsx): both party menu
+        // faces anchor at cx + 15 with NO edge tolerance of their own, so a
+        // marker near the right/bottom edge of the visible viewBox used to
+        // render its menu clipped/off-screen (bug-list Batch #501,
+        // PartyMarkerLayer.jsx:154/:180). The clamp pulls the ENTIRE box back
+        // in by its own width/height; no viewPortBounds → raw anchor verbatim.
+        describe('viewport clamp (the POI menu family standard)', () => {
+            it('inactive menu: a marker at the RIGHT edge clamps the panel to right − width − 4', () => {
+                // col=21 row=10 → cx = 30√3·21 ≈ 1091.2 → raw menuX ≈ 1106.2,
+                // past the 1056 fold (1200 − 140 − 4). row=10 keeps cy = 450,
+                // so the Y anchor (435) already fits and rides verbatim.
+                const { container } = renderMarker({
+                    position: { col: 21, row: 10 }, hexCols: 30, hexRows: 30,
+                    contextMenuOpen: true, travelMode: 'inactive', viewPortBounds: BOUNDS,
+                });
+                const rect = rectAttrs(panelRect(container));
+                expect(rect.x).toBe(1056);
+                expect(rect.x + rect.width).toBeLessThanOrEqual(BOUNDS.right);
+                expect(rect.y).toBe(435);
+                expect(rect.y + rect.height).toBeLessThanOrEqual(BOUNDS.bottom);
+            });
+
+            it('travel menu: a marker below the BOTTOM edge clamps the panel to bottom − height − 4', () => {
+                // col=19 row=22 → cy = 990 → raw menuY = 955, past the 867
+                // fold (941 − 70 − 4). Row 22 is even: cx = 30√3·19 ≈ 987.3 →
+                // raw menuX ≈ 1002.3 already fits (≤ 1036) and rides verbatim.
+                const { container } = renderMarker({
+                    position: { col: 19, row: 22 }, hexCols: 30, hexRows: 30,
+                    contextMenuOpen: true, travelMode: 'active', viewPortBounds: BOUNDS,
+                });
+                const rect = rectAttrs(panelRect(container));
+                expect(rect.y).toBe(867);
+                expect(rect.y + rect.height).toBeLessThanOrEqual(BOUNDS.bottom);
+                expect(rect.x + rect.width).toBeLessThanOrEqual(BOUNDS.right);
+            });
+
+            it('marker above-RIGHT of the viewport: top AND right clamps pull the panel back in', () => {
+                // col=21 row=0 → raw anchor (≈1106.2, −15): past the right
+                // fold AND above the top — both brackets fire on the 140×30.
+                const { container } = renderMarker({
+                    position: { col: 21, row: 0 }, hexCols: 30, hexRows: 30,
+                    contextMenuOpen: true, travelMode: 'inactive', viewPortBounds: BOUNDS,
+                });
+                const rect = rectAttrs(panelRect(container));
+                expect(rect.x).toBe(1056); // right − 140 − 4
+                expect(rect.y).toBe(4);    // top + 4
+                expect(rect.x + rect.width).toBeLessThanOrEqual(BOUNDS.right);
+                expect(rect.y + rect.height).toBeLessThanOrEqual(BOUNDS.bottom);
+            });
+
+            it.each([
+                { name: 'the raw anchor already fits', bounds: BOUNDS },
+                { name: 'the host passes no viewPortBounds', bounds: null },
+            ])('raw anchor is kept verbatim when %s', ({ bounds }) => {
+                // col=5 row=3 → center (≈285.8, 135): the inactive anchor
+                // (cx + 15, cy − 15) sits inside every bracket on both axes.
+                const { container } = renderMarker({
+                    position: { col: 5, row: 3 }, contextMenuOpen: true, viewPortBounds: bounds,
+                });
+                const c = hexToPixel(5, 3, HEX_SIZE);
+                expect(rectAttrs(panelRect(container)))
+                    .toEqual({ x: c.x + 15, y: c.y - 15, width: 140, height: 30 });
+            });
         });
     });
 

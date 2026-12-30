@@ -2,7 +2,8 @@
  * Indoor POI right-click menu (bug-ai-dress-poi-invisible-on-indoor-maps) —
  * the removal/visibility escape hatch the indoor board never had. Anchors and
  * chrome mirror the sibling indoor menus (ItemContextMenu.jsx,
- * PlayerContextMenu.jsx: gridCenter + 10, `.item-context-menu` styles); the
+ * PlayerContextMenu.jsx: gridCenter + 10, `.item-context-menu` styles, the
+ * shared viewport-clamp law via services/maps/menuViewportClamp.js); the
  * Delete arms the shared requestDelete descriptor seam so the named confirm
  * renders through the in-app DeleteFromMapModal (role=dialog tier, backlog
  * 2026-11-01 BA — never a native confirm), so a mis-click cannot
@@ -13,6 +14,11 @@
  * indoor dress producer authors plain labelled landmark POIs (server
  * dressMap.js addPoi).
  */
+import { clampMenuToViewport } from '../../services/maps/menuViewportClamp.js';
+
+const MENU_WIDTH = 120;
+const MENU_HEIGHT = 76;
+
 function IndoorPoiContextMenu({
     selectedPoi,
     pois,
@@ -22,13 +28,22 @@ function IndoorPoiContextMenu({
     handleDeletePoi,
     onBind,
     onClose,
+    viewPortBounds,
 }) {
     if (!selectedPoi) return null;
     const poi = (Array.isArray(pois) ? pois : []).find(p => p.id === selectedPoi.id);
     if (!poi) return null;
 
-    const menuX = gridCenterX(selectedPoi.gridX) + 10;
-    const menuY = gridCenterY(selectedPoi.gridY) + 10;
+    // Viewport clamp — the shipped menu law (the SAME shared helper the
+    // sibling indoor menus ride): the origin is pulled back into the host's
+    // visible world rect by the menu's OWN width/height so the WHOLE panel
+    // (Delete included) renders inside the board; no viewPortBounds → raw
+    // gridCenter + 10 anchor verbatim.
+    const { x: menuX, y: menuY } = clampMenuToViewport(
+        gridCenterX(selectedPoi.gridX) + 10,
+        gridCenterY(selectedPoi.gridY) + 10,
+        MENU_WIDTH, MENU_HEIGHT, viewPortBounds,
+    );
     const hidden = poi.visible === false;
 
     return (
@@ -37,7 +52,7 @@ function IndoorPoiContextMenu({
             onPointerUp={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}>
             <g>
-                <rect x={menuX} y={menuY} width="120" height="76" rx="4" fill="#2a2a2a" stroke="#555" strokeWidth="1" />
+                <rect x={menuX} y={menuY} width={MENU_WIDTH} height={MENU_HEIGHT} rx="4" fill="#2a2a2a" stroke="#555" strokeWidth="1" />
                 <text
                     x={menuX + 8}
                     y={menuY + 20}

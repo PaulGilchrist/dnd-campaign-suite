@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-29 18:37:19
 // createCreatureHandlers.handleQuickSpawnMonster (roadmap Item 4) — the
 // tracker-side mirror of an ACCEPTED quick spawn. The board bytes themselves
 // are the shared join lane's contract (quickMonsterSpawn.test.js + the
@@ -9,8 +9,9 @@
 // ack-then-publish (the local board/pointer state adopt the RETURNED summary
 // exactly once, cloned, never a pre-ack guess), the version gate that refuses
 // to rewind state onto a stale ack, per-row art resolution for freshly joined
-// monsters, honest toasts both ways, and a failed spawn leaving the local
-// mirror pristine.
+// monsters, honest toasts both ways, a failed spawn leaving the local
+// mirror pristine, and the invalid-qty refusal belt (item-qty-gate family —
+// a fabricated count never reaches the service).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
 import { quickSpawnMonster } from '../../services/encounters/quickMonsterSpawn.js';
@@ -135,18 +136,39 @@ describe('handleQuickSpawnMonster', () => {
         errorSpy.mockRestore();
     });
 
-    it('sanitizes both spawn arguments at the service boundary (qty floor 1 / non-numeric ⇒ 1; placeToken coerced to a boolean)', async () => {
+    // Item-qty-gate family (owner ruling 2026-12-29, RUN8 triage A1): the
+    // retired `parseInt(qty, 10) || 1` "sanitized" an INVALID qty into a
+    // fabricated 1 and spawned it (the old pin at this spot expected
+    // '0'/'seven' ⇒ a real 1-join). The belt now refuses — the picker's CTA
+    // gate is the user-facing face; this is the programmatic-invocation belt.
+    it('refuses an invalid qty — quickSpawnMonster is never called, zero local state writes, loud refusal', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const tab = makeTab();
+
+        expect(await tab.handlers.handleQuickSpawnMonster(GOBLIN, '0')).toBe(false);
+        expect(await tab.handlers.handleQuickSpawnMonster(GOBLIN, 'seven')).toBe(false);
+        expect(await tab.handlers.handleQuickSpawnMonster(GOBLIN, 1.5)).toBe(false);
+        expect(await tab.handlers.handleQuickSpawnMonster(GOBLIN, -3)).toBe(false);
+
+        expect(quickSpawnMonster).not.toHaveBeenCalled();
+        expect(tab.setCombatSummary).not.toHaveBeenCalled();
+        expect(tab.setActiveCreatureName).not.toHaveBeenCalled();
+        expect(tab.showToast).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalledTimes(4);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('refusing spawn'));
+        errorSpy.mockRestore();
+    });
+
+    it('passes a valid whole qty through as a NUMBER and coerces placeToken to a boolean', async () => {
         quickSpawnMonster.mockResolvedValue({ round: 1, creatures: [alice()] });
         const tab = makeTab();
 
-        await tab.handlers.handleQuickSpawnMonster(GOBLIN, '0');
-        expect(quickSpawnMonster).toHaveBeenLastCalledWith(GOBLIN, 1, [{ name: 'Alice' }], campaignName, { placeToken: false });
-
-        await tab.handlers.handleQuickSpawnMonster(GOBLIN, 'seven');
-        expect(quickSpawnMonster).toHaveBeenLastCalledWith(GOBLIN, 1, [{ name: 'Alice' }], campaignName, { placeToken: false });
-
         await tab.handlers.handleQuickSpawnMonster(GOBLIN, 5);
         expect(quickSpawnMonster).toHaveBeenLastCalledWith(GOBLIN, 5, [{ name: 'Alice' }], campaignName, { placeToken: false });
+
+        // A valid STRING draft rides as Number(qty) — never the raw string.
+        await tab.handlers.handleQuickSpawnMonster(GOBLIN, '7');
+        expect(quickSpawnMonster).toHaveBeenLastCalledWith(GOBLIN, 7, [{ name: 'Alice' }], campaignName, { placeToken: false });
 
         // A truthy non-boolean still rides as placeToken:true (the default-
         // absent case is already pinned as false by the success test above).

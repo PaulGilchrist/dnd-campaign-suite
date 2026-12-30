@@ -85,7 +85,21 @@ function MaxHpInput({ creature, effectiveMaxHp, aidIncrease, heroesFeastIncrease
             min="1"
             defaultValue={effectiveMaxHp}
             onBlur={(e) => {
-                const newEffectiveMax = parseInt(e.target.value) || 1
+                // Class-A blur guard (owner ruling B5-13 no-fallback): the former
+                // `parseInt(...) || 1` fabricated a committed max HP out of
+                // blank/0/negative/non-whole input — and with a live Aid/Heroes'
+                // Feast buff the fabricated 1 minus the buff could stamp a
+                // NEGATIVE base max (1 − 5 = −4). Blur IS the commit point
+                // (uncontrolled input, value-keyed remount), so anything that is
+                // not a whole number >= 1 is REFUSED here: loud console.error,
+                // the input re-syncs to the committed effective max, and onChange
+                // never fires — zero board writes, zero hp_change audit rows.
+                const newEffectiveMax = Number(e.target.value)
+                if (!Number.isInteger(newEffectiveMax) || newEffectiveMax < 1) {
+                    console.error(`[CreatureHp] max HP commit refused for "${creature.name}": "${e.target.value}" is not a whole number >= 1; keeping committed max ${effectiveMaxHp} (no write, no audit row)`)
+                    e.target.value = effectiveMaxHp
+                    return
+                }
                 const aidAmt = Number(aidIncrease) || 0
                 const hfAmt = Number(heroesFeastIncrease) || 0
                 const newBaseMax = newEffectiveMax - aidAmt - hfAmt

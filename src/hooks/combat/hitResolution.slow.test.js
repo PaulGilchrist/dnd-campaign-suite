@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-26 12:11:07: 2026-10-14
+// @maintained-by-ai 2026-12-29 17:32:23
 // SP-109 consumer seam: resolveHit folds context._slowAcPenalty into
 // effectiveAc (hitResolution.js computeEffectiveAc) so the miss/hit boundary
 // moves with the -2 AC the slow spell imposes (public/data/2024/spells.json
@@ -16,10 +16,10 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../services/ui/utils.js', () => ({
     default: {
-        DEBUG_FORCE_CRIT: false,
         getName: (n) => n || 'Unknown',
         guid: () => 'test-guid',
     },
+    DEBUG_FORCE_CRIT: false,
 }));
 
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({

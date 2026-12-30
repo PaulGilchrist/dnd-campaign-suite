@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 14:09:55
+// @maintained-by-ai 2026-12-29 17:48:59
 /**
  * ElementalBurstModal — single-file lane (jsx:1-128, the whole modal). No siblings: this is the
  * ONLY lane for ElementalBurst (elementalBurstHandler.test.js owns how the modal is OPENED;
@@ -12,7 +12,7 @@
  * - savePrompt.test.js — buildSaveDc arithmetic with a MOCKED modifier (:132-147, negative arm
  *   :135) and numeric passthrough (:175-177). The REAL getAbilityModifier chain
  *   (abilityLookup.js:22 `?? 0` negative survival) and the validate-first proficiency guard
- *   (savePrompt.js:42-47 validatedProficiency — Class A loud refusal, #2 formula family)
+ *   (savePrompt.js:45-50 validatedProficiency — Class A loud refusal, #2 formula family)
  *   have NO other integration pin — this file is the only lane that executes
  *   the real chain (modal → buildSaveDc → real getAbilityModifier).
  * - useOverlayEntranceFocus — its own hook lane; not pinned here.
@@ -20,9 +20,9 @@
  * Owned here (nothing else can show it):
  * - Element-phase exact copy (DC sentence, note sentence, header, five buttons + icons in authored
  *   order), DC resolution arms via the row's saveDc token → buildSaveDc (B2-6: real-chain
- *   negative-DEX survival, loudly-refused proficiency → DC-10 sentinel, WIS token-read proving
- *   the modal consumes buildSaveDc output instead of re-deriving inline), martial-arts-die
- *   resolution arms
+ *   negative-DEX survival, loudly-refused proficiency → honest null abstain (A3), WIS token-read
+ *   proving the modal consumes buildSaveDc output instead of re-deriving inline),
+ *   martial-arts-die
  *   (level-varying die; absent/0-byte die ride through BOTH surfaces with NO d4 fabrication), the
  *   synchronous element→aoe commit (processing phase is UNOBSERVABLE — one act flush, zero
  *   stranded frames), the full-shape payload toEqual + reference identity (#1890:
@@ -154,10 +154,11 @@
  *   is GONE: the DC is derived ONCE at :37 via buildSaveDc(action.automation, playerStats) — the
  *   canonical resolution lane reading the row's saveDc token — and feeds BOTH the copy (:82) and
  *   the payload (:59). Proficiency is validate-first (Class A, gated item 2 — #2 formula family):
- *   the retired `|| 0` fabrication tail is STRUCK — validatedProficiency (savePrompt.js:42-47)
- *   refuses a corrupt/absent PB with a loud console.error + this module's DC-10 sentinel idiom;
- *   the undefined-proficiency arm pins the DC-10 sentinel on BOTH surfaces + the loud refusal
- *   (the old DC-12 fabrication pin is flipped). A contract-less row (undefined action / no
+ *   the retired `|| 0` fabrication tail is STRUCK — validatedProficiency (savePrompt.js:45-50)
+ *   refuses a corrupt/absent PB with a loud console.error + the #481 honest NULL: A3 (owner
+ *   ruling 2026-12-29, landed) struck the DC-10 sentinel idiom too; the undefined-proficiency
+ *   arm pins the honest null on BOTH surfaces + the loud refusal (the old DC-12 fabrication
+ *   pin — then the DC-10 sentinel pin — are flipped). A contract-less row (undefined action / no
  *   automation) abstains honestly (null — the #629 absent-renders-null idiom, :37 guard);
  *   production rows always carry automation.
  * - jsx:20-23 (fixpass#935, owner ruling 2026-12-21 THEME 1.1 — FLIPPED): the
@@ -377,17 +378,19 @@ describe('ElementalBurstModal', () => {
             expect(descriptionLine(container)).toBe(dcSentence(8));
         });
 
-        it('B2-6 FLIPPED (#2 book-true): undefined proficiency is REFUSED by buildSaveDc — copy and payload are the DC-10 sentinel with a loud console.error, never a fabricated DC', () => {
+        it('B2-6 FLIPPED (#2 book-true + A3 honest null): undefined proficiency is REFUSED by buildSaveDc — copy and payload are the honest null abstain ("(DC )" copy, saveDc null) with a loud console.error, never a fabricated DC', () => {
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             try {
                 const { container } = renderModal({ playerStats: statsWith({ proficiency: undefined }) });
-                expect(descriptionLine(container)).toBe(dcSentence(10));
+                // A3 (owner ruling 2026-12-29, landed): the retired DC-10 sentinel is
+                // STRUCK — React renders the null DC as honest absence: "(DC )." copy.
+                expect(descriptionLine(container)).toBe('Choose a damage type for the elemental burst. Each creature in a 20-foot-radius sphere within 120 feet must make a Dexterity saving throw (DC ).');
                 chooseType('Fire');
-                expect(aoeProps().saveDc).toBe(10);
+                expect(aoeProps().saveDc).toBeNull();
                 // The loud refusal (Class A, gated item 2 — #2 formula family): the
-                // retired `|| 0` tail that fabricated DC 12 is STRUCK;
-                // validatedProficiency (savePrompt.js:42-47) names the corrupt face
-                // and returns this module's DC-10 sentinel idiom.
+                // retired `|| 0` tail that fabricated DC 12 is STRUCK, and A3 struck
+                // the DC-10 sentinel too — validatedProficiency (savePrompt.js:45-50)
+                // names the corrupt face and returns the #481 honest NULL.
                 expect(errSpy).toHaveBeenCalledWith(
                     '[buildSaveDc] automation "elemental_burst" has a missing or corrupt proficiency — refusing to fabricate a proficiency bonus (derived from level, +2..+6):',
                     PLAYER,

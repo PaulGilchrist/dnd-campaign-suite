@@ -39,8 +39,10 @@ const EMPTY_FORM = { id: '', name: '', quantity: 1, description: '' };
 // used to be silently rewritten to 1 — once at the keystroke (Math.max clamp in the
 // input's onChange) and again before the POST. The field now holds the raw input and
 // Save is gated on a whole number ≥ 1 by the SAME disabled-button idiom as the blank
-// name: an honest refusal instead of a quiet fix. (The ROW stepper's own clamps stay —
-// that is a separate auto-save lane whose input parses to whole numbers before them.)
+// name: an honest refusal instead of a quiet fix. The ROW stepper's auto-save lane
+// joined this gate on owner ruling 2026-12-29 (RUN8 triage A1): it keeps the typed
+// quantity VERBATIM as a draft and commits through a confirm button gated on this same
+// whole-number ≥ 1 check — the `parseInt || 1` fabrication is retired everywhere.
 function isWholeQuantity(value) {
   const qty = Number(value);
   return Number.isInteger(qty) && qty >= 1;
@@ -243,10 +245,11 @@ function QuantityStepper({ quantity, itemLabel, onStep, onSet }) {
       </button>
       {/* Raw-emit contract: the input emits the RAW typed value — no parse/`|| 1`
           rewrite lives in this shared component (the old one silently turned
-          blank/zero/non-numeric into 1). Each lane owns its quantity contract: the
-          ROW stepper parses→clamps in its own onSet (auto-save lane kept by the
-          2026-11-24 ruling); the move modal keeps the draft verbatim and gates its
-          CTA on isWholeQuantity within [1, stack] (the landed item-qty-gate shape). */}
+          blank/zero/non-numeric into 1). Each lane owns its quantity contract: BOTH
+          consumer lanes keep the draft verbatim and gate the commit on
+          isWholeQuantity (owner ruling 2026-12-29, RUN8 triage A1) — the ROW stepper
+          via its per-row confirm button (whole ≥ 1), the move modal via its CTA
+          (whole within [1, stack]); the landed item-qty-gate shape. */}
       <input
         type="number"
         className="pi-qty-input"
@@ -265,6 +268,54 @@ function QuantityStepper({ quantity, itemLabel, onStep, onSet }) {
         <i className="fa-solid fa-plus" />
       </button>
     </span>
+  );
+}
+
+// Row quantity cell (owner ruling 2026-12-29, RUN8 triage A1): the confirm-gated
+// conversion of the row stepper's auto-save lane — the same draft-state + gated-commit
+// shape the Edit/Move modals landed. The typed quantity stays a VERBATIM draft (null =
+// no pending draft, the input mirrors the committed quantity); the per-row confirm
+// button is gated on isWholeQuantity (whole ≥ 1, the canSave/canMove idiom) and is the
+// ONLY committer — the retired `parseInt(v, 10) || 1` auto-save fabrication (blank/0/1.5
+// → a manufactured 1 on every keystroke) is gone, and the 2026-11-24 carve-out that
+// excluded this lane from gating is superseded. The ± press lane is unchanged: an
+// explicit numeric command commits from the committed stack immediately and discards a
+// pending draft (the input snaps back to the new committed value). Draft state is
+// per-row, per-client and ephemeral (working input, same category as the modal drafts);
+// the committed quantity remains the server-owned ledger value. GM-only (isLocalhost)
+// gating is preserved — network clients keep the read-only count.
+function ItemQtyCell({ item, isLocalhost, onStep, onCommit }) {
+  const [draft, setDraft] = useState(null);
+  if (!isLocalhost) return <span>{item.quantity}</span>;
+  return (
+    <>
+      <QuantityStepper
+        itemLabel={item.name}
+        quantity={draft ?? item.quantity}
+        onStep={(delta) => { setDraft(null); onStep(item, delta); }}
+        onSet={(v) => setDraft(v)}
+      />
+      {draft !== null && (
+        <button
+          type="button"
+          className="pi-step-btn ct-btn"
+          title={`Confirm quantity of ${item.name}`}
+          aria-label={`Confirm quantity of ${item.name}`}
+          disabled={!isWholeQuantity(draft)}
+          onClick={() => {
+            // The disabled gate already refuses invalid drafts; this guard keeps the
+            // commit lane honest if it is ever invoked programmatically.
+            if (!isWholeQuantity(draft)) return;
+            setDraft(null);
+            // Number() is a coercion of the VALIDATED draft (handleSaveItem idiom) —
+            // the wire payload is never the raw string, never a fabricated fallback.
+            onCommit(item, Number(draft));
+          }}
+        >
+          <i className="fa-solid fa-check" />
+        </button>
+      )}
+    </>
   );
 }
 
@@ -1522,18 +1573,19 @@ function PartyInventory({ campaignName, characters = [], isLocalhost }) {
                       </span>
                     </td>
                     <td>
-                      {isLocalhost ? (
-                        <QuantityStepper
-                          itemLabel={item.name}
-                          quantity={item.quantity}
-                          onStep={(delta) => handleItemStep(item, delta)}
-                          // Row auto-save lane keeps its documented 2026-11-24 carve-out:
-                          // the raw typed value parses to a whole number HERE, before the clamp.
-                          onSet={(v) => setItemQuantity(item, Math.max(1, parseInt(v, 10) || 1))}
-                        />
-                      ) : (
-                        <span>{item.quantity}</span>
-                      )}
+                      {/* Owner ruling 2026-12-29 (RUN8 triage A1): the row lane is
+                          CONFIRM-GATED inside ItemQtyCell — the typed value stays a
+                          VERBATIM draft (the `parseInt || 1` auto-save fabrication is
+                          retired) and only its gated confirm button commits, matching
+                          the Edit/Move modal shape. This supersedes the 2026-11-24
+                          carve-out that excluded this lane from gating. GM-only
+                          (isLocalhost) gating is unchanged — only HOW it commits. */}
+                      <ItemQtyCell
+                        item={item}
+                        isLocalhost={isLocalhost}
+                        onStep={handleItemStep}
+                        onCommit={setItemQuantity}
+                      />
                     </td>
                     {isLocalhost && (
                     <td className="pi-actions-cell no-print">

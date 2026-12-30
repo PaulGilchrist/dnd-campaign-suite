@@ -8,6 +8,9 @@
  * names were dead noise), stale-suppression now also asserts whole-document
  * absence, and the sibling-lane loop narrowed 5 → 3 distinct near-miss
  * producer bytes — one per over-broad-gate theory, generic strings dropped).
+ * Also 2026-12-29: the suppression pin's parked-lazy-getter face retired —
+ * Class E, the branch it pinned was proven unreachable dead code (useSyncedState
+ * resolves function defaults before any value reaches the panel).
  *
  * The forced-march refusal sentence rides travel-lastMessage, but the
  * condition that produced it is the travel-dailyBudget BYTE. Under the
@@ -71,16 +74,11 @@ describe('TravelPanel — stale zero-budget FM refusal gate', () => {
     expect(messageRow()).toHaveTextContent(FM_ZERO_BUDGET_REFUSAL);
   });
 
-  it.each([
-    ['literal budget', 2],
-    ['parked lazy-getter budget', () => 3],
-  ])('suppresses the stale refusal once a re-bake lifts the budget above 0 (%s)', (_label, dailyBudget) => {
+  it('suppresses the stale refusal once a re-bake lifts the budget above 0', () => {
     // The run-CI face: refusal bytes survive in travel-lastMessage while a
     // chip press re-bakes travel-dailyBudget above 0 — stale prose must not
-    // ride the message row next to an affordable Forced March button. The
-    // lazy-getter case covers resolveInitialTravelState parking a getter in
-    // the synced value; the gate must resolve it before comparing.
-    render(<TravelPanel {...makeProps({ lastMessage: FM_ZERO_BUDGET_MESSAGE, dailyBudget })} />);
+    // ride the message row next to an affordable Forced March button.
+    render(<TravelPanel {...makeProps({ lastMessage: FM_ZERO_BUDGET_MESSAGE, dailyBudget: 2 })} />);
     // The gate suppresses the ROW — and the stale sentence must not resurface
     // anywhere else in the panel either.
     expect(messageRow()).toBeNull();

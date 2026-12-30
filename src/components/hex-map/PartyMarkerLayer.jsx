@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import './PartyMarkerLayer.css';
 import { hexToPixel, pixelToHexSnapped, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 
-function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, hexRows, onPositionChange, svgRef, onEncounter, contextMenuOpen, onContextMenu, travelMode, onCamp, onCancelTravel }) {
+function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, hexRows, onPositionChange, svgRef, onEncounter, contextMenuOpen, onContextMenu, travelMode, onCamp, onCancelTravel, viewPortBounds }) {
     const draggingRef = useRef(false);
 
     if (!position) return null;
@@ -17,6 +17,19 @@ function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, h
     // is one glance away. The caller gates this prop (GM-only, and only while
     // believed ≠ actual); null renders exactly the old face.
     const ghostCenter = ghostPosition ? hexToPixel(ghostPosition.col, ghostPosition.row, HEX_SIZE) : null;
+
+    // Viewport clamp — the POI menu's shipped law (POIContextMenu.jsx, the
+    // family standard both menu faces below mirror): a menu anchored near the
+    // visible viewBox edge is pulled back in by ITS OWN width/height so the
+    // ENTIRE box renders inside the board. Host passes no viewPortBounds →
+    // raw anchor verbatim.
+    const clampMenuToViewport = (x, y, w, h) => {
+        if (!viewPortBounds) return { x, y };
+        return {
+            x: Math.max(viewPortBounds.left + 4, Math.min(x, viewPortBounds.right - w - 4)),
+            y: Math.max(viewPortBounds.top + 4, Math.min(y, viewPortBounds.bottom - h - 4)),
+        };
+    };
 
     const getHexFromEvent = (e) => {
         const svg = svgRef?.current;
@@ -151,8 +164,7 @@ function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, h
             {contextMenuOpen && travelMode === 'inactive' && (() => {
                 const menuW = 140;
                 const menuH = 30;
-                const menuX = cx + 15;
-                const menuY = cy - 15;
+                const { x: menuX, y: menuY } = clampMenuToViewport(cx + 15, cy - 15, menuW, menuH);
                 return (
                     <g className="party-context-menu" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
                         <rect x={menuX} y={menuY} width={menuW} height={menuH} rx="4" fill="#2a2a2a" stroke="#555" strokeWidth="1" />
@@ -174,8 +186,7 @@ function PartyMarkerLayer({ position, ghostPosition = null, HEX_SIZE, hexCols, h
             {contextMenuOpen && travelMode !== 'inactive' && (() => {
                 const menuW = 160;
                 const menuH = 70;
-                const menuX = cx + 15;
-                const menuY = cy - 35;
+                const { x: menuX, y: menuY } = clampMenuToViewport(cx + 15, cy - 35, menuW, menuH);
                 return (
                     <g className="party-context-menu" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
                         <rect x={menuX} y={menuY} width={menuW} height={menuH} rx="4" fill="#2a2a2a" stroke="#FFD700" strokeWidth="1" />

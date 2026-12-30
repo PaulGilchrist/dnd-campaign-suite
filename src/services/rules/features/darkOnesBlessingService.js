@@ -99,6 +99,20 @@ function grantDarkOnesBlessing(charStats, creature, campaignName) {
         return;
     }
 
+    // Class A (no-fallback law) — the LEVEL face of the same kill-grant family: the
+    // grant amount (Math.max(1, CHA + warlock level)) consumes computed.level BARE
+    // via resolveWarlockLevel — a missing/null level NaNs the amount (a NaN tempHp
+    // buffer committed to the runtime store + both log rows), and the census proved
+    // level CAN be missing (the UPLOAD lane persists level-less characters with no
+    // level validation). Like the CHA face, this is a KILL-RIDER (the damage already
+    // landed): forfeit ONLY the grant — loud console.error, ZERO writes (no tempHp
+    // write, no temp_hp/ability_use rows), NO refusal-log row. Rules-true finite
+    // levels ride the clamp unchanged.
+    if (!Number.isFinite(computed.level)) {
+        console.error(`[darkOnesBlessing] Temp HP grant forfeited — warlock level is missing or corrupt on warlock "${charName}"; the kill rides, the blessing does not.`, computed.level);
+        return;
+    }
+
     const amount = Math.max(1, chaMod + resolveWarlockLevel(computed));
     const existingTempHp = Number(getRuntimeValue(charName, 'tempHp', campaignName) || 0);
     setRuntimeValue(charName, 'tempHp', Math.max(existingTempHp, amount), campaignName);

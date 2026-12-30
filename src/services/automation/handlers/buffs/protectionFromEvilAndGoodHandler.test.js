@@ -259,7 +259,7 @@ describe('protectionFromEvilAndGoodHandler', () => {
   });
 
   describe('applyProtectionFromEvilAndGood', () => {
-    it('activates on a new target: single merged ward write, stale target effect replaced, concentration + expiration + log registered; the row casting_time does not ride the buff row (#1151)', async () => {
+    it('activates on a new target: single merged ward write, stale target effect replaced, concentration + expiration + log registered; the row casting_time and range do not ride the buff row (#1151 / Class E #1110)', async () => {
       const combatSummary = { creatures: [{ name: PLAYER_NAME, type: 'player' }] };
       combatData.getCombatSummary.mockReturnValue(combatSummary);
       // A stale pfeag row for this target (e.g. left by an older caster) plus an
@@ -307,6 +307,14 @@ describe('protectionFromEvilAndGoodHandler', () => {
         },
         CAMPAIGN_NAME
       );
+
+      // Class E 2026-12-29 (#1110 correction): the fixture row KEEPS range
+      // 'Touch' so this is the deletion falsifier for the buff-row range claim
+      // — range NEVER rode the buff row (computeToggledBuffs enumerates the
+      // buff-row keys and never reads auto.range; the inert pass-through is
+      // deleted), and the written row must not carry it.
+      const wardWrite = runtimeState.setRuntimeObject.mock.calls.find(call => call[0] === TARGET_NAME);
+      expect(wardWrite[1].activeBuffs[0]).not.toHaveProperty('range');
 
       // #481 FIX #5 (SP-103 sibling shape): the concentration stamps the
       // caster's spell-save DC — the retired literal `0` fabricated an
@@ -607,10 +615,11 @@ describe('protectionFromEvilAndGoodHandler', () => {
 
     // Class A #1110 (S35) → 2026-12-27 no-false-claim extension (ADJUDICATION
     // BATCH #3 — the #1078/#1163 duration-face doctrine): the APPLY face
-    // refuses LOUD with ZERO writes on a range-less row — range rides the
-    // activation buff row, so the fabricated 'Touch' must never launder into
-    // the store (the retired `|| 'Touch'` buff-row tail is DELETED; the
-    // validated face threads through activateProtection as a pass-through).
+    // refuses LOUD with ZERO writes on a range-less row (the corrupt-shape
+    // backstop). Range does NOT ride the activation buff row —
+    // computeToggledBuffs never reads auto.range (the handler's inert
+    // pass-through is deleted, Class E 2026-12-29); the fabricated 'Touch'
+    // still never launders into the store or the picker popup.
     it('refuses with zero writes when the spell row carries no range', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

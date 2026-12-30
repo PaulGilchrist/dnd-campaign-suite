@@ -1413,7 +1413,12 @@ async function resolveTargetDamageOutcome({ creature, combatSummary, characters,
   if (isPlayer) {
     return handlePlayerZeroHpAndConcentration({ creature, characters, playerComputed, options, wasAlive, isNowUnconscious, oldHp, newHp, finalDamage, actualDamageTaken, attackerName, campaignName });
   }
-  if (concentrationDamagePending(options, creature, finalDamage)) {
+  // D16 (owner ruling, test-maintain-bugs.md RUN8): the NPC break gate measures
+  // the SAME metric as the player path — actualDamageTaken (HP actually lost),
+  // NOT finalDamage (post-resistance, pre-HP). A fully temp-HP-absorbed hit
+  // (0 HP lost) does NOT trigger a monster concentration check, consistent
+  // with player behavior.
+  if (concentrationDamagePending(options, creature, actualDamageTaken)) {
     await handleNpcConcentrationBreak(creature, characters, attackerName, combatSummary, campaignName);
   }
   return { interception: null, combatSummaryChanged: true };

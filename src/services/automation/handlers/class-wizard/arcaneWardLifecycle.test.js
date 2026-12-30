@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 10:45:24
+// @maintained-by-ai 2026-12-29 18:59:37
 // Lane: arcane-ward lifecycle seam — onAbjurationSpellCast (ward creation on first
 // Abjuration cast, restore 2 HP per slot level when already active, rethrows on addEntry
 // reject). Production consumer chain: execution/index.js → helpers.js triggerArcaneWard →
@@ -145,6 +145,72 @@ describe('onAbjurationSpellCast', () => {
             expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[arcaneWardHandler] Refusing ward creation — the Intelligence modifier is missing or corrupt');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    // Class A (no-fallback law) regression — the LEVEL face of the ward-seed family:
+    // wizardLevel is consumed BARE in the ward-pool seed (maxHp = level*2 + intMod →
+    // the active/max/hp runtime writes + the log's "Ward HP" claim). The census proved
+    // level CAN be missing in practice (the UPLOAD lane persists level-less characters
+    // with no level validation) — a missing/null level NaNs the whole seed (Ward HP:
+    // NaN committed). The guard sits at the CREATE branch's consumption point: loud
+    // console.error + popup, ZERO writes (no active/max/hp seed, no log rows, no
+    // refusal-log row). Rules-true finite levels fold unchanged (the healthy seed test
+    // above owns that face). The RESTORE leg never consumes level — the pin below.
+    it.each([
+        ['missing level', undefined],
+        ['null level', null],
+        ['non-numeric level', 'abc'],
+    ])('refuses ward creation loudly with zero writes when %s', async (_label, level) => {
+        getRuntimeValue.mockImplementation(() => false);
+        const stats = { name: 'TestWizard', rules: '2024', level, abilities: [{ name: 'Intelligence', bonus: 3 }] };
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await onAbjurationSpellCast(
+                { name: 'Arcane Ward' },
+                stats,
+                'Shield',
+                1,
+                campaignName,
+            );
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Arcane Ward',
+                    description: 'Arcane Ward could not be created — its level is invalid. No ward was created.',
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(String(consoleErrorSpy.mock.calls[0][0])).toContain('[arcaneWardHandler] Refusing ward creation — the wizard level is missing or corrupt');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    // The LEVEL guard is CREATE-branch-only (the restore leg never consumes level):
+    // a corrupt level must NOT over-refuse the restore (mirror of the INT restore-leg
+    // pin above — the guard placement itself is pinned).
+    it('does NOT over-refuse the restore leg on a corrupt level (the restore never consumes level)', async () => {
+        getRuntimeValue.mockImplementation(ACTIVE_WARD);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await onAbjurationSpellCast(
+                { name: 'Arcane Ward' },
+                makeWizardStats('TestWizard', undefined, 3),
+                'Shield',
+                1,
+                campaignName,
+            );
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('restored 2 HP');
+            expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', 10, campaignName);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
         } finally {
             consoleErrorSpy.mockRestore();
         }

@@ -1,5 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
-import utils from '../../services/ui/utils.js';
+import utils, { DEBUG_FORCE_CRIT } from '../../services/ui/utils.js';
 import { isUnbreakableMajestyActive, hasAttackerTriggeredMajesty, markAttackerTriggeredMajesty, getUnbreakableMajestySaveDc } from '../../services/combat/auras/unbreakableMajesty.js';
 import { dispatchUnbreakableMajestySave } from './loggedDiceRollUtils.js';
 import { hasBardicInspirationDefense } from '../../services/combat/auras/bardicInspirationState.js';
@@ -473,7 +473,7 @@ async function runOnHitDefenses(state, { target, attackerName, campaignName, log
 }
 
 function computeIsCrit(state, context, effectiveD20Roll, rollsInCriticalRange) {
-    return !state.isAutoMiss && (utils.DEBUG_FORCE_CRIT || effectiveD20Roll === 20 || context?.isAutoCrit || rollsInCriticalRange) && (state.hit || rollsInCriticalRange);
+    return !state.isAutoMiss && (DEBUG_FORCE_CRIT || effectiveD20Roll === 20 || context?.isAutoCrit || rollsInCriticalRange) && (state.hit || rollsInCriticalRange);
 }
 
 function resolveHitTargetName(context, target) {

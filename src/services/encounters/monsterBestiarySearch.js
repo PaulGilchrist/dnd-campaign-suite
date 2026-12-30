@@ -78,7 +78,7 @@ export function filterMonsters(monsters, filter = {}) {
   const crMaxNum = !crMax ? null : parseFloat(crMax);
   const q = searchQuery ? searchQuery.toLowerCase() : '';
   return monsters.filter(m => {
-    if (environmentFilter && m.environments && !m.environments.includes(environmentFilter)) return false;
+    if (environmentFilter && m.environments && !m.environments.some(env => env.toLowerCase() === environmentFilter.toLowerCase())) return false;
     if (typeFilter && m.type && m.type.toLowerCase() !== typeFilter.toLowerCase()) return false;
     if (sizeFilter && m.size && m.size.toLowerCase() !== sizeFilter.toLowerCase()) return false;
     if (!matchesCrRange(m, crMinNum, crMaxNum)) return false;

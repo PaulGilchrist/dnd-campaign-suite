@@ -306,6 +306,36 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
     });
   });
 
+  // ── D16 (owner ruling, test-maintain-bugs.md RUN8): the NPC break gate
+  // measures HP actually lost (actualDamageTaken) — the SAME metric as the
+  // player path. A fully temp-HP-absorbed hit (finalDamage > 0, 0 HP lost)
+  // does NOT roll the concentration save; normal damage (HP actually lost)
+  // still does. ──
+
+  it('D16: a fully temp-HP-absorbed hit does NOT roll the NPC concentration save — normal damage still does', async () => {
+    const orc = concentrator('Orc');
+    const cs = { round: 1, creatures: [orc] };
+    stubRuntime(30, { 'Orc.tempHp': 25 });
+    rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
+
+    // THP 25 eats all 10 damage: finalDamage 10 > 0, but 0 HP actually lost.
+    const result = await apply(cs, 'Orc', 10);
+
+    expect(result).toMatchObject({ finalDamage: 10, oldHp: 30, newHp: 30 });
+    expect(rollConcentrationSave).not.toHaveBeenCalled();
+    expect(orc.concentration).toEqual({ spell: 'Haste', dc: 10 });
+
+    // Normal damage (HP actually lost) STILL triggers the auto-roll.
+    clearRollMocks();
+    stubRuntime(30, { 'Orc.tempHp': 0 });
+    rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
+
+    await apply(cs, 'Orc', 10);
+
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, false);
+    expect(orc.currentHp).toBe(20);
+  });
+
   it('CLA-395: null activeBuffs on an EB monster does not crash the concentration auto-roll', async () => {
     const wight = makeCreature('Wight 1', 82, { concentration: { spell: 'Wight Hold Person', dc: 10 }, saveBonuses: { con: 2 } });
     const cs = { round: 1, creatures: [wight] };

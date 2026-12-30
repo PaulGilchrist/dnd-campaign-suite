@@ -262,9 +262,29 @@ export function computeSuperiorityDiceMax(playerStats) {
 }
 
 function addCoreResources(resources, { playerStats }) {
-  const hitPoints = playerStats.hitPoints || 0
-  resources.hitPoints = { current: hitPoints, max: hitPoints }
-  resources.currentHitPoints = { current: hitPoints, max: hitPoints }
+  // Class A (no-fallback law) — the MAX-HP face of the same corrupt-row family
+  // (the landed siblings in this file: the shortRestHitDice LEVEL guard below
+  // and resolveArcaneWardMax's LEVEL/INT guards; the idiom is
+  // summonSpiritHandler.js:650 / attackRollBonuses.js:333): the retired
+  // `|| 0` tail FOLDED a missing/NaN max HP (NaN is falsy) into a fabricated
+  // {0,0} hitPoints/currentHitPoints bucket. The face is reachable: the rules
+  // engine stamps playerStats.hitPoints = getHitPoints(...) (rules.js
+  // getPlayerStats, BEFORE this compute via rulesFactory.js:145) and a corrupt
+  // level makes it NaN — the fabricated bucket then made the character
+  // unhealable and combat-entry-dead, persisted by the first full-store POST.
+  // Validate-first: non-finite → loud console.error + honest refusal — seed
+  // NEITHER hitPoints nor currentHitPoints (the keys stay ABSENT, never a
+  // fabricated 0). The rest of addCoreResources CONTINUES — spell slots and
+  // shortRestHitDice are independent faces (an early return here would skip
+  // them). Rules-true finite max HP (0 included — finite is data) rides
+  // unchanged.
+  if (!Number.isFinite(playerStats.hitPoints)) {
+    console.error('[trackedResources] addCoreResources: refusing to seed hitPoints — max HP is missing or NaN (class:', playerStats.class?.name, 'raw:', playerStats.hitPoints, ')')
+  } else {
+    const hitPoints = playerStats.hitPoints
+    resources.hitPoints = { current: hitPoints, max: hitPoints }
+    resources.currentHitPoints = { current: hitPoints, max: hitPoints }
+  }
 
   for (const level of SPELL_SLOT_LEVELS) {
     const key = `spell_slots_level_${level}`
@@ -272,7 +292,22 @@ function addCoreResources(resources, { playerStats }) {
     resources[key] = { current: max, max }
   }
 
-  const shortRestHitDice = playerStats.level || 0
+  // Class A (no-fallback law) — the LEVEL face of the short-rest hit-dice seed
+  // (the landed LEVEL-face idiom: summonSpiritHandler.js:650 /
+  // attackRollBonuses.js:333): the retired `|| 0` tail FABRICATED a 0
+  // hit-dice pool on a missing/corrupt level — reachable via the UPLOAD lane,
+  // which persisted characters with no level validation (readAndParseUploads
+  // checks only JSON+name; the server guard missingCharacterSections omitted
+  // level until 2026-12-29 — pre-fix on-disk rows keep this face reachable). Validate-first: non-finite → loud console.error + seed NOTHING for
+  // this key (honest refusal, zero writes — the key stays ABSENT, never a
+  // fabricated 0); the rest of addCoreResources has already run (hitPoints and
+  // the spell-slot ladder are separate faces, untouched). Rules-true finite
+  // levels ride unchanged.
+  if (!Number.isFinite(playerStats.level)) {
+    console.error('[trackedResources] addCoreResources: refusing to seed shortRestHitDice — the character level is missing or corrupt (class:', playerStats.class?.name, 'raw level:', playerStats.level, ')')
+    return
+  }
+  const shortRestHitDice = playerStats.level
   resources.shortRestHitDice = { current: shortRestHitDice, max: shortRestHitDice }
 }
 
@@ -293,6 +328,18 @@ function resolveArcaneWardMax(playerStats) {
   const intMod = Number(playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus)
   if (!Number.isFinite(intMod)) {
     console.error('[trackedResources] resolveArcaneWardMax: refusing to seed the arcane ward — the Intelligence modifier is missing or corrupt on an arcane_ward holder (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus, ')')
+    return null
+  }
+  // Class A (no-fallback law) — the LEVEL face of the same corrupt-row family
+  // (the INT guard above is the closest sibling; the landed LEVEL-face idiom
+  // is summonSpiritHandler.js:650 / attackRollBonuses.js:333): the UPLOAD lane
+  // persists characters with no level validation, and `(2 * undefined) +
+  // intMod` = NaN would seed the load-time arcaneWardMax/arcaneWardHp pool
+  // with a NaN max. Validate-first: non-finite → loud console.error + honest
+  // refusal (return null — seeds NOTHING for the ward, the corrupt face never
+  // seeds a fabricated max). Rules-true finite levels fold unchanged.
+  if (!Number.isFinite(playerStats.level)) {
+    console.error('[trackedResources] resolveArcaneWardMax: refusing to seed the arcane ward — the character level is missing or corrupt on an arcane_ward holder (class:', playerStats.class?.name, 'raw level:', playerStats.level, ')')
     return null
   }
   return (2 * playerStats.level) + intMod

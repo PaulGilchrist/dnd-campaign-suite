@@ -118,15 +118,20 @@ function useWizardAbilities(formData, currentStep, setErrors, updateAbility) {
    }, [formData.rules]);
 
   const onAbilityBaseScoreChange = useCallback((index, value) => {
-    const newBaseScore = parseInt(value) || 8;
-    if (newBaseScore < 8 || newBaseScore > 15) {
+    // No fallback: an unparsable or out-of-range value is REFUSED (no commit).
+    // The old `|| 8` fabricated 8 for '0' (0 is falsy) and committed it to the
+    // character JSON while the sibling '5' was honestly refused — same invalid
+    // class, divergent treatment. The range gate now refuses every invalid
+    // input; WizardStepAbilities' NaN gate stays as defense-in-depth.
+    const parsed = parseInt(value, 10);
+    if (Number.isNaN(parsed) || parsed < 8 || parsed > 15) {
       return;
     }
     const rules = getPointBuyCostsSync(formData.rules || '5e');
     const maxPoints = 27;
     const newTotalSpent = abilities.reduce((sum, ability, i) => {
       if (i === index) {
-        return sum + (rules[newBaseScore] || 0);
+        return sum + (rules[parsed] || 0);
        }
       const baseScore = parseInt(ability.baseScore) || 8;
       return sum + (rules[baseScore] || 0);
@@ -134,7 +139,7 @@ function useWizardAbilities(formData, currentStep, setErrors, updateAbility) {
     if (newTotalSpent > maxPoints) {
       return;
     }
-    updateAbility(index, 'baseScore', newBaseScore);
+    updateAbility(index, 'baseScore', parsed);
   }, [abilities, formData.rules, updateAbility]);
 
   const onAbilityMiscIncreaseChange = useCallback(async (index, value) => {

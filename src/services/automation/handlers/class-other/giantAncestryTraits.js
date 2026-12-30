@@ -284,7 +284,16 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
     const gateRefusal = stonesEnduranceDamageGate(optName, action.automation, playerStats, lastAttack, campaignName);
     if (gateRefusal) return gateRefusal;
 
-    const totalDamage = lastAttack.totalDamage || 0;
+    // Class E dead-tail retire (bug-list Batch #501 — verify-trace at the
+    // 100%-sure bar): the retired `|| 0` tail was UNREACHABLE. The
+    // stonesEnduranceDamageGate call above runs on this same record and
+    // refuses every falsy/≤0 totalDamage (no_damage_dealt) before this line —
+    // a passing path always carries a positive damage total (findLastAttack's
+    // contract authors totalDamage as a number). The tail could never fire;
+    // the direct read is behaviorally identical on every reachable face. The
+    // gate's damage-direction fold is pinned by the lane's no_damage_dealt
+    // wiring pin (giantAncestry-stonesEndurance.test.js).
+    const totalDamage = lastAttack.totalDamage;
 
     // CLA-335: Reaction-economy round latch — one triggering hit can only be
     // reduced once. Mirrors the CLA-315 Slow Fall / CLA-297 Retaliation /

@@ -78,10 +78,20 @@ export async function getAbilities(playerStats) {
 export function getHitPoints(playerStats) {
     const constitution = playerStats.abilities.find((ability) => ability.name === 'Constitution');
     const hitDieStr = playerStats.class.hit_point_die || playerStats.class.hit_die;
-    let hitPointDie = parseInt(String(hitDieStr).replace(/[^0-9]/g, ''), 10);
-    if (isNaN(hitPointDie)) {
-        hitPointDie = 8;
-     }
+    const hitPointDie = parseInt(String(hitDieStr).replace(/[^0-9]/g, ''), 10);
+    // Class A (no-fallback law): the retired `if (isNaN(hitPointDie))
+    // { hitPointDie = 8; }` floor was a SILENT value-fabricating default with
+    // no adjudication comment — hit dice vary by class (d6-d12+), so there is
+    // no rules-true d8; an unparseable/missing die is a CORRUPT row, not a
+    // grant. Validate-first: loud console.error + honest NaN (the seed-leg
+    // guard in trackedResources.addCoreResources then refuses loudly instead
+    // of folding the NaN into a fabricated {0,0} max-HP bucket). The
+    // `hit_point_die || hit_die` field-name chain above is UNCHANGED — two
+    // names for one concept, both legal class data.
+    if (!Number.isFinite(hitPointDie)) {
+        console.error('[abilityCalc2024] getHitPoints: refusing to compute max HP — the class hit die is missing or unparseable (class:', playerStats.class?.name, 'raw:', hitDieStr, ')');
+        return NaN;
+    }
     // fix#352(b): ruleset strictness-parity with the 5e twin — twin bytes
     // abilityCalc.js:42-43 ('abilities?.find' + 'constitution?.bonus || 0').
     // Adjudication: absent CON is a DATA defect, not a game state; the twin's
@@ -91,6 +101,18 @@ export function getHitPoints(playerStats) {
         console.error('getHitPoints: Constitution ability missing from playerStats.abilities — data defect; bonus defaulted to 0 (5e twin parity, abilityCalc.js:43)');
     }
     const conBonus = constitution?.bonus || 0;
+    // Class A (no-fallback law) — the LEVEL face, the identical guard to the
+    // 5e twin (abilityCalc.js getHitPoints; the family idiom is
+    // summonSpiritHandler.js:650 / attackRollBonuses.js:333): a missing/corrupt
+    // level made `(hitPointDie/2+1) * (undefined - 1)` NaN, and the seed leg's
+    // retired `|| 0` tail folded it into a fabricated {0,0} max-HP bucket.
+    // Raw Number.isFinite (no coercion). LEVEL ONLY — hit_die is the hit-die
+    // guard's face above. The `constitution?.bonus || 0` below and the
+    // CON-missing error above are the PINNED fix#352(b) parity contract.
+    if (!Number.isFinite(playerStats.level)) {
+        console.error('[abilityCalc2024] getHitPoints: refusing to compute max HP — level is missing or corrupt (class:', playerStats.class?.name, 'raw level:', playerStats.level, ')');
+        return NaN;
+    }
     let hitPoints = hitPointDie + ((hitPointDie / 2 + 1) * (playerStats.level - 1)) + (conBonus * playerStats.level);
 
     if (playerStats.race.subrace && playerStats.race.subrace.hit_point_bonus_per_level) {

@@ -126,7 +126,32 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // 'reaction_debuff', which this removal leaves byte-intact). What remains
     // below is the damage-reduction lane, byte-intact.
 
-    const originalDamage = attackResult.totalDamage || 0;
+    // Zero-damage damage gate (totalDamage census family — no_damage_dealt):
+    // findLastAttack ALWAYS returns totalDamage as a number, and 0 is
+    // engine-produced, not corrupt-only — (a) a zero-damage hit (an ally
+    // attacked through immunity / the Heavy-Armor-Master clamp-to-0 / full ward
+    // absorption: applyDamage stamps actualDamage 0 via
+    // recordActualDamageInLastAttack with damageTypes stamped unconditionally);
+    // (b) a MISS record (hit:false + rollType:'attack' — MA-0245: recordGateRefusal
+    // never checks `hit`, and a miss stamp carries no damage fields → 0).
+    // No gate above rejects falsy/≤0 totalDamage, and the fabricated 0 used to
+    // roll the 1d10+PB reduction anyway, stamp the round latch, CHARGE the
+    // reaction (resolved:true), and log "reduce damage by N … healed 0 HP".
+    // Validate-first AFTER the self-exclusion gate, BEFORE every heal/write:
+    // loud refusal + ZERO writes (no heal, no latch stamp, no ability_use row,
+    // no charge). ONE gate subsumes both the miss path (damage fields absent →
+    // 0) and the immunity path. Token 'no_damage_dealt' + the fleet why-string
+    // REUSED byte-exact (dreadAmbushHandler:148 / psionicStrikeHandler:98 —
+    // the direction-agnostic damage-zero blocker; giantAncestryUtils
+    // attackerHitRefusal lineage).
+    if (!(attackResult.totalDamage > 0)) {
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_damage_dealt', why: 'the last attack dealt no damage.' });
+        return makePopup(featureName, auto, `${featureName} cannot be used — the last attack dealt no damage. There is no damage to reduce.`);
+    }
+
+    // The gate above proves totalDamage > 0 — the retired `|| 0` tail was dead
+    // (Class-E: it fabricated a 0 only on the now-refused zero-damage record).
+    const originalDamage = attackResult.totalDamage;
 
     const reduction = computeInterceptionReduction(auto, playerStats, originalDamage);
     if (!reduction) {

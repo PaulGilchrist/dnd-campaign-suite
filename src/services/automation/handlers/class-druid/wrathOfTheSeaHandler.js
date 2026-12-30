@@ -22,15 +22,27 @@ import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 const USED_ROUND_KEY = '_Wrath_of_the_Sea_usedRound';
 // CLA-334 recipe: minutes × 10 rounds. Canonical Wrath of the Sea lasts 10 minutes.
 const WRATH_ROUNDS_PER_MINUTE = 10;
-const DEFAULT_WRATH_MINUTES = 10;
-const DEFAULT_EMANATION_RANGE_FT = 5;
-const DEFAULT_PUSH_DISTANCE_FT = 15;
 const NO_PUSH_SIZES = ['huge', 'gargantuan'];
 
-function wrathRounds(auto) {
+// No-fallback law (charter Class A — B5-13, the resolveEmanationRangeFt
+// precedent below): the retired ternary default `match ? parseInt(...) :
+// DEFAULT_WRATH_MINUTES` SILENTLY FABRICATED 10 minutes on a corrupt/absent
+// row duration token, and the fabricated minutes were CONSUMED (this resolver
+// → activateWrathEmanation's addExpiration emanation clock rounds + its
+// derived sweep class — game state). The canonical row authors
+// `duration: "10_minutes"` (2024/classes.json, Circle of the Sea), so the
+// default was redundant on valid data — this face is corrupt-only (a missing
+// OR non-minutes token). FAIL CLOSED: loud console.error naming the face +
+// null; the caller turns it into the defect-naming refusal popup BEFORE the
+// Wild Shape spend, ZERO writes, NO refusal-log row (a corrupt row is NOT a
+// feature-refusal row — this file's law).
+function wrathRounds(auto, playerName) {
     const match = String(auto?.duration || '').match(/(\d+)_minutes?/);
-    const minutes = match ? parseInt(match[1], 10) : DEFAULT_WRATH_MINUTES;
-    return minutes * WRATH_ROUNDS_PER_MINUTE;
+    if (!match) {
+        console.error('[wrathOfTheSeaHandler] Refusing Wrath of the Sea activation — the row authors no parseable minutes duration (corrupt/absent row; never fabricate):', playerName, auto?.duration);
+        return null;
+    }
+    return parseInt(match[1], 10) * WRATH_ROUNDS_PER_MINUTE;
 }
 
 // W13=A fleet idiom (fixpass#501): refusal rows route through
@@ -95,6 +107,24 @@ async function activateWrathEmanation(action, auto, playerStats, playerName, cam
         };
     }
 
+    // No-fallback law (charter Class A — B5-13): the emanation clock's minutes
+    // resolve BEFORE any spend writes — a corrupt/absent row duration refuses
+    // loudly here (wrathRounds' console.error above), ZERO writes, NO
+    // refusal-log row. Same validate-first shape as the wildShapeUses guard
+    // above; valid data ('10_minutes' canonical) is byte-unchanged.
+    const rounds = wrathRounds(auto, playerName);
+    if (rounds == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name}: the row authors no valid duration — the activation could not be made. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     await setRuntimeValue(playerName, 'wildShapeUses', currentWS - 1, campaignName);
     await setRuntimeValue(playerName, 'wrathOfTheSeaActive', true, campaignName);
 
@@ -104,7 +134,7 @@ async function activateWrathEmanation(action, auto, playerStats, playerName, cam
     // (10 min ⇒ 100 rounds ⇒ 'combat') — CLA-334 count maturity and the
     // 'combat' sweep drain whichever-first; early dismiss/re-manifest stay
     // GM-adjudicated per the row copy (§70 advisory).
-    addExpiration({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: wrathRounds(auto), until: sweepClassForRounds(wrathRounds(auto)) });
+    addExpiration({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds, until: sweepClassForRounds(rounds) });
 
     await addEntry(campaignName, {
         type: 'ability_use',
@@ -360,15 +390,56 @@ function resolveEmanationRangeFt(auto, playerName, campaignName) {
         }
         return granted;
     }
-    return rangeToFeet(auto?.range) ?? DEFAULT_EMANATION_RANGE_FT;
+    // Validate-first guard (charter Class A — no-fallback law, B5-13): the
+    // retired tail `rangeToFeet(auto?.range) ?? DEFAULT_EMANATION_RANGE_FT`
+    // SILENTLY FABRICATED a 5-foot Emanation on a corrupt/absent row range —
+    // and the fabricated 5 was CONSUMED (this resolver →
+    // resolveEmanationContainment → isWithinRange decides the committed
+    // containment verdict). The canonical row authors `range: "5_ft"`
+    // (2024/classes.json, Circle of the Sea), so the tail was redundant on
+    // valid data — this face is corrupt-only (double corruption: no
+    // Aquatic-Affinity grant AND no parseable row range). FAIL CLOSED: loud
+    // console.error naming the face + null; the caller
+    // (resolveEmanationContainment) turns it into the defect-naming refusal
+    // popup BEFORE any save/damage write. ZERO writes. Same idiom as the
+    // stored-grant face above.
+    const authoredRange = rangeToFeet(auto?.range);
+    if (authoredRange == null) {
+        console.error('[wrathOfTheSeaHandler] Refusing Emanation containment — the row authors no parseable range:', playerName, auto?.range);
+        return null;
+    }
+    return authoredRange;
+}
+
+// No-fallback law (charter Class A — B5-13, the resolveEmanationRangeFt
+// precedent): the retired tail `?? DEFAULT_PUSH_DISTANCE_FT` SILENTLY
+// FABRICATED a 15-foot push on a corrupt/absent row effectValue — and the
+// fabricated 15 was CONSUMED (resolveNpcSaveAndDamage →
+// registerTargetEffect's push value/movedDistanceFt + the log row's
+// pushedDistanceFt). The canonical row authors `effectValue: "15_ft"`
+// (2024/classes.json, Circle of the Sea), so the tail was redundant on
+// valid data — this face is corrupt-only. FAIL CLOSED: loud console.error
+// naming the face + null; the caller turns it into the defect-naming refusal
+// popup BEFORE the latch stamp or any save/damage write. ZERO writes, NO
+// refusal-log row (a corrupt row is NOT a feature-refusal row — this file's
+// law).
+function resolvePushDistanceFt(auto, playerName) {
+    const authoredPushDistanceFt = rangeToFeet(auto?.effectValue);
+    if (authoredPushDistanceFt == null) {
+        console.error('[wrathOfTheSeaHandler] Refusing Wrath of the Sea attack — the row authors no parseable push distance (corrupt/absent effectValue; never fabricate):', playerName, auto?.effectValue);
+        return null;
+    }
+    return authoredPushDistanceFt;
 }
 
 // CLA-393 gate 3 — emanation containment: the target must be within the
 // Emanation radius of you (gridless combat resolves lenient, CLA-317).
 async function resolveEmanationContainment(action, auto, playerName, target, campaignName) {
     const emanationRangeFt = resolveEmanationRangeFt(auto, playerName, campaignName);
-    // Corrupt granted-key face (NaN-GATE idiom): defect-naming popup, ZERO
-    // writes, NO refusal-log row — a corrupt store is NOT an out_of_range row.
+    // Corrupt emanation-range face (NaN-GATE idiom — BOTH faces of the
+    // resolver: the corrupt stored granted-key bucket AND the corrupt/absent
+    // row range): defect-naming popup, ZERO writes, NO refusal-log row — a
+    // corrupt store/row is NOT an out_of_range row.
     if (emanationRangeFt == null) {
         return {
             type: 'popup',
@@ -451,12 +522,27 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const containmentRefusal = await resolveEmanationContainment(action, auto, playerName, target, campaignName);
     if (containmentRefusal) return containmentRefusal;
 
+    // Corrupt/absent row push-distance face (no-fallback law, B5-13 — the
+    // resolver's contract above): defect-naming popup, ZERO writes, NO
+    // refusal-log row — BEFORE the latch stamp or any save/damage write.
+    const pushDistanceFt = resolvePushDistanceFt(auto, playerName);
+    if (pushDistanceFt == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: the row authors no valid push distance — the attack could not be made. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     // CLA-371 lesson: serialize the latch — awaited stamp at the trigger, before
     // any save/damage writes, so a second same-round click reads the stamped round.
     // W11(a): canonical markOncePerTurn writer ({ round, activeCreature }).
     await markOncePerTurn(action.name, USED_ROUND_KEY, playerStats, campaignName);
-
-    const pushDistanceFt = rangeToFeet(auto?.effectValue) ?? DEFAULT_PUSH_DISTANCE_FT;
 
     const isNpc = target.type === 'npc';
     const results = [];

@@ -4,6 +4,7 @@ import MapToolbar from './MapToolbar.jsx';
 import { useDressMount } from '../../hooks/ui/useDressMount.js';
 import { loadMonsters } from '../../services/ui/dataLoader.js';
 import { computeEffectiveWalls } from '../../services/maps/effectiveWalls.js';
+import { visibleWorldRect } from '../../services/maps/menuViewportClamp.js';
 import MonsterCardModal from '../encounter/MonsterCardModal.jsx';
 import './Map.css';
 import ItemsPanel from './ItemsPanel.jsx';
@@ -1232,15 +1233,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // rect so a token low on the board never renders the
                     // menu's tail rows off-viewport (backlog 2026-11-17
                     // viewport-clamp improve, same value/law as HexMap's
-                    // viewPortBounds). Inline (no memo): no lane keys on the
-                    // object identity — the clamp reads it during render and
-                    // the effects depend only on the resulting numbers.
-                    viewPortBounds={{
-                        left: panX,
-                        top: panY,
-                        right: panX + SVG_SIZE / zoom,
-                        bottom: panY + SVG_SIZE / zoom,
-                    }}
+                    // viewPortBounds). Derived per render (no memo): no lane
+                    // keys on the object identity — the clamp reads it during
+                    // render and the effects depend only on the numbers.
+                    viewPortBounds={visibleWorldRect(panX, panY, zoom, SVG_SIZE)}
                 />
 
                 <PlayerContextMenu
@@ -1260,6 +1256,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     campaignName={campaignName}
                     isLocalhost={isLocalhost}
                     localCharacterName={localCharacterName}
+                    // Viewport clamp (the family law ItemContextMenu rides):
+                    // the visible world rect keeps the whole panel inside the
+                    // board's viewBox.
+                    viewPortBounds={visibleWorldRect(panX, panY, zoom, SVG_SIZE)}
                 />
 
                 {/* POI right-click menu (Hide/Show + Delete → in-app named
@@ -1274,6 +1274,8 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     handleDeletePoi={handleDeletePoi}
                     onBind={openBind}
                     onClose={closePoiMenu}
+                    // Viewport clamp (the family law ItemContextMenu rides).
+                    viewPortBounds={visibleWorldRect(panX, panY, zoom, SVG_SIZE)}
                 />
 
                 <SpellOverlayRenderer

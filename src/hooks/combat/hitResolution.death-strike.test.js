@@ -1,5 +1,5 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
-// @maintained-by-ai 2026-12-29 09:49:28
+// @maintained-by-ai 2026-12-29 17:32:23
 // Regression: Death Strike (both rulesets classes.json → Rogue → Assassin → lv17,
 // automation type 'attack_rider' + trigger 'first_round_sneak_attack_hit' +
 // damageDoubled) was stored on ANY lv17+ character whose round-1 sneak-attack
@@ -27,10 +27,10 @@ vi.mock('../runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../services/ui/utils.js', () => ({
     default: {
-        DEBUG_FORCE_CRIT: false,
         getName: (n) => n || 'Unknown',
         guid: () => 'test-guid',
     },
+    DEBUG_FORCE_CRIT: false,
 }));
 
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({

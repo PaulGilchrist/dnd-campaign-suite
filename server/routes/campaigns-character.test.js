@@ -1,3 +1,9 @@
+// Last-write note 2026-12-29 (LEVEL-face write-boundary gap — missingCharacterSections
+// now requires a finite numeric level. The success/500 pins below got `level`
+// fixture bodies added, preserving each pin's actual intent (filename
+// sanitization, image handling, write-error paths, rename/change-data cleanup);
+// none of them ever pinned "level-less succeeds". The level-refusal pins live in
+// campaigns-character-shape-guard.test.js.)
 import { request } from '../test-utils/localhostSupertest.js';
 import express from 'express';
 import campaignsCharacter from './campaigns-character.js';
@@ -281,7 +287,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const app = createTestApp();
         const res = await request(app)
             .put('/api/campaigns/test-campaign/Thorin.json')
-            .send({ name: 'Thorin', ...VALID_SECTIONS });
+            .send({ name: 'Thorin', ...VALID_SECTIONS, level: 5 });
 
         expect(res.status).toBe(500);
         expect(res.body).toHaveProperty('error');
@@ -300,6 +306,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const updatedData = {
             name: 'Thorin',
             ...VALID_SECTIONS,
+            level: 5,
             imagePath: ''
         };
 
@@ -319,6 +326,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const updatedData = {
             name: 'Thorin',
             ...VALID_SECTIONS,
+            level: 5,
             image: 'data:image/png;base64,iVBORw==',
             imageName: 'thorin.png'
         };
@@ -344,6 +352,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const renamedData = {
             name: 'NewName',
             ...VALID_SECTIONS,
+            level: 5,
             originalFileName: 'OldName.json'
         };
 
@@ -368,6 +377,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const renamedData = {
             name: 'NewName',
             ...VALID_SECTIONS,
+            level: 5,
             originalFileName: 'OldName.json',
             imagePath: 'campaigns/test-campaign/images/oldname.png',
             image: 'data:image/png;base64,newimage',
@@ -397,6 +407,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const renamedData = {
             name: 'NewName',
             ...VALID_SECTIONS,
+            level: 5,
             originalFileName: 'OldName.json',
             imagePath: 'campaigns/test-campaign/images/oldname.png'
         };
@@ -426,6 +437,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const sameNameData = {
             name: 'SameName',
             ...VALID_SECTIONS,
+            level: 5,
             imagePath: 'campaigns/test-campaign/images/SameName.png'
         };
 
@@ -452,6 +464,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const renamedData = {
             name: 'NewName',
             ...VALID_SECTIONS,
+            level: 5,
             originalFileName: 'OldName.json',
             imagePath: 'campaigns/test-campaign/images/oldname.png'
         };
@@ -477,6 +490,7 @@ describe('campaignsCharacter - PUT /api/campaigns/:campaign/:file', () => {
         const renamedData = {
             name: 'NewName',
             ...VALID_SECTIONS,
+            level: 5,
             originalFileName: 'OldName.json'
         };
 
@@ -766,7 +780,7 @@ describe('campaignsCharacter - POST /api/campaigns/:campaign', () => {
         const mfs = getMockFs();
         mfs.existsSync.mockImplementation(p => !String(p).endsWith('.json'));
 
-        const characterData = { name: 'Thorin Oakenshield!', ...VALID_SECTIONS };
+        const characterData = { name: 'Thorin Oakenshield!', ...VALID_SECTIONS, level: 5 };
 
         const app = createTestApp();
         const res = await request(app)
@@ -784,6 +798,7 @@ describe('campaignsCharacter - POST /api/campaigns/:campaign', () => {
         const characterData = {
             name: 'Thorin',
             ...VALID_SECTIONS,
+            level: 5,
             image: 'data:image/png;base64,iVBORw==',
             imageName: 'thorin.png'
         };
@@ -803,7 +818,7 @@ describe('campaignsCharacter - POST /api/campaigns/:campaign', () => {
             throw new Error('EACCES');
         });
 
-        const characterData = { name: 'Thorin', ...VALID_SECTIONS };
+        const characterData = { name: 'Thorin', ...VALID_SECTIONS, level: 5 };
 
         const app = createTestApp();
         const res = await request(app)
@@ -835,7 +850,7 @@ describe('campaignsCharacter - POST /api/campaigns/:campaign', () => {
         const mfs = getMockFs();
         mfs.existsSync.mockImplementation(p => !String(p).endsWith('.json'));
 
-        const characterData = { name: 'Lady Moonshadow von Lightbringer', ...VALID_SECTIONS };
+        const characterData = { name: 'Lady Moonshadow von Lightbringer', ...VALID_SECTIONS, level: 5 };
 
         const app = createTestApp();
         const res = await request(app)
@@ -850,7 +865,7 @@ describe('campaignsCharacter - POST /api/campaigns/:campaign', () => {
         const mfs = getMockFs();
         mfs.existsSync.mockImplementation(p => !String(p).endsWith('.json'));
 
-        const characterData = { name: '123', ...VALID_SECTIONS };
+        const characterData = { name: '123', ...VALID_SECTIONS, level: 5 };
 
         const app = createTestApp();
         const res = await request(app)
