@@ -1,6 +1,7 @@
 // API for saving character changes like Gold, Hit Points, Initiative Order, Inspiration, Classes, Barbarian Rage Points, Bard Inpiration Uses, Cleric Channel Divinity Charges, Fighter Action Surges, Fighter Indomitable Uses, Monk Ki Points, Sorcerer Sorcery Points, Wizard Arcane Recovery Levels, Spell Slots, Spells Prepared
 // Changes are cached in memory, and batch persisted to disk (backed up) at a configurable interval
 import express from 'express';
+import compression from 'compression';
 import os from 'os';
 import path from 'path';
 import { readFile, keepAlive, saveFile } from './server/utils/changeData.js';
@@ -92,6 +93,17 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Headers', 'Cache-Control, Connection, Content-Type, Authorization');
     next();
 });
+
+// Wire compression (2026-12-30): the built bundle is ~6MB of JS plus
+// multi-MB rule-data JSON (/data/monsters.json alone is 3MB) — all served raw
+// until now. compression() gzip-streams every compressible response over the
+// 1KB threshold (~75% off the wire; dist assets are immutable-cached, so each
+// file is compressed once per client, and images/woff2/glb are skipped by the
+// middleware's compressible-type filter). SSE is exempted by the route's own
+// `Cache-Control: no-transform` (server/routes/sse.js) — the middleware honors
+// that directive and passes the stream through untouched, so live events are
+// never held in a zlib buffer.
+app.use(compression());
 
 // Route-served campaign JSON must never be heuristically cached — mirrors
 // the static lane's no-store below (see server/utils/noStoreApi.js). Mounted

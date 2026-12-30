@@ -84,7 +84,7 @@ describe('sse - GET /subscribe', () => {
 
             expect(mockRes.setHeader).toHaveBeenCalledWith('Content-Type', 'text/event-stream');
             expect(mockRes.setHeader).toHaveBeenCalledWith('Connection', 'keep-alive');
-            expect(mockRes.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-cache');
+            expect(mockRes.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-cache, no-transform');
             expect(mockRes.setHeader).toHaveBeenCalledWith('X-Accel-Buffering', 'no');
             expect(mockRes.writeHead).toHaveBeenCalledWith(200);
         });

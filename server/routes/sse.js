@@ -13,7 +13,10 @@ router.get('/subscribe', (req, res) => {
     const campaignName = req.query.campaign || '';
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Connection', 'keep-alive');
-    res.setHeader('Cache-Control', 'no-cache');
+    // no-transform (2026-12-30): the app-wide compression() middleware honors
+    // this directive and skips the response entirely — live SSE events must
+    // never sit in a zlib buffer, so the stream passes through untouched.
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
     res.writeHead(200);
     const clientId = guid.create().value;

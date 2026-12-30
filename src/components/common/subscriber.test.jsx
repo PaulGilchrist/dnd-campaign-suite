@@ -58,7 +58,7 @@ function subscribeUrl(campaignName) {
   if (campaignName) {
     params.set('campaign', campaignName);
   }
-  return `http://${window.location.hostname}/subscribe?${params.toString()}`;
+  return `${window.location.origin}/subscribe?${params.toString()}`;
 }
 
 beforeEach(() => {

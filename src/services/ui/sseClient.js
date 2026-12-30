@@ -45,7 +45,16 @@ export const subscribeToSSE = (campaignName, handler) => {
         if (campaignName) {
             urlParams.set('campaign', campaignName);
         }
-        const url = `http://${window.location.hostname}/subscribe?${urlParams.toString()}`;
+        // SAME-ORIGIN lane (2026-12-30 fix): the API lanes (/api, /subscribe,
+        // /spell-overlay) always live on the origin that served the UI —
+        // Express serves them together in prod, and Vite's proxy forwards them
+        // to the API in dev (vite.config.js, changeOrigin:false keeps the real
+        // Host for the server-side GM guards). The old build hard-coded
+        // `http://<hostname>` — dropping BOTH the port and the protocol — so a
+        // prod bundle served on a non-80 PORT silently pointed SSE at :80
+        // instead of its own server. window.location.origin is protocol+host+
+        // port and is correct in every deployment shape.
+        const url = `${window.location.origin}/subscribe?${urlParams.toString()}`;
         const eventSource = new EventSource(url);
         entry = { eventSource, handlers: new Set(), consecutiveErrors: 0, clientId: null };
         entry.eventSource.onopen = () => {

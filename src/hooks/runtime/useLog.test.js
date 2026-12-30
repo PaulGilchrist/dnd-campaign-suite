@@ -49,7 +49,7 @@ class FakeEventSource {
 
 function subscribeUrl(campaignName) {
   const params = new URLSearchParams({ campaign: campaignName });
-  return `http://localhost/subscribe?${params.toString()}`;
+  return `${window.location.origin}/subscribe?${params.toString()}`;
 }
 
 let consoleErrorSpy;
