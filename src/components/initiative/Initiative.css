@@ -1105,6 +1105,28 @@
    .ct-generate-btn tiers, scoped by the root .ct-container) — the bespoke
    loot-button family was removed with the .ct-* convergence (tranche 1). */
 
+/* Honest-refusal popup body (improve 2026-12-30): the Generate Loot pre-roll
+   refusals (no defeated monsters / none high enough difficulty) render inside
+   the shared .popup-modal surface — only the content column is scoped here. */
+.initiative .initiative-loot-notice {
+    max-width: 440px;
+    padding: 6px 10px;
+}
+
+.initiative .initiative-loot-notice h3 {
+    margin: 0 0 10px;
+    font-size: 1.1em;
+    color: var(--color-header);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.initiative .initiative-loot-notice p {
+    margin: 0;
+    line-height: 1.55;
+}
+
 .initiative .initiative-loot-textarea {
     width: 100%;
     padding: 8px 12px;

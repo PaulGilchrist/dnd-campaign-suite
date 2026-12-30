@@ -45,7 +45,6 @@ vi.mock('../../services/encounters/initiativeService.js', () => ({
     renameNpc: vi.fn(),
     setTarget: vi.fn(),
     removeNpc: vi.fn(),
-    addNpc: vi.fn(),
     mergeCombatSummaryWithCharacters: vi.fn((summary) => summary),
 }));
 vi.mock('../../services/combat/sessionService.js', () => ({ setSessionPhase: vi.fn(() => Promise.resolve()) }));

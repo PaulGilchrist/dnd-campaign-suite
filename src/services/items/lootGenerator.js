@@ -457,9 +457,24 @@ function totalValueForTier(tier) {
   return (lo + hi) / 2;
 }
 
-export async function generateLootFromCombatSummary(combatSummary, characters, _campaignName) {
+/**
+ * Single owner of "who can drop loot" (improve 2026-12-30): the defeated-
+ * monster census the generate lane rides, extracted so the tracker's Generate
+ * Loot button can refuse HONESTLY (an explaining popup) BEFORE any roll
+ * instead of silently rendering an empty panel. `generateLootFromCombatSummary`
+ * delegates here, so the auto-reward lane and the button share ONE census —
+ * the popup can never describe a set the roll does not actually use.
+ *
+ * Returns the bestiary-enriched candidate list (the exact rows
+ * generateLootSuggestions rolls over) plus whether EVERY candidate sits in the
+ * treasure tier 'none' (CR ≤ 1.5 — too low-difficulty to carry loot).
+ * @param {object} combatSummary - the live board ({ creatures })
+ * @param {Array} characters - the party roster (summoner-ownership filter)
+ * @returns {Promise<{ candidates: Array<{ name: string, qty: number, xp: number, challenge_rating: unknown }>, allBelowLootThreshold: boolean }>}
+ */
+export async function resolveLootCandidates(combatSummary, characters) {
   if (!combatSummary || !combatSummary.creatures) {
-    return { lootEntries: [], totalEncounterXp: 0 };
+    return { candidates: [], allBelowLootThreshold: false };
   }
 
   const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
@@ -510,7 +525,7 @@ export async function generateLootFromCombatSummary(combatSummary, characters, _
     }
   }
 
-  const enrichedList = monsterList.map(entry => {
+  const candidates = monsterList.map(entry => {
     const fullMonster = monsterMap[entry.index] || {};
     return {
       name: entry.name,
@@ -520,5 +535,14 @@ export async function generateLootFromCombatSummary(combatSummary, characters, _
     };
   });
 
-  return generateLootSuggestions(enrichedList);
+  const allBelowLootThreshold = candidates.length > 0 && candidates.every(
+    m => getTreasureTier(crToNumber(m.challenge_rating)).tier === 'none'
+  );
+
+  return { candidates, allBelowLootThreshold };
+}
+
+export async function generateLootFromCombatSummary(combatSummary, characters, _campaignName) {
+  const { candidates } = await resolveLootCandidates(combatSummary, characters);
+  return generateLootSuggestions(candidates);
 }

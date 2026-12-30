@@ -2,11 +2,12 @@
 // @maintained-by-ai 2026-12-13
 // Base lane for createCreatureHandlers.js: per-lane HP store writes (the hp-clamp and
 // sp069 lanes cite this file as their owner), death-save revival resets (cited by
-// deathSaveRules.test.js), initiative/name/target/remove/add/clear contracts, plus the
+// deathSaveRules.test.js), initiative/name/target/remove/clear contracts + the +NPC
+// roster-join reporting faces, plus the
 // one component-level smoke that proves real Initiative wires GM inputs to these
 // handlers (only face in this suite that does — CreatureCard.*.test.jsx render the card
 // directly; initiative.test.jsx covers Clear/render/+NPC titles; initiative-callbacks.
-// test.jsx owns the keydown "+" and +NPC-confirm DOM faces).
+// test.jsx owns the keydown "+" and +NPC picker-open DOM faces).
 // Lane split vs createCreatureHandlers.sp069.test.js: hypno-break wiring is THEIRS
 // exclusively — no hypno asserts here (breakHypnoticPatternOnDamage is a bare stub).
 // NOT re-pinned here — the strongest versions live in the sibling lanes: monster clamps,
@@ -15,15 +16,17 @@
 // gm-hp-death-floor.test.js; visitor PC-row ownership + Target Selection audit +
 // overlay-hit arming + clear-transition bytes → target-ownership.test.js; victory bank
 // math (rounds/foes/defeated/survivors/partySize/wipe) with the REAL clearCombat →
-// placeholder-victory.test.js; 409 re-apply + toasts → npc-spawn-race.test.js;
+// placeholder-victory.test.js;
 // latch-eviction seam + CLA-100 ordering → clearCombatLatches.test.js; encounter|
 // completed seam rows → createCreatureHandlers.encounter-completed.test.js.
-// Owned HERE (cited by siblings): +NPC happy-path spawn + confirm-cancel
-// (npc-spawn-race, initiative-callbacks); IMP-1 evidence gate + closing-roster rewards
+// Owned HERE (cited by siblings): +NPC roster-join reporting faces (the
+// initiative-callbacks DOM-open leg cites this file for the join contract; the
+// picker face itself is QuickNpcSpawn.test.jsx); IMP-1 evidence gate + closing-roster rewards
 // (placeholder-victory); the unknown-overlay-id inert lane (friendly-fire); the GM
 // accept lane's scoped-PATCH bytes + no-full-POST law (arm-race-context).
-// mergeCombatSummaryWithCharacters is LIVE here (the guarded +NPC test pins the
-// roster-PC re-merge), not the (s)=>s inert carried by the sp069-family factory lanes.
+// mergeCombatSummaryWithCharacters is LIVE here (the Initiative smoke's mount-merge
+// pins the roster-PC re-merge), not the (s)=>s inert carried by the sp069-family
+// factory lanes.
 // Filtered remove payload literal is pinned in the initiativeService remove lane —
 // cited, not recomputed here.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
@@ -34,7 +37,8 @@ import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue, getStore } from '../../hooks/runtime/useRuntimeState.js';
 import { clearDeathSavePrompt } from '../../services/combat/conditions/savePromptService.js';
 import storage from '../../services/ui/storage.js';
-import { removeNpc, renameNpc, setTarget, setInitiative, addNpc, clearCombat } from '../../services/encounters/initiativeService.js';
+import { removeNpc, renameNpc, setTarget, setInitiative, clearCombat } from '../../services/encounters/initiativeService.js';
+import { addNPCToInitiative } from '../../services/npcs/npcCombatService.js';
 import { setSessionPhase } from '../../services/combat/sessionService.js';
 import { autoAwardCombatRewards } from '../../services/items/autoRewardService.js';
 import { maybeGrantThiefsReflexesSecondTurn } from '../../services/combat/thiefsReflexesService.js';
@@ -89,7 +93,17 @@ vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
     ],
 }));
 vi.mock('../../services/npcs/npcsService.js', () => ({ loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })) }));
-vi.mock('../../services/encounters/npcStatBlockUtils.js', () => ({ npcToMonsterFormat: vi.fn(() => null), npcHasStatBlock: vi.fn(() => true) }));
+// The "+ NPC" picker's join lane (improve 2026-12-30): the factory hands the
+// npc row to the NPC-page service; every face is mocked here (the service's
+// own bytes are pinned by npcCombatService.test.js).
+vi.mock('../../services/npcs/npcCombatService.js', () => ({ addNPCToInitiative: vi.fn() }));
+// Spread the REAL pure helpers (resolveNPCHitPoints rides the QuickNpcSpawn
+// picker rows) and keep the two lane overrides this file's consumers assert.
+vi.mock('../../services/encounters/npcStatBlockUtils.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    npcToMonsterFormat: vi.fn(() => null),
+    npcHasStatBlock: vi.fn(() => true),
+}));
 vi.mock('../../services/rules/effects/expirations.js', () => ({ expireStaleEffects: vi.fn(), applyTurnStartEffects: vi.fn(), applyTurnEndConditionRemoval: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/encounters/combatData.js', () => {
     const mock = {
@@ -104,7 +118,6 @@ vi.mock('../../services/encounters/combatData.js', () => {
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({ clearPerRoundMajestyTrackers: vi.fn() }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
-    addNpc: vi.fn((cs) => { cs.creatures.push({ name: 'NPC 1', type: 'npc', initiative: '', targetName: null, ac: 10, maxHp: 10, currentHp: 10 }); return 1; }),
     removeNpc: vi.fn(),
     getNextCreatureName: vi.fn((cs, active) => { const idx = cs.creatures.findIndex((c) => c.name === active); if (idx < cs.creatures.length - 1) return { newActiveName: cs.creatures[idx + 1].name, roundIncrement: false }; return { newActiveName: cs.creatures[0].name, roundIncrement: true }; }),
     getPreviousCreatureName: vi.fn((cs, active) => { const idx = cs.creatures.findIndex((c) => c.name === active); if (idx > 0) return { newActiveName: cs.creatures[idx - 1].name, roundDecrement: false }; return { newActiveName: cs.creatures[cs.creatures.length - 1].name, roundDecrement: true }; }),
@@ -428,55 +441,106 @@ describe('handleRemoveNpc', () => {
     });
 });
 
-describe('handleAddNpc', () => {
-    // Guarded spawn lane (bug-initiative-concurrent-npc-spawn-lost-update): fresh
-    // read → clone → merge → append → POST with baseVersion → ack-publish. The prop
-    // mirror must stay pristine until the write is accepted. The 409 re-apply/toast
-    // faces are npc-spawn-race.test.js; the DOM +NPC confirm/cancel faces are
-    // initiative-callbacks.test.jsx.
-    it('spawns the auto-named NPC onto the fresh-board clone and persists it with a baseVersion stamp', async () => {
-        const { handlers, combatSummary, setCombatSummary } = makeHandlers([
-            { name: 'Alice', type: 'player', currentHp: 20 },
-        ]);
+describe('handleAddNpcFromRoster / confirmUnarmedNpcJoin', () => {
+    // The "+ NPC" picker's confirm leg (improve 2026-12-30 — the retired
+    // statless-placeholder confirm lane is gone). The join rides the
+    // ESTABLISHED NPC-page service (npcCombatService.addNPCToInitiative —
+    // mocked here; its bytes are owned by npcCombatService.test.js), so the
+    // factory pins only the REPORTING contract: the outcome toasts, the
+    // 'needs-weapon' bridge arm, and the honest failure faces. The picker
+    // face itself (list filtering, popup, Add press) is
+    // QuickNpcSpawn.test.jsx; the DOM legs (hotkey + button open the picker)
+    // are initiative-callbacks.test.jsx.
+    const gandalf = { name: 'Gandalf', armorClass: 15, hitPoints: '9 (2d8)' };
 
-        await handlers.handleAddNpc();
+    it('an accepted join hands the row to the NPC-page lane once and toasts it', async () => {
+        addNPCToInitiative.mockResolvedValue('added');
+        const showToast = vi.fn();
+        const { handlers } = makeHandlers([{ name: 'Alice', type: 'player', currentHp: 20 }], { showToast });
 
-        // Owner decision 2026-10-24: the +NPC lane stamps placeholder AC 10 / HP 10 —
-        // the confirm names BOTH defaults and the card-edit remedy before any write runs.
-        expect(window.confirm).toHaveBeenCalledWith('Add NPC with placeholder AC 10 / HP 10? Edit on the card.');
-        expect(addNpc).toHaveBeenCalledTimes(1);
-        // Mutated a CLONE — the shared mirror keeps its pristine single-creature bytes.
-        expect(combatSummary.creatures.map(c => c.name)).toEqual(['Alice']);
-        const base = addNpc.mock.calls[0][0];
-        expect(base).not.toBe(combatSummary);
-        // Roster PCs re-merge into the fresh board (mergeCombatSummaryWithCharacters
-        // is the LIVE mock here — Bob exists only in `characters`, not the mirror).
-        expect(base.creatures.map(c => c.name)).toEqual(['Alice', 'Bob', 'NPC 1']);
-        expect(base.boardVersion).toBe(1); // fresh read (null mock ⇒ mirror, unversioned → base 0)
-        // The placeholder contract (ac:10/maxHp:10/currentHp:10) rides the guarded
-        // write AND the ack-publish.
-        const spawned = expect.objectContaining({
-            creatures: expect.arrayContaining([
-                expect.objectContaining({ name: 'NPC 1', type: 'npc', ac: 10, maxHp: 10, currentHp: 10 }),
-            ]),
-        });
-        expect(storage.set).toHaveBeenCalledWith('combatSummary', spawned, campaignName, { baseVersion: 0 });
-        expect(setCombatSummary).toHaveBeenCalledWith(spawned);
+        const ok = await handlers.handleAddNpcFromRoster(gandalf);
+
+        expect(ok).toBe(true);
+        expect(addNPCToInitiative).toHaveBeenCalledTimes(1);
+        expect(addNPCToInitiative).toHaveBeenCalledWith(campaignName, gandalf);
+        expect(showToast).toHaveBeenCalledWith('Gandalf joined initiative');
     });
 
-    it('declined confirm spawns nothing — zero writes', async () => {
-        window.confirm = vi.fn(() => false);
-        const { handlers, combatSummary, setCombatSummary } = makeHandlers([
-            { name: 'Alice', type: 'player', currentHp: 20 },
-        ]);
+    it('an already-joined row short-circuits with the already toast — no second join', async () => {
+        addNPCToInitiative.mockResolvedValue('already');
+        const showToast = vi.fn();
+        const { handlers } = makeHandlers([{ name: 'Alice', type: 'player', currentHp: 20 }], { showToast });
 
-        await handlers.handleAddNpc();
+        const ok = await handlers.handleAddNpcFromRoster(gandalf);
 
-        expect(window.confirm).toHaveBeenCalledTimes(1);
-        expect(addNpc).not.toHaveBeenCalled();
-        expect(storage.set).not.toHaveBeenCalled();
+        expect(ok).toBe(false);
+        expect(addNPCToInitiative).toHaveBeenCalledTimes(1);
+        expect(showToast).toHaveBeenCalledWith('Gandalf is already in initiative');
+    });
+
+    it('needs-weapon arms the host confirm bridge with the row — zero writes, zero toast', async () => {
+        addNPCToInitiative.mockResolvedValue('needs-weapon');
+        const requestUnarmedConfirm = vi.fn();
+        const showToast = vi.fn();
+        const { handlers } = makeHandlers([{ name: 'Alice', type: 'player', currentHp: 20 }], { requestUnarmedConfirm, showToast });
+
+        const ok = await handlers.handleAddNpcFromRoster(gandalf);
+
+        expect(ok).toBe(false);
+        expect(requestUnarmedConfirm).toHaveBeenCalledTimes(1);
+        expect(requestUnarmedConfirm).toHaveBeenCalledWith(gandalf);
+        expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('needs-weapon WITHOUT the host bridge fails closed loudly — never a silent drop', async () => {
+        addNPCToInitiative.mockResolvedValue('needs-weapon');
+        const showToast = vi.fn();
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // makeHandlers default: no requestUnarmedConfirm bridge wired.
+        const { handlers } = makeHandlers([{ name: 'Alice', type: 'player', currentHp: 20 }], { showToast });
+
+        const ok = await handlers.handleAddNpcFromRoster(gandalf);
+
+        expect(ok).toBe(false);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no host confirm bridge is wired'));
+        expect(showToast).toHaveBeenCalledWith('Gandalf was not added — give them at least one weapon in the Stats tab.', true);
+        errorSpy.mockRestore();
+    });
+
+    it('a service refusal (throw) toasts the honest failure — zero local writes claimed', async () => {
+        addNPCToInitiative.mockRejectedValue(new Error('"Gandalf" needs AC and HP filled in (Stats tab) before joining initiative.'));
+        const showToast = vi.fn();
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { handlers, setCombatSummary } = makeHandlers([{ name: 'Alice', type: 'player', currentHp: 20 }], { showToast });
+
+        const ok = await handlers.handleAddNpcFromRoster(gandalf);
+
+        expect(ok).toBe(false);
+        expect(errorSpy).toHaveBeenCalledWith('[handleAddNpcFromRoster] failed to add NPC:', expect.any(Error));
+        expect(showToast).toHaveBeenCalledWith('Failed to add Gandalf', true);
         expect(setCombatSummary).not.toHaveBeenCalled();
-        expect(combatSummary.creatures.map(c => c.name)).toEqual(['Alice']);
+        errorSpy.mockRestore();
+    });
+
+    it('confirmUnarmedNpcJoin re-runs the lane with the host-confirmed addUnarmed flag', async () => {
+        addNPCToInitiative.mockResolvedValue('added');
+        const showToast = vi.fn();
+        const { handlers } = makeHandlers([{ name: 'Alice', type: 'player', currentHp: 20 }], { showToast });
+
+        const ok = await handlers.confirmUnarmedNpcJoin(gandalf);
+
+        expect(ok).toBe(true);
+        expect(addNPCToInitiative).toHaveBeenCalledTimes(1);
+        expect(addNPCToInitiative).toHaveBeenCalledWith(campaignName, gandalf, undefined, { addUnarmed: true });
+        expect(showToast).toHaveBeenCalledWith('Gandalf joined initiative with an Unarmed Strike');
+    });
+
+    it('confirmUnarmedNpcJoin with no row is inert — zero service calls', async () => {
+        const { handlers } = makeHandlers([{ name: 'Alice', type: 'player', currentHp: 20 }]);
+
+        expect(await handlers.handleAddNpcFromRoster(null)).toBe(false);
+        expect(await handlers.confirmUnarmedNpcJoin(null)).toBe(false);
+        expect(addNPCToInitiative).not.toHaveBeenCalled();
     });
 });
 
@@ -627,7 +691,7 @@ describe('handleClear / confirmClear', () => {
 });
 
 describe('no-combat guards', () => {
-    it('every guarded handler writes nothing without a combat summary', () => {
+    it('every guarded handler writes nothing without a combat summary', async () => {
         const setCombatSummary = vi.fn();
         const handlers = createCreatureHandlers({
             combatSummary: null,
@@ -647,7 +711,8 @@ describe('no-combat guards', () => {
         handlers.handleTargetChange('Goblin', 'Alice');
         handlers.confirmClear();
         handlers.handleRemoveNpc('Goblin');
-        handlers.handleAddNpc();
+        await handlers.handleAddNpcFromRoster({ name: 'Goblin', armorClass: 15, hitPoints: 7 });
+        await handlers.confirmUnarmedNpcJoin({ name: 'Goblin', armorClass: 15, hitPoints: 7 });
         // unknown creature in a live summary is also inert
         const live = makeHandlers([{ name: 'Goblin', type: 'npc', currentHp: 10 }]);
         live.handlers.handleCreatureHpChange('Nobody', 5);
@@ -657,7 +722,7 @@ describe('no-combat guards', () => {
         expect(setCombatSummary).not.toHaveBeenCalled();
         expect(live.setCombatSummary).not.toHaveBeenCalled();
         expect(removeNpc).not.toHaveBeenCalled();
-        expect(addNpc).not.toHaveBeenCalled();
+        expect(addNPCToInitiative).not.toHaveBeenCalled();
         expect(setInitiative).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });

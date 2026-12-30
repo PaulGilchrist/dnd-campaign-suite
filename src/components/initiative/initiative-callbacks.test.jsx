@@ -17,19 +17,22 @@
 // Family map (initiative sweep, 2026-11-28) — cut with cites, do NOT re-test here:
 //   mount census/adoption/clear-flow + ONE-shared-Subscriber → initiative.test.jsx (#2199)
 //   initiative-rolled seam (per-creature clears, Hunter's Mark, dominated) → #2202
-//   +NPC factory write-asserts / guarded-spawn contract → createCreatureHandlers.test.jsx
-//     (#2213 — cites THIS file's "+"-keydown and +NPC-click-cancel legs as owned here)
+//   +NPC picker-open wiring ("+" keydown + button) → owned here; the picker's
+//     list/popup faces → QuickNpcSpawn.test.jsx; the roster-join handler →
+//     createCreatureHandlers.test.jsx (the guarded statless-spawn lane it used
+//     to cite is RETIRED — improve 2026-12-30)
 //   visitor keydown gate (isLocalhost false ⇒ inert) → initiative.localhost-gate.test.jsx
 //   flesh-to-stone / prismatic-spray listeners → saveResultHandlers.test.jsx
 // Determinism: vi.clearAllMocks() does NOT undo mid-test mockReturnValue — the
 // three navigation mocks are cold re-pinned in beforeEach; renderWithSummary
 // re-pins loadCombatSummary per mount.
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
-import { getNextCreatureName, getPreviousCreatureName, addNpc, isPreviousDisabled } from '../../services/encounters/initiativeService.js';
+import { getNextCreatureName, getPreviousCreatureName, isPreviousDisabled } from '../../services/encounters/initiativeService.js';
+import { loadNPCs } from '../../services/npcs/npcsService.js';
 import storage from '../../services/ui/storage.js';
 import { cleanupConcentrationEffects } from '../../services/combat/concentration/concentrationService.js';
 
@@ -67,7 +70,6 @@ vi.mock('../../services/encounters/combatData.js', () => ({
 }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
-    addNpc: vi.fn((cs) => { cs.creatures.push({ name: 'NPC 1', type: 'npc', initiative: '', targetName: null, ac: 10, resistances: [], immunities: [], conditions: [], concentration: null, maxHp: 10, currentHp: 10, saveBonuses: {} }); return 1; }),
     removeNpc: vi.fn(),
     getNextCreatureName: vi.fn(),
     getPreviousCreatureName: vi.fn(),
@@ -98,7 +100,6 @@ vi.mock('./CreatureCard.jsx', () => ({ default: ({ creature }) => (
 
 describe('Initiative window-event listeners', () => {
     let props;
-    const nativeConfirm = window.confirm;
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -106,10 +107,10 @@ describe('Initiative window-event listeners', () => {
         vi.mocked(getNextCreatureName).mockReset();
         vi.mocked(getPreviousCreatureName).mockReset();
         vi.mocked(isPreviousDisabled).mockReturnValue(false);
-        // The +NPC placeholder-confirm is the contract UNDER TEST here (owner
-        // decision 2026-10-24), not an incidental dialog: accept is the default
-        // face, the decline leg overrides once per test.
-        window.confirm = vi.fn(() => true);
+        // Same doctrine for the "+ NPC" picker's NPC fetch (the file-level
+        // factory answers an empty roster; a mid-test combat-ready pin must
+        // not leak into the next test).
+        vi.mocked(loadNPCs).mockReset();
         props = {
             characters: [
                 { name: 'Alice', computedStats: { hitPoints: 20, currentHitPoints: 20, armorClass: 15 } },
@@ -120,10 +121,6 @@ describe('Initiative window-event listeners', () => {
             isLocalhost: true,
             mapName: 'test-map',
         };
-    });
-
-    afterEach(() => {
-        window.confirm = nativeConfirm;
     });
 
     // Mount the container with a loaded combat summary and wait until the
@@ -303,27 +300,39 @@ describe('Initiative window-event listeners', () => {
             expect(activeNameWrites()).toHaveLength(before);
         });
 
-        // Both DOM faces of +NPC route to handleAddNpc (owner decision
-        // 2026-10-24: a native confirm states the placeholder defaults — the
-        // exact copy and the accept-leg write shape are pinned in
-        // createCreatureHandlers.test.jsx (#2213), which cites this DOM leg;
-        // the adoption census is owned by initiative.test.jsx (#2199)). This
-        // lane pins the wiring only: keydown-accept persists NPC 1, the
-        // button's declined confirm spawns nothing.
-        it('"+" keydown and the + NPC button both route to handleAddNpc: accept persists NPC 1, declined confirm spawns nothing', async () => {
+        // Both DOM faces of +NPC open the QuickNpcSpawn picker (improve
+        // 2026-12-30 — the retired statless-placeholder confirm lane is gone;
+        // owner ask: the button works like "+ Monster", listing campaign NPCs
+        // with combat stats). The picker's list/popup faces are
+        // QuickNpcSpawn.test.jsx; the join lane is createCreatureHandlers.
+        // test.jsx. This lane pins the wiring only: keydown and button both
+        // open the picker, and opening is a read-only leg (zero writes).
+        it('"+" keydown and the + NPC button both open the NPC picker — zero writes on open', async () => {
             await renderWithSummary({ round: 1, creatures: [{ name: 'Alice', type: 'player' }] }, 'Alice');
+            vi.mocked(loadNPCs).mockResolvedValue({ npcs: [{ name: 'Gandalf', armorClass: 15, hitPoints: '9 (2d8)' }] });
+            // The mount merge already POSTed the board — "zero writes on open"
+            // is a delta over the settled mount state, not an absolute zero.
+            const writesBefore = { storage: storage.set.mock.calls.length, runtime: setRuntimeValue.mock.calls.length };
 
             await pressKey('+');
 
-            expect(addNpc).toHaveBeenCalledTimes(1);
-            expect(latestStoredSummary().creatures.at(-1).name).toBe('NPC 1');
+            await waitFor(() => {
+                expect(screen.getByRole('button', { name: 'Select Gandalf' })).toBeInTheDocument();
+            });
+            expect(screen.getByRole('dialog')).toBeInTheDocument();
+            // Opening the picker fetches the NPC list — it writes nothing.
+            expect(storage.set.mock.calls.length).toBe(writesBefore.storage);
+            expect(setRuntimeValue.mock.calls.length).toBe(writesBefore.runtime);
 
-            window.confirm.mockReturnValueOnce(false);
-            fireEvent.click(screen.getByText('+ NPC'));
+            // Cancel closes; the button face re-opens the same picker.
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-            expect(window.confirm).toHaveBeenCalledTimes(2);
-            expect(addNpc).toHaveBeenCalledTimes(1);
-            expect(latestStoredSummary().creatures.filter(c => c.name === 'NPC 1')).toHaveLength(1);
+            fireEvent.click(screen.getByRole('button', { name: '+ NPC' }));
+            await waitFor(() => {
+                expect(screen.getByRole('button', { name: 'Select Gandalf' })).toBeInTheDocument();
+            });
+            expect(storage.set.mock.calls.length).toBe(writesBefore.storage);
         });
     });
 });

@@ -1,6 +1,6 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
-// Lane: initiativeService — the RUNTIME +NPC / turn-navigation seam of initiative.
+// Lane: initiativeService — the RUNTIME roster / turn-navigation seam of initiative.
 // Ownership split (do not re-pin here): d20 ROLL math → diceRoller.test.js;
 // EB-builder entry assembly, its phantasmal HP halving, and getMonsterSaveBonuses
 // derivation → encounterToInitiative*.test.js; IRV resolution →
@@ -42,7 +42,6 @@ import { rollD20 } from '../dice/diceRoller.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import {
   setupCreatures,
-  addNpc,
   removeNpc,
   getNextCreatureName,
   getPreviousCreatureName,
@@ -58,8 +57,9 @@ import {
 
 const getName = (name) => name;
 
-// Verbatim NPC default byte pushed by addNpc (#993) — and the shape a bare
-// "+NPC" placeholder row carries on the board.
+// Verbatim bare "+NPC" placeholder row (#993 default byte — the shape the
+// retired statless-spawn lane pushed; boards that still carry one keep these
+// bytes, and the board-reading lanes below pin against them).
 const npcDefault = (n) => ({
   name: `NPC ${n}`,
   type: 'npc',
@@ -100,19 +100,6 @@ describe('initiativeService', () => {
         playerByte('Zara'),
       ]);
       expect(setupCreatures([], getName)).toEqual([]);
-    });
-  });
-
-  describe('addNpc', () => {
-    it.each([
-      { label: 'no NPCs yet', creatures: [playerByte('Aldric')], expected: 1 },
-      { label: 'sequential numbering continues', creatures: [npcDefault(1), npcDefault(2)], expected: 3 },
-      { label: 'gaps are skipped, max wins', creatures: [npcDefault(1), npcDefault(3)], expected: 4 },
-      { label: 'players do not affect numbering', creatures: [playerByte('Aldric'), npcDefault(5)], expected: 6 },
-    ])('addNpc: $label → next number is $expected', ({ creatures, expected }) => {
-      const combatSummary = { round: 1, creatures: [...creatures] };
-      expect(addNpc(combatSummary)).toBe(expected);
-      expect(combatSummary.creatures.at(-1)).toEqual(npcDefault(expected));
     });
   });
 

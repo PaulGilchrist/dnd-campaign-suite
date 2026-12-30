@@ -15,7 +15,7 @@
 //
 // Cite split (do not duplicate): the gate's OWN logic is pinned ONLY here —
 // every consumer test (encounterToInitiative.join-race, createCreatureHandlers.
-// quick-spawn / .npc-spawn-race, …) MOCKS this function and pins the caller-side
+// quick-spawn, …) MOCKS this function and pins the caller-side
 // wiring (call counts/args, paired state-write gating on false) instead.
 import { describe, it, expect, afterEach } from 'vitest';
 import * as combatData from './combatData.js';

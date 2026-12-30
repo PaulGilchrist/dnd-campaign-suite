@@ -1,8 +1,18 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { getRuntimeValue, setRuntimeValue, getStore, notify, addStorageChangeListener } from '../../hooks/runtime/useRuntimeState.js'
-import { generateLootFromCombatSummary, parseCurrencyFromLootText, parsePureCurrencyLine, filterNoLootSentinel, resolveLootEncounterName } from '../../services/items/lootGenerator.js'
+import { resolveLootCandidates, generateLootSuggestions, parseCurrencyFromLootText, parsePureCurrencyLine, filterNoLootSentinel, resolveLootEncounterName } from '../../services/items/lootGenerator.js'
 import { adjustCurrency } from '../../services/campaign/inventoryService.js'
 import * as logService from '../../services/ui/logService.js'
+
+// Honest-refusal copy (improve 2026-12-30): the two DETERMINISTIC reasons
+// Generate Loot can produce nothing — no defeated candidates at all, or
+// candidates all inside the treasure tier 'none' (CR ≤ 1.5) — explain
+// themselves through a Popup instead of a silently empty panel. The
+// generator's own random treasure-frequency skip stays the honest sentinel
+// lane (a real roll that happened to land nothing); only the pre-roll
+// refusals become popups.
+export const NO_MONSTERS_LOOT_NOTICE = 'There are no monsters to generate loot from. Generate Loot rolls treasure for monsters DEFEATED in combat — there are no defeated monsters with a bestiary stat block on the board right now. Join monsters with + Monster or the Encounter Builder, defeat them, then try again.'
+export const LOW_DIFFICULTY_LOOT_NOTICE = 'None of the defeated monsters are difficult enough to carry treasure — monsters of CR 1.5 or lower drop no loot. Defeat higher-CR monsters and try again.'
 
 // Improve 2026-10-29: the loot panel is GM scratch state — hand-typed drafts
 // and generated loot must survive an Initiative → other view → Initiative
@@ -62,6 +72,11 @@ export function useLootHandlers(campaignName, characters, combatSummary) {
     const [lootTextValue, setLootTextValue] = useState(() => readStoredLootDraft().text)
     const [showAwardLoot, setShowAwardLoot] = useState(false)
     const [awardingLoot, setAwardingLoot] = useState(false)
+    // Honest-refusal popup (improve 2026-12-30): set when Generate Loot is
+    // refused pre-roll (no defeated candidates / all too low-difficulty) —
+    // UI-LOCAL ephemeral state, dismissed by the popup's Done button.
+    const [lootNotice, setLootNotice] = useState(null)
+    const dismissLootNotice = useCallback(() => setLootNotice(null), [])
     // Loot reveal (engagement plan Phase 6): a fresh GENERATION celebrates —
     // staged modal over the raw table. Pure per-client presentation: the
     // draft/award lanes underneath are untouched, and zero-loot generations
@@ -141,12 +156,27 @@ export function useLootHandlers(campaignName, characters, combatSummary) {
 
     const handleGenerateLoot = useCallback(async () => {
         setGeneratingLoot(true)
+        // A fresh attempt supersedes any prior refusal popup — the stale
+        // notice never outlives the press that invoked it.
+        setLootNotice(null)
         try {
-            const lootResult = await generateLootFromCombatSummary(
-                combatSummary,
-                characters,
-                campaignName
-            )
+            // Honest-refusal pre-check (improve 2026-12-30): the two
+            // deterministic empty-roll causes — no defeated candidates at all,
+            // or candidates all inside the treasure tier 'none' (CR ≤ 1.5) —
+            // explain themselves via a Popup instead of silently rendering an
+            // empty panel. The census IS the one generateLootSuggestions would
+            // roll over (resolveLootCandidates is the shared owner), so the
+            // popup can never describe a set the roll does not use.
+            const { candidates, allBelowLootThreshold } = await resolveLootCandidates(combatSummary, characters)
+            if (candidates.length === 0) {
+                setLootNotice(NO_MONSTERS_LOOT_NOTICE)
+                return
+            }
+            if (allBelowLootThreshold) {
+                setLootNotice(LOW_DIFFICULTY_LOOT_NOTICE)
+                return
+            }
+            const lootResult = await generateLootSuggestions(candidates)
             // One guard, both readers (kills the old :24-/:25 asymmetry): the
             // producer contract always resolves { lootEntries, totalEncounterXp }
             // (lootGenerator.js:335/:361/:380) — [] and 0 are its own honest
@@ -169,7 +199,7 @@ export function useLootHandlers(campaignName, characters, combatSummary) {
         } finally {
             setGeneratingLoot(false)
         }
-    }, [campaignName, characters, combatSummary])
+    }, [characters, combatSummary])
 
     const handleAwardLoot = useCallback(async () => {
         if (awardingLoot) return
@@ -284,5 +314,7 @@ export function useLootHandlers(campaignName, characters, combatSummary) {
         handleClearLoot,
         showLootReveal,
         setShowLootReveal,
+        lootNotice,
+        dismissLootNotice,
     }
 }

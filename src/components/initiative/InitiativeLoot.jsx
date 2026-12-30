@@ -2,6 +2,7 @@ import React from 'react'
 import { parseCurrencyFromLootText, filterNoLootSentinel } from '../../services/items/lootGenerator.js'
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { PLAYTEST_KEY } from '../../services/automation/common/campaignKeys.js'
+import Popup from '../common/popup.jsx'
 
 // TV display tier (owner decision 2026-11-23 — Paul verbatim: "nor
 // generate loot, prev, next, etc. All that is done in initiative tracker
@@ -44,10 +45,45 @@ function isSentinelOnlyDraft(lootData, lootTextValue) {
     return lines.length > 0 && filterNoLootSentinel(lines).length === 0
 }
 
-export default function InitiativeLoot({ tvMode = false, campaignName, playtestActive: forced = null, ...panelProps }) {
+// Honest-refusal popup (improve 2026-12-30): the two deterministic Generate
+// Loot refusals (no defeated monsters / none high enough difficulty) explain
+// themselves here instead of a silently empty panel. UI-local state owned by
+// useLootHandlers; Done/Escape/backdrop dismiss it via the shared popup tier.
+// Module-scope hoist — the wrapper sits AT the eslint complexity ceiling
+// (PlayerLocalhostHpRow precedent), so the `notice &&` branch lives here
+// instead of inside InitiativeLoot.
+function LootNoticePopup({ notice, onDismiss }) {
+    if (!notice) return null
+    return (
+        <Popup onClickOrKeyDown={onDismiss}>
+            <div className='initiative-loot-notice'>
+                <h3>
+                    <i className="fa-solid fa-coins" aria-hidden="true"></i> No loot to generate
+                </h3>
+                <p>{notice}</p>
+            </div>
+        </Popup>
+    )
+}
+
+export default function InitiativeLoot({ tvMode = false, campaignName, playtestActive: forced = null, lootNotice = null, onDismissLootNotice, ...panelProps }) {
+    if (tvMode) return null
+    return (
+        <>
+            <LootGate campaignName={campaignName} forced={forced} {...panelProps} />
+            <LootNoticePopup notice={lootNotice} onDismiss={onDismissLootNotice} />
+        </>
+    )
+}
+
+// Playtest gate + sentinel relabel — hoisted out of the wrapper's former body
+// (the panel body sits AT the eslint complexity ceiling, PlayerLocalhostHpRow
+// precedent; the wrapper stays branch-thin so future loot-lane additions never
+// trip it). Same resolved disabled/title/copy decisions, same bytes handed to
+// LootPanel — the hook rides here so a TV-mode InitiativeLoot never mounts it.
+function LootGate({ campaignName, forced = null, ...panelProps }) {
     const stamp = useRuntimeValue('campaign', PLAYTEST_KEY, campaignName)
     const playtestActive = forced !== null ? forced : stamp?.active === true
-    if (tvMode) return null
     const sentinelOnly = isSentinelOnlyDraft(panelProps.lootData, panelProps.lootTextValue)
     const awardLabel = panelProps.awardingLoot
         ? (sentinelOnly ? XP_ONLY_AWARDING_LABEL : 'Awarding...')

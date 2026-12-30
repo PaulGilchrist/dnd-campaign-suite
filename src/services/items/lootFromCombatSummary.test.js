@@ -33,7 +33,7 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn((who, key) => store[`${who}::${key}`] ?? null),
 }));
 
-import { generateLootFromCombatSummary } from './lootGenerator.js';
+import { generateLootFromCombatSummary, resolveLootCandidates } from './lootGenerator.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { clearDataCache } from '../ui/dataLoader.js';
 
@@ -141,5 +141,76 @@ describe('generateLootFromCombatSummary — combat roster → loot bridge', () =
     if (effects) store['campaign::targetEffects'] = effects;
     const result = await generateLootFromCombatSummary({ creatures }, characters, CN);
     expect(result.totalEncounterXp).toBe(xp);
+  });
+});
+
+// The census half of the bridge lane (improve 2026-12-30): resolveLootCandidates
+// is the SINGLE owner of "who can drop loot" — generateLootFromCombatSummary
+// delegates to it (the pins above stay valid through the delegation), and the
+// tracker's Generate Loot button reads it to raise its honest-refusal popups
+// BEFORE any roll. This lane owns the census shape + the loot-threshold flag;
+// the popup rendering is InitiativeLoot.notice.test.jsx and the handler's
+// refusal wiring is useLootHandlers.test.jsx.
+describe('resolveLootCandidates — the Generate Loot census', () => {
+  it('null/missing roster: empty census, zero transport, zero runtime reads', async () => {
+    for (const roster of [null, undefined, {}, { creatures: null }]) {
+      expect(await resolveLootCandidates(roster, [])).toEqual({ candidates: [], allBelowLootThreshold: false });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(getRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  it('defeated monsters aggregate into enriched candidates against the REAL monsters.json bytes', async () => {
+    const roster = {
+      creatures: [
+        { name: 'Goblin 1', type: 'npc', monsterIndex: 'goblin', currentHp: 0 },
+        { name: 'Goblin 2', type: 'npc', monsterIndex: 'goblin', currentHp: -1 },
+        { name: 'Ogre', type: 'npc', monsterIndex: 'ogre', currentHp: 0 },
+        { name: 'Bandit', type: 'npc', monsterIndex: 'bandit', currentHp: 7, maxHp: 11 }, // alive — out
+        { name: 'Custom', type: 'npc', currentHp: 0 },                                    // no index — out
+        { name: 'Alice', type: 'player', currentHp: 0 },                                  // no index — out
+      ],
+    };
+
+    const { candidates, allBelowLootThreshold } = await resolveLootCandidates(roster, []);
+
+    const byName = Object.fromEntries(candidates.map(c => [c.name, c]));
+    expect(candidates).toHaveLength(2);
+    expect(byName['Goblin 1']).toEqual({ name: 'Goblin 1', qty: 2, xp: 50, challenge_rating: '0.25' });
+    expect(byName.Ogre).toEqual({ name: 'Ogre', qty: 1, xp: 450, challenge_rating: '2' });
+    // One CR > 1.5 candidate present ⇒ the whole board is NOT below threshold.
+    expect(allBelowLootThreshold).toBe(false);
+  });
+
+  it('allBelowLootThreshold is true ONLY when every candidate sits in the treasure tier none (CR ≤ 1.5)', async () => {
+    const lowBoard = {
+      creatures: [
+        { name: 'Goblin', type: 'npc', monsterIndex: 'goblin', currentHp: 0 },
+        { name: 'Orc', type: 'npc', monsterIndex: 'orc', currentHp: 0 },
+      ],
+    };
+    expect((await resolveLootCandidates(lowBoard, [])).allBelowLootThreshold).toBe(true);
+
+    // One CR 2 Ogre among the fallen flips the flag — the roll will proceed.
+    const mixedBoard = {
+      creatures: [...lowBoard.creatures, { name: 'Ogre', type: 'npc', monsterIndex: 'ogre', currentHp: 0 }],
+    };
+    expect((await resolveLootCandidates(mixedBoard, [])).allBelowLootThreshold).toBe(false);
+
+    // An index missing from the registry prices 0 XP / no CR — crToNumber's
+    // 0.25 default lands it in tier 'none' (honest miss, same leg as #945).
+    const ghostBoard = {
+      creatures: [{ name: 'Unknown', type: 'npc', monsterIndex: 'nonexistent', currentHp: 0 }],
+    };
+    const ghost = await resolveLootCandidates(ghostBoard, []);
+    expect(ghost.candidates).toEqual([{ name: 'Unknown', qty: 1, xp: 0, challenge_rating: undefined }]);
+    expect(ghost.allBelowLootThreshold).toBe(true);
+  });
+
+  it('an empty census is never "below threshold" — the popup lane distinguishes no-monsters from too-weak', async () => {
+    const noFallen = {
+      creatures: [{ name: 'Goblin', type: 'npc', monsterIndex: 'goblin', currentHp: 7, maxHp: 7 }],
+    };
+    expect(await resolveLootCandidates(noFallen, [])).toEqual({ candidates: [], allBelowLootThreshold: false });
   });
 });

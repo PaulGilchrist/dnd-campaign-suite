@@ -42,7 +42,6 @@ vi.mock('../../services/encounters/initiativeService.js', () => ({
     renameNpc: vi.fn(),
     setTarget: vi.fn(),
     removeNpc: vi.fn(),
-    addNpc: vi.fn(),
     // createCreatureHandlers imports the shared PC-merge used by the guarded
     // +NPC lane (bug-initiative-concurrent-npc-spawn-lost-update) — the death-floor
     // lanes below never reach it, but the module mock must carry the export.

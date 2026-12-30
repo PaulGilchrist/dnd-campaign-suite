@@ -35,7 +35,7 @@ vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
 }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     clearCombat: vi.fn(), setInitiative: vi.fn(), renameNpc: vi.fn(), setTarget: vi.fn(),
-    removeNpc: vi.fn(), addNpc: vi.fn(), mergeCombatSummaryWithCharacters: vi.fn(),
+    removeNpc: vi.fn(), mergeCombatSummaryWithCharacters: vi.fn(),
 }));
 vi.mock('../../services/encounters/combatData.js', () => ({
     loadCombatSummary: vi.fn(), setCombatSummaryCache: vi.fn(),

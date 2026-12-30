@@ -7,7 +7,7 @@ import { isCreaturePresent, sortCreaturesForBoard, clearInitiativeArrival } from
 import { monsterSpeedToFeet } from '../combat/turnState.js'
 
 // Players only: a fresh board never carries NPC rows. Bare "+NPC" placeholders
-// are combat-time spawns (addNpc) — no Clear rebuild re-bakes them
+// are combat-time spawns — no Clear rebuild re-bakes them
 // (backlog 2026-11-18: the closing-board placeholder count used to be re-seeded
 // here, so a bookkeeping slot survived Clear and poisoned the victory bank).
 function setupCreatures(characters, getName) {
@@ -22,30 +22,6 @@ function setupCreatures(characters, getName) {
     })
     creatureList.sort((a, b) => a.name.localeCompare(b.name))
     return creatureList
-}
-
-function addNpc(combatSummary) {
-    const maxNpcNum = combatSummary.creatures
-        .filter(c => c.type === 'npc')
-        .reduce((max, c) => {
-            const match = c.name.match(/^NPC (\d+)$/)
-            return match ? Math.max(max, parseInt(match[1])) : max
-        }, 0)
-    const nextNum = maxNpcNum + 1
-    combatSummary.creatures.push({
-        name: `NPC ${nextNum}`,
-        type: 'npc',
-        initiative: '',
-        targetName: null,
-        ac: 10,
-        resistances: [],
-        immunities: [],
-        concentration: null,
-        maxHp: 10,
-        currentHp: 10,
-        saveBonuses: {},
-    })
-    return nextNum
 }
 
 function removeNpc(combatSummary, creatureName) {
@@ -378,7 +354,6 @@ function mergeCombatSummaryWithCharacters(initialSummary, characters, getName) {
 
 export {
     setupCreatures,
-    addNpc,
     removeNpc,
     getNextCreatureName,
     getPreviousCreatureName,

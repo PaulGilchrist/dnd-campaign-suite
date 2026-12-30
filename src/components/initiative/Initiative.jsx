@@ -56,6 +56,8 @@ import TvMusicTransport from './TvMusicTransport.jsx'
 import EvictFailureToast from './EvictFailureToast.jsx'
 import VictoryBanner from './VictoryBanner.jsx'
 import QuickMonsterSpawn from './QuickMonsterSpawn.jsx'
+import QuickNpcSpawn from './QuickNpcSpawn.jsx'
+import NpcUnarmedConfirmModal from '../npcs/NpcUnarmedConfirmModal.jsx'
 import { createCreatureHandlers } from './createCreatureHandlers.js'
 import { createRollConditionSaveHandler } from './createRollConditionSaveHandler.js'
 import { createConcentrationHandlers } from './createConcentrationHandlers.js'
@@ -439,6 +441,7 @@ function GmTrackerToolbar({
     enforcementOn,
     isPrevDisabled,
     onClear,
+    npcPickerRef,
     onAddNpc,
     onSpawnMonster,
     onPartyPresenceChange,
@@ -455,11 +458,15 @@ function GmTrackerToolbar({
                 .ct-container, replacing the row's bespoke blanket-button skin
                 and its unstyled/one-off variants. */}
             <button className='ct-btn ct-btn-danger' onClick={onClear} title='Clear Initiative Board' aria-label='Clear Initiative Board'>Clear</button>
-            <button className='ct-btn' onClick={onAddNpc} title='Adds a statless NPC named "NPC 1", "NPC 2", … at 10 HP (AC 10) — to bring in a published monster with its real stat block, use + Monster'>+ NPC</button>
+            {/* Quick NPC join (improve 2026-12-30): the "+ NPC" button is now
+                the QuickNpcSpawn picker — campaign NPCs WITH combat stats only,
+                or an explaining popup when none qualify (the retired
+                statless-placeholder confirm lane is gone). The container's
+                "+" hotkey opens it through npcPickerRef. */}
+            <QuickNpcSpawn ref={npcPickerRef} onAddNpc={onAddNpc} campaignName={campaignName} />
             {/* Quick mob spawn (roadmap Item 4): bestiary picker → N
                 initiative-ready cards with real stats/art via the shared
-                encounter-join lane. The users-guide §20 "+ NPC auto-naming"
-                gotcha promoted to a first-class control; works with NO
+                encounter-join lane; works with NO
                 active map (targets arm through the card's Target select).
                 With an active map the picker additionally offers the
                 opt-in party-relative token stamp (2026-11-20 CCC backlog). */}
@@ -544,8 +551,10 @@ function InitiativeLootReveal({ show, lootData, characters, onClose, onAward }) 
 }
 
 function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapName, onViewCharacter, onOpenEncounters, onAddCharacter, localCharacterName }) {
-    const [combatSummary, setCombatSummary] = React.useState(null)
-    const setCombatSummaryG = useSSEEqualityGuard(setCombatSummary)
+    // Single multi-declarator const: the container sits at the max-statements
+    // cap (the improve 2026-12-30 "+ NPC" picker handle + unarmed-confirm
+    // state pushed it over; the line-568 ref-batch precedent applies).
+    const [combatSummary, setCombatSummary] = React.useState(null), setCombatSummaryG = useSSEEqualityGuard(setCombatSummary)
     const [activeCreatureName, setActiveCreatureName] = React.useState(null)
     const activeCreatureNameRef = React.useRef(null)
     // bug-turn-start-zone-saves-double-arm-via-echo-mirror: lastExpirySweepCreatureRef
@@ -669,6 +678,15 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
     // explicit confirm button.
     const [pendingClearConfirm, setPendingClearConfirm] = React.useState(false)
 
+    // "+ NPC" picker handle + unarmed-join confirm (improve 2026-12-30): the
+    // "+" hotkey opens the QuickNpcSpawn picker through the imperative handle
+    // (React 19 ref-as-prop — the picker owns its own open/fetch state), and
+    // the attack-less 'needs-weapon' refusal arms the NPCs page's shared
+    // modal through the requestUnarmedConfirm bridge. Both are UI-local
+    // ephemeral state, never the runtime store. Single multi-declarator const:
+    // the container sits at the max-statements cap (line-560 precedent).
+    const quickNpcSpawnRef = React.useRef(null), [pendingUnarmedNpc, setPendingUnarmedNpc] = React.useState(null)
+
     React.useEffect(() => {
         if (!campaignName) return
         loadNPCs(campaignName).then(response => {
@@ -772,7 +790,8 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
         confirmFriendlyFireTarget,
         handleControllerChange,
         handleRemoveNpc,
-        handleAddNpc,
+        handleAddNpcFromRoster,
+        confirmUnarmedNpcJoin,
         handleQuickSpawnMonster,
         handlePartyPresenceChange,
         handleToggleAway,
@@ -790,7 +809,8 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
         showToast,
         requestFriendlyFireConfirm: setPendingFriendlyFire,
         requestClearConfirm: setPendingClearConfirm,
-    }), [combatSummary, campaignName, campaignNpcs, overlays, isLocalhost, localCharacterName, characters, showToast, setPendingFriendlyFire, setPendingClearConfirm])
+        requestUnarmedConfirm: setPendingUnarmedNpc,
+    }), [combatSummary, campaignName, campaignNpcs, overlays, isLocalhost, localCharacterName, characters, showToast, setPendingFriendlyFire, setPendingClearConfirm, setPendingUnarmedNpc])
 
     // Overlay-confirm seam: accept arms through the factory (same audit row +
     // board-write bytes the retired native-confirm lane produced); cancel is
@@ -891,6 +911,8 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
         handleClearLoot,
         showLootReveal,
         setShowLootReveal,
+        lootNotice,
+        dismissLootNotice,
     } = useLootHandlers(campaignName, characters, combatSummary)
 
     // Save result window event listeners
@@ -1032,7 +1054,12 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
                 handlePreviousCreature()
             } else if (event.key === '+') {
                 event.preventDefault()
-                handleAddNpc()
+                // Improve 2026-12-30: "+" opens the "+ NPC" picker (the
+                // statless-placeholder confirm lane is retired — the picker
+                // lists campaign NPCs with combat stats). The ref is only
+                // mounted on the GM toolbar face; the isLocalhost gate above
+                // is the same gate that hides the toolbar.
+                quickNpcSpawnRef.current?.open()
             }
         }
 
@@ -1312,7 +1339,8 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
                   enforcementOn={enforcementOn}
                   isPrevDisabled={isPrevDisabledValue}
                   onClear={handleClear}
-                  onAddNpc={handleAddNpc}
+                  npcPickerRef={quickNpcSpawnRef}
+                  onAddNpc={handleAddNpcFromRoster}
                   onSpawnMonster={handleQuickSpawnMonster}
                   onPartyPresenceChange={handlePartyPresenceChange}
                   onPrevious={handlePreviousCreature}
@@ -1339,6 +1367,8 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
                 characters={characters}
                 tvMode={tvMode}
                 campaignName={campaignName}
+                lootNotice={lootNotice}
+                onDismissLootNotice={dismissLootNotice}
               />
               )}
             {/* GM-private stat block: per-client open state, and never on a TV
@@ -1390,6 +1420,25 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
                 pending={pendingClearConfirm}
                 onCancel={() => setPendingClearConfirm(false)}
                 onConfirm={() => { setPendingClearConfirm(false); confirmClear() }}
+            />
+            {/* Unarmed-join confirm (improve 2026-12-30): the "+ NPC" picker's
+                attack-less 'needs-weapon' refusal — the NPCs page's own shared
+                modal. `Add anyway` re-runs the join lane with the
+                host-confirmed flag; `Cancel` adds nothing and names the remedy
+                (the row lane's guidance half, minus the editor deep-link the
+                tracker has no lane to). */}
+            <NpcUnarmedConfirmModal
+                pending={pendingUnarmedNpc}
+                onCancel={() => {
+                    const npc = pendingUnarmedNpc
+                    setPendingUnarmedNpc(null)
+                    if (npc) showToast(`${npc.name} was not added — give them at least one weapon in the Stats tab.`)
+                }}
+                onConfirm={() => {
+                    const npc = pendingUnarmedNpc
+                    setPendingUnarmedNpc(null)
+                    if (npc) confirmUnarmedNpcJoin(npc)
+                }}
             />
             {conditionPopup && (
                 <ConditionSavePopup

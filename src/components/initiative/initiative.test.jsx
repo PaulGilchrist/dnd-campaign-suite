@@ -2,7 +2,7 @@
 // @maintained-by-ai 2026-12-13
 // Initiative CONTAINER lane: proves only what the real Initiative.jsx wiring can prove —
 // (1) mount census: exact card set per combatSummary roster, ONE shared Subscriber (app SSE
-// mandate), the + NPC auto-naming/10-HP contract tooltip, onNpcsChange push to the parent;
+// mandate), the + NPC picker contract tooltip, onNpcsChange push to the parent;
 // (2) combat-summary-updated adoption seam (inline listener, owned here — FULL roster
 // replacement incl. row eviction; the zero-new-combat-clears contrast law lives in
 // initiative-init-rolled-handler.test.jsx);
@@ -23,8 +23,8 @@
 // sessionService, autoRewardService, zoneDurationClock, spellOverlayService (mount fetch).
 // 2026-12-13 audit pass: 3 → 3 — every lane verified delegation-owned by its
 // siblings (adoption roster semantics ← initiative-init-rolled-handler.test.jsx
-// #2199; end-to-end Clear faces ← ClearCombatConfirmModal.test.jsx; +NPC click
-// wiring ← initiative-callbacks.test.jsx — the auto-naming tooltip contract stays
+// #2199; end-to-end Clear faces ← ClearCombatConfirmModal.test.jsx; +NPC picker
+// open wiring ← initiative-callbacks.test.jsx — the picker tooltip contract stays
 // here, toolbar-kit pins only kit classes). Trimmed the dead scrollIntoView stub
 // (the sole call site, Initiative.jsx:1010, is gated on activeCreatureName, which
 // every test here pins to null) and fixed the stale initiativeService.test.js
@@ -94,7 +94,6 @@ vi.mock('../../services/encounters/combatData.js', () => ({
 }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
-    addNpc: vi.fn((cs) => { cs.creatures.push({ name: 'NPC 1', type: 'npc', initiative: '', targetName: null, ac: 10, resistances: [], immunities: [], conditions: [], concentration: null, maxHp: 10, currentHp: 10, saveBonuses: {} }); return 1; }),
     removeNpc: vi.fn(),
     getNextCreatureName: vi.fn((cs, active) => { const idx = cs.creatures.findIndex((c) => c.name === active); if (idx < cs.creatures.length - 1) return { newActiveName: cs.creatures[idx + 1].name, roundIncrement: false }; return { newActiveName: cs.creatures[0].name, roundIncrement: true }; }),
     getPreviousCreatureName: vi.fn((cs, active) => { const idx = cs.creatures.findIndex((c) => c.name === active); if (idx > 0) return { newActiveName: cs.creatures[idx - 1].name, roundDecrement: false }; return { newActiveName: cs.creatures[cs.creatures.length - 1].name, roundDecrement: true }; }),
@@ -158,11 +157,12 @@ describe('Initiative', () => {
         expect([...cardNames].sort()).toEqual(['Alice', 'Bob', 'Goblin']);
         // App mandate: subscription flows through the single shared Subscriber component, never a second EventSource.
         expect(screen.getAllByTestId('subscriber')).toHaveLength(1);
-        // The + NPC button's exact auto-naming/10-HP contract tooltip (kit classes,
-        // labels and the rest of the control-row presence: Initiative.toolbar-kit.test.jsx).
+        // The + NPC button's picker contract (improve 2026-12-30 — the picker
+        // lists campaign NPCs WITH combat stats; kit classes, labels and the
+        // rest of the control-row presence: Initiative.toolbar-kit.test.jsx).
         expect(screen.getByRole('button', { name: '+ NPC' })).toHaveAttribute(
             'title',
-            'Adds a statless NPC named "NPC 1", "NPC 2", … at 10 HP (AC 10) — to bring in a published monster with its real stat block, use + Monster'
+            'Add a campaign NPC to the initiative — only NPCs with combat stats (AC + HP) from your NPCs list appear here'
         );
         // Container push to parent: exactly the NPCs on the tracker, imageless until resolved.
         await waitFor(() => {

@@ -14,8 +14,8 @@
  */
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useLootHandlers } from './useLootHandlers.js';
-import { generateLootFromCombatSummary } from '../../services/items/lootGenerator.js';
+import { useLootHandlers, NO_MONSTERS_LOOT_NOTICE, LOW_DIFFICULTY_LOOT_NOTICE } from './useLootHandlers.js';
+import { resolveLootCandidates, generateLootSuggestions } from '../../services/items/lootGenerator.js';
 import { adjustCurrency } from '../../services/campaign/inventoryService.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { getRuntimeValue, setRuntimeValue, notify } from '../../hooks/runtime/useRuntimeState.js';
@@ -25,9 +25,20 @@ vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(async () => ({})),
 }));
 
+// The generate lane's two seams (improve 2026-12-30): the candidate census
+// (resolveLootCandidates — the shared owner the honest-refusal popup reads)
+// and the roll itself (generateLootSuggestions). Default face: ONE eligible
+// candidate so un-mocked tests roll; the refusal tests pin the census legs.
+// vi.hoisted: the factory runs during this file's import phase, before the
+// module-body consts initialize.
+const { ogreCandidate } = vi.hoisted(() => ({
+    ogreCandidate: { name: 'Ogre', qty: 1, xp: 450, challenge_rating: 2 },
+}));
+
 vi.mock('../../services/items/lootGenerator.js', async (importOriginal) => ({
     ...await importOriginal(),
-    generateLootFromCombatSummary: vi.fn(async () => ({ lootEntries: [], totalEncounterXp: 0 })),
+    resolveLootCandidates: vi.fn(async () => ({ candidates: [ogreCandidate], allBelowLootThreshold: false })),
+    generateLootSuggestions: vi.fn(async () => ({ lootEntries: [], totalEncounterXp: 0 })),
 }));
 
 // Deposit boundary: the award seam POSTs parsed currency to /inventory/adjust
@@ -96,9 +107,9 @@ describe('useLootHandlers', () => {
     });
 
     describe('handleGenerateLoot', () => {
-        it('raises the pending flag, calls the generator once, and populates loot state', async () => {
+        it('raises the pending flag, rolls the census once and the suggestions once, and populates loot state', async () => {
             let resolveGen;
-            generateLootFromCombatSummary.mockReturnValueOnce(
+            generateLootSuggestions.mockReturnValueOnce(
                 new Promise(resolve => { resolveGen = resolve; })
             );
             const { result } = renderHook(() =>
@@ -111,8 +122,12 @@ describe('useLootHandlers', () => {
                 resolveGen({ lootEntries: ['Gold coins (100)', 'Silver sword'], totalEncounterXp: 200 });
             });
 
-            expect(generateLootFromCombatSummary).toHaveBeenCalledTimes(1);
-            expect(generateLootFromCombatSummary).toHaveBeenCalledWith(combatSummary, characters, campaignName);
+            expect(resolveLootCandidates).toHaveBeenCalledTimes(1);
+            expect(resolveLootCandidates).toHaveBeenCalledWith(combatSummary, characters);
+            expect(generateLootSuggestions).toHaveBeenCalledTimes(1);
+            // The roll rides the SAME census the popup refusals describe —
+            // the exact candidate rows the census returned.
+            expect(generateLootSuggestions).toHaveBeenCalledWith([ogreCandidate]);
             expect(result.current.generatingLoot).toBe(false);
             expect(result.current.lootData).toEqual({ lootEntries: ['Gold coins (100)', 'Silver sword'], totalEncounterXp: 200 });
             expect(result.current.lootTextValue).toBe('Gold coins (100)\nSilver sword');
@@ -124,19 +139,22 @@ describe('useLootHandlers', () => {
         it('a real haul raises the loot-reveal ceremony; an honest empty roll does not', async () => {
             const { result: withLoot } = renderHook(() =>
                 useLootHandlers(campaignName, characters, combatSummary));
-            generateLootFromCombatSummary.mockResolvedValueOnce(
+            generateLootSuggestions.mockResolvedValueOnce(
                 { lootEntries: ['Pearl ring (25 gp)'], totalEncounterXp: 100 });
             await act(async () => { withLoot.current.handleGenerateLoot(); });
             expect(withLoot.current.showLootReveal).toBe(true);
 
-            generateLootFromCombatSummary.mockResolvedValueOnce(
+            generateLootSuggestions.mockResolvedValueOnce(
                 { lootEntries: ['No loot for these monsters'], totalEncounterXp: 450 });
             const { result: emptyRoll } = renderHook(() =>
                 useLootHandlers(campaignName, characters, combatSummary));
             await act(async () => { emptyRoll.current.handleGenerateLoot(); });
             // The sentinel row keeps the plain panel — blank dice is never
-            // celebrated as "spoils" (XP rides the panel's own summary).
+            // celebrated as "spoils" (XP rides the panel's own summary). The
+            // generator's random treasure-frequency skip is NOT a popup lane:
+            // only the deterministic pre-roll refusals explain themselves.
             expect(emptyRoll.current.showLootReveal).toBe(false);
+            expect(emptyRoll.current.lootNotice).toBe(null);
         });
 
         // Lawful-shape pin (flipped from the old honest-crash-through-catch pin,
@@ -150,7 +168,7 @@ describe('useLootHandlers', () => {
             ['null', null, EMPTY, ''],
             ['a partial shape with absent lootEntries (#1348)', { totalEncounterXp: 120 }, { lootEntries: [], totalEncounterXp: 120 }, ''],
         ])('populates honest zero-loot state and never enters the catch when the generator resolves %s', async (_label, resolution, expectedData, expectedText) => {
-            generateLootFromCombatSummary.mockResolvedValueOnce(resolution);
+            generateLootSuggestions.mockResolvedValueOnce(resolution);
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
 
             const { result } = renderHook(() =>
@@ -170,8 +188,8 @@ describe('useLootHandlers', () => {
             consoleSpy.mockRestore();
         });
 
-        it('logs the error and leaves loot state untouched when the generator rejects', async () => {
-            generateLootFromCombatSummary.mockRejectedValueOnce(new Error('Generation failed'));
+        it('logs the error and leaves loot state untouched when the roll rejects', async () => {
+            generateLootSuggestions.mockRejectedValueOnce(new Error('Generation failed'));
             const consoleSpy = vi.spyOn(console, 'error').mockReturnValue();
 
             const { result } = renderHook(() =>
@@ -188,6 +206,64 @@ describe('useLootHandlers', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
 
             consoleSpy.mockRestore();
+        });
+
+        // Honest-refusal popups (improve 2026-12-30): the two DETERMINISTIC
+        // empty-roll causes explain themselves through lootNotice instead of a
+        // silently empty panel — and never reach the roll at all.
+        it('no defeated candidates → the no-monsters notice; zero generation, zero loot state', async () => {
+            resolveLootCandidates.mockResolvedValueOnce({ candidates: [], allBelowLootThreshold: false });
+            const { result } = renderHook(() =>
+                useLootHandlers(campaignName, characters, combatSummary));
+
+            await act(async () => {
+                await result.current.handleGenerateLoot();
+            });
+
+            expect(result.current.lootNotice).toBe(NO_MONSTERS_LOOT_NOTICE);
+            expect(generateLootSuggestions).not.toHaveBeenCalled();
+            expect(result.current.lootData).toEqual(EMPTY);
+            expect(result.current.lootTextValue).toBe('');
+            expect(result.current.generatingLoot).toBe(false);
+        });
+
+        it('every candidate below the loot threshold → the low-difficulty notice; zero generation', async () => {
+            resolveLootCandidates.mockResolvedValueOnce({
+                candidates: [{ name: 'Goblin', qty: 2, xp: 50, challenge_rating: 0.25 }],
+                allBelowLootThreshold: true,
+            });
+            const { result } = renderHook(() =>
+                useLootHandlers(campaignName, characters, combatSummary));
+
+            await act(async () => {
+                await result.current.handleGenerateLoot();
+            });
+
+            expect(result.current.lootNotice).toBe(LOW_DIFFICULTY_LOOT_NOTICE);
+            expect(generateLootSuggestions).not.toHaveBeenCalled();
+            expect(result.current.lootData).toEqual(EMPTY);
+        });
+
+        it('a roll that proceeds leaves no refusal notice behind, and dismissLootNotice clears one', async () => {
+            // Refusal first (arms the notice), then a fresh attempt that rolls:
+            // the new generation supersedes the stale popup…
+            resolveLootCandidates.mockResolvedValueOnce({ candidates: [], allBelowLootThreshold: false });
+            const { result } = renderHook(() =>
+                useLootHandlers(campaignName, characters, combatSummary));
+            await act(async () => { await result.current.handleGenerateLoot(); });
+            expect(result.current.lootNotice).toBe(NO_MONSTERS_LOOT_NOTICE);
+
+            generateLootSuggestions.mockResolvedValueOnce({ lootEntries: ['Pearl necklace'], totalEncounterXp: 500 });
+            await act(async () => { await result.current.handleGenerateLoot(); });
+            expect(result.current.lootNotice).toBe(null);
+            expect(result.current.lootData).toEqual({ lootEntries: ['Pearl necklace'], totalEncounterXp: 500 });
+
+            // …and the popup's Done lane clears the notice state directly.
+            resolveLootCandidates.mockResolvedValueOnce({ candidates: [], allBelowLootThreshold: false });
+            await act(async () => { await result.current.handleGenerateLoot(); });
+            expect(result.current.lootNotice).toBe(NO_MONSTERS_LOOT_NOTICE);
+            act(() => { result.current.dismissLootNotice(); });
+            expect(result.current.lootNotice).toBe(null);
         });
     });
 
@@ -556,7 +632,7 @@ describe('useLootHandlers', () => {
         // this one pins that a COMMIT carries the full generated shape (text +
         // entries + xp), not just the typed text.
         it('a generated haul commits text + lootEntries + xp to the persisted draft', async () => {
-            generateLootFromCombatSummary.mockResolvedValueOnce({ lootEntries: ['Pearl necklace'], totalEncounterXp: 500 });
+            generateLootSuggestions.mockResolvedValueOnce({ lootEntries: ['Pearl necklace'], totalEncounterXp: 500 });
             const { result } = renderHook(() =>
                 useLootHandlers(campaignName, characters, combatSummary));
 

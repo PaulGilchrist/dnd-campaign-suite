@@ -5,10 +5,11 @@ import storage from '../../services/ui/storage.js'
 import { addEntry, getLog } from '../../services/ui/logService.js'
 import { clearDeathSavePrompt, sendDeathSavePrompt } from '../../services/combat/conditions/savePromptService.js'
 import utils from '../../services/ui/utils.js'
-import { clearCombat, setInitiative, renameNpc, setTarget, removeNpc, addNpc, mergeCombatSummaryWithCharacters } from '../../services/encounters/initiativeService.js'
+import { clearCombat, setInitiative, renameNpc, setTarget, removeNpc } from '../../services/encounters/initiativeService.js'
 import { isBareNpcPlaceholder } from '../../services/combat/npcPlaceholder.js'
 import { applyPresenceChanges, isCreaturePresent } from '../../services/combat/creaturePresence.js'
-import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from '../../services/encounters/combatData.js'
+import { setCombatSummaryCacheIfCurrent } from '../../services/encounters/combatData.js'
+import { addNPCToInitiative } from '../../services/npcs/npcCombatService.js'
 import { setSessionPhase } from '../../services/combat/sessionService.js'
 import { autoAwardCombatRewards } from '../../services/items/autoRewardService.js'
 import { resolveLootEncounterName } from '../../services/items/lootGenerator.js'
@@ -81,20 +82,6 @@ function resolveOverrideThreshold(oldHp, newHp, maxHp) {
     const half = Math.floor(maxHp / 2)
     if (oldHp > 0 && newHp > 0 && oldHp > half && newHp <= half) return 'bloodied'
     return null
-}
-
-// Guarded board-write result classification (storage.js combatSummary opts
-// lane): a plain-object { ok, status } arrives only from opted-in writers;
-// undefined/true (legacy mocks, un-awaited fire-and-forget semantics) is
-// success. The guarded lane never resolves bare `false` — a transport failure
-// arrives as { ok: false, status: 0 } — so `ok === false` is the whole
-// failure contract here (26ffb4aa5, guarded leg).
-function writeConflict(result) {
-    return !!result && typeof result === 'object' && result.ok === false && result.status === 409
-}
-
-function writeFailed(result) {
-    return !!result && typeof result === 'object' && result.ok === false
 }
 
 /**
@@ -308,6 +295,12 @@ export function createCreatureHandlers({
     // Replaces the native window.confirm; hosts without the callback fail
     // closed (see handleClear).
     requestClearConfirm = null,
+    // Unarmed-join confirm bridge (improve 2026-12-30, the NPC-page EG law):
+    // the "+ NPC" picker's attack-less 'needs-weapon' refusal arms the host's
+    // NpcUnarmedConfirmModal through this setter (carries the npc row). Hosts
+    // without the callback fail closed with an honest toast (see
+    // handleAddNpcFromRoster) — the join is NEVER silently dropped.
+    requestUnarmedConfirm = null,
     // Per-client ownership signal (bug-visitor-arms-any-pc-target-cross-player-
     // write): the App-level sidebar-selected character name for THIS device
     // (localCharacterName law, Players.jsx isTokenOwnedHere precedent). Pure
@@ -804,71 +797,61 @@ export function createCreatureHandlers({
         handlePartyPresenceChange({ [creatureName]: !(creature.away === true) })
     }
 
-    // bug-initiative-concurrent-npc-spawn-lost-update: the board is a FULL-REPLACE
-    // store. A read-modify-write of the locally mirrored summary lost the
-    // last-writer race silently — two GM tabs clicking +NPC converged on ONE
-    // "NPC 1" with zero toast/log/console output (both names derived from each
-    // tab's local count, so the loss was visually indistinguishable). The spawn is
-    // now a guarded read-modify-write, mirroring the EB-join doctrine (26ffb4aa5)
-    // and the .ct-* lanes' jsonEntityCrud 409 guard:
-    //   • strict fresh read — a transport failure aborts honestly (never a silent
-    //     normalize of a possibly-live board);
-    //   • NPC numbering derives from that FRESH board, so racing tabs stamp
-    //     distinct names instead of duplicating "NPC 1";
-    //   • characters re-merge into the fresh board (client-side PCs are canonical
-    //     from the roster — same write shape the local mirror used to carry);
-    //   • the mutation applies to a fresh clone, leaving the prop mirror pristine
-    //     until the server accepts (no phantom card for sync cache readers);
-    //   • the POST carries the boardVersion its base was built from (storage opts
-    //     lane); a stale base 409s and the loser re-applies ONCE onto the fresh
-    //     board — a second conflict, or any transport/HTTP failure, is a named
-    //     toast. No timers, no silent retry beyond the single re-apply.
-    const spawnNpc = async function spawnNpc(attempt) {
-        let fresh
+    // ── Quick NPC join (improve 2026-12-30) ───────────────────────────────
+    // The "+ NPC" picker's confirm leg (QuickNpcSpawn.jsx — the picker lists
+    // ONLY npcHasStatBlock NPCs, so the service's stat-block throw is an
+    // unreachable belt). The join rides the ESTABLISHED NPC-page lane
+    // (npcCombatService.addNPCToInitiative — initiative roll + bonus, sorted
+    // full-board write, pending-OA drop, `initiative-rolled` dispatch,
+    // initiative-roll audit row; 'already' short-circuits without a write).
+    // The board update reaches this tab through the ordinary SSE echo of that
+    // write — no second author path. This handler only reports the outcome:
+    // same ack-then-publish order and toast law as handleQuickSpawnMonster.
+    // The attack-less 'needs-weapon' refusal is a ZERO-WRITE status that arms
+    // the host's NpcUnarmedConfirmModal through the requestUnarmedConfirm
+    // bridge (the NPCs page's own doctrine); `Add anyway` re-runs the lane
+    // with the host-confirmed flag via confirmUnarmedNpcJoin below.
+    const handleAddNpcFromRoster = async function handleAddNpcFromRoster(npc) {
+        if (!combatSummary || !npc) return false
         try {
-            fresh = await loadCombatSummary(campaignName, { strict: true })
+            const status = await addNPCToInitiative(campaignName, npc)
+            if (status === 'needs-weapon') {
+                if (!requestUnarmedConfirm) {
+                    console.error(`[handleAddNpcFromRoster] ${npc.name} needs a weapon — no host confirm bridge is wired`)
+                    showToast(`${npc.name} was not added — give them at least one weapon in the Stats tab.`, true)
+                    return false
+                }
+                requestUnarmedConfirm(npc)
+                return false
+            }
+            if (status === 'already') {
+                showToast(`${npc.name} is already in initiative`)
+                return false
+            }
+            showToast(`${npc.name} joined initiative`)
+            return true
         } catch (e) {
-            console.error('[handleAddNpc] initiative board read failed:', e)
-            showToast('Failed to add NPC — could not read the initiative board', true)
-            return
-        }
-        const source = fresh && Array.isArray(fresh.creatures) ? fresh : combatSummary
-        const baseVersion = Number(source.boardVersion) || 0
-        const base = mergeCombatSummaryWithCharacters(source, characters, utils.getName)
-        base.boardVersion = baseVersion + 1
-        const nextNum = addNpc(base)
-        const npcName = `NPC ${nextNum}`
-        const result = await storage.set('combatSummary', base, campaignName, { baseVersion })
-        if (writeConflict(result)) {
-            if (attempt === 0) return spawnNpc(1)
-            console.error(`[handleAddNpc] ${npcName} write rejected — the initiative board kept changing in another tab (409)`)
-            showToast('Another tab kept changing the initiative board — your NPC was not added, try again', true)
-            return
-        }
-        if (writeFailed(result)) {
-            const status = result && typeof result === 'object' ? result.status : 'network'
-            console.error(`[handleAddNpc] combatSummary board write failed (${status}) — ${npcName} never reached the server`)
-            showToast(`Failed to add ${npcName}`, true)
-            return
-        }
-        // Board accepted — publish the spawned truth to sync cache readers and React
-        // state (same ack-then-publish order as addMonstersToInitiative), version-
-        // gated: when a fresher echo (e.g. another tab's 409 re-apply) was adopted
-        // mid-resume, this tab's now-stale commit never rewinds cache or UI
-        // (bug-two-tab-quick-spawn-lost-update-audit-divergence).
-        if (setCombatSummaryCacheIfCurrent(base, campaignName)) {
-            setCombatSummary(cloneDeep(base))
+            console.error('[handleAddNpcFromRoster] failed to add NPC:', e)
+            showToast(`Failed to add ${npc.name}`, true)
+            return false
         }
     }
 
-    const handleAddNpc = function handleAddNpc() {
-        if (!combatSummary) return
-        // Owner decision 2026-10-24: this lane stamps placeholder AC 10 / HP 10 (unlike the
-        // NPC-page chip, which gates on authored stats) — name the defaults in a native
-        // confirm before spawning so the spawn bar is explicit. Cancel ⇒ zero writes.
-        // The 409 re-apply (spawnNpc(1)) never re-prompts: the user already accepted.
-        if (!window.confirm('Add NPC with placeholder AC 10 / HP 10? Edit on the card.')) return
-        return spawnNpc(0)
+    // `Add anyway` re-runs the service with the host-confirmed flag — the join
+    // bytes, initiative roll, and log row are exactly the NPC-page proceed
+    // path's (Unarmed Strike fallback). The host clears the pending modal
+    // before invoking this (mirrors the NPCs.jsx wiring).
+    const confirmUnarmedNpcJoin = async function confirmUnarmedNpcJoin(npc) {
+        if (!combatSummary || !npc) return false
+        try {
+            await addNPCToInitiative(campaignName, npc, undefined, { addUnarmed: true })
+            showToast(`${npc.name} joined initiative with an Unarmed Strike`)
+            return true
+        } catch (e) {
+            console.error('[confirmUnarmedNpcJoin] failed to add NPC:', e)
+            showToast(`Failed to add ${npc.name}`, true)
+            return false
+        }
     }
 
     // ── Quick monster spawn (roadmap Item 4) ────────────────────────────────
@@ -952,7 +935,8 @@ export function createCreatureHandlers({
         confirmFriendlyFireTarget,
         handleControllerChange,
         handleRemoveNpc,
-        handleAddNpc,
+        handleAddNpcFromRoster,
+        confirmUnarmedNpcJoin,
         handleQuickSpawnMonster,
         handlePartyPresenceChange,
         handleToggleAway,

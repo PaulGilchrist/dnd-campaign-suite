@@ -29,7 +29,8 @@ import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
-import { getNextCreatureName, getPreviousCreatureName, addNpc } from '../../services/encounters/initiativeService.js';
+import { getNextCreatureName, getPreviousCreatureName } from '../../services/encounters/initiativeService.js';
+import { addNPCToInitiative } from '../../services/npcs/npcCombatService.js';
 import storage from '../../services/ui/storage.js';
 
 vi.mock('../../hooks/runtime/useSSEEqualityGuard.js', () => ({ default: (setter) => setter }));
@@ -79,7 +80,16 @@ vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
     CONDITIONS: [],
 }));
 vi.mock('../../services/npcs/npcsService.js', () => ({ loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })) }));
-vi.mock('../../services/encounters/npcStatBlockUtils.js', () => ({ npcToMonsterFormat: vi.fn(() => null), npcHasStatBlock: vi.fn(() => true) }));
+// The "+ NPC" picker's join lane — mocked so a leaked keydown can never reach
+// the real service; the inertness pin asserts it stays uncalled.
+vi.mock('../../services/npcs/npcCombatService.js', () => ({ addNPCToInitiative: vi.fn() }));
+// Spread the REAL pure helpers (resolveNPCHitPoints rides the QuickNpcSpawn
+// picker rows) and keep the two lane overrides this file's consumers assert.
+vi.mock('../../services/encounters/npcStatBlockUtils.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    npcToMonsterFormat: vi.fn(() => null),
+    npcHasStatBlock: vi.fn(() => true),
+}));
 vi.mock('../../services/rules/effects/expirations.js', () => ({ expireStaleEffects: vi.fn(), applyTurnStartEffects: vi.fn(), applyTurnEndConditionRemoval: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/encounters/combatData.js', () => {
     return {
@@ -93,7 +103,6 @@ vi.mock('../../services/encounters/combatData.js', () => {
 vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({ clearPerRoundMajestyTrackers: vi.fn() }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
-    addNpc: vi.fn((cs) => { cs.creatures.push({ name: 'NPC 1', type: 'npc', initiative: '', targetName: null, ac: 10, resistances: [], immunities: [], conditions: [], concentration: null, maxHp: 10, currentHp: 10, saveBonuses: {} }); return 1; }),
     removeNpc: vi.fn(),
     getNextCreatureName: vi.fn(),
     getPreviousCreatureName: vi.fn(),
@@ -203,7 +212,7 @@ describe('Initiative GM-only gate (player LAN lane)', () => {
             expect(storage.set).not.toHaveBeenCalled();
         });
 
-        it('turn-admin keydowns stay inert: no tracker walk, no NPC spawn, zero writes', async () => {
+        it('turn-admin keydowns stay inert: no tracker walk, no NPC picker, zero writes', async () => {
             await mount(false);
             // Pre-arm the walk mocks: if the gate ever leaks, the turn WOULD
             // advance — the not-called asserts below then pin the leak precisely.
@@ -216,7 +225,11 @@ describe('Initiative GM-only gate (player LAN lane)', () => {
 
             expect(getNextCreatureName).not.toHaveBeenCalled();
             expect(getPreviousCreatureName).not.toHaveBeenCalled();
-            expect(addNpc).not.toHaveBeenCalled();
+            // The "+" key opens no picker on a visitor tab (the toolbar — and
+            // with it QuickNpcSpawn — is absent, and the join lane stays
+            // untouched even if the handler were ever reached).
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(addNPCToInitiative).not.toHaveBeenCalled();
             expect(storage.set).not.toHaveBeenCalled();
         });
     });

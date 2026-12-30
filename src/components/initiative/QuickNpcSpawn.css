@@ -1,0 +1,24 @@
+/* Quick NPC join picker (improve 2026-12-30) — only the rules this component
+   owns UNIQUELY live here. The overlay/row/controls skin is the sibling
+   QuickMonsterSpawn picker's qms-* tier, imported from QuickMonsterSpawn.css
+   (same Initiative host, same theme variables); the zero-combat-ready-NPCs
+   Popup face (shared .popup-modal surface) gets its content column here. */
+
+.qms-npc-empty {
+    max-width: 420px;
+    padding: 6px 8px;
+}
+
+.qms-npc-empty h3 {
+    margin: 0 0 10px;
+    font-size: 1.1em;
+    color: var(--color-header);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.qms-npc-empty p {
+    margin: 0;
+    line-height: 1.55;
+}
