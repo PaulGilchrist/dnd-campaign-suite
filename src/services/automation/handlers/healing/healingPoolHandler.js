@@ -12,6 +12,15 @@ import { addEntry } from '../../../ui/logService.js'
 // fail-open (owner law: maps are optional) — it can NEVER be what excludes an
 // away hero; the presence gate is. bug-heal-candidate-builders-include-away-heroes.
 import { isCreaturePresent } from '../../../combat/creaturePresence.js'
+// Rules-aware undead/construct exclusion (undeadConstructExclusion.js — the ONE
+// shared gate the cure/heal family carries). The 5e Paladin Lay on Hands row
+// (public/data/classes.json) carries the verbatim SRD clause "This feature has
+// no effect on undead and constructs."; the 2024 revision REMOVED it (SRD
+// 5.2.1 — the 2024 rows carry no clause), so the gate is context-driven:
+// 5e/unset casters are blocked, 2024 casters are not (blocking there would be
+// stricter than 2024 RAW). Same mechanism + shape as the massHealUtils
+// eligible filter. bug-healing-pool-undead-construct-gate-book-check.
+import { is5eUndeadConstructContext, isUndeadOrConstruct } from '../../../rules/features/undeadConstructExclusion.js'
 
 export function resolveChannelDivinityCharges(playerStats) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges')
@@ -97,9 +106,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         // .js / the massHealUtils eligible filter fold.
         // bug-heal-candidate-builders-include-away-heroes: the pre-fix scan
         // listed every in-range row, away heroes included.
-        const presentCreatures = combatSummary.creatures.filter(isCreaturePresent)
+        //
+        // Undead/construct exclusion folded into the SAME pre-filter (the ONE
+        // shared rules-aware gate the cure/heal family carries —
+        // undeadConstructExclusion.js): the 5e Lay on Hands row carries the
+        // verbatim SRD clause "This feature has no effect on undead and
+        // constructs." — for a 5e/unset caster those rows are not candidates
+        // at all (never range-consulted). The 2024 revision REMOVED the clause
+        // (SRD 5.2.1; the 2024 rows carry none), so a 2024 caster is NOT
+        // blocked — blocking there would be stricter than 2024 RAW. Same shape
+        // as the massHealUtils eligible filter; the arrow is scored as its own
+        // function, so handle stays at its complexity-15 cap (an in-loop
+        // branch would trip it — the away-gate precedent).
+        // bug-healing-pool-undead-construct-gate-book-check.
+        const exclusionApplies = is5eUndeadConstructContext(playerStats)
+        const candidateCreatures = combatSummary.creatures.filter(
+            c => isCreaturePresent(c) && !(exclusionApplies && isUndeadOrConstruct(c))
+        )
         const targets = []
-        for (const creature of presentCreatures) {
+        for (const creature of candidateCreatures) {
             if (await isWithinRange(playerStats.name, creature.name, rangeFt)) {
                 // Bucket-first HP (liveTargetHp): heal writes never move the cs row,
                 // so the chooser must show what the modal shows one click later.

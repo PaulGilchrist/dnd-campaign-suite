@@ -1,0 +1,65 @@
+# bug-healing-pool-undead-construct-gate-book-check
+
+### Summary
+`healingPoolHandler.js` (Lay On Hands / `healing_pool`) lacks the `is5eUndeadConstructContext`/`isUndeadOrConstruct` exclusion the mass-heal family carries (`massHealUtils.js` eligible filter: `!(exclusionApplies && isUndeadOrConstruct(c))`). Whether the absence is a defect depends on the book/data: does the feature `healing_pool` implements carry an undead/construct exclusion per the book text the app's canonical data encodes? The app gates that exclusion ONLY where the rules require it (`exclusionApplies` is context-driven), so a book-silent feature needs NO gate.
+
+### Origin
+Recorded observation from the Class C away-gate extension (`bug-heal-candidate-builders-include-away-heroes`, Resolution "Recorded observation") — explicitly out of that dispatch's scope. Orchestrator-filed per the ownership law (nothing gets parked — no deferral without a live open file) + triage: the BOOK/DATA text is determinative — NO owner gate; the adjudication branches below ARE the ruling.
+
+### Adjudication branches (verify-first at current bytes)
+1. Establish what `healing_pool` implements (Lay On Hands? which ruleset edition(s)?) and whether the app's canonical data (`public/data/**` — class-features / subclass data) encodes an undead/construct exclusion clause for it. Data Authority: JSON is the canonical authority but must match the actual written book — if data and book disagree, the data is wrong (Class B markers-only fix; the owner's standing data-change pre-authorization covers it) and code follows.
+2. Code archaeology: `git log -p -S is5eUndeadConstructContext` / `-S isUndeadOrConstruct` — find which rule text motivated the mass-heal family's gate and whether that same text covers `healing_pool`.
+3. **BRANCH A** — book/data carry the exclusion for `healing_pool` → the absence is a book-true deviation: fold `!(exclusionApplies && isUndeadOrConstruct(c))` into the healing_pool candidate scan (proven shape, `1c2006bc6`) + an exclusion pin. Feature-scale builds for book-mandates are pre-approved (owner ruling 2026-12-23).
+4. **BRANCH B** — book silent, or the exclusion does not apply to `healing_pool` → NO gate needed: close as by-design with the evidence record (which text, which edition, which data file), move to `resolved/`.
+
+### Severity
+Unknown pending the book check — potentially a book-true deviation (healing undead/constructs the book excludes, e.g. a parity disadvantage) or by-design as-is. NOT a confirmed defect at filing; this file is the live tracker the ownership law requires while the question is open.
+
+## Resolution
+
+**Status: FIXED** (2026-12-30, BRANCH A — book/data carry the exclusion for `healing_pool`; the absence was a book-true deviation for the 5e context).
+
+### Evidence chain
+
+**1. What `healing_pool` implements — complete data census (grep `healing_pool` over `public/data/**` = 6 rows, zero elsewhere incl. `public/campaigns/**`):**
+
+| Edition | File:line | Feature | Clause in data row? |
+|---|---|---|---|
+| 5e | `classes.json:7286` | Paladin **Lay on Hands** (the origin feature of the automation type) | **YES — verbatim: "This feature has no effect on undead and constructs."** |
+| 2024 | `2024/classes.json:1139` | Barbarian Zealot — Warrior of the Gods | no |
+| 2024 | `2024/classes.json:2776` | Cleric Life Domain — Preserve Life | no |
+| 2024 | `2024/classes.json:6893` | Paladin — Lay On Hands | no |
+| 2024 | `2024/classes.json:12234` | Warlock Celestial — Healing Light | no |
+| 2024 | `2024/feats.json:555` | Epic Boon — Recover Vitality (Boon of Recovery) | no |
+
+`healingPoolHandler.handle` is the sole consumer (registry `automation/index.js:342` `healing_pool: handleHealingPool`); the scan it builds feeds the `healingPool` modal chooser.
+
+**2. Book verification (web, 2026-12-30 — SRD mirrors):**
+- **5e Lay on Hands:** "This feature has no effect on undead and constructs." confirmed VERBATIM across 7+ independent SRD mirrors (Round Table Games SRD, D&D Nexus/SRD 5.2, RollQuest 2014, D&D Beyond, Open5e, Roll20, Far Reach, 5esrd). The app's 5e data row matches the book exactly — **no Class B data fix needed** (the "and constructs" conjunction is the SRD's own wording; my pre-search hedge toward "or constructs" was WRONG — the mirrors settle it).
+- **2024 Lay On Hands:** the clause is **ABSENT** — confirmed across 7+ mirrors of SRD 5.2.1 / PHB 2024 p.108-109 (Fumble XPHB, RollQuest SRD 5.2.1 pp.53-54, D&D Beyond, RollCamp, Dungeon Codex, Open5e, Hero's Tome). The 2024 revision removed it, consistent with the documented 2024 pattern (Q13 item (4) ruling: the 2024 books removed the clause from Mass Heal / MCW / MHW / Heal — SRD 5.2.1 / PHB 2024 p.296). The app's 2024 rows carry no clause — data and book AGREE. The other four 2024 rows are 2024 features with no clause in the 2024 design language; their rows match.
+- **Uncertainty disclosure (honest):** my book knowledge leans the same way on both (5e clause present / 2024 removed), but the pre-search record of evidence is the DATA + the mirror census above; the app's 2024 Lay On Hands row is an authored paraphrase (drops "(which could be yourself)" and the "those points don't also restore Hit Points" clarification — description-copy nuance only; the automation fields are book-true and the app permits self-targeting because the caster's own row is a candidate — no mechanical deviation). Not a Class B error: the 2024 rows are systematically paraphrased (e.g. the Healing Light row), and the adjudication-relevant clause absence matches the book on both sides.
+
+**3. Code archaeology (`git log -S`, read-only — history rewritten to generic messages, diffs survive):**
+- **W15(a)** (`d326344e3`, 2026-12-18): gated `massHealSpellFactory.selectLawfulTargets` on `isUndeadOrConstruct` — motivated by the SPELL data clause "This spell has no effect on undead or constructs" (`public/data/spells.json` Mass Cure Wounds / Mass Healing Word rows). Spell-specific text — did not name `healing_pool`.
+- **Q13 item (4) full-RAW convergence** (`ca91c5794`, 2026-12-19, owner): made the gate RULES-AWARE (`is5eUndeadConstructContext` — 2024 removed the clause) and extended the ONE shared mechanism to the enumerated heal lanes (healService / healingWordService / spellCastService execution / massHealHandler / massHealUtils factory / massHealSpellFactory — the module header `undeadConstructExclusion.js:15-20` carries the list). **`healingPoolHandler` was NOT in the enumerated list** — but the extension's per-lane rule is book-text-driven ("the served rows carry the clause"), and the 5e Lay on Hands row carries the verbatim clause; the omission was an oversight in the enumeration, not a ruling. The ruleset-aware mechanism is exactly the shape the 5e/2024 split demands here.
+- **Class C away-gate** (`f030d3c9b` / `1c2006bc6`, 2026-12-30): folded `isCreaturePresent` into the same scan via the `.filter()` pre-filter (an in-loop branch tripped `handle`'s complexity-15 cap to 16) and recorded this undead-gate absence as the separate observation this file tracks.
+
+**Branch executed: BRANCH A.** The canonical 5e data row carries the exclusion verbatim (book-verified); the absence was a book-true deviation — a 5e/unset caster's Lay on Hands could list and heal undead/construct rows the 2014 PHB/SRD excludes. The pre-adjudicated fold shape `!(exclusionApplies && isUndeadOrConstruct(c))` is the correct one for ALL six rows: 5e/unset → gated (the 5e clause); 2024 → NOT gated (the 2024 rows carry no clause and the 2024 book removed it — blocking there would be stricter than 2024 RAW, per the Q13 item (4) ruling shape).
+
+### Files changed
+- `src/services/automation/handlers/healing/healingPoolHandler.js` — the scan's pre-filter now folds the ONE shared rules-aware gate: `combatSummary.creatures.filter(c => isCreaturePresent(c) && !(exclusionApplies && isUndeadOrConstruct(c)))` with `exclusionApplies = is5eUndeadConstructContext(playerStats)`; presence-first, gate BEFORE the fail-open range seam (an excluded row is never range-consulted). Import added from `../../../rules/features/undeadConstructExclusion.js` (same path/shape as the same-folder `massHealUtils.js` precedent). Variable renamed `presentCreatures` → `candidateCreatures` (honest name for the two-gate filter). **Complexity-15 cap preserved:** empirically probed (eslint complexity rule) — `&&`/`||` count as branch points BUT a nested arrow is scored as its OWN function (reported separately), so the filter arrow (+2 = complexity 3) adds ZERO to `handle` (stays 15); an in-loop branch would have tripped it (the away-gate precedent). Lint-clean at the cap.
+- NEW `src/services/automation/handlers/healing/healingPoolHandler.undead-construct-exclusion.test.js` — 4-test co-located exclusion pin mirroring the `healingPoolHandler.away-exclusion.test.js` harness (real `undeadConstructExclusion.js` + real `creaturePresence.js` — never mocked): (1) 5e caster — `Undead` (capitalized) + `construct` (lowercase) rows excluded, never range-consulted (exact `isWithinRange` call census), present player + humanoid rows kept in board order; (2) UNSET rules → 5e default (the `rules || '5e'` idiom) — same exclusion, same call census; (3) 2024 control — undead/construct rows KEPT (all 4 rows range-consulted — no over-gating, RAW-true); (4) 5e caster on an undead-only board (both capitalization faces) → `creatureTargets` stays null, zero range probes.
+- `.opencode/plans/bug-healing-pool-undead-construct-gate-book-check.md` → moved to `.opencode/plans/resolved/` (this Resolution).
+
+### Verification
+- **Unit pins:** new pin 4/4 green; touched-folder run `src/services/automation/handlers/healing/` **29 files / 295 tests ALL GREEN** (the 291 pre-existing + 4 new — the superset gate is a no-op on every existing pin's board: they carry no `monsterType` rows, so `isUndeadOrConstruct` never matches).
+- **Lint:** the two touched/new files isolated `--max-warnings 0` → clean; repo-wide `npm run lint` → **EXIT 0, ZERO warnings** (the concurrent lane's `savePrompt.js` complexity warning named in the dispatch was ABSENT this run — the lane evidently settled it; nothing foreign to report).
+- **Live (Playwright, test-campaign) — NOT RIDDEN, honestly recorded:** (1) the 5e exclusion leg (the actual fix) has NO drivable rig — the 2026-12-30 roster census (disk, this run) shows the ONLY Paladin is ElderPaladin `rules: '2024'`; creating a 5e Paladin would be fixture surgery on a tracked campaign file during the concurrent-lane window (the origin fixer declined the same surgery for the same reason). (2) The 2024 control leg would require spawning a monster onto the shared board (board census this run: 13 players, ZERO monster rows, zero away rows) — a shared-state write I declined to make mid-concurrent-lane-window; the control is fully covered by pin test (3) against the REAL handler. (3) The picker chain (`creatureTargets` → `healingPool` modal chooser) is the identical consumption path the away-gate fix live-proved (`f030d3c9b` Resolution ride: the chooser listed exactly the present heroes); this gate is a pre-filter on the same array. Dev pair probed healthy (UI 200 / API 200) and REUSED for the board census only — no second pair launched, no campaign data touched.
+
+### Cleanup (lane-scoped; NO Admin clears — concurrent lane still running)
+ZERO shared-state mutations, zero campaign-data edits, zero log rows produced. The only disk writes are the two source files + this bug file's move. `src/services/automation/common/savePrompt.js`, `src/components/char-sheet/modals/**`, `public/campaigns/test-campaign/DivinationWizard.json` and `docs/test-setup-playbook.md` NOT touched (the playbook's `M` in `git status` is the concurrent/orchestrator lane's — pre-existing at dispatch).
+
+### Playbook-worthy findings (reported to orchestrator — playbook NOT edited by this lane)
+1. **ESLint complexity empirical law (probed this run):** `&&`/`||` count as branch points, but a NESTED ARROW FUNCTION is scored as its own function (eslint reports "Arrow function has a complexity of N" separately). The complexity-15-cap-safe idiom is therefore ANY arrow inside `.filter()` (the arrow's branches land on the arrow, +0 to the outer function) — not just a bare reference like `.filter(isCreaturePresent)`. This generalizes the away-fix's "pre-filter idiom" guidance.
+2. **Book-verified clause map for the heal-family adjudications:** 5e Lay on Hands = clause PRESENT verbatim ("undead AND constructs" — the app data is exact); 2024 Lay On Hands (SRD 5.2.1) = clause REMOVED. Future re-adjudications of ruleset-aware heal gates can cite this without re-searching.
+3. **Roster caveat for 5e-context heal-gate live verification:** no 5e Paladin (or any 5e `healing_pool` caster) on the 2026-12-30 test-campaign roster — the 5e leg of any ruleset-aware heal gate is rig-less; unit-pins are the only lock until a 5e Paladin fixture exists.
