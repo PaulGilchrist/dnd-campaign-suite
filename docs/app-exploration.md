@@ -74,5 +74,4 @@
 ## Improvement backlog
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
-- 2026-12-29: The Dungeons view's maps/anchor-option set is a load-once snapshot (`Dungeons.jsx` maps effect on `[campaignName]`): a remote map-lane change (e.g. a `dungeonId` stamped from the map lane) stays invisible until a FULL page reload — a view switch away-and-back did not refresh it in this ride. Consider an SSE maps-list refresh or a refetch on editor open.
 - 2026-12-29: The party-marker Start Encounter door mints the arena map with NO confirm tier and ZERO audit/log rows, while the three unified "Yes, Start" hosts gate the indoor/settlement/placed-encounter doors — consider extending the confirm tier + an audit row to the mint door (owner-ruling candidate; the mint is disruptive like the others).

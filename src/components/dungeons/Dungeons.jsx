@@ -527,7 +527,7 @@ function Dungeons({
     confirmMessage: 'Reload the dungeon list and discard your unsaved edits?',
   });
   // The weave overview (editing an existing dungeon): the campaign's maps +
-  // encounters, loaded once on mount and filtered per dungeon in render. The
+  // encounters, loaded on mount and filtered per dungeon in render. The
   // maps list also backs the row's "Open Map" deep link (the server folds
   // dungeonId into the list row, so no per-doc GET).
   const [maps, setMaps] = useState([]);
@@ -537,6 +537,14 @@ function Dungeons({
   // campaignName change so a switch never serves the previous campaign's
   // "settled" flag against in-flight loads.
   const [mapsLoaded, setMapsLoaded] = useState(false);
+  // Bumped by every maps-list SSE event (create/delete/rename/activate from
+  // any client, plus the map PUT lane's delta-gated dungeonId publish) so the
+  // weave-overview maps lane refreshes WHILE MOUNTED — the HexMap.jsx
+  // mapsListVersion idiom. Without it the lane was a load-once snapshot keyed
+  // on [campaignName]: a remote map-lane change (a dungeonId stamped from the
+  // map lane above all) stayed invisible until a full page reload (backlog
+  // 2026-12-30, Dungeons maps snapshot).
+  const [mapsListVersion, setMapsListVersion] = useState(0);
   const [encounters, setEncounters] = useState([]);
   const [mapPickerEntry, setMapPickerEntry] = useState(null);
   // Room anchor options (dungeons-lane plan Phase 3): the markers across the
@@ -563,13 +571,16 @@ function Dungeons({
     }
   }, [campaignName, loadItems]);
 
-  // The weave overview lanes (maps + encounters) load alongside the dungeon
-  // list. A failure here is non-fatal (the overview sections just render
-  // empty); the service already logged the one line. mapsLoaded rides ONLY
-  // the success leg — a failed maps lane leaves the anchor-option set
-  // unknown (the dangling-anchor hint never claims dead on missing data).
+  // The weave overview's maps lane, loaded alongside the dungeon list and
+  // re-fetched on every maps-list frame (mapsListVersion). A failure here is
+  // non-fatal (the Linked Maps section renders empty); the service already
+  // logged the one line. mapsLoaded rides ONLY the success leg — a failed
+  // maps lane leaves the anchor-option set unknown (the dangling-anchor hint
+  // never claims dead on missing data) — and resets on every re-run
+  // (campaign switch OR frame invalidation) so a switch never serves the
+  // previous campaign's "settled" flag against in-flight loads.
   useEffect(() => {
-    if (!campaignName) return;
+    if (!campaignName) return undefined;
     let cancelled = false;
     setMapsLoaded(false);
     mapsService.loadMaps(campaignName)
@@ -579,6 +590,14 @@ function Dungeons({
         setMapsLoaded(true);
       })
       .catch(() => { if (!cancelled) setMaps([]); });
+    return () => { cancelled = true; };
+  }, [campaignName, mapsListVersion]);
+
+  // The weave overview's encounters lane — campaign-scoped only; maps-list
+  // frames never touch it. Same non-fatal failure semantics.
+  useEffect(() => {
+    if (!campaignName) return undefined;
+    let cancelled = false;
     loadEncounters(campaignName)
       .then((data) => { if (!cancelled) setEncounters(data.encounters || []); })
       .catch(() => { if (!cancelled) setEncounters([]); });
@@ -643,14 +662,31 @@ function Dungeons({
   // (another GM tab created/updated/renamed/deleted a dungeon). No whole-list
   // re-fetch (listFrameAdoption contract). Skipped while the edit modal is open
   // so an in-progress draft is never squashed mid-edit; the miss is applied on
-  // close (see handleCloseModal). Mirrors Settlements.jsx.
+  // close (see handleCloseModal). Mirrors Settlements.jsx. The maps-list branch
+  // below re-fetches the weave-overview maps lane instead (the maps-lane frames
+  // carry minimal rows — no type/dungeonId — so signal+refresh is the
+  // established maps-lane idiom: HexMap's mapsListVersion bump, MapsManager's
+  // loadMapsList).
   const handleSSEEvent = useCallback((event) => {
-    if (!event || event.key !== `dungeons-list-${campaignName}`) return;
-    if (modalOpen) {
-      missedListBroadcast.current = true;
+    if (!event || !event.key) return;
+    if (event.key === `dungeons-list-${campaignName}`) {
+      if (modalOpen) {
+        missedListBroadcast.current = true;
+        return;
+      }
+      updateItems(prev => applyListFrame(prev, event.data, { idOf: d => d.name }));
       return;
     }
-    updateItems(prev => applyListFrame(prev, event.data, { idOf: d => d.name }));
+    // Maps-list frames (another tab created/deleted/renamed/activated a map,
+    // or the map lane stamped/rebound/unbound a dungeonId) invalidate the
+    // maps lane — the refetch rides mapsListVersion. Deliberately NOT skipped
+    // while the editor is open (unlike the dungeons-list branch above): the
+    // maps lane is read-only input to the open editor (Linked Maps + anchor
+    // options derive from it; formData is separate state) — refreshing
+    // converges the open editor live and can never squash a draft.
+    if (event.key === `maps-list-${campaignName}`) {
+      setMapsListVersion((v) => v + 1);
+    }
   }, [campaignName, modalOpen, updateItems]);
 
   const getDefaultFormData = (overrides = {}) => ({

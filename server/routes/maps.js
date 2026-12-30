@@ -362,6 +362,69 @@ function stampActiveMapContext(campaign, mapKey) {
   publish(`change-${campaign}-__map__`, value, campaign);
 }
 
+// Fold ONE map document into the LIST-ROW projection. Single source of truth:
+// the GET list builder below AND the map-data PUT lane's delta-gated
+// maps-list publish (the dungeonId link law) both ride it, so the row an
+// adopting consumer merges from a frame can never drift from the row the list
+// GET serves (the listFrameAdoption contract: the frame's row IS the kind's
+// list-GET projection). mapContent null/unreadable → the honest defaults the
+// list builder has always served for corrupt files (type indoor, display name
+// = file stem) — every fold arm is presence-strict and runs only on a parsed
+// object.
+//
+// Row content (the folds' rationale, moved here with the code):
+//   • description rides the row so the manager list can surface read-only
+//     descriptions (row hover tooltip) without a per-row document fetch
+//     (backlog 2026-10-26).
+//   • generationOpts (the ≤10-key stamp) rides the envelope so the row's
+//     Regenerate face is known at list-render time — no per-row whole-doc GET
+//     (the old lazy stamp-probe fetched 1800-cell terrain docs just for a
+//     tooltip, once per row per mount — VX backlog 2026-11-12). Large doc
+//     fields (walls/placedItems/terrain/rivers) stay in the per-slug GET
+//     lane. Hand-authored maps (never generated) honestly omit the key.
+//   • settlementId (the settlement 1:1 link, settlement-maps plan §3.4) and
+//     dungeonId (the indoor→dungeon link, N maps → 1 dungeon, dungeons-lane
+//     plan Phase 1) ride the row the same way: the Settlements/Dungeons
+//     planners resolve their map lookups from the list alone, no per-row
+//     whole-doc GET. Non-string/blank values and every wrong-kind doc omit
+//     the keys (undefined drops from the JSON).
+export function mapListRow(fileName, mapContent, isActive) {
+  let mapType = 'indoor';
+  let displayName = fileName.replace(/\.json$/, '');
+  let description = '';
+  let isDraftMap = false;
+  let generationOpts;
+  let settlementId;
+  let dungeonId;
+  if (mapContent && typeof mapContent === 'object') {
+    mapType = mapContent.type || 'indoor';
+    if (mapContent.displayName) displayName = mapContent.displayName;
+    description = mapContent.description || '';
+    isDraftMap = mapContent.draft === true;
+    if (mapContent.generationOpts && typeof mapContent.generationOpts === 'object') {
+      generationOpts = mapContent.generationOpts;
+    }
+    if (typeof mapContent.settlementId === 'string' && mapContent.settlementId !== '') {
+      settlementId = mapContent.settlementId;
+    }
+    if (typeof mapContent.dungeonId === 'string' && mapContent.dungeonId !== '') {
+      dungeonId = mapContent.dungeonId;
+    }
+  }
+  return {
+    name: displayName,
+    fileName,
+    slug: slugFromFileName(fileName),
+    type: mapType,
+    description,
+    settlementId,
+    dungeonId,
+    draft: isDraftMap || undefined,
+    generationOpts,
+    isActive,
+  };
+}
+
 // GET /api/campaigns/:campaign/maps - List all maps with active status
 router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   const { campaign } = req.params;
@@ -380,61 +443,15 @@ router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   const activeMap = activeMaps.get(campaign) || null;
 
   const maps = mapFiles.map(f => {
-    let mapType = 'indoor';
-    let displayName = f.replace(/\.json$/, '');
-    // Carried through so the manager list can surface read-only descriptions
-    // (row hover tooltip) without a per-row document fetch (backlog 2026-10-26).
-    let description = '';
-    let isDraftMap = false;
-    // The small generationOpts stamp (≤10 keys) rides the list envelope too, so the
-    // row's Regenerate face is known at list-render time — no per-row whole-doc GET
-    // (the old lazy stamp-probe fetched 1800-cell terrain docs just for a tooltip,
-    // once per row per mount — VX backlog 2026-11-12). Large doc fields (walls/
-    // placedItems/terrain/rivers) stay in the per-slug GET lane. Hand-authored
-    // maps (never generated) honestly omit the key.
-    let generationOpts;
-    // The settlement 1:1 link rides the list row (settlement-maps plan §3.4):
-    // the Settlements sidebar's "Open Map" lookup resolves a settlement name →
-    // its settlement map from the list alone, no per-row whole-doc GET (the
-    // generationOpts precedent). Non-string/blank values and every
-    // non-settlement doc omit the key (undefined drops from the JSON).
-    let settlementId;
-    // The indoor→dungeon link rides the list row the same way (dungeons-lane
-    // plan Phase 1): the Dungeons planner's "Open map" lookup resolves a
-    // dungeon name → its indoor maps from the list alone (N maps → 1 dungeon).
-    let dungeonId;
+    let mapContent = null;
     try {
-      const mapContent = JSON.parse(fs.readFileSync(path.join(mapsDir, f), 'utf-8'));
-      mapType = mapContent.type || 'indoor';
-      if (mapContent.displayName) displayName = mapContent.displayName;
-      description = mapContent.description || '';
-      isDraftMap = mapContent.draft === true;
-      if (mapContent.generationOpts && typeof mapContent.generationOpts === 'object') {
-        generationOpts = mapContent.generationOpts;
-      }
-      if (typeof mapContent.settlementId === 'string' && mapContent.settlementId !== '') {
-        settlementId = mapContent.settlementId;
-      }
-      if (typeof mapContent.dungeonId === 'string' && mapContent.dungeonId !== '') {
-        dungeonId = mapContent.dungeonId;
-      }
-    } catch (_e) { /* ignore */ }
+      mapContent = JSON.parse(fs.readFileSync(path.join(mapsDir, f), 'utf-8'));
+    } catch (_e) { /* ignore — an unreadable doc keeps the default row shape */ }
     // Draft invisibility (campaign-authoring plan Phase 3): an AI-drafted map
     // never appears in a non-GM listing.
-    if (isDraftMap && !isLocalhost(req)) return null;
+    if (mapContent?.draft === true && !isLocalhost(req)) return null;
 
-    return {
-      name: displayName,
-      fileName: f,
-      slug: slugFromFileName(f),
-      type: mapType,
-      description,
-      settlementId,
-      dungeonId,
-      draft: isDraftMap || undefined,
-      generationOpts,
-      isActive: slugFromFileName(f) === activeMap
-    };
+    return mapListRow(f, mapContent, slugFromFileName(f) === activeMap);
   }).filter(Boolean);
 
   res.json({ maps });
@@ -2421,6 +2438,30 @@ function pruneStrandedTokenArt(campaign) {
   }
 }
 
+// Delta-gated maps-list publish (dungeons-lane follow-on, backlog 2026-12-30):
+// the general map-data PUT can stamp, rebind or unbind the OPTIONAL indoor
+// `dungeonId` link (dungeonLinkError's law: non-empty string or key ABSENCE —
+// the canonical unbind), and the list row folds it — but until now NO
+// maps-list frame rode the PUT, so a mounted Dungeons view (Linked Maps,
+// anchor options and deep-link resolution all derive from the list rows)
+// never learned of a remote stamp without a full page reload. Publish ONLY
+// when the stored doc's dungeonId actually changes; wall paints, floor
+// styles and every other doc delta stay silent (map-data already carries
+// those lanes). Frame per the listFrameAdoption contract: id = the row's
+// slug, row = the list-GET projection of the just-saved document
+// (mapListRow — the GET builder's own fold, so an adopting consumer never
+// merges a drifted row). Extracted as its own seam the way the bounds guards
+// ride refusePutBoundsError — the handler's complexity-ceiling law.
+function publishDungeonLinkDelta(campaign, fileName, storedData, mapData) {
+  if (storedData?.dungeonId === mapData?.dungeonId) return;
+  const slug = slugFromFileName(fileName);
+  publish(`maps-list-${campaign}`, {
+    action: 'updated',
+    id: slug,
+    row: mapListRow(fileName, mapData, activeMaps.get(campaign) === slug),
+  }, campaign);
+}
+
 // PUT /api/campaigns/:campaign/maps/:mapname - Save map data
 router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => {
   const { campaign, mapname } = req.params;
@@ -2576,6 +2617,11 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // Broadcast map data change for real-time sync
   const eventMapName = fileName.replace(/\.json$/, '');
   publish(`map-data-${campaign}-${eventMapName}`, mapData, campaign);
+
+  // Delta-gated maps-list publish: ONLY an actual dungeonId stamp/rebind/
+  // unbind rides a maps-list frame (the helper's law above) — every other
+  // doc delta stays on the map-data lane alone.
+  publishDungeonLinkDelta(campaign, fileName, storedData, mapData);
 
   // Honest success echo (backlog KKK 2026-11-21, twin of the PATCH-lane
   // {applied, appliedFields, skipped} doctrine in campaigns-changedata.js):
