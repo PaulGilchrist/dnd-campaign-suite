@@ -1008,8 +1008,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         if (isVisitorCombatAccept(pending, isLocalhost)) {
             const pos = travelMgmt.currentPosition || partyPosition;
             showMapToast(VISITOR_COMBAT_ACCEPT_REFUSAL, 4000);
-            logTravel('event_accept_refused', pos, hexTerrainAt(terrain, pos), weather,
-                { evt: pending, refusal: 'gm-only' });
+            // The row's own `message` rides TravelEntry's authored-prose face
+            // (route_refused precedent): the gm-only refusal reason reaches the
+            // Log view instead of hiding behind the advance fallback.
+            logTravel('event_accept_refused', pos, hexTerrainAt(terrain, pos), weather, {
+                evt: pending, refusal: 'gm-only',
+                note: 'Combat accept refused — visitor origin (combat accept is a GM-only feature). Nothing was changed.',
+            });
             return;
         }
         const evt = travelMgmt.acceptEvent();

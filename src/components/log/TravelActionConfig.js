@@ -7,6 +7,10 @@ export const TRAVEL_ACTION_CONFIG = {
   event_accept:      { icon: 'fa-check',              label: 'Accepted event at',  color: '#4CAF50' },
   event_skip:        { icon: 'fa-xmark',              label: 'Skipped event at',   color: '#888' },
   event_reroll:      { icon: 'fa-dice',               label: 'Re-rolled event at', color: '#b99' },
+  // Visitor-origin combat-accept refusal (the visitor half-apply gate): the
+  // refusal-family face (route_refused precedent) — the row's own authored
+  // `message` speaks the gm-only reason; never the advance fallback.
+  event_accept_refused:{ icon: 'fa-ban',              label: 'Event accept refused at', color: '#888' },
   extreme_weather:   { icon: 'fa-triangle-exclamation', label: 'Weather halted travel at', color: '#f44336' },
   day_exhausted:     { icon: 'fa-tent',               label: 'Budget exhausted at', color: '#e87040' },
   cancel:            { icon: 'fa-ban',                label: 'Travel cancelled at', color: '#888' },

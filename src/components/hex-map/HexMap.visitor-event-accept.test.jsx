@@ -224,6 +224,9 @@ describe('HexMap visitor combat-accept refusal', () => {
             eventType: 'combat',
             eventTitle: 'Pack of Gnolls',
             refusal: 'gm-only',
+            // The authored-prose face (route_refused precedent): the gm-only
+            // refusal reason rides the row to the Log view.
+            message: 'Combat accept refused — visitor origin (combat accept is a GM-only feature). Nothing was changed.',
         });
         expect(travelRows[0].battleMap).toBeUndefined();
     });

@@ -48,6 +48,9 @@ describe('TravelEntry (Log)', () => {
     ['event_accept', 'Accepted event at', 'fa-check'],
     ['event_skip', 'Skipped event at', 'fa-xmark'],
     ['event_reroll', 'Re-rolled event at', 'fa-dice'],
+    // Visitor-origin combat-accept refusal: refusal-family face (fa-ban/grey);
+    // the row's authored `message` speaks the gm-only reason (pinned below).
+    ['event_accept_refused', 'Event accept refused at', 'fa-ban'],
     ['extreme_weather', 'Weather halted travel at', 'fa-triangle-exclamation'],
     ['day_exhausted', 'Budget exhausted at', 'fa-tent'],
     ['cancel', 'Travel cancelled at', 'fa-ban'],
@@ -134,6 +137,23 @@ describe('TravelEntry (Log)', () => {
     expect(q('.log-travel-message')).toBeInTheDocument();
     expect(q('.log-travel-message').textContent)
       .toBe('Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).');
+  });
+
+  // Visitor-origin combat-accept refusal (event_accept_refused): the refusal
+  // row's authored `message` speaks the gm-only reason on the same prose face
+  // — the row must never render under the advance fallback.
+  it('renders the event_accept_refused refusal row with its authored message', () => {
+    setup(Log, [travel({
+      action: 'event_accept_refused',
+      eventType: 'combat',
+      eventTitle: 'Pack of Gnolls',
+      refusal: 'gm-only',
+      message: 'Combat accept refused — visitor origin (combat accept is a GM-only feature). Nothing was changed.',
+    })]);
+    expect(q('.log-travel-action').textContent).toBe('Event accept refused at');
+    expect(q('.log-travel-message')).toBeInTheDocument();
+    expect(q('.log-travel-message').textContent)
+      .toBe('Combat accept refused — visitor origin (combat accept is a GM-only feature). Nothing was changed.');
   });
 
   // Owner 2026-12-27 (Chronicle-as-story): the fired event's description
