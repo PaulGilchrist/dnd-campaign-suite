@@ -40,6 +40,7 @@ import {
 import { settlementModelHref } from '../../../services/maps/settlementSprites.js';
 import { CREATURE_ITEM_TYPES, isStackedToken } from '../../../services/maps/tokenStackOffsets.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
+import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
 // Pure canvas-label layout reused UNCHANGED from the hex diorama (the
 // screen-constant label law — labelHeightForSpan/labelSpriteLayout are
 // exported pure helpers for exactly this cross-scene reuse).
@@ -269,6 +270,13 @@ export class Settlement3DScene {
         ctx.textBaseline = 'middle';
         ctx.lineWidth = LABEL_OUTLINE;
         ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        // P1-05: backing plate under the glyphs (one plate law, all surfaces).
+        drawLabelPlate(ctx, {
+            centerX: layout.centerX,
+            textHalfWidth: measured / 2,
+            canvasWidth: layout.canvasWidth,
+            canvasHeight: layout.canvasHeight,
+        });
         ctx.strokeText(text, layout.centerX, layout.centerY);
         ctx.fillStyle = '#ffffff';
         ctx.fillText(text, layout.centerX, layout.centerY);

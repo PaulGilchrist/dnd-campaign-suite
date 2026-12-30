@@ -14,6 +14,7 @@ import {
 import { tintedTerrainRgb } from '../../../services/maps/hexColors.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
 import { poiModelHref } from '../../../services/maps/poiSprites.js';
+import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
 
 // World units are the SVG pixel space 1:1 (hexToPixel output), centred on the
 // grid middle. The Y axis carries the ELEVATION TOPOGRAPHY — the thing the
@@ -716,6 +717,14 @@ export class Hex3DScene {
         ctx.textBaseline = 'middle';
         ctx.lineWidth = LABEL_OUTLINE;
         ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        // P1-05: backing plate under the glyphs — white text dissolves over
+        // pale sky/haze/plaza without it (one plate law, all three surfaces).
+        drawLabelPlate(ctx, {
+            centerX: layout.centerX,
+            textHalfWidth: measured / 2,
+            canvasWidth: layout.canvasWidth,
+            canvasHeight: layout.canvasHeight,
+        });
         ctx.strokeText(text, layout.centerX, layout.centerY);
         ctx.fillStyle = '#ffffff';
         ctx.fillText(text, layout.centerX, layout.centerY);

@@ -6,6 +6,7 @@ import { createOverlayGroup } from './map3dSpellOverlays.js';
 import { computeEffectiveWalls } from '../../../services/maps/effectiveWalls.js';
 import { buildCavernLoops } from '../../../services/maps/cavernContours.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
+import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
 import { isItemVisible, isCreatureToken, isPlayerVisible } from './map3dVisibility.js';
 // One label law shared with the 2D twin (PlacedItems.jsx imports the same fn):
 // the ghost title base is placedItemLabel(item), so the nameless-token face
@@ -375,6 +376,13 @@ export class Map3DScene {
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 10;
         ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        // P1-05: backing plate under the glyphs (one plate law, all surfaces).
+        drawLabelPlate(ctx, {
+            centerX: canvas.width / 2,
+            textHalfWidth: ctx.measureText(text).width / 2,
+            canvasWidth: canvas.width,
+            canvasHeight: LABEL.canvasH,
+        });
         ctx.strokeText(text, canvas.width / 2, LABEL.canvasH / 2);
         ctx.fillStyle = '#ffffff';
         ctx.fillText(text, canvas.width / 2, LABEL.canvasH / 2);

@@ -77,8 +77,11 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   **Follow-up candidates (owner shown the package, handling open):** P1-04b or fold into P1-09 —
   (1) river-into-lake transition black wedge (water-occlusion lift step), (2) ~2px serration +
   few-px sliver at extreme zoom on settlement road bends.
-- [ ] **P1-05 Label & marker legibility.** Backing plates behind 3D labels; POI zoom-scaling so
+- [x] **P1-05 Label & marker legibility.** Backing plates behind 3D labels; POI zoom-scaling so
   dioramas read at play zoom; party-marker polish.
+  Signed off 2026-12-30. Shared `services/maps/labelPlate.js` plate law on all three surfaces.
+  POI zoom-scaling DEFERRED to P1-10 by owner-visible scope note (model sizes are a placement
+  semantics decision; P1-10 authors the models). Party-marker legibility via shared plate.
 - [ ] **P1-06 Indoor boundary treatment.** Replace the giant solid slab rim with a cutaway /
   darkened edge so the board reads as a table, not a cake.
 - [ ] **P1-07 Token presentation.** Portrait discs with allegiance rings and a designed
