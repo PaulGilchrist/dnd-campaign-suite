@@ -2,7 +2,9 @@
 // @maintained-by-ai 2026-12-10
 // NarrationControl (Phase 1+2 + travel extension) — presentation only: the
 // three-state cycle (off → os → ai → off) with each face's icon/aria/title,
-// the honest AI-unreachable down-face (aiReady exactly false, AI mode only),
+// the VISIBLE mode label (shortLabel text + aria-live pin — the touch
+// legibility leg, player-experience-polish backlog 2026-12-10), the honest
+// AI-unreachable down-face (aiReady exactly false, AI mode only),
 // the Phase 2 engine face in the AI-mode title, the AI-only gear popover
 // (endpoint/voice prefs — persisted on Save, which re-runs the engine probe;
 // keystrokes never fetch), the INERT DEFAULT (a bare render outside a
@@ -15,11 +17,13 @@
 // ttsEngine.test.js own the behavior behind the fields.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { useState } from 'react';
 
 vi.mock('../../hooks/ui/useNarration.js', () => ({ default: vi.fn() }));
 
 import useNarration from '../../hooks/ui/useNarration.js';
 import { NarrationProvider } from '../narration/NarrationProvider.jsx';
+import { NarrationContext } from '../../hooks/ui/NarrationContext.js';
 import NarrationControl from './NarrationControl.jsx';
 
 const GEAR_LABEL = 'Narration voice settings';
@@ -60,22 +64,28 @@ describe('NarrationControl — inert default (no provider)', () => {
         const button = screen.getByRole('button');
         expect(button).toHaveAttribute('aria-pressed', 'false');
         expect(button.className).toContain('narration-mode-off');
+        // The visible label renders even outside a provider (the touch leg).
+        expect(button.textContent).toBe('Narration off');
         expect(() => fireEvent.click(button)).not.toThrow();
     });
 });
 
 describe('NarrationControl — under a provider', () => {
     // One parameterized pass over the whole cycle: each face's pressed state,
-    // state class, icon, title copy, and the mode its click advances to.
+    // state class, icon, VISIBLE label text, title copy, and the mode its
+    // click advances to.
     it.each([
-        { mode: 'off', pressed: 'false', cls: 'narration-mode-off', icon: 'fa-volume-xmark', label: 'Narration off', next: 'os', nextLabel: 'OS TTS' },
-        { mode: 'os', pressed: 'true', cls: 'narration-mode-os', icon: 'fa-comment', label: 'OS voice, template lines', next: 'ai', nextLabel: 'AI TTS' },
-        { mode: 'ai', pressed: 'true', cls: 'narration-mode-ai', icon: 'fa-wand-magic-sparkles', label: 'AI narration', next: 'off', nextLabel: 'narration off' },
-    ])('the $mode face: $icon, pressed=$pressed, title offers $nextLabel — click cycles to $next', ({ mode, pressed, cls, icon, label, next, nextLabel }) => {
+        { mode: 'off', pressed: 'false', cls: 'narration-mode-off', icon: 'fa-volume-xmark', label: 'Narration off', shortLabel: 'Narration off', next: 'os', nextLabel: 'OS TTS' },
+        { mode: 'os', pressed: 'true', cls: 'narration-mode-os', icon: 'fa-comment', label: 'OS voice, template lines', shortLabel: 'Narration: OS', next: 'ai', nextLabel: 'AI TTS' },
+        { mode: 'ai', pressed: 'true', cls: 'narration-mode-ai', icon: 'fa-wand-magic-sparkles', label: 'AI narration', shortLabel: 'Narration: AI', next: 'off', nextLabel: 'narration off' },
+    ])('the $mode face: $icon + visible "$shortLabel", pressed=$pressed, title offers $nextLabel — click cycles to $next', ({ mode, pressed, cls, icon, label, shortLabel, next, nextLabel }) => {
         const { button, setNarrationMode } = renderWith(mode, { aiReady: true });
         expect(button).toHaveAttribute('aria-pressed', pressed);
         expect(button.className).toContain(cls);
         expect(button.querySelector(`.${icon}`)).toBeTruthy();
+        // The CURRENT mode reads as visible text (single source: the same
+        // MODE_META entry the icon comes from) — no hover/long-press needed.
+        expect(button.textContent).toBe(shortLabel);
         expect(button.title).toContain(label);
         expect(button.title).toContain(nextLabel);
         fireEvent.click(button);
@@ -101,6 +111,44 @@ describe('NarrationControl — under a provider', () => {
     it('no-print: the control stays out of printed sheets (header-button precedent)', () => {
         const { button } = renderWith('off');
         expect(button.className).toContain('no-print');
+    });
+});
+
+describe('NarrationControl — visible mode label (touch legibility)', () => {
+    // The cycle harness: REAL useState behind the SAME NarrationContext the
+    // provider feeds (the module-mocked useNarration cannot hold state, and
+    // the provider is a passthrough owned by useNarration.test.js). A click
+    // flips the mode and the visible label follows in ONE interaction — the
+    // full cycle, every mode covered.
+    function CycleHarness() {
+        const [mode, setMode] = useState('off');
+        return (
+            <NarrationContext.Provider value={{ mode, setNarrationMode: setMode, aiReady: null, ttsReady: null, probeTtsEngine: () => {} }}>
+                <NarrationControl />
+            </NarrationContext.Provider>
+        );
+    }
+
+    function cycleButton() {
+        return screen.getAllByRole('button').find((b) => b.hasAttribute('aria-pressed'));
+    }
+
+    it('clicking the control cycles the mode and the visible label updates with each click', () => {
+        render(<CycleHarness />);
+        expect(cycleButton().textContent).toBe('Narration off');
+        fireEvent.click(cycleButton());
+        expect(cycleButton().textContent).toBe('Narration: OS');
+        fireEvent.click(cycleButton());
+        expect(cycleButton().textContent).toBe('Narration: AI');
+        fireEvent.click(cycleButton());
+        expect(cycleButton().textContent).toBe('Narration off');
+    });
+
+    it('the visible label is the polite live region — the mode flip is announced, not just shown', () => {
+        const { button } = renderWith('off');
+        const label = button.querySelector('.narration-mode-text');
+        expect(label).toBeTruthy();
+        expect(label).toHaveAttribute('aria-live', 'polite');
     });
 });
 
@@ -191,10 +239,20 @@ describe('NarrationControl — travel scope (shared component, plan §Discoverab
         unmount();
     });
 
+    it('the travel face shows the SAME visible mode label as the combat face', () => {
+        const { unmount } = renderWith('os', {}, 'travel');
+        expect(screen.getByTestId('travel-narration-mode-os').textContent).toBe('Narration: OS');
+        unmount();
+        const ai = renderWith('ai', { aiReady: true }, 'travel');
+        expect(screen.getByTestId('travel-narration-mode-ai').textContent).toBe('Narration: AI');
+        ai.unmount();
+    });
+
     it('the honest AI-unreachable face swaps the button testid; a healthy AI mode does not', () => {
         const down = renderWith('ai', { aiReady: false }, 'travel');
         expect(screen.getByTestId('narration-ai-off-face')).toBe(down.button);
-        // The mode stays readable via the class + aria (the testid swaps).
+        // The mode stays readable via the visible label + class + aria (the testid swaps).
+        expect(down.button.textContent).toBe('Narration: AI');
         expect(down.button.className).toContain('narration-mode-ai');
         expect(down.button).toHaveAttribute('aria-pressed', 'true');
         down.unmount();

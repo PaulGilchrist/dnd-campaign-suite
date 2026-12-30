@@ -7,7 +7,10 @@
    app consistency; the active gold matches the tv-toggle-on treatment.
    .narration-ai-down is the honest AI-unreachable face: still active, but
    error-toned — template lines will speak (the tooltip names it). No
-   !important. */
+   !important. The mode button is an icon + visible mode-text row
+   (inline-flex, 6px gap — the .travel-panel-title icon-text idiom) so the
+   current mode reads at a glance on touch (player-experience-polish
+   backlog 2026-12-10); the gear stays a single glyph. */
 
 .narration-control-wrap .narration-control {
     padding: 8px 14px;
@@ -15,6 +18,9 @@
     border-radius: 6px;
     cursor: pointer;
     white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     color: var(--color-text);
     background-color: var(--background-color-button-secondary);
     border: 1px solid var(--border-color, #444);

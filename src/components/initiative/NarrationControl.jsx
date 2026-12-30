@@ -27,6 +27,15 @@
 // <mode>` — EXCEPT in the honest AI-unavailable face, where it becomes
 // `narration-ai-off-face` (the mode stays readable via the narration-mode-ai
 // class + aria-pressed). The combat scope ships no testids (byte-unchanged).
+//
+// Visible mode label (player-experience-polish backlog 2026-12-10): the button
+// ALSO renders the current mode as visible TEXT (shortLabel — the SAME
+// MODE_META entry that carries the icon, one source of truth) next to the
+// glyph, so the per-client listening choice is legible at a glance with no
+// hover/long-press (the touch leg). The text span is the aria-live='polite'
+// announcement (the aria-label/title keep speaking the FULL mode + engine
+// face as before). Shared by both hosts — the initiative tracker and the
+// travel panel render this one button.
 
 import { useState } from 'react';
 import { useNarrationControl } from '../../hooks/ui/NarrationContext.js';
@@ -34,9 +43,9 @@ import { readTtsPrefs, writeTtsPrefs } from '../../services/ui/ttsEngine.js';
 import './NarrationControl.css';
 
 const MODE_META = {
-    off: { icon: 'fa-volume-xmark', label: 'Narration off', next: 'os' },
-    os: { icon: 'fa-comment', label: 'Narration on — OS voice, template lines', next: 'ai' },
-    ai: { icon: 'fa-wand-magic-sparkles', label: 'Narration on — AI narration', next: 'off' },
+    off: { icon: 'fa-volume-xmark', label: 'Narration off', shortLabel: 'Narration off', next: 'os' },
+    os: { icon: 'fa-comment', label: 'Narration on — OS voice, template lines', shortLabel: 'Narration: OS', next: 'ai' },
+    ai: { icon: 'fa-wand-magic-sparkles', label: 'Narration on — AI narration', shortLabel: 'Narration: AI', next: 'off' },
 }
 const NEXT_LABEL = { os: 'OS TTS', ai: 'AI TTS', off: 'narration off' }
 
@@ -93,6 +102,7 @@ export default function NarrationControl({ scope = 'combat' }) {
                 data-testid={isTravel ? modeTestid : undefined}
             >
                 <i className={`fa-solid ${meta.icon}`}></i>
+                <span className='narration-mode-text' aria-live='polite'>{meta.shortLabel}</span>
             </button>
             {mode === 'ai' && (
                 <button
