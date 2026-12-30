@@ -11,7 +11,9 @@
 //   NPC match badge gate on CardName's showBadge computation
 //   polymorphObject icon avatar + NpcAvatar bypass (incl. fa-circle fallback)
 //   statless default hint gate + exact hint byte
-//   TempHpDisplay gate + byte — card-hosted, not CreatureHp
+//   TempHpDisplay positive-value gate + byte (ALL creature types, players
+//     included — improvement 2026-12-30 removed the old player gate) —
+//     card-hosted, not CreatureHp
 // NOT owned here (do not duplicate):
 //   static player/GM/visitor/polymorph name-span bytes + rename aria-labels →
 //     CreatureCard.name-a11y.test.jsx:143-176 (exact name bytes live there)
@@ -282,18 +284,34 @@ describe('CreatureCard - rendering', () => {
         });
     });
 
-    it('shows card-hosted temp HP only for form-linked creatures with positive temp HP', () => {
+    it('shows card-hosted temp HP for ANY creature type with positive temp HP, never for zero/absent', () => {
+        // Improvement 2026-12-30: the old `type !== 'player'` gate hid a
+        // fortified player's buffer from the GM board. The positive-value
+        // check is now the ONLY gate — every type gets the same chrome.
         runtimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'tempHp' ? 5 : null));
 
         const npc = render(<CreatureCard {...props} creature={defaultNpcCreature} />);
         expect(npc.container.querySelectorAll('.temp-hp-display')).toHaveLength(1);
         expect(npc.container.querySelector('.temp-hp-display').textContent).toContain('Temp HP: 5');
 
-        const native = render(<CreatureCard {...props} creature={defaultPlayerCreature} />);
-        expect(native.container.querySelectorAll('.temp-hp-display')).toHaveLength(0);
+        // Plain player — the changed leg (pre-improvement: ZERO chrome).
+        const player = render(<CreatureCard {...props} creature={defaultPlayerCreature} />);
+        expect(player.container.querySelectorAll('.temp-hp-display')).toHaveLength(1);
+        expect(player.container.querySelector('.temp-hp-display').textContent).toContain('Temp HP: 5');
 
+        // Form-linked player lane unchanged (wild-shape source face).
+        const formLinked = render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, name: 'Druid', wildShapeSource: 'wild_shaped' }} />);
+        expect(formLinked.container.querySelectorAll('.temp-hp-display')).toHaveLength(1);
+        expect(formLinked.container.querySelector('.temp-hp-display').textContent).toContain('Temp HP: 5');
+
+        // Zero → no chrome ("Temp HP: 0" never renders).
         runtimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'tempHp' ? 0 : null));
         const zero = render(<CreatureCard {...props} creature={{ ...defaultNpcCreature, name: 'Orc' }} />);
         expect(zero.container.querySelectorAll('.temp-hp-display')).toHaveLength(0);
+
+        // Absent bucket key → no chrome.
+        runtimeState.getRuntimeValue.mockImplementation(() => null);
+        const absent = render(<CreatureCard {...props} creature={{ ...defaultPlayerCreature, name: 'Bob' }} />);
+        expect(absent.container.querySelectorAll('.temp-hp-display')).toHaveLength(0);
     });
 });

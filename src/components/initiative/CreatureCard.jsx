@@ -217,8 +217,12 @@ function CardName({ creature, campaignNpcs, onNameChange, isLocalhost, tvMode })
 }
 
 function TempHpDisplay({ creature, campaignName }) {
-    const formLinked = creature.type !== 'player' || creature.wildShapeSource || creature.polymorphSource || creature.animalShapesSource
-    if (!formLinked) return null
+    // Temp HP is universal — any creature can hold it (the engine absorbs damage
+    // from player buckets, and CharHitPoints.jsx shows the player the same chrome).
+    // The old `type !== 'player'` gate (7e3949fd0, no documented rationale; extended
+    // ad-hoc per form spell and already missing shapechangeSource vs hasFormSource)
+    // hid a fortified player's buffer from the GM board — removed per improvement
+    // 2026-12-30. The positive-value check below is the ONLY gate: absent/0 → null.
     const creatureTempHp = getRuntimeValue(creature.name, 'tempHp', campaignName) || 0
     if (creatureTempHp <= 0) return null
     return (
