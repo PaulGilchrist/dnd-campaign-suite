@@ -163,7 +163,8 @@ export class Settlement3DScene {
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(width, height);
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFShadowMap;
+        // P1-02 owner pass 2: soft penumbra edges + lighter shadow cores.
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.95;
@@ -189,12 +190,16 @@ export class Settlement3DScene {
 
         // Daylight rig tuned for a town-scale board (buildings ~1–2 units on a
         // 20–120 unit board): soft ambient + hemisphere fill + one shadow sun.
-        scene.add(new THREE.AmbientLight(0xffffff, 0.45));
-        scene.add(new THREE.HemisphereLight(0xdfeaff, 0x3a4232, 0.5));
-        const dir = new THREE.DirectionalLight(0xfff1e0, 1.2);
-        dir.position.set(40, 90, 30);
+        // P1-02: sun dropped to ≈31° so buildings cast ground shadows (the old
+        // near-overhead sun hid them under the footprints); fill trimmed for
+        // contrast without touching the owners' no-palette-change law.
+        scene.add(new THREE.AmbientLight(0xffffff, 0.4));
+        scene.add(new THREE.HemisphereLight(0xdfeaff, 0x3a4232, 0.42));
+        const dir = new THREE.DirectionalLight(0xfff1e0, 1.35);
+        dir.position.set(70, 52, 48);
         dir.castShadow = true;
         dir.shadow.mapSize.set(2048, 2048);
+        dir.shadow.normalBias = 1.5;
         this._sun = dir;
         scene.add(dir);
         scene.add(dir.target);

@@ -541,7 +541,8 @@ export class Hex3DScene {
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(width, height);
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFShadowMap;
+        // P1-02 owner pass 2: soft penumbra edges + lighter shadow cores.
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 0.9;
@@ -567,12 +568,16 @@ export class Hex3DScene {
         // Softer rig than the indoor dungeon: flat plains facets face all
         // three lights head-on, and the first live cut proved the indoor
         // intensities blow the pastel terrain tints out to milk.
-        scene.add(new THREE.AmbientLight(0xffffff, 0.4));
-        scene.add(new THREE.HemisphereLight(0xdfeaff, 0x2a2e26, 0.5));
-        const dir = new THREE.DirectionalLight(0xfff1e0, 1.15);
-        dir.position.set(600, 1100, 420);
+        // P1-02: lower sun (≈39° elevation) so relief facets, trees and POIs
+        // cast readable shadows instead of hiding under their own footprints;
+        // fill lights trimmed so the shadows read without milking the pastels.
+        scene.add(new THREE.AmbientLight(0xffffff, 0.38));
+        scene.add(new THREE.HemisphereLight(0xdfeaff, 0x2a2e26, 0.42));
+        const dir = new THREE.DirectionalLight(0xfff1e0, 1.3);
+        dir.position.set(650, 640, 460);
         dir.castShadow = true;
         dir.shadow.mapSize.set(2048, 2048);
+        dir.shadow.normalBias = 1.5; // low-sun facet acne guard
         this._sun = dir;
         scene.add(dir);
 

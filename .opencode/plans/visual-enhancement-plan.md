@@ -61,8 +61,10 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   gradient; add fog depth so distance reads. Anchor: `HexMap3D/hex3dScene.js`.
   Signed off 2026-12-30 (v3: earthy `GROUND` kept per owner + two-octave soil grain + fade 0.45
   + deeper zenith; v1 haze-void rejected by owner). Committed with this record.
-- [ ] **P1-02 Sun & shadows, all three surfaces.** Directional sun with shadow casting; contact
+- [x] **P1-02 Sun & shadows, all three surfaces.** Directional sun with shadow casting; contact
   shadows under settlement buildings and indoor furniture (they currently float).
+  Signed off 2026-12-30 (pass 2: owner asked softer/lighter shadows → PCFSoftShadowMap +
+  ambient 0.38/0.40). Indoor furniture already cast+received; its mood is P1-03.
 - [ ] **P1-03 Indoor lighting mood.** Torch-vs-ambient contrast so dungeons read torch-lit;
   keep the Torchlight toggle honest. Anchor: `Map3D/Map3D.jsx`.
 - [ ] **P1-04 Seam & tear fixes.** Water/coast black notches (hex 3D), river-ribbon tears
