@@ -1,16 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import './WizardStepAbilities.css';
-import { loadAbilityScores, loadValidationRules, fetchBackgroundData } from '../../services/ui/dataLoader.js';
+import { loadAbilityScores, loadValidationRules } from '../../services/ui/dataLoader.js';
 import { computeAllFeatBuffs } from '../../services/character/featBuffService.js';
 import { computeRaceBuffs } from '../../services/character/raceBuffService.js';
-import { getAbilityAdvice, getAbilityTier, rankByClassPriority, defaultBackgroundAssignments } from '../../config/abilityAdvice.js';
-
-function parseBackgroundAbilityScores(abilityScoresStr) {
-  if (!abilityScoresStr) return [];
-  return abilityScoresStr.split(/,\s+| and /i)
-    .map(s => s.trim())
-    .filter(s => s.length > 0);
-}
+import { getAbilityAdvice, getAbilityTier, rankByClassPriority } from '../../config/abilityAdvice.js';
 
 function withDefault(value, fallback) {
   return value === undefined ? fallback : value;
@@ -264,6 +257,7 @@ function WizardStepAbilities({
   const choiceGroups = withDefault(featAbilityChoices, []);
   const featAssignments = withDefault(featAbilityAssignments, {});
   const bgAssignments = withDefault(backgroundAbilityAssignments, {});
+  const bgChoices = withDefault(backgroundAbilityChoices, []);
   const bgValidationWarnings = withDefault(backgroundValidationWarnings, []);
 
   const fullRace = useMemo(() => {
@@ -274,15 +268,6 @@ function WizardStepAbilities({
   const [pointsAllowed, setPointsAllowed] = useState(27);
   const [abilityNames, setAbilityNames] = useState(['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma']);
   const [nonChoiceFeatIncreases, setNonChoiceFeatIncreases] = useState({});
-  const [localBackgroundAbilityChoices, setLocalBackgroundAbilityChoices] = useState([]);
-  const [localBackgroundAbilityAssignments, setLocalBackgroundAbilityAssignments] = useState({});
-  const [localBackgroundValidationWarnings, setLocalBackgroundValidationWarnings] = useState([]);
-
-  const useProps = backgroundAbilityChoices !== undefined;
-
-  const effectiveBackgroundAbilityChoices = useProps ? backgroundAbilityChoices : localBackgroundAbilityChoices;
-  const effectiveBackgroundAbilityAssignments = useProps ? bgAssignments : localBackgroundAbilityAssignments;
-  const effectiveBackgroundValidationWarnings = useProps ? bgValidationWarnings : localBackgroundValidationWarnings;
 
   const racialAbilityIncreases = useMemo(() => {
     if (formData.rules !== '5e' || !fullRace?.name) {
@@ -321,11 +306,11 @@ function WizardStepAbilities({
   // most useful of the three — ranked by the same helper that seeds the
   // default, so note and default can never disagree.
   const backgroundAdviceNote = useMemo(() => {
-    if (!advice || formData.rules !== '2024' || effectiveBackgroundAbilityChoices.length === 0) return null;
-    const ranked = rankByClassPriority(className, effectiveBackgroundAbilityChoices);
+    if (!advice || formData.rules !== '2024' || bgChoices.length === 0) return null;
+    const ranked = rankByClassPriority(className, bgChoices);
     const [best, second] = ranked;
     return `Background: put the +2 on ${best} (the most useful of your three background abilities) and +1 on ${second}; or add +1 to all three instead.`;
-  }, [advice, className, formData.rules, effectiveBackgroundAbilityChoices]);
+  }, [advice, className, formData.rules, bgChoices]);
 
   useEffect(() => {
     const loadNames = async () => {
@@ -355,68 +340,6 @@ function WizardStepAbilities({
 
     computeNonChoiceFeats();
   }, [formData, allFeats]);
-
-  useEffect(() => {
-    const loadBackgroundAbilities = async () => {
-      if (useProps || formData.rules !== '2024' || !formData.background) {
-        setLocalBackgroundAbilityChoices([]);
-        setLocalBackgroundAbilityAssignments({});
-        setLocalBackgroundValidationWarnings([]);
-        return;
-      }
-      try {
-        const bgData = await fetchBackgroundData(formData.background, '2024');
-        if (bgData?.ability_scores) {
-          const names = parseBackgroundAbilityScores(bgData.ability_scores);
-          setLocalBackgroundAbilityChoices(names);
-          const stored = localStorage.getItem(`_background_abilities_${formData.background}`);
-          if (stored) {
-            try {
-              const parsed = JSON.parse(stored);
-              setLocalBackgroundAbilityAssignments(parsed);
-            } catch (_e) {
-              setLocalBackgroundAbilityAssignments(defaultBackgroundAssignments(formData.class?.name, names));
-            }
-          } else {
-            setLocalBackgroundAbilityAssignments(defaultBackgroundAssignments(formData.class?.name, names));
-          }
-        } else {
-          setLocalBackgroundAbilityChoices([]);
-          setLocalBackgroundAbilityAssignments({});
-        }
-      } catch (error) {
-        console.error('Error loading background ability scores:', error);
-        setLocalBackgroundAbilityChoices([]);
-        setLocalBackgroundAbilityAssignments({});
-      }
-    };
-    loadBackgroundAbilities();
-  }, [formData]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (useProps || formData.rules !== '2024' || localBackgroundAbilityChoices.length === 0) {
-      setLocalBackgroundValidationWarnings([]);
-      return;
-    }
-
-    const warnings = [];
-    const totalAssigned = Object.values(localBackgroundAbilityAssignments).reduce((sum, val) => sum + val, 0);
-
-    if (totalAssigned < 3) {
-      warnings.push(`You must assign at least 3 points to your background abilities (+2 and +1, or +1 to all three). Currently assigned: ${totalAssigned}.`);
-    }
-
-    if (totalAssigned > 3) {
-      warnings.push(`You have assigned ${totalAssigned} points to background abilities. The maximum is 3 (+2 and +1, or +1 to all three).`);
-    }
-
-    const maxIncrease = Math.max(...Object.values(localBackgroundAbilityAssignments), 0);
-    if (maxIncrease > 2) {
-      warnings.push('No single ability can receive more than +2 from your background.');
-    }
-
-    setLocalBackgroundValidationWarnings(warnings);
-  }, [localBackgroundAbilityAssignments, localBackgroundAbilityChoices, formData.rules]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const loadCosts = async () => {
@@ -469,11 +392,11 @@ function WizardStepAbilities({
   };
 
   const isBackgroundAbility = (abilityName) => {
-    return effectiveBackgroundAbilityChoices.includes(abilityName);
+    return bgChoices.includes(abilityName);
   };
 
   const getBackgroundIncrease = (abilityName) => {
-    return effectiveBackgroundAbilityAssignments[abilityName] || 0;
+    return bgAssignments[abilityName] || 0;
   };
 
   const getFeatIncreaseForAbility = (abilityName) => {
@@ -506,18 +429,6 @@ function WizardStepAbilities({
 
   const handleBackgroundIncreaseChange = (abilityName, newIncrease) => {
     const parsedIncrease = Math.max(0, Math.min(2, parseInt(newIncrease) || 0));
-    if (!useProps) {
-      setLocalBackgroundAbilityAssignments(prev => {
-        const newAssignments = { ...prev, [abilityName]: parsedIncrease };
-        const backgroundKey = `_background_abilities_${formData.background}`;
-        if (Object.keys(newAssignments).length > 0) {
-          localStorage.setItem(backgroundKey, JSON.stringify(newAssignments));
-        } else {
-          localStorage.removeItem(backgroundKey);
-        }
-        return newAssignments;
-      });
-    }
     onBackgroundIncreaseChange?.(abilityName, parsedIncrease);
   };
 
@@ -598,10 +509,10 @@ function WizardStepAbilities({
 
       <BackgroundAbilityPanel
         background={formData.background}
-        choices={effectiveBackgroundAbilityChoices}
+        choices={bgChoices}
         getIncrease={getBackgroundIncrease}
         onIncreaseChange={handleBackgroundIncreaseChange}
-        warnings={effectiveBackgroundValidationWarnings}
+        warnings={bgValidationWarnings}
       />
 
       {hasFeatsWithChoices && (

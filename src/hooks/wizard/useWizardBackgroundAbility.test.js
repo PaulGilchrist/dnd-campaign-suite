@@ -43,6 +43,9 @@ describe('useWizardBackgroundAbility', () => {
       expect(result.current.totalAssigned).toBe(0);
       expect(result.current.isValid).toBe(false);
       expect(result.current.hasMaxSingleBonus).toBe(false);
+      // No background panel is live for 5e: no warnings, no gate flag.
+      expect(result.current.backgroundValidationWarnings).toEqual([]);
+      expect(result.current.backgroundPoolBroken).toBe(false);
     });
 
     for (const { label, formData } of [
@@ -340,6 +343,99 @@ describe('useWizardBackgroundAbility', () => {
 
       await waitFor(() => {
         expect(result.current.hasMaxSingleBonus).toBe(false);
+      });
+    });
+  });
+
+  // The 3-point-pool law enforcement the live wizard was missing
+  // (bug-2024-wizard-background-pool-unvalidated): the warnings the panel
+  // renders and the flag the wizard's Save belt consumes. Copy is pinned
+  // byte-exact — the panel test and the wizard gate lane render these same
+  // strings. Invalid pools ride stored drafts because the selects themselves
+  // clamp to 0-2 (the adoption leg of the bug).
+  describe('background pool validation (warnings + Save-gate flag)', () => {
+    const UNDER_COPY = 'You must assign at least 3 points to your background abilities (+2 and +1, or +1 to all three). Currently assigned: 1.';
+    const OVER_COPY = 'You have assigned 5 points to background abilities. The maximum is 3 (+2 and +1, or +1 to all three).';
+    const MAX2_COPY = 'No single ability can receive more than +2 from your background.';
+
+    beforeEach(() => {
+      vi.mocked(fetchBackgroundData).mockResolvedValue({
+        name: 'Acolyte',
+        ability_scores: 'Intelligence, Wisdom, Charisma',
+      });
+    });
+
+    it('warns under-3 with the pinned copy and flags the pool broken (stored under-alloc draft)', async () => {
+      localStorage.setItem('_background_abilities_Acolyte', JSON.stringify({ Intelligence: 1, Wisdom: 0, Charisma: 0 }));
+
+      const { result } = renderHookWithDefaults({ rules: '2024', background: 'Acolyte' });
+
+      await waitFor(() => {
+        expect(result.current.totalAssigned).toBe(1);
+        expect(result.current.backgroundValidationWarnings).toEqual([UNDER_COPY]);
+        expect(result.current.backgroundPoolBroken).toBe(true);
+      });
+    });
+
+    it('warns over-3 with the pinned copy and flags the pool broken (the silent-adoption leg)', async () => {
+      localStorage.setItem('_background_abilities_Acolyte', JSON.stringify({ Intelligence: 2, Wisdom: 2, Charisma: 1 }));
+
+      const { result } = renderHookWithDefaults({ rules: '2024', background: 'Acolyte' });
+
+      await waitFor(() => {
+        expect(result.current.totalAssigned).toBe(5);
+        expect(result.current.backgroundValidationWarnings).toEqual([OVER_COPY]);
+        expect(result.current.backgroundPoolBroken).toBe(true);
+      });
+    });
+
+    it('flags a stored single-bonus-above-2 draft broken even though its total is exactly 3', async () => {
+      // isValid (total === 3) alone misses this face — the gate needs the
+      // hasMaxSingleBonus leg too.
+      localStorage.setItem('_background_abilities_Acolyte', JSON.stringify({ Intelligence: 3, Wisdom: 0, Charisma: 0 }));
+
+      const { result } = renderHookWithDefaults({ rules: '2024', background: 'Acolyte' });
+
+      await waitFor(() => {
+        expect(result.current.isValid).toBe(true);
+        expect(result.current.hasMaxSingleBonus).toBe(true);
+        expect(result.current.backgroundValidationWarnings).toEqual([MAX2_COPY]);
+        expect(result.current.backgroundPoolBroken).toBe(true);
+      });
+    });
+
+    it('is silent and unbroken for valid pools (flat +1/+1/+1 seed and an edited +2/+1/+0)', async () => {
+      const { result } = renderHookWithDefaults({ rules: '2024', background: 'Acolyte' });
+
+      await waitFor(() => {
+        expect(result.current.backgroundAbilityAssignments).toEqual({ Intelligence: 1, Wisdom: 1, Charisma: 1 });
+        expect(result.current.backgroundValidationWarnings).toEqual([]);
+        expect(result.current.backgroundPoolBroken).toBe(false);
+      });
+
+      // Edit the flat seed into the other legal face: +2/+1/+0.
+      act(() => {
+        result.current.updateBackgroundIncrease('Intelligence', 2);
+      });
+      act(() => {
+        result.current.updateBackgroundIncrease('Charisma', 0);
+      });
+
+      expect(result.current.totalAssigned).toBe(3);
+      expect(result.current.backgroundValidationWarnings).toEqual([]);
+      expect(result.current.backgroundPoolBroken).toBe(false);
+    });
+
+    it('stays silent outside the live background panel lane (2024 without a background)', async () => {
+      // A stored draft must not warn while no panel is live to render it.
+      localStorage.setItem('_background_abilities_Acolyte', JSON.stringify({ Intelligence: 2, Wisdom: 2, Charisma: 1 }));
+
+      const { result } = renderHookWithDefaults({ rules: '2024' });
+
+      await waitFor(() => {
+        expect(result.current.backgroundAbilityNames).toEqual([]);
+        expect(result.current.backgroundValidationWarnings).toEqual([]);
+        expect(result.current.backgroundPoolBroken).toBe(false);
       });
     });
   });

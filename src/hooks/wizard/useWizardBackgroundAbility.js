@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { fetchBackgroundData } from '../../services/ui/dataLoader.js';
 import { defaultBackgroundAssignments } from '../../config/abilityAdvice.js';
 
@@ -111,6 +111,34 @@ function useWizardBackgroundAbility(formData, setFormData) {
   const maxSingleBonus = Math.max(...Object.values(backgroundAbilityAssignments), 0);
   const hasMaxSingleBonus = maxSingleBonus > 2;
 
+  // In-step warnings for the 2024 background pool — the ONE source the live
+  // host renders (WizardStepAbilities' local copy was dead behind the props
+  // lane and was deleted with it). The copy is the book-fixed 3-point-pool
+  // law and is pinned byte-exact by this hook's tests + the panel test.
+  const backgroundValidationWarnings = useMemo(() => {
+    if (formData.rules !== '2024' || backgroundAbilityNames.length === 0) return [];
+    const warnings = [];
+    if (totalAssigned < 3) {
+      warnings.push(`You must assign at least 3 points to your background abilities (+2 and +1, or +1 to all three). Currently assigned: ${totalAssigned}.`);
+    }
+    if (totalAssigned > 3) {
+      warnings.push(`You have assigned ${totalAssigned} points to background abilities. The maximum is 3 (+2 and +1, or +1 to all three).`);
+    }
+    if (maxSingleBonus > 2) {
+      warnings.push('No single ability can receive more than +2 from your background.');
+    }
+    return warnings;
+  }, [formData.rules, backgroundAbilityNames, totalAssigned, maxSingleBonus]);
+
+  // Save-gate predicate (the FT-002 caps-belt twin): the panel is live
+  // (2024 + a loaded background pool) and the pool breaks the 3-point law —
+  // an over/under-alloc total, or a single bonus past the +2 ceiling (only
+  // reachable through a stored `_background_abilities_*` draft, which the
+  // selects' 0-2 options cannot produce).
+  const backgroundPoolBroken = formData.rules === '2024'
+    && backgroundAbilityNames.length > 0
+    && (!isValid || hasMaxSingleBonus);
+
   return {
     backgroundAbilityNames,
     backgroundAbilityAssignments,
@@ -118,6 +146,8 @@ function useWizardBackgroundAbility(formData, setFormData) {
     totalAssigned,
     isValid,
     hasMaxSingleBonus,
+    backgroundValidationWarnings,
+    backgroundPoolBroken,
   };
 }
 

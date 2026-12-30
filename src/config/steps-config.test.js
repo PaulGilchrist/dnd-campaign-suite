@@ -182,4 +182,25 @@ describe('steps-config', () => {
     expect(getSaveCauseTitle(base)).toBeUndefined();
     expect(getSaveCauseTitle()).toBeUndefined();
   });
+
+  // The 2024 background 3-point pool rides the same belt (the
+  // bug-2024-wizard-background-pool-unvalidated gate): a pool-only break
+  // names its own lane instead of leaving the Save silent.
+  it('getSaveCauseTitle names the background pool lane and combines it with the caps lanes', () => {
+    const base = { firstInvalidStep: null, ruleset: '2024' };
+    expect(getSaveCauseTitle({ ...base, backgroundPoolBroken: true }))
+      .toBe('Background ability points exceed the rules limit — fix highlighted steps');
+    expect(getSaveCauseTitle({
+      ...base,
+      abilityCapBroken: true,
+      selectionCapBroken: true,
+      backgroundPoolBroken: true,
+    })).toBe('Ability totals and feats/skills and background ability points exceed the rules limit — fix highlighted steps');
+    // A ladder break still wins over every belt lane.
+    expect(getSaveCauseTitle({
+      firstInvalidStep: 9,
+      ruleset: '2024',
+      backgroundPoolBroken: true,
+    })).toBe('Complete "Ability Scores" first');
+  });
 });

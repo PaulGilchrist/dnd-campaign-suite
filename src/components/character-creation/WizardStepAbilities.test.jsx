@@ -1,8 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26 12:11:07
 // Generic lane for WizardStepAbilities: header/cap descriptions, ability-card
-// rendering, error display, 2024 background panel (render + local validation),
-// feat ASI cards, feat/racial badges, empty-abilities fallback.
+// rendering, error display, 2024 background panel (LIVE props lane — the host
+// supplies choices/assignments/warnings; the warning COMPUTATION is pinned in
+// src/hooks/wizard/useWizardBackgroundAbility.test.js), feat ASI cards,
+// feat/racial badges, empty-abilities fallback.
 // Point-buy budget refusal/refund and base-score forwarding are pinned in
 // WizardStepAbilities.point-buy.test.jsx — not restated here.
 // Fixtures mirror disk canon: public/data/rules-validation.json point_buy
@@ -20,14 +22,6 @@ const mockAbilityScores = [
   { full_name: 'Intelligence' },
   { full_name: 'Wisdom' },
   { full_name: 'Charisma' },
-];
-
-const mockBackgrounds2024 = [
-  {
-    index: 'acolyte',
-    name: 'Acolyte',
-    ability_scores: 'Intelligence, Wisdom, Charisma',
-  },
 ];
 
 // Mirror of public/data/rules-validation.json point_buy for both rulesets (disk canon).
@@ -83,7 +77,6 @@ function setupFetchMock(rules) {
     let data = [];
     if (url.includes('ability-scores.json')) data = mockAbilityScores;
     else if (url.includes('rules-validation.json')) data = rulesValidationFor(rules);
-    else if (url.includes('backgrounds.json')) data = mockBackgrounds2024;
     return Promise.resolve({
       ok: true,
       headers: { get: () => 'application/json' },
@@ -213,55 +206,145 @@ describe('WizardStepAbilities', () => {
   });
 
   describe('2024 background ability panel', () => {
-    async function renderWithAcolyte() {
-      const props = createProps({ formData: { rules: '2024', background: 'Acolyte' } });
+    // LIVE host shape: the wizard ALWAYS supplies the background pool lane via
+    // props — useWizardBackgroundAbility computes the choices, the
+    // assignments and the warnings (its own tests pin the computation); the
+    // step renders what it is handed. The old fetch-and-seed local lane was
+    // dead behind the props lane in every live render (both rulesets — the
+    // 5e host supplies an empty choices array) and was deleted with the bug
+    // that hid the warnings (bug-2024-wizard-background-pool-unvalidated).
+    const ACOLYTE = ['Intelligence', 'Wisdom', 'Charisma'];
+    const ACOLYTE_INCREASES = { Intelligence: 2, Wisdom: 1, Charisma: 0 };
+
+    const UNDER_COPY = 'You must assign at least 3 points to your background abilities (+2 and +1, or +1 to all three). Currently assigned: 0.';
+    const OVER_COPY = 'You have assigned 5 points to background abilities. The maximum is 3 (+2 and +1, or +1 to all three).';
+    const MAX2_COPY = 'No single ability can receive more than +2 from your background.';
+
+    function acolyteFormData(overrides = {}) {
+      return {
+        rules: '2024',
+        background: 'Acolyte',
+        abilities: ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma'].map((name) => ({
+          baseScore: '8',
+          featIncrease: '0',
+          miscIncrease: '0',
+          backgroundIncrease: ACOLYTE_INCREASES[name] ?? 0,
+        })),
+        ...overrides,
+      };
+    }
+
+    function bgLaneProps(overrides = {}) {
+      return {
+        backgroundAbilityChoices: ACOLYTE,
+        backgroundAbilityAssignments: { ...ACOLYTE_INCREASES },
+        backgroundValidationWarnings: [],
+        ...overrides,
+      };
+    }
+
+    async function renderWithAcolyte(overrides = {}) {
+      const props = createProps({ formData: acolyteFormData(), ...bgLaneProps(overrides) });
       setupFetchMock('2024');
       await renderWizard(props);
       return props;
     }
 
-    it('renders background selects and highlights the three background ability cards with +1 badges', async () => {
+    function selectFor(abilityName) {
+      return screen.getByText(`${abilityName}:`).closest('.bg-ability-assignment').querySelector('select');
+    }
+
+    it('renders the host choices as selects at the host assignments and highlights the three background ability cards', async () => {
       await renderWithAcolyte();
 
       expect(screen.getByText('Background Ability Scores (Acolyte):')).toBeInTheDocument();
       expect(screen.getByText('Intelligence:')).toBeInTheDocument();
       expect(screen.getByText('Wisdom:')).toBeInTheDocument();
       expect(screen.getByText('Charisma:')).toBeInTheDocument();
-      // Badge amount reflects formData.backgroundIncrease ('0' until the parent applies changes).
-      expect(screen.getAllByText('Background: +0')).toHaveLength(3);
+      expect(selectFor('Intelligence')).toHaveValue('2');
+      expect(selectFor('Wisdom')).toHaveValue('1');
+      expect(selectFor('Charisma')).toHaveValue('0');
+      // Card badges read formData.backgroundIncrease — the host's synced pool.
+      expect(screen.getByText('Background: +2')).toBeInTheDocument();
+      expect(screen.getByText('Background: +1')).toBeInTheDocument();
+      expect(screen.getByText('Background: +0')).toBeInTheDocument();
+      expect(document.querySelectorAll('.bg-ability-badge')).toHaveLength(3);
       expect(cardFor('Strength').querySelector('.bg-ability-badge')).toBeNull();
     });
 
-    it('forwards a background select change as a number and reflects it in the select', async () => {
+    it('forwards a background select change as a number', async () => {
       const props = await renderWithAcolyte();
 
-      const select = screen.getByText('Intelligence:').closest('.bg-ability-assignment').querySelector('select');
-      fireEvent.change(select, { target: { value: '2' } });
+      fireEvent.change(selectFor('Intelligence'), { target: { value: '2' } });
 
       expect(props.onBackgroundIncreaseChange).toHaveBeenCalledWith('Intelligence', 2);
-      expect(select).toHaveValue('2');
     });
 
-    it('warns when assigned background points fall below 3, then above 3', async () => {
+    it('renders the host-supplied pool warnings with the exact copy (under → over swap)', async () => {
+      setupFetchMock('2024');
+      const underProps = createProps({
+        formData: acolyteFormData(),
+        ...bgLaneProps({
+          backgroundAbilityAssignments: { Intelligence: 0, Wisdom: 0, Charisma: 0 },
+          backgroundValidationWarnings: [UNDER_COPY],
+        }),
+      });
+      const { rerender } = render(<WizardStepAbilities stepNumber={9} {...underProps} />);
+      await waitFor(() => {
+        expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(6);
+      });
+      expect(screen.getByText(UNDER_COPY)).toBeInTheDocument();
+      expect(document.querySelectorAll('.bg-ability-warning')).toHaveLength(1);
+
+      const overProps = createProps({
+        formData: acolyteFormData(),
+        ...bgLaneProps({
+          backgroundAbilityAssignments: { Intelligence: 2, Wisdom: 2, Charisma: 1 },
+          backgroundValidationWarnings: [OVER_COPY, MAX2_COPY],
+        }),
+      });
+      rerender(<WizardStepAbilities stepNumber={9} {...overProps} />);
+      await waitFor(() => {
+        expect(screen.getByText(OVER_COPY)).toBeInTheDocument();
+      });
+      expect(screen.getByText(MAX2_COPY)).toBeInTheDocument();
+      expect(screen.queryByText(UNDER_COPY)).not.toBeInTheDocument();
+      expect(document.querySelectorAll('.bg-ability-warning')).toHaveLength(2);
+    });
+
+    it('renders no warning block for a valid pool (host supplies none)', async () => {
       await renderWithAcolyte();
 
-      const intSelect = screen.getByText('Intelligence:').closest('.bg-ability-assignment').querySelector('select');
-      fireEvent.change(intSelect, { target: { value: '0' } });
-      await waitFor(() => {
-        expect(screen.getByText(/must assign at least 3 points.*Currently assigned: 2\./)).toBeInTheDocument();
-      });
+      expect(document.querySelectorAll('.bg-ability-warnings')).toHaveLength(0);
+      expect(document.querySelectorAll('.bg-ability-warning')).toHaveLength(0);
+    });
 
-      fireEvent.change(intSelect, { target: { value: '2' } });
-      const wisSelect = screen.getByText('Wisdom:').closest('.bg-ability-assignment').querySelector('select');
-      fireEvent.change(wisSelect, { target: { value: '2' } });
-      await waitFor(() => {
-        expect(screen.getByText(/You have assigned 5 points to background abilities\. The maximum is 3/)).toBeInTheDocument();
-      });
+    it('prints no background note for an unknown class while the panel stays live', async () => {
+      setupFetchMock('2024');
+      await renderWizard(createProps({ formData: acolyteFormData({ class: undefined }), ...bgLaneProps() }));
+
+      expect(screen.queryByText(/Background: put the \+2/)).toBeNull();
+      expect(screen.getByText('Background Ability Scores (Acolyte):')).toBeInTheDocument();
+    });
+
+    it('5e: renders no background panel, selects or note when the host supplies no choices', async () => {
+      setupFetchMock('5e');
+      await renderWizard(createProps({
+        formData: { rules: '5e' },
+        ...bgLaneProps({ backgroundAbilityChoices: [] }),
+      }));
+
+      expect(screen.queryByText(/Background Ability Scores/)).not.toBeInTheDocument();
+      expect(document.querySelectorAll('.bg-ability-select')).toHaveLength(0);
+      expect(screen.queryByText(/Background: put the \+2/)).toBeNull();
     });
 
     it('renders no background panel but keeps the ability grid when the background cannot be resolved', async () => {
       setupFetchMock('2024');
-      await renderWizard(createProps({ formData: { rules: '2024', background: 'NonExistent' } }));
+      await renderWizard(createProps({
+        formData: acolyteFormData({ background: 'NonExistent' }),
+        ...bgLaneProps({ backgroundAbilityChoices: [] }),
+      }));
 
       expect(screen.queryByText(/Background Ability Scores/)).not.toBeInTheDocument();
       expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(6);

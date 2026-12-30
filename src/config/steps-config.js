@@ -293,9 +293,10 @@ export const getLadderCauseTitle = (firstInvalidStep, { ruleset } = {}) => {
  * Cause sentence shown on BOTH save controls (sidebar ✓ Save and the
  * edit-mode footer Save Changes) while the Save gate is closed. Mirrors the
  * ladder idiom above so a disabled Save always names its cause: a ladder
- * break wins (it is what blocks navigation too); otherwise the caps lanes
- * that close the belt say so — a disk-loaded or ruleset-switched over-cap
- * draft used to leave both buttons disabled with a NULL title.
+ * break wins (it is what blocks navigation too); otherwise the belt lanes
+ * that close the gate say so — a disk-loaded or ruleset-switched over-cap
+ * draft, or a 2024 background pool off the 3-point law, used to leave both
+ * buttons disabled with a NULL title.
  * Returns undefined only when nothing blocks Save at all.
  *
  * @param {object} options
@@ -303,18 +304,21 @@ export const getLadderCauseTitle = (firstInvalidStep, { ruleset } = {}) => {
  * @param {string} options.ruleset - Current flow's ruleset for step titles.
  * @param {boolean} options.abilityCapBroken - Any ability total over cap.
  * @param {boolean} options.selectionCapBroken - Feats/skills over their slots.
+ * @param {boolean} options.backgroundPoolBroken - 2024 background pool off the 3-point law.
  */
 export const getSaveCauseTitle = ({
   firstInvalidStep = null,
   ruleset,
   abilityCapBroken = false,
   selectionCapBroken = false,
+  backgroundPoolBroken = false,
 } = {}) => {
   const ladder = getLadderCauseTitle(firstInvalidStep, { ruleset });
   if (ladder) return ladder;
   const lanes = [];
   if (abilityCapBroken) lanes.push('ability totals');
   if (selectionCapBroken) lanes.push('feats/skills');
+  if (backgroundPoolBroken) lanes.push('background ability points');
   if (lanes.length === 0) return undefined;
   const phrase = lanes.join(' and ');
   return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)} exceed the rules limit — fix highlighted steps`;

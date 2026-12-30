@@ -170,6 +170,16 @@ const WizardStepRenderer = React.memo(({
 });
 WizardStepRenderer.displayName = 'WizardStepRenderer';
 
+// The ONE Save-gate value feeding BOTH save controls (sidebar ✓ Save and the
+// edit-mode footer Save Changes) so they can never disagree: the ladder, the
+// ability-total + selection caps belts, and the 2024 background 3-point pool.
+// Hoisted to module scope because CharacterCreationWizard sits AT the eslint
+// complexity cap — the belt combination must not add to its body (the
+// App.jsx max-statements hoist precedent).
+function computeSaveGateEnabled({ isSaveEnabled, abilitiesWithinCap, selectionsWithinCap, backgroundPoolBroken }) {
+  return isSaveEnabled && abilitiesWithinCap && selectionsWithinCap && !backgroundPoolBroken;
+}
+
 function CharacterCreationWizard({ onComplete, onCancel, allClasses, characterData, isEditing = false, campaignName, existingCharacters = [] }) {
   // Core form state
   const {
@@ -347,8 +357,12 @@ function CharacterCreationWizard({ onComplete, onCancel, allClasses, characterDa
     preSelectedSpells,
      } = useWizardSpells(formData, setFormData);
 
-  // Background ability score choice (2024)
-  const { backgroundAbilityNames, backgroundAbilityAssignments, updateBackgroundIncrease, backgroundValidationWarnings } = useWizardBackgroundAbility(formData, setFormData);
+  // Background ability score choice (2024). `backgroundPoolBroken` is the
+  // 3-point-pool law flag (over/under-alloc total or a single bonus past +2)
+  // consumed by the Save belt below — the pool had NO enforcement before and
+  // an illegal draft saved to disk byte-exact (bug-2024-wizard-background-
+  // pool-unvalidated).
+  const { backgroundAbilityNames, backgroundAbilityAssignments, updateBackgroundIncrease, backgroundValidationWarnings, backgroundPoolBroken } = useWizardBackgroundAbility(formData, setFormData);
 
 	// Inventory
 	const [tempInventory, setTempInventory] = useState({ backpack: [], equipped: [] });
@@ -548,17 +562,20 @@ function CharacterCreationWizard({ onComplete, onCancel, allClasses, characterDa
   const stepNumber = visibleSteps.findIndex((step) => step.step === currentStep) + 1;
 
   // ONE Save gate value feeding BOTH save controls — the sidebar ✓ Save and
-  // the edit-mode footer Save Changes — so they can never disagree.
-  const saveGateEnabled = isSaveEnabled && abilitiesWithinCap && selectionsWithinCap;
+  // the edit-mode footer Save Changes — so they can never disagree (the
+  // combination itself lives in computeSaveGateEnabled above; the component
+  // is at the complexity cap).
+  const saveGateEnabled = computeSaveGateEnabled({ isSaveEnabled, abilitiesWithinCap, selectionsWithinCap, backgroundPoolBroken });
 
   // ONE cause sentence feeding both controls' disabled `title`: the ladder
-  // blocker names its step, otherwise the caps belt names the over-cap
-  // lanes (a caps-only disk draft used to leave both buttons silent).
+  // blocker names its step, otherwise the belts name the broken lanes (a
+  // caps-only or pool-only disk draft used to leave both buttons silent).
   const saveCauseTitle = getSaveCauseTitle({
     firstInvalidStep,
     ruleset,
     abilityCapBroken: !abilitiesWithinCap,
     selectionCapBroken: !selectionsWithinCap,
+    backgroundPoolBroken,
   });
 
   const renderStep = useCallback(() => {

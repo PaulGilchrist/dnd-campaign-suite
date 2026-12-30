@@ -160,6 +160,7 @@ vi.mock('../../hooks/wizard/useWizardBackgroundAbility.js', () => ({
     backgroundAbilityAssignments: {},
     updateBackgroundIncrease: vi.fn(),
     backgroundValidationWarnings: [],
+    backgroundPoolBroken: false,
   })),
 }));
 

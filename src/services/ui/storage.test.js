@@ -9,7 +9,7 @@
  * activeCreatureName, lastAttack, turnState) POSTed to the server, per repo law
  * ("All game state flows through the runtime store"). Zero localStorage inside module.
  * Local-only localStorage users (theme in App.jsx, filters in EncounterBuilder.jsx,
- * wizard scratch in WizardStepAbilities/useWizardBackgroundAbility) bypass this module —
+ * wizard scratch in useWizardBackgroundAbility) bypass this module —
  * correct split, reported, not our contract.
  *
  * Exporter->caller census (production, excluding tests):
