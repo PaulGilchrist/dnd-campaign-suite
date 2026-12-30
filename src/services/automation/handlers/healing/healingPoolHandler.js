@@ -5,6 +5,13 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js'
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js'
 import { resolveLiveTargetHp } from './liveTargetHp.js'
 import { addEntry } from '../../../ui/logService.js'
+// Split-party presence gate (creaturePresence.js) — the SAME predicate the
+// canonical collector getCsAndTargets folds ("away PCs hold no slot and are not
+// valid targets"). Its own module so this lane always gets the REAL predicate
+// even where tests partial-mock initiativeService. The scan's range seam is
+// fail-open (owner law: maps are optional) — it can NEVER be what excludes an
+// away hero; the presence gate is. bug-heal-candidate-builders-include-away-heroes.
+import { isCreaturePresent } from '../../../combat/creaturePresence.js'
 
 export function resolveChannelDivinityCharges(playerStats) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges')
@@ -83,8 +90,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     let creatureTargets = null
 
     if (combatSummary && combatSummary.creatures?.length > 0) {
+        // Split-party law (getCsAndTargets / §236 / §598): an away PC holds
+        // no slot and is NOT a valid target. The presence gate runs BEFORE
+        // the (fail-open) range seam so an unplaced away token can never slip
+        // through — the same .filter(isCreaturePresent) idiom creaturePresence
+        // .js / the massHealUtils eligible filter fold.
+        // bug-heal-candidate-builders-include-away-heroes: the pre-fix scan
+        // listed every in-range row, away heroes included.
+        const presentCreatures = combatSummary.creatures.filter(isCreaturePresent)
         const targets = []
-        for (const creature of combatSummary.creatures) {
+        for (const creature of presentCreatures) {
             if (await isWithinRange(playerStats.name, creature.name, rangeFt)) {
                 // Bucket-first HP (liveTargetHp): heal writes never move the cs row,
                 // so the chooser must show what the modal shows one click later.

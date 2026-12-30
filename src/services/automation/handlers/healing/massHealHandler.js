@@ -12,6 +12,14 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 // 2024 row carries no clause (SRD 5.2.1 / PHB 2024 p.296). Ruling history and
 // conventions live in that module.
 import { is5eUndeadConstructContext, isUndeadOrConstruct } from '../../../rules/features/undeadConstructExclusion.js';
+// Split-party presence gate (creaturePresence.js) — the SAME predicate the
+// canonical collector getCsAndTargets folds ("Split-party law: away PCs hold no
+// slot and are not valid targets") and every other target lane (TargetSelect,
+// EffectAdder, AreaEffectTargetModalBase, metamagic) enforces. Its own module
+// (not initiativeService) so this lane always gets the REAL predicate even
+// where tests partial-mock initiativeService.
+// bug-heal-candidate-builders-include-away-heroes.
+import { isCreaturePresent } from '../../../combat/creaturePresence.js';
 
 const MASS_HEAL_NAME = 'Mass Heal';
 const CONDITIONS_TO_REMOVE = ['blinded', 'deafened', 'poisoned'];
@@ -96,6 +104,15 @@ async function collectAlliesInRange(combatSummary, playerName, rangeFt, exclusio
     for (const allyName of effectiveAllies) {
         const creature = combatSummary.creatures?.find(c => c.name === allyName);
         if (!creature) continue;
+        // Split-party law (getCsAndTargets / §236 / §598): an away PC holds no
+        // slot and is NOT a valid target. The presence gate runs BEFORE the
+        // range probe — isWithinRange is fail-open (owner law: maps are
+        // optional), so it can never be what excludes an unplaced away token —
+        // and alongside the undead/construct type gate, so an away hero is
+        // never a candidate. bug-heal-candidate-builders-include-away-heroes:
+        // the pre-fix loop checked name + type only, so a hero who left the
+        // encounter stayed listed and healable in the massHealTarget picker.
+        if (!isCreaturePresent(creature)) continue;
         if (exclusionApplies && isUndeadOrConstruct(creature)) continue;
         if (await isWithinRange(playerName, allyName, rangeFt)) {
             eligible.push(creature);

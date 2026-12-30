@@ -20,6 +20,14 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { resolveLiveTargetHp } from './liveTargetHp.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
+// Split-party presence gate (creaturePresence.js) — the SAME predicate the
+// canonical collector getCsAndTargets folds ("away PCs hold no slot and are not
+// valid targets"). Its own module so this lane always gets the REAL predicate
+// even where tests partial-mock initiativeService. The touch picker's range
+// seam is fail-open (owner law: maps are optional) — it can NEVER be what
+// excludes an away hero; the presence gate is.
+// bug-heal-candidate-builders-include-away-heroes.
+import { isCreaturePresent } from '../../../combat/creaturePresence.js';
 
 async function fetchTargetCharacterData(targetName, campaignName) {
     try {
@@ -311,12 +319,19 @@ async function resolveArmedMonkHealTarget(playerStats, campaignName) {
 
 // Touch-range (5 ft) creature picker, mirroring the verified Healing Light
 // healingPool lane (CLA-163): self remains selectable. Eligibility gating is
-// range/liveness only — the HP it DISPLAYS resolves bucket-first (liveTargetHp)
+// presence/range/liveness only — the HP it DISPLAYS resolves bucket-first (liveTargetHp)
 // because heal writes never move the cs row (EH 2026-11-13 drift law).
 async function collectTouchTargets(cs, playerStats) {
     if (!cs?.creatures?.length) return [];
     const targets = [];
     for (const creature of cs.creatures) {
+        // Split-party law (getCsAndTargets / §236 / §598): an away PC holds no
+        // slot and is NOT a valid target. The gate runs BEFORE the self-
+        // short-circuit and the (fail-open) 5 ft range seam — an away hero is
+        // never a candidate, and the range check can never be what excludes
+        // one. bug-heal-candidate-builders-include-away-heroes: the pre-fix
+        // picker listed away heroes as touch-heal candidates.
+        if (!isCreaturePresent(creature)) continue;
         if (creature.name === playerStats.name || await isWithinRange(playerStats.name, creature.name, 5)) {
             targets.push({ name: creature.name, type: creature.type, ...resolveLiveTargetHp(creature) });
         }
