@@ -250,11 +250,13 @@ describe('HexMap POI enter — stale linked-map gate', () => {
         await vi.waitFor(() => {
             expect([...poiLayerProps.current.validLinkedMaps]).not.toContain('QA Room');
         });
-        // Honest audit row naming the vanished target (automation-must-log).
+        // Honest audit row naming the vanished target (automation-must-log) +
+        // its authored refusal message (event_accept_refused precedent).
         expect(addEntry).toHaveBeenCalledWith({
             type: 'travel', action: 'enter_refused', hex: { col: 19, row: 10 },
             terrain: 'plains', weather: null, weatherIcon: null,
             eventType: null, eventTitle: null, linkedMap: 'QA Room', refusal: 'missing',
+            message: 'POI enter refused — the linked map "QA Room" no longer exists; the Enter link was cleared.',
         });
     });
 
@@ -273,6 +275,7 @@ describe('HexMap POI enter — stale linked-map gate', () => {
         expect([...poiLayerProps.current.validLinkedMaps]).toContain('QA Room');
         expect(addEntry).toHaveBeenCalledWith(expect.objectContaining({
             type: 'travel', action: 'enter_refused', linkedMap: 'QA Room', refusal: 'unreachable',
+            message: 'POI enter refused — the linked map "QA Room" could not be verified; nothing was changed.',
         }));
     });
 

@@ -21,6 +21,11 @@ export const TRAVEL_ACTION_CONFIG = {
   route_committed:   { icon: 'fa-route',              label: 'Route committed',    color: '#6ec6ff' },
   knowledge_check:   { icon: 'fa-book-open',          label: 'Route knowledge',    color: '#b388ff' },
   route_refused:     { icon: 'fa-ban',                label: 'Route choice refused', color: '#888' },
+  // POI Enter refusal (stale POI-link gate): the refusal-family face
+  // (event_accept_refused precedent) — the row's own authored `message`
+  // names the reason (linked map gone / unverifiable) and the map; never
+  // the advance fallback.
+  enter_refused:     { icon: 'fa-ban',                label: 'POI enter refused at', color: '#888' },
   // Travel-events-expansion plan: the challenge lifecycle rows (opened / one
   // row per approach roll / resolved — the opened + resolved rows speak through
   // the narration lane's `challenge` stub) and the GM's Provoke Event row. The

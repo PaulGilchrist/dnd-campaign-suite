@@ -989,11 +989,22 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 });
                 handleUnlinkMap(poi.id);
                 showMapToast(`Linked map "${linkedMap}" no longer exists — Enter link cleared.`, 4000);
-                logTravel('enter_refused', refusalPos, refusalTerrain, weather, { linkedMap, refusal: 'missing' });
+                // The row's own `message` rides TravelEntry's authored-prose
+                // face (event_accept_refused precedent): the refusal reason +
+                // the linked-map name reach the Log view instead of hiding
+                // behind the advance fallback.
+                logTravel('enter_refused', refusalPos, refusalTerrain, weather, {
+                    linkedMap, refusal: 'missing',
+                    note: `POI enter refused — the linked map "${linkedMap}" no longer exists; the Enter link was cleared.`,
+                });
             })
             .catch(() => {
                 showMapToast(`Could not verify linked map "${linkedMap}" — try again.`, 4000);
-                logTravel('enter_refused', refusalPos, refusalTerrain, weather, { linkedMap, refusal: 'unreachable' });
+                // Same authored-prose face — the unverified-map reason + name.
+                logTravel('enter_refused', refusalPos, refusalTerrain, weather, {
+                    linkedMap, refusal: 'unreachable',
+                    note: `POI enter refused — the linked map "${linkedMap}" could not be verified; nothing was changed.`,
+                });
             })
             .finally(() => { poiEnterCheckingRef.current = false; });
     }, [campaignName, onPoiEntered, handleUnlinkMap, terrain, weather, logTravel, showMapToast]);

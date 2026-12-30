@@ -59,6 +59,9 @@ describe('TravelEntry (Log)', () => {
     ['route_committed', 'Route committed', 'fa-route'],
     ['knowledge_check', 'Route knowledge', 'fa-book-open'],
     ['route_refused', 'Route choice refused', 'fa-ban'],
+    // POI Enter refusal (stale POI-link gate): refusal-family face (fa-ban/grey);
+    // the row's authored `message` names the reason + the linked map (pinned below).
+    ['enter_refused', 'POI enter refused at', 'fa-ban'],
     // Travel-events-expansion plan: challenge lifecycle + GM Provoke rows.
     ['challenge_opened', 'Challenge opened at', 'fa-dungeon'],
     ['challenge_roll', 'Challenge roll', 'fa-dice-d20'],
@@ -154,6 +157,33 @@ describe('TravelEntry (Log)', () => {
     expect(q('.log-travel-message')).toBeInTheDocument();
     expect(q('.log-travel-message').textContent)
       .toBe('Combat accept refused — visitor origin (combat accept is a GM-only feature). Nothing was changed.');
+  });
+
+  // POI Enter refusal (enter_refused, stale POI-link gate): BOTH refusal
+  // variants' authored `message` bytes name the reason + the linked map on
+  // the same prose face — the row must never render under the advance fallback.
+  it('renders both enter_refused refusal variants with their authored messages', () => {
+    setup(Log, [
+      travel({
+        action: 'enter_refused',
+        linkedMap: 'QA Room', refusal: 'missing',
+        message: 'POI enter refused — the linked map "QA Room" no longer exists; the Enter link was cleared.',
+      }),
+      travel({
+        action: 'enter_refused',
+        linkedMap: 'QA Room', refusal: 'unreachable',
+        message: 'POI enter refused — the linked map "QA Room" could not be verified; nothing was changed.',
+      }),
+    ]);
+    const actions = [...document.querySelectorAll('.log-travel-action')];
+    expect(actions.map((n) => n.textContent)).toEqual(['POI enter refused at', 'POI enter refused at']);
+    // Log renders newest-first (reverse of insertion order) — the unreachable
+    // fixture (authored second) lands on top.
+    const messages = [...document.querySelectorAll('.log-travel-message')];
+    expect(messages.map((n) => n.textContent)).toEqual([
+      'POI enter refused — the linked map "QA Room" could not be verified; nothing was changed.',
+      'POI enter refused — the linked map "QA Room" no longer exists; the Enter link was cleared.',
+    ]);
   });
 
   // Owner 2026-12-27 (Chronicle-as-story): the fired event's description
