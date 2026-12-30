@@ -319,7 +319,10 @@ describe('symbolHandler.armSymbolGlyph — the armed-state write', () => {
     let errorSpy;
     beforeEach(() => {
         vi.clearAllMocks();
-        runtimeState.setRuntimeValue.mockResolvedValue(undefined);
+        // The honest-logging gate (bug-symbol-second-glyph-arm-silently-dropped):
+        // the success faces require a CONFIRMED write receipt — the lane resolves
+        // the final response; the unconfirmed faces are pinned below.
+        runtimeState.setRuntimeValue.mockResolvedValue({ ok: true });
         combatData.getCurrentCombatRound.mockReturnValue(3);
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     });
@@ -415,13 +418,50 @@ describe('symbolHandler.armSymbolGlyph — the armed-state write', () => {
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('missing from the registry'));
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
+
+    // Honest-logging law (bug-symbol-second-glyph-arm-silently-dropped): the
+    // symbol_armed row used to land before/independently of the server's merge
+    // verdict — a 200 with `skipped:["Symbol (Fear)"]` (the record never
+    // existed) still logged "inscribes a Symbol (Fear)". The write lane now
+    // confirms every reachable shape; an UNCONFIRMED write refuses loudly with
+    // zero log claims (the fleet refusal-row contract), never {armed:true}.
+    it('refuses LOUD with ZERO log claims when the record write is unconfirmed (transport swallowed — no receipt)', async () => {
+        runtimeState.setRuntimeValue.mockResolvedValueOnce(undefined);
+        runtimeByStore({ [`${CASTER}.activeBuffs`]: [armedRecord({ name: 'Symbol (Pain)', glyph: 'pain', label: 'Pain' })] });
+
+        const result = await armSymbolGlyph({ casterName: CASTER, glyphKey: 'fear', saveDc: 17, slotLevel: 7, edition: '5e', campaignName: CAMPAIGN });
+
+        expect(result.armed).toBe(false);
+        expect(result.description).toMatch(/could not be confirmed/);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('could not be confirmed'));
+        const armRows = logPoster.addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'symbol_armed');
+        expect(armRows).toHaveLength(0);
+        const refusalRow = logPoster.addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'symbol_refused');
+        expect(refusalRow).toMatchObject({ reason: 'record_write_unconfirmed', characterName: CASTER });
+    });
+
+    it('refuses LOUD with ZERO log claims when the record write is REFUSED by the server (non-ok receipt)', async () => {
+        runtimeState.setRuntimeValue.mockResolvedValueOnce({ ok: false, status: 500 });
+        runtimeByStore({ [`${CASTER}.activeBuffs`]: [] });
+
+        const result = await armSymbolGlyph({ casterName: CASTER, glyphKey: 'death', saveDc: 17, slotLevel: 7, edition: '5e', deathDamageExpression: '10d10', campaignName: CAMPAIGN });
+
+        expect(result.armed).toBe(false);
+        expect(result.description).toMatch(/could not be confirmed/);
+        const armRows = logPoster.addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'symbol_armed');
+        expect(armRows).toHaveLength(0);
+        const refusalRow = logPoster.addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'symbol_refused');
+        expect(refusalRow).toMatchObject({ reason: 'record_write_unconfirmed' });
+    });
 });
 
 describe('symbolHandler.dispelSymbolGlyph — the class-5 GM-manual ender', () => {
     let errorSpy;
     beforeEach(() => {
         vi.clearAllMocks();
-        runtimeState.setRuntimeValue.mockResolvedValue(undefined);
+        // The honest-logging gate twin of the arm describe: a confirmed receipt
+        // is required before the symbol_dispelled row may claim the removal.
+        runtimeState.setRuntimeValue.mockResolvedValue({ ok: true });
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
@@ -450,6 +490,27 @@ describe('symbolHandler.dispelSymbolGlyph — the class-5 GM-manual ender', () =
         expect(result.dispelled).toBe(false);
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('dispelSymbolGlyph refused'));
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    // Honest-logging law twin: a one-of-many removal that the server could not
+    // confirm must NOT log "is dispelled" — the record may still stand.
+    it('refuses LOUD with ZERO log claims when the removal write is unconfirmed (no receipt)', async () => {
+        runtimeState.setRuntimeValue.mockResolvedValueOnce(undefined);
+        runtimeByStore({
+            [`${CASTER}.activeBuffs`]: [
+                armedRecord({ name: 'Symbol (Pain)', glyph: 'pain', label: 'Pain' }),
+                armedRecord({ phase: 'active', activeRound: 2 }),
+            ],
+        });
+
+        const result = await dispelSymbolGlyph({ casterName: CASTER, glyphKey: 'death', campaignName: CAMPAIGN });
+
+        expect(result.dispelled).toBe(false);
+        expect(result.description).toMatch(/could not be confirmed/);
+        const dispelRows = logPoster.addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'symbol_dispelled');
+        expect(dispelRows).toHaveLength(0);
+        const refusalRow = logPoster.addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'symbol_refused');
+        expect(refusalRow).toMatchObject({ reason: 'record_write_unconfirmed', characterName: CASTER });
     });
 });
 

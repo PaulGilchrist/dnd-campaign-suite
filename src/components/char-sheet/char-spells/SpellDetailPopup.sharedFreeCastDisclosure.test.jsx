@@ -124,8 +124,13 @@ describe('SpellDetailPopup — spent SHARED-pool free-cast grant discloses its s
     );
   };
 
-  it('spent shared latch (0): feature-scoped spent line renders, free line suppressed', () => {
-    act(() => setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 0, CAMPAIGN));
+  it('spent shared latch (0): feature-scoped spent line renders, free line suppressed', async () => {
+    // Awaited-act form required: setRuntimeValue hands back its write receipt
+    // promise (uniform with the campaign-key lane — bug-symbol-second-glyph-
+    // arm-silently-dropped receipt contract), and act() around a thenable-
+    // returning callback must be awaited or its flush interleaves with the
+    // next render's scope.
+    await act(async () => { setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 0, CAMPAIGN); });
     renderPopup();
 
     expect(screen.getByText(SHARED_SPENT_TEXT)).toBeInTheDocument();
@@ -149,20 +154,22 @@ describe('SpellDetailPopup — spent SHARED-pool free-cast grant discloses its s
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeEnabled();
   });
 
-  it('a shared grant NOT covering the opened spell shows neither line (control)', () => {
-    act(() => setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 0, CAMPAIGN));
+  it('a shared grant NOT covering the opened spell shows neither line (control)', async () => {
+    // Awaited-act form required — see the first test's note (receipt contract).
+    await act(async () => { setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 0, CAMPAIGN); });
     renderPopup(CHARM_PERSON);
 
     expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();
     expect(screen.queryByText(SHARED_SPENT_TEXT)).not.toBeInTheDocument();
   });
 
-  it('live adoption while OPEN: fresh shared latch → 0 mounts the spent line, free line goes', () => {
+  it('live adoption while OPEN: fresh shared latch → 0 mounts the spent line, free line goes', async () => {
     renderPopup();
     expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled(); // mount POSTs nothing
 
-    act(() => setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 0, CAMPAIGN));
+    // Awaited-act form required — see the first test's note (receipt contract).
+    await act(async () => { setRuntimeValue('HexWarlock', SHARED_LATCH_KEY, 0, CAMPAIGN); });
 
     expect(screen.getByText(SHARED_SPENT_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();

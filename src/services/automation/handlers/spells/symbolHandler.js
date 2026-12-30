@@ -156,15 +156,34 @@ function findSymbolRecord(casterName, glyphKey, campaignName) {
         .find(b => b && b.effect === 'symbol' && b.glyph === glyphKey && b.caster === casterName) || null;
 }
 
+// HONEST-LOGGING gate (bug-symbol-second-glyph-arm-silently-dropped): the
+// symbol_armed / symbol_dispelled rows may only claim a record state the
+// server ACTUALLY holds. The write lane now confirms every reachable shape
+// (scoped PATCH receipt + the whole-mirror structural fallbacks for skipped
+// additions and one-of-many removals), so an UNCONFIRMED write (transport
+// failure swallowed by the lane → undefined receipt, or a refused status)
+// refuses loudly with the fleet refusal-row contract instead of logging a
+// lie — the old face logged the claim before/independently of the verdict.
+// Returns the caller's refusal result when unconfirmed, null when confirmed.
+function unconfirmedRecordWriteRefusal(campaignName, casterName, subject, receipt, failResult) {
+    if (receipt && receipt.ok) return null;
+    const detail = receipt === undefined ? 'no receipt (write unconfirmed)' : `HTTP ${receipt.status}`;
+    console.error(`[symbolHandler] ${subject} on ${casterName} could not be confirmed (${detail}); refusing to claim a record state that may not stand.`);
+    logFeatureRefusal(campaignName, { featureName: 'Symbol', characterName: casterName, reason: 'record_write_unconfirmed', why: `the armed-glyph record write could not be confirmed by the server (${detail}).` });
+    return failResult;
+}
+
 // Clone-first write (#1420 shared-reference law) — guardian's
-// updateGuardianBuff twin.
+// updateGuardianBuff twin. Resolves the write lane's receipt (setRuntimeValue
+// returns it) so callers can gate a log claim on a confirmed landing —
+// bug-symbol-second-glyph-arm-silently-dropped honest-logging law.
 async function updateSymbolRecord(casterName, campaignName, buffName, patch) {
     const stored = getRuntimeValue(casterName, 'activeBuffs', campaignName);
     const buffs = Array.isArray(stored) ? stored : [];
     const next = buffs
         .filter(b => !(patch.__remove && b.name === buffName))
         .map(b => b.name === buffName ? { ...b, ...(patch.__remove ? {} : patch) } : b);
-    await setRuntimeValue(casterName, 'activeBuffs', next, campaignName);
+    return setRuntimeValue(casterName, 'activeBuffs', next, campaignName);
 }
 
 // A re-cast/dispel of a glyph whose glow clock is still queued must drop that
@@ -272,7 +291,10 @@ export async function armSymbolGlyph({ casterName, glyphKey, saveDc, slotLevel, 
     const refreshed = buffs.some(b => b.name === buffName)
         ? buffs.map(b => b.name === buffName ? { ...b, ...record } : b)
         : [...buffs, record];
-    await setRuntimeValue(casterName, 'activeBuffs', refreshed, campaignName);
+    const receipt = await setRuntimeValue(casterName, 'activeBuffs', refreshed, campaignName);
+    const refusal = unconfirmedRecordWriteRefusal(campaignName, casterName, `the Symbol (${glyph.label}) record write`, receipt,
+        { armed: false, description: 'Symbol refused: the inscription could not be confirmed by the server. Nothing was inscribed.' });
+    if (refusal) return refusal;
 
     await addEntry(campaignName, {
         type: 'automation',
@@ -297,7 +319,10 @@ export async function dispelSymbolGlyph({ casterName, glyphKey, campaignName }) 
         return { dispelled: false };
     }
     dropQueuedSymbolExpiry(casterName, record.name, campaignName);
-    await updateSymbolRecord(casterName, campaignName, record.name, { __remove: true });
+    const receipt = await updateSymbolRecord(casterName, campaignName, record.name, { __remove: true });
+    const refusal = unconfirmedRecordWriteRefusal(campaignName, casterName, `the Symbol (${record.label}) record removal`, receipt,
+        { dispelled: false, description: 'Symbol refused: the dispel could not be confirmed by the server. Nothing was dispelled.' });
+    if (refusal) return refusal;
     await addEntry(campaignName, {
         type: 'automation',
         automationType: 'symbol_dispelled',

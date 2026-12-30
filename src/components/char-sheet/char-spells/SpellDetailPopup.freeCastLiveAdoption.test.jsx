@@ -116,12 +116,17 @@ describe('SpellDetailPopup — live per-spell free-cast latch adoption while ope
     return onCast;
   };
 
-  it('re-arm while OPEN (latch 0 → null): the face flips live — spent line out, Free Cast line in, ladder re-expands to the base row — and the cast commits free at base, no close/re-open', () => {
-    act(() => setRuntimeValue('HexWarlock', LATCH_KEY, 0, CAMPAIGN));
+  it('re-arm while OPEN (latch 0 → null): the face flips live — spent line out, Free Cast line in, ladder re-expands to the base row — and the cast commits free at base, no close/re-open', async () => {
+    // The awaited-act form is REQUIRED: setRuntimeValue hands back its write
+    // receipt promise (uniform with the campaign-key lane — bug-symbol-second-
+    // glyph-arm-silently-dropped receipt contract), and act() around a
+    // thenable-returning callback must be awaited or its flush interleaves
+    // with the next render's scope.
+    await act(async () => { setRuntimeValue('HexWarlock', LATCH_KEY, 0, CAMPAIGN); });
     const onCast = renderPopup();
     expect(screen.getByText(SPENT_TEXT)).toBeInTheDocument();
 
-    act(() => setRuntimeValue('HexWarlock', LATCH_KEY, null, CAMPAIGN));
+    await act(async () => { setRuntimeValue('HexWarlock', LATCH_KEY, null, CAMPAIGN); });
 
     expect(screen.queryByText(SPENT_TEXT)).not.toBeInTheDocument();
     expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
@@ -143,13 +148,14 @@ describe('SpellDetailPopup — live per-spell free-cast latch adoption while ope
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
-  it('spend while OPEN (fresh → latch 0): spent line mounts, free line goes, selector collapses to the consumed face', () => {
+  it('spend while OPEN (fresh → latch 0): spent line mounts, free line goes, selector collapses to the consumed face', async () => {
     renderPopup();
     expect(screen.getByText(FREE_CAST_TEXT)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Level 1/ })).toBeChecked();
     expect(fetchSpy).not.toHaveBeenCalled(); // mount POSTs nothing
 
-    act(() => setRuntimeValue('HexWarlock', LATCH_KEY, 0, CAMPAIGN));
+    // Awaited-act form required — see the first test's note (receipt contract).
+    await act(async () => { setRuntimeValue('HexWarlock', LATCH_KEY, 0, CAMPAIGN); });
 
     expect(screen.getByText(SPENT_TEXT)).toBeInTheDocument();
     expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();
@@ -159,15 +165,16 @@ describe('SpellDetailPopup — live per-spell free-cast latch adoption while ope
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('a manually escalated selection is not re-anchored while the grant state is unchanged', () => {
+  it('a manually escalated selection is not re-anchored while the grant state is unchanged', async () => {
     renderPopup();
     fireEvent.click(screen.getByRole('radio', { name: /Level 5/ }));
     expect(screen.getByRole('radio', { name: /Level 5/ })).toBeChecked();
 
     // A bucket change that leaves the base grant state intact (still armed:
     // count >= 1) must not stomp the manual escalation — the selection AND the
-    // escalated (revoked) face both stand.
-    act(() => setRuntimeValue('HexWarlock', LATCH_KEY, 2, CAMPAIGN));
+    // escalated (revoked) face both stand. Awaited-act form required — see the
+    // first test's note (receipt contract).
+    await act(async () => { setRuntimeValue('HexWarlock', LATCH_KEY, 2, CAMPAIGN); });
     expect(screen.getByRole('radio', { name: /Level 5/ })).toBeChecked();
     expect(screen.queryByText(FREE_CAST_TEXT)).not.toBeInTheDocument();
     expect(screen.queryByText(SPENT_TEXT)).not.toBeInTheDocument();

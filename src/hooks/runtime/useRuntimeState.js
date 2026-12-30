@@ -199,44 +199,64 @@ export function setRuntimeValue(characterKey, propertyName, value, campaignName)
    // from the full store object (it would get value[characterKey] instead of value[propertyName]).
    // Send the value directly in this case.
    if (characterKey === propertyName) {
-     fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
+     const write = fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
        method: 'POST',
        mode: 'cors',
        headers: { 'Content-Type': 'application/json' },
        body: JSON.stringify({ value })
      }).catch((e) => { console.error("[useRuntimeState] Error:", e); });
      notify(characterKey);
-     return;
+     return write;
    }
 
     // An `undefined` value drops out of JSON, so only the whole-mirror REPLACE
     // POST can express "key gone" through this writer (the PATCH lane would
     // silently keep the stored field). Rare face — keep the legacy lane for it.
     if (value === undefined) {
-      postCharacterBucketMirror(characterKey, store, campaignName)
+      const write = postCharacterBucketMirror(characterKey, store, campaignName)
         .catch((e) => { console.error("[useRuntimeState] Error:", e); });
       notify(characterKey);
-      return;
+      return write;
     }
 
-    patchCharacterBucket(characterKey, store, { [propertyName]: value }, campaignName);
+    // Writer-facing receipt: the char-bucket lanes resolve the FINAL write
+    // response (the scoped PATCH's, or the whole-mirror structural fallback's)
+    // so callers that claim a landing in the campaign log (symbolHandler's
+    // arm/dispel rows) can gate the claim on a confirmed write — the campaign-
+    // key lane above already returned a promise; this makes them uniform. A
+    // swallowed transport error resolves undefined (the lane has already
+    // shipped its loud console error), and the valuesEqual self-skip above
+    // resolves undefined too (nothing shipped — the mirror already held the
+    // bytes).
+    // `existing` rides along as the prior-mirror value the structural-removal
+    // detector needs (see patchCharacterBucket).
+    const write = patchCharacterBucket(characterKey, store, { [propertyName]: value }, campaignName, { [propertyName]: existing });
 
     notify(characterKey);
+    return write;
 }
 
 /**
  * Whole-mirror REPLACE POST to a character bucket. Since the two-tab field-merge
- * fix this is only the CREATION / undefined-value lane (see patchCharacterBucket);
- * setRuntimeObject's character-bucket batch still owns the full-store replace POST.
- * An acknowledged creation means the server now holds the bucket — record it so
- * subsequent commits ride the PATCH merge lane instead of re-probing.
+ * fix this is the CREATION / undefined-value / STRUCTURAL lane (see
+ * patchCharacterBucket); setRuntimeObject's character-bucket batch still owns
+ * the full-store replace POST. `override` forces specific keys to explicit
+ * bytes over the mirror (the skipped-addition fallback uses it to re-ship the
+ * writer's intended slice — the PATCH's merged-bucket echo can clobber the
+ * optimistic mirror in the async gap, see there). An acknowledged creation
+ * means the server now holds the bucket — record it so subsequent commits
+ * ride the PATCH merge lane instead of re-probing.
  */
-function postCharacterBucketMirror(characterKey, store, campaignName) {
+function postCharacterBucketMirror(characterKey, store, campaignName, override) {
+  const value = Object.fromEntries(store);
+  if (override) {
+    for (const [key, v] of Object.entries(override)) value[key] = v;
+  }
   return fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`, {
     method: 'POST',
     mode: 'cors',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ value: Object.fromEntries(store) })
+    body: JSON.stringify({ value })
   }).then((res) => {
     if (res && res.ok) markCharBucketServerPresence(campaignName, characterKey, true);
     return res;
@@ -258,12 +278,30 @@ function postCharacterBucketMirror(characterKey, store, campaignName) {
  * the earlier already-ACKed edit to the winner's stale bytes (a lost HP commit
  * also left a ghost hp_change ledger row for a transition that never persisted).
  *
- * Array-carrying writes (deathSaves, activeBuffs, selectedAllies) ride this same
- * lane: the PATCH merge REPLACES non-named-record array fields wholesale — the
- * exact per-field semantics these writers ask for (pinned general-lane doctrine
- * in server/routes/campaigns-changedata.combatsummary-patch.test.js). Only
- * STRUCTURAL eviction of a nested key ("key gone") cannot ride PATCH — that
- * stays on the mirror POST above.
+ * Array-carrying writes ride this same lane, but the server's pinned merge
+ * doctrine (server/routes/campaigns-changedata.js mergePatchFields) decides
+ * what lands, and it is NOT uniform: NON-named-record arrays (deathSaves,
+ * selectedAllies — plain values or unnamed objects) REPLACE the stored field
+ * wholesale, the exact per-field semantics those writers ask for. NAMED-
+ * RECORDS arrays (activeBuffs entries ARE string-named records) merge BY NAME
+ * instead: a patch record whose name matches a stored record merges its
+ * fields, a patch record with no stored match is SKIPPED (reported in the 200
+ * receipt's `skipped`), and stored records the patch omits survive untouched.
+ * Two structural shapes therefore cannot ride the bare PATCH (bug-symbol-
+ * second-glyph-arm-silently-dropped — they used to vanish behind a lying 200):
+ *   • ADDITIONS behind a standing record — the PATCH lands with
+ *     `skipped:[name]`; this lane reads the receipt and re-ships the writer's
+ *     intended bytes as the whole-mirror POST below (the structural lane);
+ *   • REMOVALS — a named-records array that omits a name the PRIOR mirror
+ *     held (the one-of-many dispel family): the merge keeps every stored
+ *     record the patch omits, so the removal never lands and no receipt field
+ *     reveals it; this lane detects it from the prior mirror and rides the
+ *     whole-mirror POST directly (the PATCH is provably lossy — no point
+ *     trying it first).
+ * An empty-array write ([] — not named records) still REPLACEs server-side and
+ * rides the PATCH (the last-record dispel lane). Only STRUCTURAL eviction of a
+ * nested key ("key gone") cannot ride PATCH at all — that stays on the mirror
+ * POST above.
  *
  * A bucket the server does not hold yet refuses PATCH with 404 ("no object
  * stored under this key") — the creation case (fresh campaign whose bucket the
@@ -277,9 +315,66 @@ function postCharacterBucketMirror(characterKey, store, campaignName) {
  * creation POST directly: the browser never logs the probe's honest-404
  * resource line.
  */
-function patchCharacterBucket(characterKey, store, changed, campaignName) {
+// The names held by a named-records array — the server's merge convention
+// (campaigns-changedata.js namedRecords: non-empty, every element a record
+// with a string name). null when the value is not one: plain arrays and
+// unnamed objects ride the PATCH wholesale-REPLACE branch instead.
+function namedRecordNames(value) {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  for (const record of value) {
+    if (record === null || typeof record !== 'object' || Array.isArray(record) || typeof record.name !== 'string') return null;
+  }
+  return new Set(value.map(record => record.name));
+}
+
+// Structural REMOVAL detector (the one-of-many dispel family —
+// bug-symbol-second-glyph-arm-silently-dropped): a named-records array write
+// that OMITS a name the prior mirror held can never ride the by-name PATCH
+// merge — stored records the patch omits survive untouched (pinned server
+// doctrine), so the removal would silently vanish behind a 200, and no
+// receipt field reveals it (the server only reports unmatched PATCH records
+// in `skipped`; survivors are never named). Returns the offending field name,
+// or null. ADDITIONS need no prediction — the `skipped` receipt catches them
+// and the whole-mirror fallback below re-ships (PATCH-first keeps the
+// merge-when-the-name-already-stands face, which the mirror cannot predict).
+function findStructuralRecordRemoval(changed, priorValues) {
+  if (!priorValues) return null;
+  for (const [field, value] of Object.entries(changed)) {
+    const nextNames = namedRecordNames(value);
+    if (!nextNames) continue;
+    const priorNames = namedRecordNames(priorValues[field]);
+    if (!priorNames) continue;
+    for (const name of priorNames) {
+      if (!nextNames.has(name)) return field;
+    }
+  }
+  return null;
+}
+
+// Reads a PATCH receipt's `skipped` array WITHOUT consuming the response body
+// the caller may still inspect. A body that cannot be read (a mocked or
+// non-JSON response) means "no verdict" — the write stands as PATCHed.
+async function patchReceiptSkippedRecords(res) {
+  try {
+    if (typeof res.clone !== 'function') return false;
+    const body = await res.clone().json();
+    return Array.isArray(body?.skipped) && body.skipped.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function patchCharacterBucket(characterKey, store, changed, campaignName, priorValues) {
   const url = `/api/campaigns/${encodeURIComponent(campaignName)}/${encodeURIComponent(characterKey)}`;
   if (campaignName && bucketKnownAbsent(campaignName, characterKey)) {
+    return postCharacterBucketMirror(characterKey, store, campaignName)
+      .catch((e) => { console.error("[useRuntimeState] Error:", e); });
+  }
+  if (findStructuralRecordRemoval(changed, priorValues) !== null) {
+    // Structural removal — the by-name PATCH merge is provably lossy for it
+    // (stored records the patch omits survive; see findStructuralRecordRemoval).
+    // Ride the whole-mirror POST the structural lane owns: the writer's mirror
+    // already holds the intended full list, so one POST lands it.
     return postCharacterBucketMirror(characterKey, store, campaignName)
       .catch((e) => { console.error("[useRuntimeState] Error:", e); });
   }
@@ -289,9 +384,23 @@ function patchCharacterBucket(characterKey, store, changed, campaignName) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ value: changed })
   })
-    .then((res) => {
+    .then(async (res) => {
       if (res && res.status === 404) {
         return postCharacterBucketMirror(characterKey, store, campaignName);
+      }
+      if (res && res.ok && await patchReceiptSkippedRecords(res)) {
+        // The server's by-name merge SKIPPED record(s) the stored side does
+        // not hold — a structural ADDITION the PATCH lane cannot express
+        // (200 + `skipped:[name]`). Re-ship the writer's intended bytes as
+        // the whole-mirror POST so the record LANDS instead of vanishing
+        // behind a lying 200 (bug-symbol-second-glyph-arm-silently-dropped).
+        // The intended bytes ride `changed` as an OVERRIDE, not the bare
+        // mirror: the skipped PATCH's merged-bucket echo can land inside this
+        // async gap and replace the optimistic mirror with the merge verdict
+        // — which carries the bucket WITHOUT the skipped record (the bug
+        // file's exact race) — so the written keys are forced to the writer's
+        // slice while the echo-adopted siblings ride along.
+        return postCharacterBucketMirror(characterKey, store, campaignName, changed);
       }
       return res;
     })
@@ -541,9 +650,12 @@ export function setRuntimeBatch(characterKey, properties, campaignName) {
     const store = getStore(characterKey);
     let changed = false;
     const changedSlice = {};
+    const priorValues = {};
     let hasUndefined = false;
     for (const [key, value] of Object.entries(properties)) {
-        if (!valuesEqual(store.get(key), value)) {
+        const prior = store.get(key);
+        if (!valuesEqual(prior, value)) {
+            priorValues[key] = prior;
             store.set(key, value);
             changed = true;
             changedSlice[key] = value;
@@ -562,15 +674,20 @@ export function setRuntimeBatch(characterKey, properties, campaignName) {
     // churn is preserved), and unchanged mirror siblings no longer ride the
     // wire to stomp a fresher value another tab just committed. An `undefined`
     // in the batch needs whole-mirror REPLACE semantics (JSON drops the key),
-    // so that rare face keeps the legacy POST.
+    // so that rare face keeps the legacy POST. The prior-mirror values ride
+    // along so the structural-removal detector sees the same priors a single-
+    // key commit has (see patchCharacterBucket), and the writer-facing receipt
+    // resolves the FINAL write response like setRuntimeValue's.
     if (hasUndefined) {
-        postCharacterBucketMirror(characterKey, store, campaignName)
+        const write = postCharacterBucketMirror(characterKey, store, campaignName)
             .catch((e) => { console.error("[useRuntimeState] Error:", e); });
-    } else {
-        patchCharacterBucket(characterKey, store, changedSlice, campaignName);
+        notify(characterKey);
+        return write;
     }
+    const write = patchCharacterBucket(characterKey, store, changedSlice, campaignName, priorValues);
 
     notify(characterKey);
+    return write;
 }
 
 export function clearRuntimeState(characterKey) {

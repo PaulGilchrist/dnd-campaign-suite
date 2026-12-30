@@ -159,9 +159,10 @@ describe('useSyncedState', () => {
     it('returns the server write promise for campaign-key writes so callers can serialize a follow-up write behind it', async () => {
       // Contract (improve 2026-11-20, MusicPlayer evict order): campaign-key
       // writes hand back setRuntimeValue's POST promise so a second write to
-      // the same key can await the first. Character-bucket lanes return
-      // undefined (documented in useSyncedState.js; the undefined half is
-      // pinned in the server-persistence test below).
+      // the same key can await the first. Character-bucket lanes now hand back
+      // their own write-lane receipt promise too (migrated with bug-symbol-
+      // second-glyph-arm-silently-dropped — pinned in the server-persistence
+      // test below), so both scopes serialize identically.
       seedTrackedResources('campaign', { music: { mood: 'calm' } });
       const { result } = renderHook(() =>
         useSyncedState('campaign', 'music', null, 'test-campaign'),
@@ -290,15 +291,16 @@ describe('useSyncedState', () => {
   });
 
   describe('server persistence', () => {
-    it('PATCHes the changed field to the character endpoint when setValue is called', () => {
+    it('PATCHes the changed field to the character endpoint when setValue is called', async () => {
       seedTrackedResources('test-char', { hp: 15 });
+      vi.mocked(global.fetch).mockResolvedValue({ ok: true, status: 200 });
 
       const { result } = renderHook(() =>
         useSyncedState('test-char', 'hp', 20, 'test-campaign'),
       );
 
       let posted;
-      act(() => {
+      await act(async () => {
         posted = result.current[1](25);
       });
 
@@ -316,10 +318,14 @@ describe('useSyncedState', () => {
       const body = JSON.parse(global.fetch.mock.calls.at(-1)[1].body);
       expect(body).toEqual({ value: { hp: 25 } });
 
-      // Return-contract other half: a character-bucket write hands back
-      // undefined (only campaign-key writes return the server promise —
-      // pinned above in 'returns the server write promise…').
-      expect(posted).toBeUndefined();
+      // Return-contract half (migrated with bug-symbol-second-glyph-arm-silently-
+      // dropped): character-bucket writes now hand back the write-lane RECEIPT —
+      // the FINAL response promise (the PATCH's, or the whole-mirror structural
+      // fallback's) — so log-claiming callers (symbolHandler's honest-logging
+      // gate) can await a confirmed landing; the campaign-key lane already
+      // returned a promise (pinned above in 'returns the server write promise…').
+      expect(posted).toBeInstanceOf(Promise);
+      await expect(posted).resolves.toEqual({ ok: true, status: 200 });
     });
   });
 });
