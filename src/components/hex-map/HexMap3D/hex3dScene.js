@@ -964,6 +964,9 @@ export class Hex3DScene {
                 rgb,
             });
         }
+        // P1-04: the water sheen fan seals against this same snapped corner
+        // ring (see _buildWater) — exposing it here keeps one source of truth.
+        this._cornerInfo = cornerInfo;
         const pos = [];
         const col = [];
         const idx = [];
@@ -1200,6 +1203,32 @@ export class Hex3DScene {
                 idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
             }
         }
+        // P1-04: joint cap discs. An offset strip cracks at every bend where
+        // adjacent quads twist — a hairline gap exposing the ground below.
+        // A flat disc per sample fills every crack; the disc sits a hair ABOVE
+        // the strip (a below-surface fill sits in the strip's own shadow and
+        // still reads as a crack) with a per-sample stagger so overlapping
+        // discs are never coplanar. On straight runs the 0.02 lift is invisible.
+        const CAP_SEGMENTS = 10;
+        const CAP_LIFT = 0.02;
+        // 0.94 radius: the strip's straight edges are chords of the disc circle,
+        // so a full-radius rim peeks out between samples as a serrated edge at
+        // bends; 0.94 keeps the rim tucked under while still filling the twist
+        // crack at the inner edge.
+        const CAP_RADIUS = halfWidth * 0.94;
+        for (let i = 0; i < pts.length; i++) {
+            const p = pts[i];
+            const y = p.y + CAP_LIFT + i * 0.001;
+            const c = pos.length / 3;
+            pos.push(p.x, y, p.z);
+            for (let s = 0; s < CAP_SEGMENTS; s++) {
+                const a = (s / CAP_SEGMENTS) * Math.PI * 2;
+                pos.push(p.x + Math.cos(a) * CAP_RADIUS, y, p.z + Math.sin(a) * CAP_RADIUS);
+            }
+            for (let s = 0; s < CAP_SEGMENTS; s++) {
+                idx.push(c, c + 1 + s, c + 1 + ((s + 1) % CAP_SEGMENTS));
+            }
+        }
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         geo.setIndex(idx);
@@ -1208,9 +1237,32 @@ export class Hex3DScene {
     }
 
     // One ribbon mesh per point series (the lift is baked into the points).
-    _ribbon(pts, halfWidth, color, roughness = 1, census = null) {
+    // yEps lifts a ribbon a hair above the previous one in the same lane so
+    // segment-end extensions (below) overlap without coplanar z-fighting.
+    _ribbon(pts, halfWidth, color, { roughness = 1, census = null, yEps = 0 } = {}) {
         const THREE = this.THREE;
-        const curve = this._curveThrough(pts);
+        // P1-04: extend the series past both ends along the terminal tangent so
+        // consecutive segments overlap at junctions instead of opening a wedge
+        // gap where the background shows through.
+        const ext = pts.slice();
+        const first = pts[0];
+        const second = pts[1];
+        const last = pts[pts.length - 1];
+        const penult = pts[pts.length - 2];
+        if (second) {
+            const dx = first.x - second.x;
+            const dz = first.z - second.z;
+            const l = Math.hypot(dx, dz) || 1;
+            ext.unshift({ x: first.x + (dx / l) * halfWidth, y: first.y, z: first.z + (dz / l) * halfWidth });
+        }
+        if (penult) {
+            const dx = last.x - penult.x;
+            const dz = last.z - penult.z;
+            const l = Math.hypot(dx, dz) || 1;
+            ext.push({ x: last.x + (dx / l) * halfWidth, y: last.y, z: last.z + (dz / l) * halfWidth });
+        }
+        const lifted = yEps ? ext.map((p) => ({ x: p.x, y: p.y + yEps, z: p.z })) : ext;
+        const curve = this._curveThrough(lifted);
         if (!curve) return null;
         const mesh = new THREE.Mesh(
             this._ribbonGeometry(curve, halfWidth, pts.length * 3),
@@ -1230,13 +1282,24 @@ export class Hex3DScene {
         const pos = [];
         const idx = [];
         const level = quantizeElevation(TERRAIN_BASE.water) + WATER_LIFT;
+        // P1-04: snap the fan's ring to the relief's aggregated corner ring.
+        // The old flat fan ended at RAW hex corners while the relief's rim
+        // corners snap to land elevation at mixed shorelines — leaving a slot
+        // at the board boundary (the black coast notches, skirt showing through)
+        // and a sliver over lifted interior corners. Matching cornerInfo.x/z/y
+        // seals both: water corners stay flat, land-snapped corners tilt the
+        // fan edge up exactly to the relief rim the skirt hangs from.
         for (const c of this._relief.centers.values()) {
             if (c.id !== 'water') continue;
             const base = pos.length / 3;
             pos.push(c.x - this._centerX, level, c.z - this._centerY);
             for (let i = 0; i < 6; i++) {
                 const off = hexCornerOffset(i, HEX_SIZE);
-                pos.push(c.x + off.x - this._centerX, level, c.z + off.y - this._centerY);
+                const info = this._cornerInfo?.get(_ckey(c.x + off.x, c.z + off.y));
+                const y = info && info.y > level ? info.y : level;
+                const x = info ? info.x : c.x + off.x;
+                const z = info ? info.z : c.z + off.y;
+                pos.push(x - this._centerX, y, z - this._centerY);
             }
             for (let i = 0; i < 6; i++) {
                 idx.push(base, base + 1 + i, base + 1 + ((i + 1) % 6));
@@ -1292,9 +1355,9 @@ export class Hex3DScene {
             // segment. Shape rides the SAME winding waypoints as the 2D
             // RiverLayer (windAmount 12), so top-down and side views agree
             // with the 2D board's curve.
-            for (const segment of decomposeHexChain(chain)) {
+            decomposeHexChain(chain).forEach((segment, segIdx) => {
                 const wps = windingWaypoints(segment, HEX_SIZE, RIVER_WIND);
-                if (wps.length < 2) continue;
+                if (wps.length < 2) return;
                 const bankPts = wps.map((w) => {
                     const { x, z } = this._worldPixel(w.x, w.y);
                     return {
@@ -1315,25 +1378,26 @@ export class Hex3DScene {
                 });
                 // Bank underneath, water on top — the 2D river look law's 3D
                 // twin (wider dark stroke under the brighter water stroke).
-                this._ribbon(bankPts, RIVER_BANK_HALF, RIVER_BANK);
-                this._ribbon(waterPts, RIVER_WATER_HALF, RIVER_WATER, 0.25, { kind: 'rivers' });
-            }
+                this._ribbon(bankPts, RIVER_BANK_HALF, RIVER_BANK, { yEps: segIdx * 0.02 });
+                this._ribbon(waterPts, RIVER_WATER_HALF, RIVER_WATER,
+                    { roughness: 0.25, census: { kind: 'rivers' }, yEps: segIdx * 0.02 });
+            });
         }
     }
 
     _buildRoads(roads) {
-        for (const road of roads || []) {
-            if (!road || !road.hexes || road.hexes.length < 2) continue;
+        (roads || []).forEach((road, roadIdx) => {
+            if (!road || !road.hexes || road.hexes.length < 2) return;
             const hexes = road.hexes.filter(isValidHexKey).map((k) => {
                 const [col, row] = k.split(',').map(Number);
                 return { col, row };
             });
-            if (hexes.length < 2) continue;
+            if (hexes.length < 2) return;
             // Road shape law parity: RoadLayer draws windAmount 10 through the
             // same waypoints, so the 3D ribbon follows the 2D road's curve
             // instead of the old straight hex-center polyline.
             const wps = windingWaypoints(hexes, HEX_SIZE, ROAD_WIND);
-            if (wps.length < 2) continue;
+            if (wps.length < 2) return;
             const bedPts = wps.map((w) => {
                 const { x, z } = this._worldPixel(w.x, w.y);
                 return { x, y: this._surface(w.col, w.row) + ROAD_BED_Y, z };
@@ -1342,9 +1406,10 @@ export class Hex3DScene {
                 const { x, z } = this._worldPixel(w.x, w.y);
                 return { x, y: this._surface(w.col, w.row) + ROAD_MAIN_Y, z };
             });
-            this._ribbon(bedPts, ROAD_BED_HALF, ROAD_BED);
-            this._ribbon(mainPts, ROAD_MAIN_HALF, ROAD_COLOR, 1, { kind: 'roads' });
-        }
+            this._ribbon(bedPts, ROAD_BED_HALF, ROAD_BED, { yEps: roadIdx * 0.02 });
+            this._ribbon(mainPts, ROAD_MAIN_HALF, ROAD_COLOR,
+                { census: { kind: 'roads' }, yEps: roadIdx * 0.02 });
+        });
     }
 
     // Mirrors POILayer.jsx:29 — players never see hidden POIs; the GM sees

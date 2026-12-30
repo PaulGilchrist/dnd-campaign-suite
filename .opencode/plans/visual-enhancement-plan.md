@@ -69,8 +69,14 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   keep the Torchlight toggle honest. Anchor: `Map3D/Map3D.jsx`.
   Signed off 2026-12-30 (owner note: entry camera too wide for torch detail — future indoor
   before/afters must include a play-zoom shot). First cut too dark, rebalanced pre-review.
-- [ ] **P1-04 Seam & tear fixes.** Water/coast black notches (hex 3D), river-ribbon tears
+- [x] **P1-04 Seam & tear fixes.** Water/coast black notches (hex 3D), river-ribbon tears
   (hex 3D 2D+3D), settlement road-ribbon seams (2D+3D).
+  Signed off 2026-12-30. Fixes: cap discs + end extensions (ribbon cracks), water fan snapped
+  to the relief corner ring (coast notches), settlement sun retargeted to board centre +
+  normalBias 0.15 (owner-caught: building shadows only landed on roads).
+  **Follow-up candidates (owner shown the package, handling open):** P1-04b or fold into P1-09 —
+  (1) river-into-lake transition black wedge (water-occlusion lift step), (2) ~2px serration +
+  few-px sliver at extreme zoom on settlement road bends.
 - [ ] **P1-05 Label & marker legibility.** Backing plates behind 3D labels; POI zoom-scaling so
   dioramas read at play zoom; party-marker polish.
 - [ ] **P1-06 Indoor boundary treatment.** Replace the giant solid slab rim with a cutaway /

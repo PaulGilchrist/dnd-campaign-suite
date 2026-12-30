@@ -199,7 +199,10 @@ export class Settlement3DScene {
         dir.position.set(70, 52, 48);
         dir.castShadow = true;
         dir.shadow.mapSize.set(2048, 2048);
-        dir.shadow.normalBias = 1.5;
+        // P1-04: town-scale bias. The 1.5 offset tuned for indoor caverns at
+        // 31° sun lifted the lookup above low buildings' shadow volumes and
+        // erased every grass shadow; 0.15 still kills acne on the boxes.
+        dir.shadow.normalBias = 0.15;
         this._sun = dir;
         scene.add(dir);
         scene.add(dir.target);
@@ -318,11 +321,22 @@ export class Settlement3DScene {
         this.controls.minDistance = span * 0.06;
         this.controls.maxDistance = span * 3;
         this.controls.update();
+        // P1-04: the sun rig was aimed at the ORIGIN while the board sits at
+        // (span/2, span/2) — the shadow frustum covered only a corner of the
+        // town, so grass shadows vanished outside it. Aim the light AND its
+        // target at the board centre and park the light along the same offset
+        // direction, so the whole board lives inside the shadow frustum.
+        // (headless THREE stubs lack .target — the guard keeps those builds on
+        // the shadow-camera-only path; real three always has both)
+        if (this._sun && this._sun.target) {
+            this._sun.target.position.set(c, 0, c);
+            this._sun.position.set(c + span * 0.9, span * 0.75, c + span * 0.6);
+        }
         const sc = this._sun.shadow.camera;
-        sc.left = -span * 0.7;
-        sc.right = span * 0.7;
-        sc.top = span * 0.7;
-        sc.bottom = -span * 0.7;
+        sc.left = -span * 0.75;
+        sc.right = span * 0.75;
+        sc.top = span * 0.75;
+        sc.bottom = -span * 0.75;
         sc.near = 1;
         sc.far = span * 4;
         sc.updateProjectionMatrix();
@@ -412,9 +426,40 @@ export class Settlement3DScene {
                 const a = i * 2;
                 indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
             }
+            // P1-04: joint cap discs fill the offset-strip cracks at bends
+            // (hairline gaps exposing the ground below). Above-surface fill with
+            // a per-sample stagger: a below-surface fill sits in the strip's own
+            // shadow and still reads as a crack; coplanar discs z-fight.
+            const CAP_SEGMENTS = 10;
+            const CAP_LIFT = 0.02;
+            // 0.94 radius tucks the disc rim under the strip's chord edges
+            // (a full-radius rim peeks out between samples at bends).
+            const CAP_RADIUS = halfWidth * 0.94;
+            const capPos = [];
+            const capIdx = [];
+            const roadY = positions[1];
+            for (let i = 0; i < pairs; i++) {
+                const cx = (flat[i * 4] + flat[i * 4 + 2]) / 2;
+                const cz = (flat[i * 4 + 1] + flat[i * 4 + 3]) / 2;
+                const y = roadY + CAP_LIFT + i * 0.001;
+                const c = capPos.length / 3;
+                capPos.push(cx, y, cz);
+                for (let s = 0; s < CAP_SEGMENTS; s++) {
+                    const a = (s / CAP_SEGMENTS) * Math.PI * 2;
+                    capPos.push(cx + Math.cos(a) * CAP_RADIUS, y, cz + Math.sin(a) * CAP_RADIUS);
+                }
+                for (let s = 0; s < CAP_SEGMENTS; s++) {
+                    capIdx.push(c, c + 1 + s, c + 1 + ((s + 1) % CAP_SEGMENTS));
+                }
+            }
+            const allPos = new Float32Array(positions.length + capPos.length);
+            allPos.set(positions, 0);
+            allPos.set(capPos, positions.length);
+            const capBase = positions.length / 3;
+            const allIdx = indices.concat(capIdx.map((v) => v + capBase));
             const geometry = new THREE.BufferGeometry();
-            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-            geometry.setIndex(indices);
+            geometry.setAttribute('position', new THREE.BufferAttribute(allPos, 3));
+            geometry.setIndex(allIdx);
             geometry.computeVertexNormals();
             const surface = ROAD_SURFACE_COLORS[road.surface] || ROAD_SURFACE_COLORS.dirt;
             const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
