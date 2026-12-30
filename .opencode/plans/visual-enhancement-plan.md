@@ -57,8 +57,10 @@ settlements) — the relationship graph Phase 3 aggregates.
 Code-only batches first (lighting/atmosphere/seams), then the asset kit. Each row = one
 signed-off batch. Check the box only after owner sign-off AND commit.
 
-- [ ] **P1-01 Hex sky & horizon.** Replace muddy brown horizon band with a clean atmospheric
+- [x] **P1-01 Hex sky & horizon.** Replace muddy brown horizon band with a clean atmospheric
   gradient; add fog depth so distance reads. Anchor: `HexMap3D/hex3dScene.js`.
+  Signed off 2026-12-30 (v3: earthy `GROUND` kept per owner + two-octave soil grain + fade 0.45
+  + deeper zenith; v1 haze-void rejected by owner). Committed with this record.
 - [ ] **P1-02 Sun & shadows, all three surfaces.** Directional sun with shadow casting; contact
   shadows under settlement buildings and indoor furniture (they currently float).
 - [ ] **P1-03 Indoor lighting mood.** Torch-vs-ambient contrast so dungeons read torch-lit;

@@ -368,8 +368,9 @@ export function edgeFaceCounts(indexArray) {
 // a floating sheet". The sky is now a world-space gradient dome (zenith →
 // hazy horizon), the horizon tone doubles as the permanent atmospheric-haze
 // fog colour (the far table melts into the sky instead of silhouetting), and
-// the ground warms to a table tone the extruded skirt sits on.
-const SKY_ZENITH = 0x4F7FB2;
+// the ground carries a cool haze-table tone (P1-01) the extruded skirt sits
+// on, so the ring behind the board reads as atmosphere, not dirt.
+const SKY_ZENITH = 0x44739F;
 const SKY_HORIZON = 0xB9CEDD;
 const GROUND = 0x7A6E58;
 // The skirt runs from the terrain rim down to the ground plane so the board
@@ -384,7 +385,16 @@ const SKIRT_BOTTOM_Y = -2;
 // 10% of frame height — the seam meets hue-matched on both sides from every
 // orbit angle, with no fog wash over gameplay at max dolly-out.
 const GROUND_HALF_SPAN = 1.6;
-const GROUND_FADE_START = 0.55; // radius fraction where the rim fade begins
+// P1-01 (visual-enhancement-plan): owner sign-off pass 1 — the ring behind the
+// board must read as GROUND (earthy table the slab sits on), not as haze void
+// and not as a flat mud band. Middle fade start + per-vertex tonal jitter
+// (below) keeps the ground presence while breaking the flat-fill look.
+const GROUND_FADE_START = 0.45; // radius fraction where the rim fade begins
+// Two-octave per-vertex luminance jitter (deterministic hashes): a flat unlit
+// plane reads as paint; soft low-frequency patches plus fine grain read as
+// earth. Low octave = broad soil patches, high octave = surface grain.
+const GROUND_JITTER_LOW = 0.07;
+const GROUND_JITTER_HIGH = 0.04;
 const SKIRT_STRATA_TOP = 0x5A4C39;
 const SKIRT_STRATA_BOTTOM = 0x2B2620;
 // Water/road palette parity with the 2D layers (RiverLayer/RoadLayer hex
@@ -825,12 +835,22 @@ export class Hex3DScene {
         for (let i = 0; i < pos.count; i++) {
             // Plane-local XY before the -90° X rotation; radius is euclidean
             // (circular falloff) clamped at the rim stop.
-            const r = Math.min(1, Math.hypot(pos.getX(i), pos.getY(i)) / half);
+            const gx = pos.getX(i);
+            const gy = pos.getY(i);
+            const r = Math.min(1, Math.hypot(gx, gy) / half);
             const t0 = Math.max(0, (r - GROUND_FADE_START) / (1 - GROUND_FADE_START));
             const k = t0 * t0 * (3 - 2 * t0); // smoothstep: table stays table, rim melts
-            col[i * 3] = centre.r + (rim.r - centre.r) * k;
-            col[i * 3 + 1] = centre.g + (rim.g - centre.g) * k;
-            col[i * 3 + 2] = centre.b + (rim.b - centre.b) * k;
+            // P1-01: deterministic two-octave jitter so the unlit table reads as
+            // earth, not flat paint (hashes of plane-local coords — stable per board).
+            const u = gx / half;
+            const v = gy / half;
+            const hl = Math.sin(u * 7.3 + v * 5.1) * 43758.5453;
+            const hh = Math.sin(u * 61.7 + v * 53.3) * 43758.5453;
+            const j = 1 + ((hl - Math.floor(hl)) - 0.5) * 2 * GROUND_JITTER_LOW
+                      + ((hh - Math.floor(hh)) - 0.5) * 2 * GROUND_JITTER_HIGH;
+            col[i * 3] = (centre.r + (rim.r - centre.r) * k) * j;
+            col[i * 3 + 1] = (centre.g + (rim.g - centre.g) * k) * j;
+            col[i * 3 + 2] = (centre.b + (rim.b - centre.b) * k) * j;
         }
         geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
         // UNLIT on purpose: a lit surface's albedo would clip before reaching
