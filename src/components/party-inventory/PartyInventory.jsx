@@ -165,18 +165,38 @@ function playerItemDescription(character, name) {
   return (meta && meta.description) || '';
 }
 
+// Exact-catalog row for the typeahead (QA backlog 2026-12-30): the Browse
+// picker keeps its exact-match result row visible, but the typeahead used to
+// EXCLUDE exact matches — an exact catalog name rendered zero rows, hiding
+// that the typed name IS a catalog row. Equipment before magic mirrors
+// handleNameChange's autofill priority, so the shared-name face ("Potion of
+// Healing" sits in both catalogs) tags the row the way autofill resolves it.
+// The partial pass keeps its own `!== query` exclusion, so this pinned row
+// renders exactly once.
+function findExactCatalogSuggestion(equipmentData, magicItemData, query) {
+  const equipment = equipmentData.find(eq => eq.name.toLowerCase() === query);
+  if (equipment) return { key: `exact:${equipment.index || equipment.name}`, name: equipment.name, source: 'Equipment' };
+  const magic = (magicItemData || []).find(mi => mi.name.toLowerCase() === query);
+  if (magic) return { key: `exact:${magic.index || magic.name}`, name: magic.name, source: 'Magic item' };
+  return null;
+}
+
 // Typeahead over BOTH catalogs (owner ask 2026-12-28): equipment rows and
 // magic-item rows share one suggestion list, each tagged with its source so a
 // GM can tell "Longsword" (Equipment) from "Longsword +1" (Magic item) at a
 // glance. Picking a suggestion only fills the NAME — the description autofill
 // stays the single lane it always was (handleNameChange, below), which now
-// also resolves magic-item names through findMagicItemByName.
+// also resolves magic-item names through findMagicItemByName. The exact-match
+// row is pinned FIRST (parity with the picker's visible exact-match result
+// row); this input has NO Enter handler — suggestions are picked by mousedown,
+// and the visible row is the affordance (no keyboard architecture added).
 function EquipmentNameInput({ value, onChange, equipmentData, magicItemData, id }) {
   const [showSuggestions, setShowSuggestions] = useState(false);
 
   const suggestions = useMemo(() => {
     const query = value.trim().toLowerCase();
     if (!query) return [];
+    const exact = findExactCatalogSuggestion(equipmentData, magicItemData, query);
     const equipment = equipmentData
       .filter(eq => eq.name.toLowerCase().includes(query) && eq.name.toLowerCase() !== query)
       .slice(0, 6)
@@ -185,7 +205,7 @@ function EquipmentNameInput({ value, onChange, equipmentData, magicItemData, id 
       .filter(mi => mi.name.toLowerCase().includes(query) && mi.name.toLowerCase() !== query)
       .slice(0, 6)
       .map(mi => ({ key: `magic:${mi.index || mi.name}`, name: mi.name, source: 'Magic item' }));
-    return [...equipment, ...magic].slice(0, 8);
+    return [...(exact ? [exact] : []), ...equipment, ...magic].slice(0, 8);
   }, [value, equipmentData, magicItemData]);
 
   return (
