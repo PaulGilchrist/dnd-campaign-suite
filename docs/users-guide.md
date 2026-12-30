@@ -28,6 +28,7 @@ The app is designed to be used **as much or as little as you want**. Section 3 w
 18. [Dice, music and quality-of-life](#18-dice-music-and-quality-of-life)
 19. [Keyboard shortcuts](#19-keyboard-shortcuts)
 20. [Tips, quirks and troubleshooting](#20-tips-quirks-and-troubleshooting)
+21. [Dungeons — the GM dungeon ledger](#21-dungeons--the-gm-dungeon-ledger)
 
 ---
 
@@ -79,7 +80,7 @@ These are **examples of how tables use the app, not modes you select** — nothi
 1. **Create the campaign.** Open the GM link → **Campaigns** → **Add** → type a name → **Create**.
 2. **Create the characters.** **Add Character** opens the creation wizard: choose the ruleset (5e or 2024), name, race, background, class, subclass, feats, ability scores (point-buy or roller), skills, spells, and starting gear. **Create Character** when done. Hand players the network link and each of them runs that same wizard for their own sheet — or build them all yourself and let everyone pick their sheet from the sidebar.
 3. **(Optional) Roll initiative for the party** — the tracker works even before combat: everyone sits at round 1 with empty initiative slots you can fill.
-4. **Build the first fight.** **Encounters** → search or filter the Monster Manual, tick monsters, set quantities → **Join Encounter**. The engine rolls initiative for every monster, brings in the party at their current HP, AC, and resistances, and the tracker lights up. No encounter handy? The tracker's own **+ Monster** spawns a mob straight from the bestiary (type a name, set a quantity — real stats, initiative rolled, no map required); **+ NPC** drops a quick statless slot you can name and give HP inline.
+4. **Build the first fight.** **Encounters** → search or filter the Monster Manual, tick monsters, set quantities → **Join Encounter**. The engine rolls initiative for every monster, brings in the party at their current HP, AC, and resistances, and the tracker lights up. No encounter handy? The tracker's own **+ Monster** spawns a mob straight from the bestiary (type a name, set a quantity — real stats, initiative rolled, no map required); **+ NPC** opens a picker of your campaign's combat-ready NPCs — the ones with an AC and HP on file — and a confirmed pick joins with initiative already rolled.
 5. **Play the fight.** The active creature is highlighted. Players act from their sheets (click an attack — see §7). Monsters act from their card: click the monster's **avatar** to open its full stat block, then click the **dice chip** on the action you want — to-hit rolls against the target's AC, damage auto-rolls on a hit, and the target's HP updates on every connected screen.
 6. **Advance turns** with **Next →** / **← Prev** (or arrow keys). **Clear** ends combat; the party returns to camp and you can re-arm the next fight.
 7. **Award the loot.** **Generate Loot** on the tracker scales treasure to the monsters' CR; **Complete Encounter** splits XP evenly among the party.
@@ -131,13 +132,14 @@ Everything below is created on the GM link and is instantly visible to players (
 2. **Characters** → build the party (or let players do it).
 3. **Settlements** (GM only) → New or **Generate Settlement** — villages, towns, cities with services, resident NPCs, and rumours. Add rows manually or let the generator pre-fill them.
 4. **NPCs** → custom recurring characters: appearance, personality, goals, secrets, tags. Give a roleplaying NPC no AC and it stays lore-only; add an AC and it becomes combat-ready with an **Add to Initiative** button. (Monsters are *not* NPCs — see §15.)
-5. **Quests** → hooks, status, descriptions; players can read them.
+5. **Quests** → hooks, status, descriptions; players read them on the **Quest Board** (§6).
 6. **Factions** → powers behind the throne: goals, influence (1–10), notes.
 7. **Maps** → create a battle map from an image, or **Generate Dungeon** for a procedural one. Paint walls, place doors, set spawn points, drop items. **Activate** to push it live to everyone. Maps also include the overland **hex travel map** — move the party hex by hex, camp, roll weather, and let travel events trigger encounters (accepting a combat event can even start the initiative tracker for you — see §8).
-8. **Encounters** → build, save, and reuse fights; **Generate** offers three balanced options for your party's level and the chosen environment.
-9. **Sessions** (GM planner) → plan each night: link the maps, encounters, NPCs, quests and settlements you expect to use, build a prep checklist, suggest XP budgets and rumours, then **Mark as Played** afterwards (the recap prompt flows into the campaign log).
-10. **Notes** → markdown scratchpad for the world: locations, loose threads, anything.
-11. **Log** → the campaign's shared memory: every roll, hit, condition, spell, rest, and story note.
+8. **Dungeons** (GM only) → the ledger of your campaign's places under pressure: describe each dungeon, tie its indoor maps to it, author rooms anchored to map markers, and link encounters to rooms (§21).
+9. **Encounters** → build, save, and reuse fights; **Generate** offers three balanced options for your party's level and the chosen environment.
+10. **Sessions** (GM planner) → plan each night: link the maps, encounters, NPCs, quests and settlements you expect to use, build a prep checklist, suggest XP budgets and rumours, then **Mark as Played** afterwards (the recap prompt flows into the campaign log).
+11. **Notes** → markdown scratchpad for the world: locations, loose threads, anything.
+12. **Log** → the campaign's shared memory: every roll, hit, condition, spell, rest, and story note.
 
 Progress persists to files on the server; see §17 for snapshots and backups.
 
@@ -153,8 +155,10 @@ Open the network link the GM shares — nothing to install, no account. Pick you
 - **Running a creature:** when the GM hands you a monster (or you summon one), it appears as *your* card on the tracker — click its avatar for the full stat block and roll its actions yourself; a **Your turn!** cue tells you when to act.
 - **Your turn on the map:** drag your own token; the fog lifts as you explore; you can see spell overlays and everyone's HP bars.
 - **Rests:** **Short Rest** / **Long Rest** on your sheet track hit dice and class resources.
-- **Inventory:** pick up, equip, and move items between your pack and the party stash.
+- **Inventory:** your sheet manages your own pack — pick up, equip. The shared **Inventory** view is the party stash: everyone sees the same loot and treasury, you can contribute to it from your own resources (**To Party**), and the GM hands items out, moves, and splits them. Every transfer is logged.
 - **The log:** every roll anyone makes lands here, so nobody needs to shout numbers across the table.
+- **Quest Board:** the table's read-only quest theatre — what's active, done, or failed exactly as the GM stages it, plus faction standings. It's live: a GM flipping a quest re-groups your board without a reload.
+- **The Chronicle:** your campaign's story, retold from the log — grouped by session, exportable as Markdown, printable for the paper-night table (§16).
 - **Prompts tell you the stakes:** save, death and concentration prompts each state in one plain-English line what is at risk and what success or failure means, with the DC and your modifier breakdown visible *before* you roll; the death prompt also shows the banked success/failure ladder (three of either ends it). Resolving one lands a brief confirmation flourish. On a phone the prompts snap to the bottom of the screen so the roll button sits under your thumb.
 - **Your turn, anywhere:** when your own character (or a monster the GM handed you) is the active combatant, a "Your turn!" pill appears on the tracker *and* in your sheet's header on your device — the GM's screen keeps its golden spotlight instead.
 - **Your sheet stays a cockpit on a phone:** scroll, and a pinned bar keeps AC, live HP, speed and the condition count at the top of the screen while the rest of the sheet moves.
@@ -200,6 +204,10 @@ and a creature can only be handed friendly-fire leniency if you put it on the li
 - **Friendly-fire prompt:** arming a target that's on the attacker's own ally list asks
   once (*"X is on Y's ally list — arm them anyway?"*) and logs the confirmed choice.
   It's a prompt, not a wall — the engine resolves the roll either way.
+
+### The GM Screen — at-a-glance lookup
+
+The **GM Screen** view (GM only) is the running GM's single lookup panel: the party's AC, saves, skills and passives in one table, an **In Play** summary of conditions, effects and combat state, and a conditions/actions quick reference. It is pure presentation — it never writes to the game, so you can leave it open on a second screen without touching anything.
 
 > Nothing resolves on a timer. Death saves, concentration prompts, contested decisions — they wait until someone answers.
 
@@ -257,6 +265,18 @@ With no human referee (or by choice), autopilot auto-applies only **atomic, safe
 
 **In all modes:** every AI proposal, confirmation, override, denial, and auto-action is written to the campaign log (`AI director proposed…`, `confirmed…`, `needs_human…`). You can retrace every decision the machine made.
 
+### Drafts — the AI Campaign Designer review hub
+
+The **Drafts** view (GM only) is where AI-authored campaign content lives before it exists. Chat a brief with the local model, edit the build plan it proposes, and generate a whole interlinked adventure — quests, NPCs, factions, settlements, encounters, sessions and maps — as **drafts**. Approve a draft and it lands in its real lane (one at a time, or batch); reject one and it never existed. Players cannot see drafts until you approve them — the hub is the gate between the machine's ideas and your table's world.
+
+### Spoken narration (optional, per device)
+
+The **narration** button on the initiative tracker — and on the travel panel; one mode, both surfaces — cycles **Off → OS voice → AI narration**. It is each device's own listening choice and defaults to **off**: the GM's screen and a player's phone can differ, and nothing about it changes shared state.
+
+- **OS voice** speaks the app's template lines (what happened, whose turn, what rolled) through your device's own speech — no AI configured, no network.
+- **AI narration** speaks AI-written lines when the campaign's AI is live; if the AI is unreachable it says so honestly and template lines keep speaking — the narration never stops mid-fight or invents outcomes. A gear popover (AI mode) points it at a local speech engine (endpoint + voice); with no engine, each line falls back to the device voice.
+- Narration keeps speaking while you work in other views, and through TV mode (the button hides with the TV's operation cluster; the mode persists). The click that enables it is also your browser's go-ahead for audio.
+
 ---
 
 ## 10. Sessions, travel and phase tracking
@@ -269,7 +289,12 @@ Your campaign now tracks **what mode of play you're in** — Exploration, Encoun
 
 The overland **hex map** is where Travel happens: move the party across terrain, camp (log + rest seam), roll weather, and meet armed encounters — with auto-encounters on, accepting a combat event seeds the initiative tracker immediately.
 
-The separate **Sessions** planner view (§5, item 9) is the GM's offline planning notebook — linked resources, checklists, contingencies, XP suggestions, post-play recaps.
+The hex map is also where the world gets wired together:
+
+- Right-click a POI → **Bind…** to tie world entities to a place — quests, NPCs, factions, an encounter, a dungeon, a settlement. The bind editor stages a draft; **Apply** commits, Cancel/Escape discard with zero writes. Settlement buildings get the same door from their inspector.
+- The map's **Encounters panel** lists your saved fights — drag one onto a hex to place it. Placed encounters start **hidden** (ambush-safe: the party doesn't see them coming); the marker menu reveals them. Placement is a GM act.
+
+The separate **Sessions** planner view (§5, item 10) is the GM's offline planning notebook — linked resources, checklists, contingencies, XP suggestions, post-play recaps.
 
 ---
 
@@ -291,6 +316,7 @@ The separate **Sessions** planner view (§5, item 9) is the GM's offline plannin
 - **Join Encounter** expands quantities (3× Goblin → Goblin 1/2/3), rolls NPC initiative, transfers the party at current HP/AC/resistances, and logs it all. (Auto-encounters, §8, let travel events do the same.)
 - **Generate** produces three balanced options for your party's level and a chosen environment, ranked by difficulty accuracy and monster variety.
 - The **difficulty summary recalculates honestly** as you tick monsters — past your filter it will tell you it's Deadly.
+- The builder's **Links** section ties the fight to a **dungeon** and one of its **rooms**, and to the quests it advances (§21) — the Dungeons planner and the Quests planner reach the same fight from the other side.
 - **Generate Loot** scales treasure to CR (low-CR fights genuinely come up empty — CR < 0.5 is always bare). **Award** hands it to the party's inventory; **Complete Encounter** splits XP evenly, with confirmation.
 - With **auto-rewards on clear** (§8), all of the above happens automatically at combat close — kills only.
 - **Chest & POI loot** — placed treasure carries its own contents: a chest holds a structured `loot` row (catalogue items + coin), edited from the chest's details dock (left-click) or right-click → **Chest contents**; outdoor POIs get the same door (right-click the POI → **Chest contents**). **Award to Party** lands the items in the shared party inventory and the coin in the treasury with an audit row — then the chest empties, so a discovered chest pays out once.
@@ -325,7 +351,7 @@ Key differences you'll notice:
 
 ## 15. NPCs — custom characters only
 
-The **NPCs** view is for *your* characters — the innkeep, the cult leader, the rival knight: appearance, personality, goals, secrets, tags. Give one an AC and it becomes combat-ready (shield badge + **Add to Initiative**).
+The **NPCs** view is for *your* characters — the innkeep, the cult leader, the rival knight: appearance, personality, goals, secrets, tags. Give one a combat stat block — an AC **and** HP — and it becomes combat-ready: the form grows a **Save & Add to Initiative** button, and the tracker's **+ NPC** picker lists it. NPCs without stats stay lore-only.
 
 **Pre-made monsters never live in the NPCs list.** A published monster (Goblin, Zombie, Ancient Dragon…) joins your table through the **Encounter Builder**, pulling its real, current stat block from the monster data. If you try to save a bestiary name as an NPC, the app refuses with that advice — this keeps a stray placeholder from ever masking a monster's true stats at the table. (Custom homebrew with its own name and its own stat block is always welcome.)
 
@@ -347,6 +373,10 @@ On top of that, the enforced and AI features write an **audit trail**:
 - `manual_takeover` — when a human flipped the machine off.
 
 Server-side refusals are persisted too, so even rejected writes leave a trace (`write_rejected`). The Session panel shows a rolling enforcement/AI ledger; the Log view has it all, timestamped.
+
+### From the log to the story — the Chronicle
+
+The **Chronicle** view reads the log and retells your campaign forward in time: narrative prose beats, session recaps, encounters, loot and rests — grouped by session, in the table's own words. It is read-only (the log stays the source of truth), open to players as much as the GM, with one-click **Markdown export** and a print-ready face.
 
 ---
 
@@ -385,7 +415,7 @@ All campaign state lives as JSON files under `public/campaigns/<name>/` — plai
 |-----|--------|
 | `→` | Next creature (runs the turn-end sweep seam) |
 | `←` | Previous creature |
-| `+` | Add NPC slot |
+| `+` | Open the **+ NPC** join picker (combat-ready campaign NPCs) |
 
 The turn-admin hotkeys only work on the GM's localhost screen — a player's keystrokes never move the shared tracker.
 
@@ -402,11 +432,24 @@ The turn-admin hotkeys only work on the GM's localhost screen — a player's key
 
 - **Session persistence:** a half-built encounter in the builder survives navigation; use Save/Load to keep it across sessions. Selected monsters stay selected even if they stop matching your current filters.
 - **Character import/export:** Download any sheet as JSON; Upload imports (same name replaces). Uploaded sheets only persist once they're re-saved through the editor (open to every device at the table, since players run their own sheet). Duplicate names in the wizard **overwrite** — give characters unique names.
-- **`+ Monster` quick spawn** (initiative tracker): search the bestiary, pick a published monster, set a quantity, Spawn — N initiative-ready cards arrive with the monster's real stat block and art, initiative rolled, through the same join lane as the Encounter Builder. Nothing is saved to the NPCs list, and the whole flow **works without a map**: arm targets with each card's Target select and run attacks from the avatar-opened stat block. `+ NPC` remains the quick statless slot (10 HP / AC 10) for placeholders and custom creatures.
-- **Two "Save" buttons** on the NPC form: *Save* vs *Save & Add to Initiative*.
+- **`+ Monster` quick spawn** (initiative tracker): search the bestiary, pick a published monster, set a quantity, Spawn — N initiative-ready cards arrive with the monster's real stat block and art, initiative rolled, through the same join lane as the Encounter Builder. Nothing is saved to the NPCs list, and the whole flow **works without a map**: arm targets with each card's Target select and run attacks from the avatar-opened stat block. `+ NPC` opens the join picker for your campaign's combat-ready NPCs (an AC and HP on file): rows already on the board are disabled with an "Already in initiative" cue, and a campaign with none shows an explaining popup instead of an empty list.
+- **Two "Save" buttons** on the NPC form once it carries a combat stat block: *Save* vs *Save & Add to Initiative* — the second appears only when the NPC has an AC and HP.
 - **A monster's card stays open** after rolling — close it with **×** before the next interaction.
 - **Players can't see Admin, Settlements, or enforcement controls** — that's by design (GM = localhost; or the claimed referee in a session).
 - **AI says "needs_human"?** That's working as designed: the model declined or couldn't ground its answer — decide yourself, or re-ask with more context. Check Admin → AI Referee shows the endpoint up (the status line tells you).
 - **Players can't connect:** same network? port allowed through the firewall? re-copy the exact printed URL (the IP can change between boots).
+- **Stuck at the table?** The sidebar's **Help** button opens the in-app guide — this very document — with a per-screen "About this screen" summary and a search box.
 - **Rules reference:** the **Rules** sidebar button opens the companion rules site in a new tab.
 - **Lost a number across the table?** It's in the Log.
+
+---
+
+## 21. Dungeons — the GM dungeon ledger
+
+**Dungeons** (GM only) is the ledger of your campaign's places under pressure — the difference between "a dungeon" and "the Sunken Crypt: three levels, a flooded chapel, the cult's vault".
+
+- **N maps → one dungeon.** A dungeon links the indoor maps that make it up; a multi-level place links several boards. The dungeon row's map button opens a picker — clicking a map **activates and opens it** (§11), so the GM jumps straight into the level they're running.
+- **Rooms with anchors.** Each room carries a name and description and can anchor to a labelled marker on one of the dungeon's linked maps (the map toolbar's marker tool places them). The indoor map popover resolves the anchor, so a room's notes surface where the party stands. An anchor whose marker or map was deleted is honestly flagged ("Anchor doesn't resolve") and kept until you change it — nothing is invented.
+- **Encounters live with places.** The Encounter Builder's **Links** section (§12) names the dungeon an encounter belongs to, the room inside it, and the quests it advances — the Dungeons planner and the Quests planner reach the same fight from the other side.
+- **Hex POIs point at dungeons.** Right-click a hex-map POI → **Bind…** and bind the dungeon to it (§10), so the overland map leads somewhere.
+- Housekeeping is the app's usual: duplicate names are blocked live while typing, and deletes are typed-confirmed.
