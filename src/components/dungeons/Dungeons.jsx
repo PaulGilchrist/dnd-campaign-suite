@@ -51,6 +51,18 @@ const newRoomId = () => (typeof crypto !== 'undefined' && typeof crypto.randomUU
   ? crypto.randomUUID()
   : `room-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 
+// A room anchor is DANGLING when it carries a map+marker pair that the
+// SETTLED anchor-option set no longer offers — its POI was deleted, or its
+// map is no longer linked to this dungeon. The select honestly offers only
+// "No anchor" for a dead pair (never an invented option); the gate lets the
+// row name what died instead (backlog 2026-12-29, dungeons-lane first
+// descent). `ready` is the honest-unknown gate: while the option set is
+// still in flight (maps lane loading / map documents pending) nothing is
+// claimed dangling — unknown is not dead.
+const roomAnchorDangling = (room, anchorOptions, ready) =>
+  Boolean(room.mapName && room.poiId) && ready
+  && !anchorOptions.some((opt) => opt.mapName === room.mapName && opt.poiId === room.poiId);
+
 function getDuplicateState({ modalOpen, formData, dungeons, editingDungeon, saving, error, errorIsConflict }) {
   if (!formData) return { visibleError: error, saveDisabled: true, showErrorReload: false };
   const duplicateNameError = modalOpen && hasDuplicateName(dungeons, editingDungeon?.name, formData.name)
@@ -197,7 +209,7 @@ function DungeonModal({
   formData, editingDungeon, saving, deleting,
   visibleError, showErrorReload, saveDisabled,
   linkedMaps, linkedEncounters,
-  anchorOptions,
+  anchorOptions, anchorOptionsReady,
   onClose, onReloadList, onSave, onDelete, onFormChange,
   onOpenMap, onCreateMap,
   onAddRoom, onRoomChange, onRoomAnchor, onRemoveRoom,
@@ -344,10 +356,27 @@ function DungeonModal({
                   <option value="">No anchor</option>
                   {anchorOptions.map((opt) => (
                     <option key={`${opt.mapName}::${opt.poiId}`} value={`${opt.mapName}::${opt.poiId}`}>
-                      {opt.mapName} / {opt.label}
+                      {opt.mapLabel} / {opt.label}
                     </option>
                   ))}
                 </select>
+                {/* Dangling anchor (backlog 2026-12-29): the select honestly
+                    offers only "No anchor" for a dead pair, so the row names
+                    what died (identity + that it resolves to nothing) and
+                    that the bytes stay until the anchor is explicitly
+                    changed — an unrelated save never drops them silently. */}
+                {roomAnchorDangling(room, anchorOptions, anchorOptionsReady) && (
+                  <div
+                    className="dungeons-room-anchor-dangling"
+                    role="note"
+                    data-testid={`dungeon-room-anchor-dangling-${i}`}
+                  >
+                    <i className="fa-solid fa-triangle-exclamation" />{' '}
+                    Anchor doesn&apos;t resolve — &ldquo;{room.mapName} / {room.poiId}&rdquo;
+                    doesn&apos;t match any marker on the dungeon&apos;s linked maps.
+                    Kept until you change the anchor.
+                  </div>
+                )}
               </div>
             ))}
             <button className="ct-btn ct-btn-sm" onClick={onAddRoom} data-testid="dungeon-add-room">
@@ -502,6 +531,12 @@ function Dungeons({
   // maps list also backs the row's "Open Map" deep link (the server folds
   // dungeonId into the list row, so no per-doc GET).
   const [maps, setMaps] = useState([]);
+  // The maps lane's settlement flag (backlog 2026-12-29): TRUE only when
+  // loadMaps SUCCEEDED — a failed lane leaves it false, so the anchor-option
+  // set stays UNKNOWN (never claimed dangling on missing data). Reset on every
+  // campaignName change so a switch never serves the previous campaign's
+  // "settled" flag against in-flight loads.
+  const [mapsLoaded, setMapsLoaded] = useState(false);
   const [encounters, setEncounters] = useState([]);
   const [mapPickerEntry, setMapPickerEntry] = useState(null);
   // Room anchor options (dungeons-lane plan Phase 3): the markers across the
@@ -509,6 +544,11 @@ function Dungeons({
   // anchor to a specific marker ({ mapName, poiId }). Empty for a new dungeon
   // (no maps yet) or a dungeon whose maps carry no markers.
   const [anchorOptions, setAnchorOptions] = useState([]);
+  // Ready flag for the option set (backlog 2026-12-29): TRUE only when the
+  // set is DEFINITIVE for the open editor — maps lane settled AND every linked
+  // map's document load resolved (allSettled). While false, no anchor may be
+  // claimed dangling (honest unknown, not dead).
+  const [anchorOptionsReady, setAnchorOptionsReady] = useState(false);
 
   // Single choke point for the banner: every message carries whether it was a
   // conflict, so the "Reload list" action can never outlive its error copy.
@@ -525,12 +565,19 @@ function Dungeons({
 
   // The weave overview lanes (maps + encounters) load alongside the dungeon
   // list. A failure here is non-fatal (the overview sections just render
-  // empty); the service already logged the one line.
+  // empty); the service already logged the one line. mapsLoaded rides ONLY
+  // the success leg — a failed maps lane leaves the anchor-option set
+  // unknown (the dangling-anchor hint never claims dead on missing data).
   useEffect(() => {
     if (!campaignName) return;
     let cancelled = false;
+    setMapsLoaded(false);
     mapsService.loadMaps(campaignName)
-      .then((data) => { if (!cancelled) setMaps(data.maps || []); })
+      .then((data) => {
+        if (cancelled) return;
+        setMaps(data.maps || []);
+        setMapsLoaded(true);
+      })
       .catch(() => { if (!cancelled) setMaps([]); });
     loadEncounters(campaignName)
       .then((data) => { if (!cancelled) setEncounters(data.encounters || []); })
@@ -541,35 +588,56 @@ function Dungeons({
   // Room anchor options (dungeons-lane plan Phase 3): load the markers across
   // the dungeon's linked indoor maps when the editor opens, so a room can be
   // anchored to a specific marker ({ mapName, poiId }). A new dungeon (no maps
-  // yet) or maps carrying no markers honestly yield an empty list.
+  // yet) or maps carrying no markers honestly yield an empty list. The ready
+  // flag (backlog 2026-12-29) marks the set DEFINITIVE for the dangling hint;
+  // each option carries `mapLabel` — the linked-map LIST ROW's name, the same
+  // display-name resolution the Linked Maps section renders (the server list
+  // route folds displayName, falling back to the slug) — while the committed
+  // `mapName` VALUE stays the map slug (doc.name) for anchor resolution.
   useEffect(() => {
     if (!editingDungeon || !campaignName) {
       setAnchorOptions([]);
+      setAnchorOptionsReady(false);
+      return undefined;
+    }
+    if (!mapsLoaded) {
+      // Maps lane in flight (or a failed/switched load): the option set is
+      // UNKNOWN, not empty — stay not-ready so nothing is claimed dangling.
+      setAnchorOptionsReady(false);
       return undefined;
     }
     let cancelled = false;
     const linked = maps.filter((m) => m.type === 'indoor' && m.dungeonId === editingDungeon.name);
     if (linked.length === 0) {
+      // Settled with zero linked indoor maps: the option set is definitively
+      // empty — any anchor the rooms carry resolves to nothing (dangling).
       setAnchorOptions([]);
+      setAnchorOptionsReady(true);
       return undefined;
     }
+    setAnchorOptionsReady(false);
     Promise.allSettled(
       linked.map((m) => mapsService.loadMapData(campaignName, m.slug))
     ).then((results) => {
       if (cancelled) return;
       const options = [];
-      for (const r of results) {
+      // results[i] pairs with linked[i] (allSettled keeps order + length) —
+      // the list row is the display-name source for that document's options.
+      for (let i = 0; i < results.length; i += 1) {
+        const r = results[i];
         if (r.status !== 'fulfilled' || !r.value) continue;
         const doc = r.value;
         const mapName = doc.name || '';
+        const mapLabel = linked[i].name;
         for (const poi of doc.pois || []) {
-          if (poi && poi.id) options.push({ mapName, poiId: poi.id, label: poi.label || poi.id });
+          if (poi && poi.id) options.push({ mapName, mapLabel, poiId: poi.id, label: poi.label || poi.id });
         }
       }
       setAnchorOptions(options);
+      setAnchorOptionsReady(true);
     });
     return () => { cancelled = true; };
-  }, [editingDungeon, campaignName, maps]);
+  }, [editingDungeon, campaignName, maps, mapsLoaded]);
 
   // SSE handler — merge the dungeons-list frame PAYLOAD into the mounted list
   // (another GM tab created/updated/renamed/deleted a dungeon). No whole-list
@@ -946,6 +1014,7 @@ function Dungeons({
           linkedMaps={editingLinkedMaps}
           linkedEncounters={editingLinkedEncounters}
           anchorOptions={anchorOptions}
+          anchorOptionsReady={anchorOptionsReady}
           onClose={handleRequestClose}
           onReloadList={handleReloadList}
           onSave={handleSave}

@@ -204,6 +204,31 @@
   width: 100%;
 }
 
+/* Dangling room anchor (backlog 2026-12-29, dungeons-lane first descent):
+   the anchor's POI/map died — the select honestly offers only "No anchor"
+   for the dead pair, so the row itself carries the hint (identity + that it
+   resolves to nothing + kept-until-changed). Rides the app's amber advisory
+   palette (index.css warning tokens, the .npcs-init-cause chip family) with
+   the same light-theme override. */
+.dungeons-room-anchor-dangling {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-color-warning);
+  border-radius: 4px;
+  background-color: var(--background-color-warning);
+  color: var(--color-warning);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+[data-theme="light"] .dungeons-room-anchor-dangling {
+  background-color: #fff8e1;
+  border-color: #cc8800;
+  color: #7a5200;
+}
+
 .dungeons-linked-xp {
   margin-left: auto;
   font-size: 0.75rem;
