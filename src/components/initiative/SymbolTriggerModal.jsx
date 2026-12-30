@@ -151,7 +151,7 @@ function SymbolTriggerModal({ record, casterName, campaignName, creatures = [], 
     useEffect(() => {
         if (pendingPrompts.length === 0) return;
         const promptIds = pendingPrompts.map(p => p.promptId).filter(Boolean);
-        promptIds.forEach(registerLiveSaveListener);
+        promptIds.forEach(id => registerLiveSaveListener(id, campaignName));
         const handleSaveEvent = (event) => { handleSaveResult(event); };
         const handleDismissedEvent = (event) => { handleSaveDismissed(event); };
         window.addEventListener('save-result', handleSaveEvent);
@@ -161,7 +161,7 @@ function SymbolTriggerModal({ record, casterName, campaignName, creatures = [], 
             window.removeEventListener('save-result', handleSaveEvent);
             window.removeEventListener('save-dismissed', handleDismissedEvent);
         };
-    }, [pendingPrompts, handleSaveResult, handleSaveDismissed]);
+    }, [pendingPrompts, handleSaveResult, handleSaveDismissed, campaignName]);
 
     if (stage === 'select') {
         const targets = creatures.map(c => ({ name: c.name, type: c.type }));

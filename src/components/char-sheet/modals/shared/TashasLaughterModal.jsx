@@ -447,8 +447,8 @@ function TashasLaughterModal({
         });
     }, [campaignName, saveDc, saveType, pendingPrompts, playerStats.name, action.name, onClose, setPopupHtml]);
 
-    useSaveResultListener(pendingPrompts, handleSaveResult);
-    useSaveDismissedListener(pendingPrompts, handleSaveDismissed);
+    useSaveResultListener(pendingPrompts, handleSaveResult, campaignName);
+    useSaveDismissedListener(pendingPrompts, handleSaveDismissed, campaignName);
 
     // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit; B4-9):
     // the admin-clear / campaign-DELETE lanes null-echo every live
@@ -470,6 +470,15 @@ function TashasLaughterModal({
         if (!keySuffix) return;
         const orphaned = findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix);
         if (!orphaned) return;
+        // CLAIM GATE (the false-refusal race — the SymbolTriggerModal 0aeb27f4a
+        // fix, extended to the modal family by bug-save-lapsed-false-attribution-
+        // family; full rationale on HypnoticPatternModal.handlePromptRetireEcho):
+        // a NORMAL resolve's arrival-key DELETE publishes this same null echo
+        // while handleSaveResult is still awaiting its log writes (it claims
+        // synchronously, drains AFTER the awaits) — a claimed promptId is
+        // HANDLED, never stranded, so stand down rather than stamp a lying
+        // "refused — cleared externally" row beside the real application.
+        if (claimedPromptIdsRef.current.has(orphaned.promptId)) return;
 
         console.error(`[TashasLaughterModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
         setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));

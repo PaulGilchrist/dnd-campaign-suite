@@ -60,7 +60,7 @@ vi.mock('../../ui/logService.js', () => ({
 }));
 
 import { getRuntimeValue, setRuntimeValue, clearRuntimeState, getAllStoreKeys, listeners } from '../../../hooks/runtime/useRuntimeState.js';
-import { createSaveListener, resolveConsumerlessSavePrompt } from './savePrompt.js';
+import { createSaveListener, resolveConsumerlessSavePrompt, unregisterLiveSaveListener, SAVE_LISTENER_LIVENESS_KEY } from './savePrompt.js';
 import { addEntry } from '../../ui/logService.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -248,6 +248,78 @@ describe('resolveConsumerlessSavePrompt — replayed rider prompt, chain dead wi
         await flush();
 
         expect(addEntry).not.toHaveBeenCalled();
+    });
+});
+
+// bug-save-lapsed-false-attribution-family: the modal family (issuePlayerSavePrompt)
+// books into pendingSaveListenerPrompts but NEVER an armed pendingSavePrompts row,
+// so the ownerTab stand-down cannot fire for it — its cross-tab liveness signal is
+// the campaign-level listener-liveness book (registerLiveSaveListener stamps it at
+// mount, the pagehide sweep strips it on death). Item 2: the createSaveListener
+// family's own-page consumer-closed face must attribute honestly (no false reload).
+describe('modal-family cross-tab stand-down + own-page attribution (bug-save-lapsed-false-attribution-family)', () => {
+    // Item 1 stand-down: a FOREIGN live liveness stamp means a peer-tab modal
+    // listener owns the prompt and will consume the answer — the consumerless
+    // lane writes ZERO rows (pre-fix it stamped the false lapse pair).
+    it('modal-family prompt with a FOREIGN live liveness stamp: the lane stands down (zero rows)', async () => {
+        const promptId = 'modal-family-cross-tab-1';
+        setRuntimeValue('campaign', 'pendingSaveListenerPrompts', [promptId], CAMPAIGN);
+        setRuntimeValue('campaign', SAVE_LISTENER_LIVENESS_KEY, { [promptId]: 'tab-the-caster-page' }, CAMPAIGN);
+        fetchSpy.mockClear();
+        addEntry.mockClear();
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), { ...FAILED_DETAIL, promptId });
+        await flush();
+
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    // Item 1 reload leg preserved: NO foreign stamp (the peer page closed and
+    // its pagehide sweep stripped its marker) ⇒ the honest reload-worded lapse
+    // pair still rides — the stand-down never swallows a genuine dead chain.
+    it('modal-family prompt with NO liveness stamp (peer truly dead): the honest reload-worded lapse pair rides', async () => {
+        const promptId = 'modal-family-reload-1';
+        setRuntimeValue('campaign', 'pendingSaveListenerPrompts', [promptId], CAMPAIGN);
+        fetchSpy.mockClear();
+        addEntry.mockClear();
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), { ...FAILED_DETAIL, promptId });
+        await flush();
+
+        const rows = addEntry.mock.calls.map(([, entry]) => entry);
+        expect(rows.some(e => e.type === 'save_result')).toBe(true);
+        const lapseRow = rows.find(e => e.automationType === 'save_lapsed');
+        expect(lapseRow.description).toContain('was resolved after a page reload');
+        expect(lapseRow.description).not.toContain('closed on this page');
+    });
+
+    // Item 2 — own-page consumer-closed attribution: the armed row carries
+    // THIS page's live ownerTab marker and the registry is empty ⇒ the consumer
+    // (e.g. the SymbolTriggerModal) was CLOSED on a live page, not lost to a
+    // reload. The lapse copy must say so; the old reload-worded copy was a
+    // false attribution here.
+    it('own-page consumer closed (own live ownerTab marker + empty registry): the lapse copy claims NO reload', async () => {
+        // createSaveListener arms the row with the REAL owner-tab token and
+        // registers it; unregisterLiveSaveListener empties the registry (the
+        // SymbolTriggerModal-close shape) WITHOUT touching the armed row — the
+        // exact post-close state the false "page reload" attribution described.
+        const { promptId } = createSaveListener(CAMPAIGN, {
+            targetName: 'Goblin', attackerName: 'EvasiveFighter', saveType: 'STR', saveDc: 17, sourceName: 'Shield Bash',
+        });
+        unregisterLiveSaveListener(promptId);
+        fetchSpy.mockClear();
+        addEntry.mockClear();
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), { ...FAILED_DETAIL, promptId });
+        await flush();
+
+        const rows = addEntry.mock.calls.map(([, entry]) => entry);
+        const lapseRow = rows.find(e => e.automationType === 'save_lapsed');
+        expect(lapseRow.description).toContain('was closed on this page');
+        expect(lapseRow.description).toContain('without a reload');
+        expect(lapseRow.description).not.toContain('after a page reload');
+        expect(lapseRow.description).not.toContain('with the lost page');
+        expect(lapseRow.reason).toContain('no reload');
     });
 });
 

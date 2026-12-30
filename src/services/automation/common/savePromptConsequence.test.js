@@ -214,7 +214,7 @@ describe('applyReplayedSaveConsequence — the reload-replayed stacker resolve',
 
     it('a live same-page consumer suppresses the apply side (mounted stackers never double-apply)', () => {
         const promptId = 'live-stack-1';
-        registerLiveSaveListener(promptId);
+        registerLiveSaveListener(promptId, CAMPAIGN);
         try {
             applyReplayedSaveConsequence(
                 CAMPAIGN,

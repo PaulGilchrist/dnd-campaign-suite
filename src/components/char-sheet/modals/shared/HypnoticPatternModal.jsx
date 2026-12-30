@@ -331,8 +331,8 @@ function HypnoticPatternModal({
         dropPendingPrompt(setPendingPrompts, detail.promptId, onClose);
     }, [campaignName, saveDc, saveType, pendingPrompts, action.name, playerStats.name, onClose]);
 
-    useSaveResultListener(pendingPrompts, handleSaveResult);
-    useSaveDismissedListener(pendingPrompts, handleSaveDismissed);
+    useSaveResultListener(pendingPrompts, handleSaveResult, campaignName);
+    useSaveDismissedListener(pendingPrompts, handleSaveDismissed, campaignName);
 
     // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit; B4-9):
     // the admin-clear / campaign-DELETE lanes null-echo every live
@@ -354,6 +354,21 @@ function HypnoticPatternModal({
         if (!keySuffix) return;
         const orphaned = findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix);
         if (!orphaned) return;
+        // CLAIM GATE (the false-refusal race this lane used to win — the
+        // SymbolTriggerModal 0aeb27f4a fix, extended to the modal family by
+        // bug-save-lapsed-false-attribution-family): the arrival-key DELETE a
+        // NORMAL resolve issues (SavePromptModal.clearPrompt) publishes the
+        // SAME null echo this retire lane reads, and it lands while this
+        // modal's async resolution is still awaiting (handleSaveResult claims
+        // synchronously, then awaits its log writes BEFORE draining the queue
+        // — dropPendingPrompt rides after the awaits). The membership check
+        // above would then find the still-queued prompt and stamp a "refused —
+        // cleared externally / no condition applied" row that LIES (the effect
+        // is landing right now). A promptId this modal has CLAIMED is HANDLED,
+        // never stranded — stand down. A genuinely stranded prompt (external
+        // clear, no answer in flight) is never claimed, so the honest exit is
+        // byte-unchanged.
+        if (claimedPromptIdsRef.current.has(orphaned.promptId)) return;
 
         console.error(`[HypnoticPatternModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
         setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));

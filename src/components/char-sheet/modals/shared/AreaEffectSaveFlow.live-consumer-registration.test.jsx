@@ -99,13 +99,21 @@ describe('useSaveResultListener — page-local live-consumer registration', () =
         seedArmedListenerPrompt(promptId);
 
         const { unmount } = renderHook(() =>
-            useSaveResultListener([{ promptId, targetName: 'Goblin' }], noop)
+            useSaveResultListener([{ promptId, targetName: 'Goblin' }], noop, CAMPAIGN)
         );
+
+        // The mount itself projects the cross-tab liveness marker (a store
+        // write — the listener's OWN projection, bug-save-lapsed-false-
+        // attribution-family item 1). Scope the fetch census to the resolve
+        // seam: clear AFTER mount so the assertion pins resolveConsumerless-
+        // SavePrompt's inertness, not the registration's liveness stamp.
+        fetchSpy.mockClear();
 
         resolveConsumerlessSavePrompt(CAMPAIGN, armedPrompt(promptId), { ...ROLLED_DETAIL, promptId });
         await flush();
 
-        // Byte-inert in BOTH senses: no log rows and no store writes at all.
+        // Byte-inert in BOTH senses: no log rows and no store writes from the
+        // consumerless lane while the listener owns the prompt.
         expect(addEntry).not.toHaveBeenCalled();
         expect(fetchSpy).not.toHaveBeenCalled();
         unmount();
@@ -119,7 +127,7 @@ describe('useSaveResultListener — page-local live-consumer registration', () =
         // Queue holds both prompts; the settled one's Done seam must not
         // write while the listener (still consuming `survivor`) is mounted.
         const { rerender, unmount } = renderHook(
-            ({ queue }) => useSaveResultListener(queue, noop),
+            ({ queue }) => useSaveResultListener(queue, noop, CAMPAIGN),
             { initialProps: { queue: [{ promptId: settled }, { promptId: survivor }] } }
         );
 
@@ -148,7 +156,7 @@ describe('useSaveResultListener — page-local live-consumer registration', () =
         seedArmedListenerPrompt(promptId);
 
         const { unmount } = renderHook(() =>
-            useSaveDismissedListener([{ promptId, targetName: 'Goblin' }], noop)
+            useSaveDismissedListener([{ promptId, targetName: 'Goblin' }], noop, CAMPAIGN)
         );
 
         resolveConsumerlessSavePrompt(CAMPAIGN, armedPrompt(promptId), null);
@@ -172,7 +180,7 @@ describe('useSaveResultListener — page-local live-consumer registration', () =
         seedArmedListenerPrompt(promptId);
 
         const { unmount } = renderHook(() =>
-            useSaveResultListener([{ promptId, targetName: 'Goblin' }], noop)
+            useSaveResultListener([{ promptId, targetName: 'Goblin' }], noop, CAMPAIGN)
         );
         unmount();
 

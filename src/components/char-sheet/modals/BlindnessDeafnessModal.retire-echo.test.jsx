@@ -171,9 +171,14 @@ describe('BlindnessDeafnessModal — external-clear retire-echo honest exit (fix
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
         expect(document.body.textContent).not.toMatch(/All targets resolved/);
         // Zero game-state writes — the refusal wrote the log and NOTHING
-        // else: no condition applied, no expiration armed.
+        // else: no condition applied, no expiration armed. The only permitted
+        // setRuntimeValue is the listener's own cross-tab liveness projection
+        // (pendingSaveListenerLiveness — stamped at register, unstamp-drained
+        // with the refused prompt; bug-save-lapsed-false-attribution-family
+        // item 1) — registration cleanup, not game state.
         expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(runtimeState.setRuntimeValue.mock.calls
+            .filter(c => !(c[0] === 'campaign' && c[1] === 'pendingSaveListenerLiveness'))).toHaveLength(0);
         // The durable record — EXACTLY two rows: the per-prompt save_refused
         // refusal + the once-per-face aggregate disclosure.
         expect(refusedRows()).toHaveLength(2);

@@ -240,14 +240,78 @@ const liveSaveListenerIds = new Set();
 // createSaveListener, so resolveConsumerlessSavePrompt no-ops on a same-page
 // live chain and keeps writing the honest lapse pair only after a reload
 // (fresh page, empty registry) or a genuinely detached consumer.
-export function registerLiveSaveListener(promptId) {
+//
+// CROSS-TAB liveness (bug-save-lapsed-false-attribution-family item 1): the
+// page-local registry above cannot be seen by a peer tab, and the modal family
+// never books an armed pendingSavePrompts row — so the ownerTab marker the
+// createSaveListener family projects has NO modal-family counterpart, and a
+// cross-tab answer (the realistic flow: the GM casts, the PLAYER answers on
+// their own device) stamped the consumerless lapse pair beside the peer
+// modal's real application. The fix mirrors the ownerTab marker shape exactly:
+// a per-page-load OWNER_TAB_TOKEN stamped onto a CAMPAIGN-level book at
+// registerLiveSaveListener (the listener's mount seam), removed at
+// unregisterLiveSaveListener (unmount/drain), and stripped for this page's
+// entries by the SAME pagehide keepalive sweep that strips the ownerTab
+// markers (evictOwnSaveListenerLivenessMarkers). resolveConsumerlessSavePrompt
+// consults it via isForeignLiveSaveListener and stands down on a foreign live
+// stamp — ONE event-driven liveness lane for both families, not a parallel
+// architecture. The genuine reload-lapse leg is preserved: a closed/reloaded
+// producer's pagehide sweep removes its stamps, so a later answer finds no
+// foreign marker and still writes the honest reload-worded lapse pair.
+export const SAVE_LISTENER_LIVENESS_KEY = 'pendingSaveListenerLiveness';
+
+// promptId -> campaignName for the modal-listener liveness stamps THIS page
+// holds (drives the unregister unstamp + the pagehide sweep's campaign list).
+const modalListenerStamps = new Map();
+
+// Liveness-book writer. Deliberately does NOT drain-to-evict (the
+// setSavePromptBucket idiom the two aggregate save-prompt books use): for THIS
+// book an empty `{}` IS the semantically correct state — isForeignLiveSaveListener
+// reads `{}[promptId]` → undefined → false → "no live listener, do not stand
+// down" — so an emptied book is honest, not stale dust (unlike the accumulating
+// prompt-row `{}` the 2026-11-03 CJ drain-to-evict law addressed). It also keeps
+// the hot unregister path off the store-lane eviction dependency (deleteRuntimeKey),
+// which the broad modal-test useRuntimeState mock surface does not provide.
+function writeListenerLivenessBook(campaignName, nextValue) {
+    setRuntimeValue('campaign', SAVE_LISTENER_LIVENESS_KEY, nextValue, campaignName);
+}
+
+export function registerLiveSaveListener(promptId, campaignName) {
     if (!promptId) return;
     liveSaveListenerIds.add(promptId);
+    if (!campaignName) {
+        console.error('[savePrompt] registerLiveSaveListener called without a campaignName — the cross-tab liveness marker cannot be stamped (this prompt is blind to peer-tab modal consumers):', promptId);
+        return;
+    }
+    const book = { ...(getRuntimeValue('campaign', SAVE_LISTENER_LIVENESS_KEY, campaignName) || {}) };
+    book[promptId] = OWNER_TAB_TOKEN;
+    writeListenerLivenessBook(campaignName, book);
+    modalListenerStamps.set(promptId, campaignName);
+    armSaveListenerLivenessEviction();
 }
 
 export function unregisterLiveSaveListener(promptId) {
     if (!promptId) return;
     liveSaveListenerIds.delete(promptId);
+    const campaignName = modalListenerStamps.get(promptId);
+    if (campaignName === undefined) return;
+    modalListenerStamps.delete(promptId);
+    const book = { ...(getRuntimeValue('campaign', SAVE_LISTENER_LIVENESS_KEY, campaignName) || {}) };
+    delete book[promptId];
+    writeListenerLivenessBook(campaignName, book);
+}
+
+// Cross-tab liveness read for the modal family (bug-save-lapsed-false-
+// attribution-family item 1): true when the campaign-level listener-liveness
+// book holds a stamp for this promptId from a DIFFERENT page — a peer-tab
+// modal listener owns the prompt and will consume the answer. Every
+// consumerless consult runs AFTER the page-local registry check, so an own-
+// page stamp never reaches this read as "foreign".
+export function isForeignLiveSaveListener(promptId, campaignName) {
+    if (!promptId || !campaignName) return false;
+    const book = getRuntimeValue('campaign', SAVE_LISTENER_LIVENESS_KEY, campaignName) || {};
+    const token = book[promptId];
+    return Boolean(token && token !== OWNER_TAB_TOKEN);
 }
 
 // Registry read for the durable replayed-save apply side
@@ -294,8 +358,12 @@ function armSaveListenerLivenessEviction() {
 }
 
 function evictOwnSaveListenerLivenessMarkers() {
-    if (ownedListenerPromptIds.size === 0) return;
-    for (const campaignName of new Set(ownedListenerPromptIds.values())) {
+    if (ownedListenerPromptIds.size === 0 && modalListenerStamps.size === 0) return;
+    // The union covers BOTH marker families: createSaveListener arms (the
+    // ownerTab markers on pendingSavePrompts rows) and modal-listener stamps
+    // (the liveness book) — a dying page must strip every marker it placed.
+    const campaigns = new Set([...ownedListenerPromptIds.values(), ...modalListenerStamps.values()]);
+    for (const campaignName of campaigns) {
         const pending = getRuntimeValue('campaign', 'pendingSavePrompts') || {};
         const next = {};
         let stripped = false;
@@ -309,19 +377,43 @@ function evictOwnSaveListenerLivenessMarkers() {
                 next[id] = entry;
             }
         }
-        if (!stripped) continue;
         // Unload-resilient direct write: the page's store lane is dying with
         // it, so this mirrors setRuntimeValue's campaign-key wildcard POST
         // shape exactly (server cache update + SSE echo to every peer) but
         // with keepalive so the strip survives navigation — a peer must see
         // the marker GONE once this page is gone.
-        fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/pendingSavePrompts`, {
-            method: 'POST',
-            mode: 'cors',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ value: next }),
-            keepalive: true,
-        }).catch((e) => { console.error('[savePrompt] Error stripping save-listener liveness marker on unload:', e); });
+        if (stripped) {
+            fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/pendingSavePrompts`, {
+                method: 'POST',
+                mode: 'cors',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ value: next }),
+                keepalive: true,
+            }).catch((e) => { console.error('[savePrompt] Error stripping save-listener liveness marker on unload:', e); });
+        }
+        // Modal-family liveness stamps: strip THIS page's entries (its token)
+        // from the liveness book so a peer's consumerless lane no longer sees
+        // a foreign live stamp from a page that is gone (the genuine
+        // reload-lapse leg — bug-save-lapsed-false-attribution-family item 1).
+        const liveness = getRuntimeValue('campaign', SAVE_LISTENER_LIVENESS_KEY, campaignName) || {};
+        const nextLiveness = {};
+        let livenessStripped = false;
+        for (const [id, token] of Object.entries(liveness)) {
+            if (token === OWNER_TAB_TOKEN) {
+                livenessStripped = true;
+            } else {
+                nextLiveness[id] = token;
+            }
+        }
+        if (livenessStripped) {
+            fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${SAVE_LISTENER_LIVENESS_KEY}`, {
+                method: 'POST',
+                mode: 'cors',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ value: nextLiveness }),
+                keepalive: true,
+            }).catch((e) => { console.error('[savePrompt] Error stripping modal-listener liveness marker on unload:', e); });
+        }
     }
 }
 
@@ -498,6 +590,14 @@ function isProducerParkedOnLivePeer(armedRow) {
     return Boolean(armedRow && armedRow.ownerTab && armedRow.ownerTab !== OWNER_TAB_TOKEN);
 }
 
+// True when the armed row's owner-tab marker is THIS page's OWN live token —
+// THIS page armed the prompt and its consumer was closed on a live page (the
+// registry is empty by the time the consumerless lane runs). The lapse copy
+// must attribute the closure to this page, never to a reload (item 2).
+function isOwnLiveProducer(armedRow) {
+    return Boolean(armedRow && armedRow.ownerTab === OWNER_TAB_TOKEN);
+}
+
 // Consumerless resolution (bug-shieldbash-save-resolved-after-reload-is-a-dead-end):
 // a save prompt REPLAYS after a tab reload (SSE snapshot law — savePrompt-*
 // keys remount as overlays by design) and the modal answers it honestly, but
@@ -510,12 +610,16 @@ function isProducerParkedOnLivePeer(armedRow) {
 // dangled as the last trace), no chooser could ever mount, and the FT-082
 // `_shieldBashBaseAttack` stash + campaign `lastAttack` clobber stayed
 // unrestored. When the resolved prompt is still a listener-family row (in
-// pendingSaveListenerPrompts — the createSaveListener marker; modal-family
-// prompts are absent there and stay untouched) AND no live consumer exists on
-// this page, write the honest pair — the generic `save_result` row (unless the
+// pendingSaveListenerPrompts — stamped by BOTH createSaveListener and the
+// modal family's issuePlayerSavePrompt) AND no live consumer exists on this
+// page, write the honest pair — the generic `save_result` row (unless the
 // lane opted out via suppressOutcomeLog) plus a `save_lapsed` audit row naming
 // the lapsed effect — and run the FT-082 stash restore store-side (self-
 // guarded: byte-inert no-op unless the attacker's Shield Bash stash dangles).
+// The stand-down signals differ per family: the createSaveListener family
+// carries an armed pendingSavePrompts row with the ownerTab marker; the modal
+// family has NO armed row and projects liveness through the campaign-level
+// listener-liveness book (isForeignLiveSaveListener).
 // The rules outcome genuinely cannot be applied (no chain to mount the
 // chooser) so the copy says LAPSED, never "applied". Called by the modal
 // BEFORE its `save-result`/`save-dismissed` dispatch so the live-consumer read
@@ -549,10 +653,26 @@ export function resolveConsumerlessSavePrompt(campaignName, prompt, detail) {
     const pendingSaves = getRuntimeValue('campaign', 'pendingSavePrompts', campaignName) || {};
     const armedRow = pendingSaves[promptId];
     if (isProducerParkedOnLivePeer(armedRow)) return;
+    // Modal-family cross-tab stand-down (bug-save-lapsed-false-attribution-
+    // family item 1): the modal family (issuePlayerSavePrompt) books into
+    // pendingSaveListenerPrompts but NEVER an armed pendingSavePrompts row, so
+    // the ownerTab check above cannot fire for it. The campaign-level
+    // listener-liveness book (the SAME marker shape — stamped at
+    // registerLiveSaveListener, stripped by the same pagehide sweep) is its
+    // stand-down signal: a foreign live stamp means a peer-tab modal listener
+    // owns the prompt and will consume the answer + write the outcome rows —
+    // stamping the lapse pair here would contradict them.
+    if (isForeignLiveSaveListener(promptId, campaignName)) return;
+    // Own-page consumer-closed attribution (item 2): an OWN live ownerTab
+    // marker with an empty registry means THIS page armed the prompt and its
+    // consumer (e.g. the SymbolTriggerModal) was CLOSED on a live page — not
+    // lost to a reload. The lapse copy must tell that truth; the "page reload"
+    // attribution would be false (no reload occurred).
+    const ownLiveProducer = isOwnLiveProducer(armedRow);
     if (detail && prompt.suppressOutcomeLog !== true) {
         logSaveOutcome(campaignName, prompt, detail);
     }
-    logSaveLapsed(campaignName, prompt, detail != null);
+    logSaveLapsed(campaignName, prompt, detail != null, ownLiveProducer);
     // Lapsed-gate advisory (backlog 2026-12-01 run F): when the resolved
     // roll WON the escape but the continuation that would have released the
     // owning te row died with the page, the badge must not keep reading as
@@ -599,21 +719,30 @@ function stampLapsedGateAdvisory(campaignName, prompt) {
 // Lapsed-resolution audit row (save_dismissed idiom, b0f315161 family): the
 // un-rolled branch mirrors the dismissal refusal copy; the rolled branch says
 // the roll was recorded (its `save_result` row rides above) but the waiting
-// effect lapsed — never a silent void. Reload-worded copy ONLY: the lane now
-// stands down whenever the armed row carries a foreign live owner-tab marker
-// (resolveConsumerlessSavePrompt's cross-tab stand-down), so the only way to
-// reach this row is a producer chain that genuinely died with its page —
-// the "from another window" copy branches are gone with the stand-down
-// (bug-symbol-cross-tab-false-save-lapsed).
-function logSaveLapsed(campaignName, prompt, rolled) {
+// effect lapsed — never a silent void. Attribution branches on the liveness
+// read resolveConsumerlessSavePrompt already made:
+//  • ownLiveProducer (the armed row carries THIS page's live ownerTab marker
+//    and the registry is empty): the consumer was CLOSED on a live page — the
+//    copy says so and asserts NO reload (bug-save-lapsed-false-attribution-
+//    family item 2 — the old reload-worded copy was a false attribution here);
+//  • otherwise (no marker — pagehide-stripped by a reload/close, or a
+//    never-stamping older producer): the chain genuinely died with its page
+//    and the reload-worded copy rides byte-identical.
+// The foreign-live cases never reach this row — both stand down upstream
+// (bug-symbol-cross-tab-false-save-lapsed + the modal-family liveness book).
+function logSaveLapsed(campaignName, prompt, rolled, ownLiveProducer) {
     const targetName = prompt.targetName || 'Unknown';
     const saveType = prompt.saveType || 'CON';
     const saveDc = prompt.saveDc ?? 0;
     const against = prompt.sourceName ? ` against ${prompt.sourceName}` : '';
     const awaiting = prompt.sourceName || 'pending effect';
-    const description = rolled
-        ? `${targetName}'s ${saveType} save (DC ${saveDc})${against} was resolved after a page reload — the ${awaiting} awaiting it lapsed with the lost page (effect not applied, no chooser available).`
-        : `${targetName}'s ${saveType} save (DC ${saveDc})${against} was dismissed after a page reload before rolling — the ${awaiting} lapsed with the lost page (no effect).`;
+    const description = ownLiveProducer
+        ? (rolled
+            ? `${targetName}'s ${saveType} save (DC ${saveDc})${against} was resolved after the ${awaiting} awaiting it was closed on this page — the effect chain lapsed without a reload (effect not applied, no chooser available).`
+            : `${targetName}'s ${saveType} save (DC ${saveDc})${against} was dismissed after the ${awaiting} awaiting it was closed on this page — the effect chain lapsed without a reload (no effect).`)
+        : (rolled
+            ? `${targetName}'s ${saveType} save (DC ${saveDc})${against} was resolved after a page reload — the ${awaiting} awaiting it lapsed with the lost page (effect not applied, no chooser available).`
+            : `${targetName}'s ${saveType} save (DC ${saveDc})${against} was dismissed after a page reload before rolling — the ${awaiting} lapsed with the lost page (no effect).`);
     return addEntry(campaignName, {
         type: 'automation',
         automationType: 'save_lapsed',
@@ -623,9 +752,13 @@ function logSaveLapsed(campaignName, prompt, rolled) {
         targetName,
         saveDc,
         saveType,
-        reason: rolled
-            ? 'save resolved after page reload — awaiting effect chain lost'
-            : 'save dismissed after page reload before rolling — awaiting effect chain lost',
+        reason: ownLiveProducer
+            ? (rolled
+                ? 'save resolved after its chooser was closed on this page — awaiting effect chain lapsed (no reload)'
+                : 'save dismissed after its chooser was closed on this page — awaiting effect chain lapsed (no reload)')
+            : (rolled
+                ? 'save resolved after page reload — awaiting effect chain lost'
+                : 'save dismissed after page reload before rolling — awaiting effect chain lost'),
         description,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[savePrompt] Error logging lapsed save:', e); });

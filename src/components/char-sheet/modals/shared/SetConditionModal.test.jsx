@@ -349,7 +349,12 @@ describe('SetConditionModal', () => {
     }));
 
     await waitFor(() => expect(screen.getByText(/Saved — unaffected/)).toBeInTheDocument());
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    // The successful-save RESOLUTION writes no condition. The only setRuntimeValue
+    // in this window is the modal listener's own cross-tab liveness projection
+    // (pendingSaveListenerLiveness, stamped at register — bug-save-lapsed-false-
+    // attribution-family item 1), which is registration, not resolution; exclude it.
+    expect(useRuntimeState.setRuntimeValue.mock.calls
+        .filter(c => !(c[0] === 'campaign' && c[1] === 'pendingSaveListenerLiveness'))).toHaveLength(0);
   });
 
   it('shows Done once every NPC result and player prompt has resolved, and Done closes the modal', async () => {

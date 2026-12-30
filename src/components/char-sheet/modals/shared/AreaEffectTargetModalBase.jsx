@@ -234,9 +234,9 @@ function AreaEffectTargetModalBase({
   useEffect(() => {
     const promptIds = pendingPrompts.map(p => p.promptId).filter(Boolean);
     if (promptIds.length === 0) return undefined;
-    promptIds.forEach(registerLiveSaveListener);
+    promptIds.forEach(id => registerLiveSaveListener(id, campaignName));
     return () => promptIds.forEach(unregisterLiveSaveListener);
-  }, [pendingPrompts]);
+  }, [pendingPrompts, campaignName]);
 
   useEffect(() => {
     if (!processing) return;

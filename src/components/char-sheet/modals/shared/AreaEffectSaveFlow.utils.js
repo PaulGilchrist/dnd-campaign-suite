@@ -29,7 +29,7 @@ export function usePendingPromptsCleanup(setPendingPrompts) {
   }, [setPendingPrompts]);
 }
 
-export function useSaveResultListener(pendingPrompts, handleSaveResult) {
+export function useSaveResultListener(pendingPrompts, handleSaveResult, campaignName) {
   useEffect(() => {
     if (pendingPrompts.length === 0) return;
     // Live-consumer registration (bug-aoe-live-save-stamped-reload-lapse):
@@ -41,7 +41,7 @@ export function useSaveResultListener(pendingPrompts, handleSaveResult) {
     // re-marks the survivors — the createSaveListener registry discipline,
     // scoped to the listener lifetime.
     const promptIds = pendingPrompts.map(p => p.promptId).filter(Boolean);
-    promptIds.forEach(registerLiveSaveListener);
+    promptIds.forEach(id => registerLiveSaveListener(id, campaignName));
     const handleSaveEvent = (event) => {
       handleSaveResult(event);
     };
@@ -50,7 +50,7 @@ export function useSaveResultListener(pendingPrompts, handleSaveResult) {
       promptIds.forEach(unregisterLiveSaveListener);
       window.removeEventListener('save-result', handleSaveEvent);
     };
-  }, [pendingPrompts, handleSaveResult]);
+  }, [pendingPrompts, handleSaveResult, campaignName]);
 }
 
 // Dismiss hygiene (save-dismissed sweep family, 2026-11-05): mirrors
@@ -60,14 +60,14 @@ export function useSaveResultListener(pendingPrompts, handleSaveResult) {
 // (divine-spark-dismiss softlock shape). Consumers gate themselves on
 // pendingPrompts membership, so a save-dismissed for a different promptId is
 // inert (guid-gating doctrine, playbook §66).
-export function useSaveDismissedListener(pendingPrompts, handleSaveDismissed) {
+export function useSaveDismissedListener(pendingPrompts, handleSaveDismissed, campaignName) {
   useEffect(() => {
     if (pendingPrompts.length === 0) return;
     // Same live-consumer registration as useSaveResultListener above — the
     // un-rolled Dismiss seam consults resolveConsumerlessSavePrompt too, so
     // the registry must stay marked while either listener owns the queue.
     const promptIds = pendingPrompts.map(p => p.promptId).filter(Boolean);
-    promptIds.forEach(registerLiveSaveListener);
+    promptIds.forEach(id => registerLiveSaveListener(id, campaignName));
     const handleDismissedEvent = (event) => {
       handleSaveDismissed(event);
     };
@@ -76,7 +76,7 @@ export function useSaveDismissedListener(pendingPrompts, handleSaveDismissed) {
       promptIds.forEach(unregisterLiveSaveListener);
       window.removeEventListener('save-dismissed', handleDismissedEvent);
     };
-  }, [pendingPrompts, handleSaveDismissed]);
+  }, [pendingPrompts, handleSaveDismissed, campaignName]);
 }
 
 // Neutral result row for a dismissed prompt: renders as an honest

@@ -2428,7 +2428,7 @@ function SaveAttackAoeModal({
         // or an unmount-with-pending leaves no registration, so the honest
         // lapse pair still writes for a genuinely dead chain.
         const promptIds = pendingPrompts.map(p => p.promptId).filter(Boolean);
-        promptIds.forEach(registerLiveSaveListener);
+        promptIds.forEach(id => registerLiveSaveListener(id, campaignName));
         const handleSaveEvent = (event) => {
             handleSaveResult(event, null);
         };
@@ -2442,7 +2442,7 @@ function SaveAttackAoeModal({
             window.removeEventListener('save-result', handleSaveEvent);
             window.removeEventListener('save-dismissed', handleDismissedEvent);
         };
-    }, [pendingPrompts, handleSaveResult, handleSaveDismissed]);
+    }, [pendingPrompts, handleSaveResult, handleSaveDismissed, campaignName]);
 
     const handleApply = useCallback(async (ctx) => {
         if (!summary) {

@@ -484,7 +484,7 @@ describe('registerLiveSaveListener / unregisterLiveSaveListener', () => {
     });
 
     it('suppresses the consumerless rescue while registered and re-arms the honest rows after unregister', () => {
-        registerLiveSaveListener('modal-1');
+        registerLiveSaveListener('modal-1', campaignName);
         resolveConsumerlessSavePrompt(campaignName, MODAL_PROMPT, DETAIL);
         expect(addEntry).not.toHaveBeenCalled();
 

@@ -19,6 +19,17 @@ export const CAMPAIGN_KEYS = new Set([
     'warCasterReactions',
     'quivering_palm',
     'pendingSaveListenerPrompts',
+    // bug-save-lapsed-false-attribution-family item 1: the campaign-level
+    // mirror of the page-local modal-listener registry — { [promptId]:
+    // OWNER_TAB_TOKEN } stamped by registerLiveSaveListener (the modal family's
+    // mount seam), removed by unregisterLiveSaveListener and stripped by the
+    // pagehide keepalive sweep. resolveConsumerlessSavePrompt reads it to stand
+    // down on a FOREIGN live stamp (a peer-tab modal owns the prompt). Written
+    // campaign-level by savePrompt.js and read campaign-level by the consumerless
+    // consult; unregistered, its OBJECT echo would fail isCampaignKey in
+    // applyStoreUpdate and misroute to a ghost CHARACTER store (the
+    // bug-victory-stamp-not-sse-adopted-missing-campaign-key family).
+    'pendingSaveListenerLiveness',
     // NOTE: the *-viewingMonster modal-open keys were removed 2026-11-07 —
     // the MonsterCardModal is GM-private per-tab presentation state now
     // (useState in Initiative/Map/EncounterBuilder). Synced, it broadcast the

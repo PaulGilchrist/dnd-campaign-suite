@@ -179,9 +179,13 @@ describe('SaveAttackAoeModal — external-clear retire-echo honest exit (fixpass
         expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         // Zero game-state writes — the refusal wrote the log and NOTHING
-        // else: no damage applied, no store writes.
+        // else: no damage applied, no store writes. The one permitted setRuntimeValue
+        // is the listener's own cross-tab liveness unstamp (pendingSaveListenerLiveness,
+        // drained with the refused prompt — bug-save-lapsed-false-attribution-family
+        // item 1); it is registration cleanup, not game state.
         expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(setRuntimeValue.mock.calls
+            .filter(c => !(c[0] === 'campaign' && c[1] === 'pendingSaveListenerLiveness'))).toHaveLength(0);
         // The durable record — EXACTLY two rows: the per-prompt save_refused
         // refusal + the once-per-face aggregate disclosure.
         expect(refusedRows()).toHaveLength(2);
