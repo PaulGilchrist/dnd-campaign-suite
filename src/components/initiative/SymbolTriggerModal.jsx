@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import CreatureSelectionModal from '../char-sheet/modals/shared/CreatureSelectionModal.jsx';
 import Subscriber from '../common/Subscriber.jsx';
 import { triggerSymbolGlyph, resolveSymbolTargetSave } from '../../services/automation/handlers/spells/symbolHandler.js';
-import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally } from '../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally, registerLiveSaveListener, unregisterLiveSaveListener } from '../../services/automation/common/savePrompt.js';
 import { useOverlayEntranceFocus } from '../../hooks/ui/useOverlayEntranceFocus.js';
 import './SymbolTriggerModal.css';
 
@@ -85,12 +85,17 @@ function SymbolTriggerModal({ record, casterName, campaignName, creatures = [], 
 
     // Dismiss hygiene (save-dismissed sweep family, playbook §66): the GM's
     // un-rolled Dismiss never dispatches save-result — drain it with the
-    // shared save_dismissed row; the target is simply unaffected.
+    // shared save_dismissed row; the target is simply unaffected. Claims the
+    // promptId like handleSaveResult: the retire-echo lane skips a CLAIMED
+    // prompt, and the arrival-key DELETE's null echo can land while this async
+    // drain still awaits (the same false-refusal race the claim gate closes).
     const handleSaveDismissed = useCallback(async (event) => {
         const detail = event.detail;
         if (!detail || !detail.promptId) return;
         const pending = pendingPrompts.find(p => p.promptId === detail.promptId);
         if (!pending) return;
+        if (claimedPromptIdsRef.current.has(detail.promptId)) return;
+        claimedPromptIdsRef.current.add(detail.promptId);
         await logSaveDismissed(campaignName, {
             casterName,
             abilityName: featureName,
@@ -106,11 +111,24 @@ function SymbolTriggerModal({ record, casterName, campaignName, creatures = [], 
     // fixpass#871 retire-echo honest exit (Eyebite twin): an external
     // campaign clear null-echoes live savePrompt-* keys before the wipe; the
     // stranded prompts are refused with the shared rows (no effect applied).
+    // CLAIM GATE (the false-refusal race this lane used to win): the
+    // arrival-key DELETE a NORMAL resolve/dismiss issues publishes the SAME
+    // null echo, and it can land while this modal's async resolution/drain is
+    // still awaiting — the membership check below would then find the prompt
+    // and stamp a "refused — cleared externally" row that LIES (the effect is
+    // landing right now; bug-symbol-trigger-modal-vanishes-player-saves-
+    // unresolvable, the honesty defect the surviving modal exposed). A
+    // promptId the modal has CLAIMED (handleSaveResult / handleSaveDismissed
+    // claimed it synchronously, before their awaits) is HANDLED, never
+    // stranded — the retire lane stands down on it. A genuinely stranded
+    // prompt (external clear, no answer/dismiss in flight) is never claimed,
+    // so the honest exit is byte-unchanged.
     const handlePromptRetireEcho = useCallback((event) => {
         const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
         if (!keySuffix) return;
         const orphaned = findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix);
         if (!orphaned) return;
+        if (claimedPromptIdsRef.current.has(orphaned.promptId)) return;
         console.error(`[symbolTriggerModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
         setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
         logSaveRefusedExternally(campaignName, { casterName, abilityName: featureName, targetName: orphaned.targetName, saveDc: orphaned.saveDc, saveType: orphaned.saveType, logPrefix: '[symbolTriggerModal]' });
@@ -120,17 +138,30 @@ function SymbolTriggerModal({ record, casterName, campaignName, creatures = [], 
         }
     }, [pendingPrompts, casterName, campaignName, featureName]);
 
+    // Fleet save-result listener (Eyebite twin) + LIVE-CONSUMER registration
+    // (AreaEffectSaveFlow.useSaveResultListener idiom — bug-aoe-live-save-
+    // stamped-reload-lapse): while THIS listener is mounted the queue's
+    // promptIds have a same-page consumer, so the SavePromptModal Done seam's
+    // resolveConsumerlessSavePrompt check must no-op instead of stamping a
+    // phantom "resolved after a page reload" save_lapsed pair beside the glyph
+    // effect this very listener applies. Deps key on the ARRAY (not just its
+    // length) so a drain/unmount cleans the settled ids and a re-render
+    // re-marks the survivors — the createSaveListener registry discipline,
+    // scoped to the listener lifetime.
     useEffect(() => {
         if (pendingPrompts.length === 0) return;
+        const promptIds = pendingPrompts.map(p => p.promptId).filter(Boolean);
+        promptIds.forEach(registerLiveSaveListener);
         const handleSaveEvent = (event) => { handleSaveResult(event); };
         const handleDismissedEvent = (event) => { handleSaveDismissed(event); };
         window.addEventListener('save-result', handleSaveEvent);
         window.addEventListener('save-dismissed', handleDismissedEvent);
         return () => {
+            promptIds.forEach(unregisterLiveSaveListener);
             window.removeEventListener('save-result', handleSaveEvent);
             window.removeEventListener('save-dismissed', handleDismissedEvent);
         };
-    }, [pendingPrompts.length, handleSaveResult, handleSaveDismissed]);
+    }, [pendingPrompts, handleSaveResult, handleSaveDismissed]);
 
     if (stage === 'select') {
         const targets = creatures.map(c => ({ name: c.name, type: c.type }));

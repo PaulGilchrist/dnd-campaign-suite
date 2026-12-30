@@ -5,10 +5,14 @@
 // StarryFormBadge/WrathOfTheSeaBadge idiom). Owned here:
 //   - the badge renders per standing symbol record (armed vs active label)
 //     and ONLY for effect==='symbol' records,
-//   - the GM (isLocalhost) click opens the trigger surface with the record,
+//   - the GM (isLocalhost) click RAISES the symbol-trigger-request event with
+//     the standing record (the SymbolTriggerLane host — outside the card's
+//     runtimeStateTick re-key — owns the modal; bug-symbol-trigger-modal-
+//     vanishes-player-saves-unresolvable leg A),
 //   - the × dispels through dispelSymbolGlyph (the class-5 GM-manual ender),
 //   - the visitor face carries NO trigger onClick and NO remove affordance.
 // NOT owned here: the trigger modal internals (SymbolTriggerModal.test.jsx),
+// the lane-host wiring + echo-storm survival (SymbolTriggerLane.test.jsx),
 // the arm/trigger/dispel service internals (symbolHandler.test.js).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -39,16 +43,9 @@ vi.mock('./ConditionEffectBadges.jsx', () => ({
     default: vi.fn(({ creatureName }) => <div data-testid={`condition-effects-${creatureName}`} />),
 }));
 
-// The trigger surface's internals are owned by SymbolTriggerModal.test.jsx —
-// the stub pins ONLY the host wiring (which record, which close).
-vi.mock('./SymbolTriggerModal.jsx', () => ({
-    default: vi.fn(({ record, onClose }) => (
-        <div data-testid="symbol-trigger-stub">
-            <span data-testid="symbol-trigger-record">{record.name}</span>
-            <button data-testid="symbol-trigger-close" onClick={onClose}>close</button>
-        </div>
-    )),
-}));
+// The trigger modal is hosted OUTSIDE the card (SymbolTriggerLane) — the card
+// only raises the request event, so no modal stub is mounted here. The
+// event-name literal is pinned verbatim below (the wire contract).
 
 vi.mock('../../services/automation/handlers/spells/symbolHandler.js', async (importActual) => {
     const actual = await importActual();
@@ -161,7 +158,6 @@ describe('CreatureCard — SymbolGlyphBadges (THEME 3)', () => {
         render(<CreatureCard {...props} />);
 
         expect(screen.queryByText(/Symbol:/)).not.toBeInTheDocument();
-        expect(screen.queryByTestId('symbol-trigger-stub')).not.toBeInTheDocument();
     });
 
     it('renders the ARMED badge with the save-clause tooltip', () => {
@@ -183,17 +179,21 @@ describe('CreatureCard — SymbolGlyphBadges (THEME 3)', () => {
         expect(badge.closest('.creature-badge').getAttribute('title')).toMatch(/10-minute duration is running/);
     });
 
-    it('the GM click opens the trigger surface carrying the standing record; close unmounts it', () => {
+    it('the GM click RAISES the trigger-request event carrying the standing record (the lane host owns the modal — the card no longer mounts it)', () => {
         withBuffs([ARMED_RECORD]);
         render(<CreatureCard {...props} />);
 
-        fireEvent.click(screen.getByText(/Symbol: Death — Armed/));
+        const events = [];
+        const listener = (e) => events.push(e);
+        window.addEventListener('symbol-trigger-request', listener);
+        try {
+            fireEvent.click(screen.getByText(/Symbol: Death — Armed/));
+        } finally {
+            window.removeEventListener('symbol-trigger-request', listener);
+        }
 
-        expect(screen.getByTestId('symbol-trigger-stub')).toBeInTheDocument();
-        expect(screen.getByTestId('symbol-trigger-record')).toHaveTextContent('Symbol (Death)');
-
-        fireEvent.click(screen.getByTestId('symbol-trigger-close'));
-        expect(screen.queryByTestId('symbol-trigger-stub')).not.toBeInTheDocument();
+        expect(events).toHaveLength(1);
+        expect(events[0].detail).toEqual({ record: ARMED_RECORD, casterName: 'Alice', campaignName: CAMPAIGN });
     });
 
     it('the × dispels through dispelSymbolGlyph with the record bytes', () => {
@@ -218,7 +218,15 @@ describe('CreatureCard — SymbolGlyphBadges (THEME 3)', () => {
         expect(badge.tagName).toBe('SPAN');
         expect(screen.queryByTitle('Remove effect')).not.toBeInTheDocument();
 
-        fireEvent.click(badge);
-        expect(screen.queryByTestId('symbol-trigger-stub')).not.toBeInTheDocument();
+        // A visitor click raises NO trigger request (the lane is GM-only).
+        const events = [];
+        const listener = (e) => events.push(e);
+        window.addEventListener('symbol-trigger-request', listener);
+        try {
+            fireEvent.click(badge);
+        } finally {
+            window.removeEventListener('symbol-trigger-request', listener);
+        }
+        expect(events).toHaveLength(0);
     });
 });

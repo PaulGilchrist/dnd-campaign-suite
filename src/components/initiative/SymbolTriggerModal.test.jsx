@@ -26,6 +26,8 @@ vi.mock('../../services/automation/common/savePrompt.js', () => ({
     parseRetiredSavePromptEcho: vi.fn(() => null),
     findPendingSavePromptByKeySuffix: vi.fn(() => null),
     logSaveRefusedExternally: vi.fn(async () => {}),
+    registerLiveSaveListener: vi.fn(),
+    unregisterLiveSaveListener: vi.fn(),
 }));
 
 vi.mock('../common/Subscriber.jsx', () => ({
@@ -228,6 +230,47 @@ describe('SymbolTriggerModal — the GM trigger surface', () => {
         expect(screen.getByTestId('symbol-trigger-outcomes')).toHaveTextContent(/refused — the campaign state was cleared or deleted externally/);
         // Drained: the stranded prompt is gone, not merely annotated.
         expect(screen.queryByTestId('symbol-trigger-pending')).not.toBeInTheDocument();
+    });
+
+    // The false-refusal race the SURVIVING modal exposed (bug-symbol-trigger-
+    // modal-vanishes-player-saves-unresolvable): the arrival-key DELETE a
+    // normal resolve issues publishes the SAME null echo the retire lane reads,
+    // and it can land while the async resolution is still awaiting (the modal
+    // drains pendingPrompts only AFTER resolveSymbolTargetSave). The prompt is
+    // CLAIMED (handleSaveResult claimed it synchronously), so the retire lane
+    // must STAND DOWN — the pre-fix lane refused it and stamped a lying
+    // "refused / No effect applied" save_refused row beside the real
+    // resolution (the effect WAS landing). The stranded-prompt exit above is
+    // the byte-unchanged contrast (no claim → honest refusal).
+    it('a retire-echo for a CLAIMED (mid-resolution) prompt stands down — no save_refused row, no false "refused" outcome beside the real resolution', async () => {
+        triggerSymbolGlyph.mockResolvedValue({ triggered: true, glowArmed: true, results: [], pending: [pendingDescriptor()] });
+        resolveSymbolTargetSave.mockResolvedValue({ targetName: 'Fighter1', text: 'Fighter1 fails the save — the glyph takes hold.' });
+        // The retire lane's detectors are forced to the "found a stranded prompt"
+        // state so the CLAIM gate is the only thing standing between the echo
+        // and a false refusal — exactly the race window.
+        savePrompt.parseRetiredSavePromptEcho.mockReturnValue('Fighter1-p1');
+        savePrompt.findPendingSavePromptByKeySuffix.mockReturnValue(pendingDescriptor());
+        render(<SymbolTriggerModal {...makeProps()} />);
+
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('picker-confirm'));
+        });
+        // The save is answered: handleSaveResult CLAIMS p1 synchronously, then
+        // resolves through the fleet lane.
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: 'p1', success: false, roll: 4, total: 5, saveBonus: 0 } }));
+        });
+        // The arrival-key DELETE's null echo arrives while p1 is claimed.
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('retire-echo-stub'));
+        });
+
+        // The retire lane stood down: no refusal row, no false outcome…
+        expect(savePrompt.logSaveRefusedExternally).not.toHaveBeenCalled();
+        expect(screen.queryByText(/refused — the campaign state was cleared/i)).not.toBeInTheDocument();
+        // …and the real resolution is the only outcome on the face.
+        expect(resolveSymbolTargetSave).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('symbol-trigger-outcomes')).toHaveTextContent(/fails the save — the glyph takes hold/);
     });
 
     it('Skip and Done both close the modal', async () => {

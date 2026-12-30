@@ -55,6 +55,7 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 
 vi.mock('../../common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(),
+    createSaveListener: vi.fn(),
 }));
 
 vi.mock('../../common/oncePerTurn.js', () => ({
@@ -519,6 +520,10 @@ describe('symbolHandler.triggerSymbolGlyph — the GM trigger (round latch + glo
     beforeEach(() => {
         vi.clearAllMocks();
         runtimeState.setRuntimeValue.mockResolvedValue(undefined);
+        // Booking-lane default (the player branch destructures the receipt): a
+        // test that reaches dispatchTargetSaves' player leg without setting its
+        // own receipt still gets a valid { promptId, promise } shape.
+        savePromptCommon.createSaveListener.mockReturnValue({ promptId: 'symbol-test-guid', promise: Promise.resolve({}) });
         combatData.getCurrentCombatRound.mockReturnValue(5);
         combatData.loadCombatSummary.mockResolvedValue(csOf([
             { name: 'Goblin', type: 'monster', saveBonuses: { con: 1 } },
@@ -640,18 +645,26 @@ describe('symbolHandler.triggerSymbolGlyph — the GM trigger (round latch + glo
         expect(damageRollback.addTargetResult).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ targetName: 'Goblin', saveResult: 'failure', appliedDamage: 55 }));
     });
 
-    it('players get the indefinite save prompt (no-timers law) + the pending save_result row (success: null) + the pending descriptor', async () => {
+    it('players get the indefinite save prompt BOOKED through the fleet lane (createSaveListener — the book redispatchSaveResult reads for the cross-tab drain) + the pending save_result row (success: null) + the pending descriptor', async () => {
         runtimeByStore({ [`${CASTER}.activeBuffs`]: [armedRecord()] });
+        savePromptCommon.createSaveListener.mockReturnValue({ promptId: 'symbol-test-guid', promise: Promise.resolve({}) });
 
         const result = await triggerSymbolGlyph({ casterName: CASTER, glyphKey: 'death', campaignName: CAMPAIGN, targetNames: ['Fighter1'] });
 
-        expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith(CAMPAIGN, {
-            promptId: 'symbol-test-guid',
+        // The booking lane (bug-symbol-trigger-modal-vanishes-player-saves-
+        // unresolvable leg C): createSaveListener stamps the promptId into the
+        // campaign's pendingSaveListenerPrompts book — the channel App.jsx
+        // redispatchSaveResult reads to fire save-result table-wide. The raw
+        // sendSavePrompt lane that left the promptId unbooked is GONE.
+        expect(savePromptCommon.createSaveListener).toHaveBeenCalledWith(CAMPAIGN, {
             targetName: 'Fighter1',
+            attackerName: CASTER,
             saveType: 'CON',
             saveDc: 17,
             sourceName: CASTER,
+            suppressOutcomeLog: true,
         });
+        expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
         expect(result.pending).toEqual([{ promptId: 'symbol-test-guid', targetName: 'Fighter1', saveType: 'CON', saveDc: 17 }]);
         const pendingRow = logPoster.addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'save_result' && e.targetName === 'Fighter1');
         expect(pendingRow.success).toBeNull();

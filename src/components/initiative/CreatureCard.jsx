@@ -37,8 +37,12 @@ import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick, BLINDNESS_DEAFNESS_R
 import { HOLD_REPEAT_SAVE_MARKER } from '../../services/automation/handlers/spells/holdMonsterHandler.js'
 import TargetSelect from './TargetSelect.jsx'
 // THEME 3 (owner ruling 2026-12-21 — Symbol build): the GM trigger surface
-// (badge onClick → picker) + the dispense leg (badge ×).
-import SymbolTriggerModal from './SymbolTriggerModal.jsx'
+// (badge onClick → the lane host's picker) + the dispense leg (badge ×).
+// The trigger MODAL itself is hosted OUTSIDE the card (SymbolTriggerLane —
+// the board re-keys every card on each SSE echo, so card-parked modal state
+// dies mid-confirm; bug-symbol-trigger-modal-vanishes-player-saves-
+// unresolvable leg A). The badge only raises the request event.
+import { SYMBOL_TRIGGER_REQUEST_EVENT } from './SymbolTriggerLane.jsx'
 import { dispelSymbolGlyph } from '../../services/automation/handlers/spells/symbolHandler.js'
 import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from '../../services/combat/conditions/targetEffectsBucket.js'
 
@@ -562,10 +566,14 @@ function WrathOfTheSeaBadge({ creature, isLocalhost, campaignName }) {
 // the creatures in the 60-ft sphere — the ruling's documented approximation)
 // and the × dispels it ("until dispelled or triggered" — the class-5
 // GM-manual ender). StarryFormBadge/WrathOfTheSeaBadge idiom twin.
-function SymbolGlyphBadges({ creature, isLocalhost, campaignName, allCreatures, characters }) {
+// The trigger modal is NOT mounted here: the board re-keys every card on each
+// SSE echo, so card-parked modal state dies mid-confirm (the vanishing-modal
+// bug) — the badge raises SYMBOL_TRIGGER_REQUEST_EVENT and the
+// SymbolTriggerLane host (rendered once per board, outside the keyed list)
+// owns the modal.
+function SymbolGlyphBadges({ creature, isLocalhost, campaignName }) {
     const symbolBuffs = useRuntimeValue(creature.name, 'activeBuffs', campaignName) || [];
     const records = Array.isArray(symbolBuffs) ? symbolBuffs.filter(b => b && b.effect === 'symbol') : [];
-    const [triggerRecord, setTriggerRecord] = useState(null);
     if (!records.length) return null;
     return (
         <>
@@ -576,22 +584,11 @@ function SymbolGlyphBadges({ creature, isLocalhost, campaignName, allCreatures, 
                     label={`Symbol: ${record.label} — ${record.phase === 'active' ? 'Active' : 'Armed'}`}
                     cls='effect-neutral'
                     tooltip={`Symbol (${record.label}): when triggered, each creature in the 60-foot sphere makes a ${record.saveType} save (DC ${record.saveDc}). ${record.phase === 'active' ? 'The glyph is glowing — its 10-minute duration is running' : 'The glyph is armed until dispelled or triggered'} — the GM triggers it and selects the creatures in the sphere.`}
-                    onClick={isLocalhost ? () => setTriggerRecord(record) : undefined}
+                    onClick={isLocalhost ? () => window.dispatchEvent(new CustomEvent(SYMBOL_TRIGGER_REQUEST_EVENT, { detail: { record, casterName: creature.name, campaignName } })) : undefined}
                     removable={isLocalhost}
                     onRemove={() => dispelSymbolGlyph({ casterName: creature.name, glyphKey: record.glyph, campaignName })}
                 />
             ))}
-            {triggerRecord && createPortal(
-                <SymbolTriggerModal
-                    record={triggerRecord}
-                    casterName={creature.name}
-                    campaignName={campaignName}
-                    creatures={allCreatures || []}
-                    characters={characters || []}
-                    onClose={() => setTriggerRecord(null)}
-                />,
-                document.body
-            )}
         </>
     )
 }
@@ -902,7 +899,7 @@ function ConditionsSection({
             <AnimalShapesBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} active={animalShapesActive} />
             <ShapechangeBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} active={shapechangeActive} />
             <StarryFormBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
-            <SymbolGlyphBadges creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} allCreatures={allCreatures} characters={characters} />
+            <SymbolGlyphBadges creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
             <WrathOfTheSeaBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
             <MagicalWeaponBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
             <SanctuaryBadge creature={creature} sanctuaryInfo={sanctuaryInfo} isLocalhost={isLocalhost} campaignName={campaignName} />

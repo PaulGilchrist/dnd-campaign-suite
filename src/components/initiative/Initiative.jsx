@@ -19,6 +19,7 @@ import {
 import { isCreaturePresent } from '../../services/combat/creaturePresence.js'
 import { getCreatureController } from '../../services/encounters/creatureControl.js'
 import MonsterCardModal from '../encounter/MonsterCardModal.jsx'
+import SymbolTriggerLane from './SymbolTriggerLane.jsx'
 import LootRevealModal from './LootRevealModal.jsx'
 import GMCopilot from '../GMCopilot/GMCopilot.jsx'
 import DenialExplainer from '../GMCopilot/DenialExplainer.jsx'
@@ -1357,6 +1358,17 @@ function Initiative({ characters, campaignName, onNpcsChange, isLocalhost, mapNa
                 characters={characters}
                 onTargetChange={handleTargetChange}
                 onClose={() => { setViewingMonster(null); setViewingMonsterName(null) }}
+            />
+            {/* Symbol trigger-surface host (bug-symbol-trigger-modal-vanishes-
+                player-saves-unresolvable leg A): rendered ONCE per board,
+                OUTSIDE the runtimeStateTick-re-keyed CreatureCard list, so the
+                trigger modal survives the echo storm the confirm round-trip
+                itself produces. The caster's badge raises
+                SYMBOL_TRIGGER_REQUEST_EVENT; this host owns the open modal. */}
+            <SymbolTriggerLane
+                campaignName={campaignName}
+                creatures={combatSummary.creatures}
+                characters={characters}
             />
             {effectAdderTarget && (
                 <EffectAdder

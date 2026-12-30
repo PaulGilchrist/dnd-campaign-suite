@@ -4,7 +4,7 @@ import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js
 import { loadCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { rollD20, rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget, computeDamageAfterSave, normalizeSaveType } from '../../../rules/combat/applyDamage.js';
-import { buildSaveDc } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { addTargetResult } from '../../common/damageRollback.js';
@@ -12,7 +12,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { registerTargetEffect, getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { playerIsImmuneToCondition } from '../../../combat/automation/automationService.js';
 import { getAuraConditionImmunities, auraCoversCondition, logAuraConditionImmunity } from '../../../combat/auras/auraConditionImmunity.js';
-import { sendSavePrompt, sendSaveResult } from '../../../combat/conditions/savePromptService.js';
+import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { is2024 } from '../../../rules/rules-helpers.js';
 import utils from '../../../ui/utils.js';
 
@@ -361,13 +361,32 @@ async function dispatchTargetSaves({ record, targets, characters, campaignName }
             const outcome = await resolveSymbolTargetSave({ record, targetName, success, detail: { roll: saveRoll, total: saveTotal, saveBonus }, characters, campaignName });
             results.push(outcome);
         } else {
-            const promptId = utils.guid();
-            sendSavePrompt(campaignName, {
-                promptId,
+            // FLEET BOOKING LANE (bug-symbol-trigger-modal-vanishes-player-saves-
+            // unresolvable leg C): the raw sendSavePrompt + local-pending shape
+            // this branch used to ride NEVER booked the promptId into the
+            // campaign's pendingSaveListenerPrompts book, so App.jsx
+            // redispatchSaveResult fired the save-result window event on NO
+            // client — a cross-tab answer (the realistic flow: GM triggers, the
+            // PLAYER answers on their own device) drained nowhere and the
+            // pending save_result row orphaned at success:null forever.
+            // createSaveListener is the established booker (the executeManeuver
+            // runManeuverSave / openHandTechnique / warMagicCantrip / spellThief
+            // twins): it stamps pendingSavePrompts + pendingSaveListenerPrompts,
+            // sends the arrival prompt, and resolves its promise on the fleet
+            // save-result lane. suppressOutcomeLog: the symbol lane stamps its
+            // OWN attributed verdict row (resolveSymbolTargetSave) — the generic
+            // fleet row would double-stamp (the one-roll-one-row law,
+            // bug-save-result-rows-attribute-character-unknown). The promise is
+            // fire-and-forget (the established never-await doctrine): the
+            // SymbolTriggerModal resolving stage owns the UI drain while it is
+            // mounted; the floating resolution only sweeps the book row.
+            const { promptId } = createSaveListener(campaignName, {
                 targetName,
+                attackerName: casterName,
                 saveType: record.saveType,
                 saveDc: record.saveDc,
                 sourceName: casterName,
+                suppressOutcomeLog: true,
             });
             pending.push({ promptId, targetName, saveType: record.saveType, saveDc: record.saveDc });
             await addEntry(campaignName, {
