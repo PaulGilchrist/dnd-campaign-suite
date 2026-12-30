@@ -258,22 +258,28 @@ export function hasLiveSaveListener(promptId) {
     return liveSaveListenerIds.has(promptId);
 }
 
-// Cross-tab liveness signal for the lapsed-copy branch (backlog 2026-11-18
-// NB: the two-tab answer face must not claim "after a page reload" when
-// nothing reloaded). liveSaveListenerIds above is PAGE-LOCAL — the resolving
-// page cannot see a peer tab's registry. The truthful cross-tab projection:
-// every createSaveListener arm stamps an owner-tab token onto its
-// pendingSavePrompts row (a per-page-load random token — a reload/closed page
-// can never re-present its dead token), and the owning page STRIPS its own
-// markers via a keepalive POST on `pagehide` (unload/navigation/close — the
-// only page-lifecycle event with no wall-clock component; no game timer).
-// So at lapse-row write time: a FOREIGN live token on the armed row ⇒ the
-// producer chain is parked on a LIVE peer page (honest "from another window"
-// copy); no token (pagehide-stripped by a reload/close, or an older book
-// producer that never stamps) ⇒ the chain genuinely died with its page
-// (the pre-existing reload copy, byte-unchanged). Residual edge: a hard
-// crash/kill skips pagehide, leaving a stale marker — an accepted lean-signal
-// limit, never a wall-clock guess.
+// Cross-tab liveness signal for the consumerless stand-down (backlog
+// 2026-11-18 NB: the two-tab answer face must not claim "after a page
+// reload" when nothing reloaded; bug-symbol-cross-tab-false-save-lapsed:
+// it must not claim "effect not applied" when a live peer is about to apply
+// it). liveSaveListenerIds above is PAGE-LOCAL — the resolving page cannot
+// see a peer tab's registry. The truthful cross-tab projection: every
+// createSaveListener arm stamps an owner-tab token onto its
+// pendingSavePrompts row (a per-page-load random token — a reload/closed
+// page can never re-present its dead token), and the owning page STRIPS its
+// own markers via a keepalive POST on `pagehide` (unload/navigation/close —
+// the only page-lifecycle event with no wall-clock component; no game
+// timer). So at resolve time: a FOREIGN live token on the armed row ⇒ the
+// producer chain is parked on a LIVE peer page ⇒ resolveConsumerlessSavePrompt
+// STANDS DOWN (the peer's chain or mounted modal consumes the answer through
+// the redispatch lane and writes the outcome rows — a lapse row stamped here
+// would contradict them); no token (pagehide-stripped by a reload/close, or
+// an older book producer that never stamps) ⇒ the chain genuinely died with
+// its page ⇒ the honest reload-worded lapse pair rides. Residual edge: a
+// hard crash/kill skips pagehide, leaving a stale marker — an accepted
+// lean-signal limit (the marker is the ONLY event-driven death signal the
+// architecture has; never a wall-clock guess), under which the lane stands
+// down silently instead of stamping a claim the dead page cannot honor.
 const OWNER_TAB_TOKEN = `tab-${Math.random().toString(36).slice(2, 10)}`;
 
 // promptId -> campaignName for the arms THIS page owns and has not yet
@@ -484,6 +490,14 @@ export function dropPendingSavePrompt(campaignName, promptId) {
     }
 }
 
+// True when the armed row's owner-tab marker belongs to a DIFFERENT page —
+// the producer chain is parked on a LIVE peer page (the marker equals this
+// page's token only when THIS page armed the prompt; a reloaded/closed
+// producer stripped its marker on pagehide, so no marker means a dead chain).
+function isProducerParkedOnLivePeer(armedRow) {
+    return Boolean(armedRow && armedRow.ownerTab && armedRow.ownerTab !== OWNER_TAB_TOKEN);
+}
+
 // Consumerless resolution (bug-shieldbash-save-resolved-after-reload-is-a-dead-end):
 // a save prompt REPLAYS after a tab reload (SSE snapshot law — savePrompt-*
 // keys remount as overlays by design) and the modal answers it honestly, but
@@ -506,25 +520,39 @@ export function dropPendingSavePrompt(campaignName, promptId) {
 // chooser) so the copy says LAPSED, never "applied". Called by the modal
 // BEFORE its `save-result`/`save-dismissed` dispatch so the live-consumer read
 // races nothing; on a same-page live chain the registry check no-ops it,
-// keeping every live lane byte-unchanged.
+// keeping every live lane byte-unchanged. The same stand-down extends
+// CROSS-TAB (bug-symbol-cross-tab-false-save-lapsed): a foreign live
+// owner-tab marker on the armed row — the producer chain parked on a LIVE
+// peer page — no-ops the lane too, because the peer's chain/modal consumes
+// the answer and writes the outcome rows; a lapse row beside that
+// application would contradict it.
 export function resolveConsumerlessSavePrompt(campaignName, prompt, detail) {
     const promptId = prompt?.promptId;
     if (!promptId) return;
     if (liveSaveListenerIds.has(promptId)) return;
     const listenerIds = getRuntimeValue('campaign', 'pendingSaveListenerPrompts', campaignName) || [];
     if (!Array.isArray(listenerIds) || !listenerIds.includes(promptId)) return;
-    // Liveness branch of the lapse copy (backlog 2026-11-18 NB): the armed
-    // row's owner-tab marker (createSaveListener stamp, stripped by the
-    // owner's pagehide) says whether the producer page is a LIVE peer or
-    // died with its navigation. Read BEFORE any dropPendingSavePrompt sweep
-    // (both modal call sites resolve first, drop after).
+    // Cross-tab liveness read (bug-symbol-cross-tab-false-save-lapsed): the
+    // armed row's owner-tab marker (createSaveListener stamp, stripped by the
+    // owner's pagehide) says whether the producer chain is parked on a LIVE
+    // peer page or died with its navigation. A FOREIGN live marker is the
+    // same "a live consumer owns this prompt" proof the page-local registry
+    // early-return above gives for the same-page case — the peer's parked
+    // chain (or its mounted modal, e.g. SymbolTriggerModal) consumes the
+    // answer through the redispatch lane and writes the outcome rows itself.
+    // This lane is the CONSUMERLESS rescue, so it stands down here exactly
+    // as the registry check does: stamping the lapse pair beside a live
+    // peer's real application wrote a row asserting the opposite of what
+    // happened ("effect not applied, no chooser available" next to the
+    // verdict + damage). Read BEFORE any dropPendingSavePrompt sweep (both
+    // modal call sites resolve first, drop after).
     const pendingSaves = getRuntimeValue('campaign', 'pendingSavePrompts', campaignName) || {};
     const armedRow = pendingSaves[promptId];
-    const livePeerProducer = Boolean(armedRow && armedRow.ownerTab && armedRow.ownerTab !== OWNER_TAB_TOKEN);
+    if (isProducerParkedOnLivePeer(armedRow)) return;
     if (detail && prompt.suppressOutcomeLog !== true) {
         logSaveOutcome(campaignName, prompt, detail);
     }
-    logSaveLapsed(campaignName, prompt, detail != null, livePeerProducer);
+    logSaveLapsed(campaignName, prompt, detail != null);
     // Lapsed-gate advisory (backlog 2026-12-01 run F): when the resolved
     // roll WON the escape but the continuation that would have released the
     // owning te row died with the page, the badge must not keep reading as
@@ -571,25 +599,21 @@ function stampLapsedGateAdvisory(campaignName, prompt) {
 // Lapsed-resolution audit row (save_dismissed idiom, b0f315161 family): the
 // un-rolled branch mirrors the dismissal refusal copy; the rolled branch says
 // the roll was recorded (its `save_result` row rides above) but the waiting
-// effect lapsed — never a silent void. Copy branches on the owner-tab
-// liveness signal (livePeerProducer, from resolveConsumerlessSavePrompt): a
-// FOREIGN live marker means the producer page is parked elsewhere (nothing
-// reloaded — the copy says "from another window" and asserts NEITHER "after
-// a page reload" NOR "with the lost page"); no marker means the chain died
-// with its page and the reload-worded copy stays byte-identical.
-function logSaveLapsed(campaignName, prompt, rolled, livePeerProducer) {
+// effect lapsed — never a silent void. Reload-worded copy ONLY: the lane now
+// stands down whenever the armed row carries a foreign live owner-tab marker
+// (resolveConsumerlessSavePrompt's cross-tab stand-down), so the only way to
+// reach this row is a producer chain that genuinely died with its page —
+// the "from another window" copy branches are gone with the stand-down
+// (bug-symbol-cross-tab-false-save-lapsed).
+function logSaveLapsed(campaignName, prompt, rolled) {
     const targetName = prompt.targetName || 'Unknown';
     const saveType = prompt.saveType || 'CON';
     const saveDc = prompt.saveDc ?? 0;
     const against = prompt.sourceName ? ` against ${prompt.sourceName}` : '';
     const awaiting = prompt.sourceName || 'pending effect';
-    const description = livePeerProducer
-        ? (rolled
-            ? `${targetName}'s ${saveType} save (DC ${saveDc})${against} was resolved from another window — the ${awaiting} awaiting it lapsed (effect not applied, no chooser available).`
-            : `${targetName}'s ${saveType} save (DC ${saveDc})${against} was dismissed from another window before rolling — the ${awaiting} lapsed (no effect).`)
-        : (rolled
-            ? `${targetName}'s ${saveType} save (DC ${saveDc})${against} was resolved after a page reload — the ${awaiting} awaiting it lapsed with the lost page (effect not applied, no chooser available).`
-            : `${targetName}'s ${saveType} save (DC ${saveDc})${against} was dismissed after a page reload before rolling — the ${awaiting} lapsed with the lost page (no effect).`);
+    const description = rolled
+        ? `${targetName}'s ${saveType} save (DC ${saveDc})${against} was resolved after a page reload — the ${awaiting} awaiting it lapsed with the lost page (effect not applied, no chooser available).`
+        : `${targetName}'s ${saveType} save (DC ${saveDc})${against} was dismissed after a page reload before rolling — the ${awaiting} lapsed with the lost page (no effect).`;
     return addEntry(campaignName, {
         type: 'automation',
         automationType: 'save_lapsed',
@@ -599,13 +623,9 @@ function logSaveLapsed(campaignName, prompt, rolled, livePeerProducer) {
         targetName,
         saveDc,
         saveType,
-        reason: livePeerProducer
-            ? (rolled
-                ? 'save resolved from another live window — awaiting effect chain parked on that page'
-                : 'save dismissed from another live window before rolling — awaiting effect chain parked on that page')
-            : (rolled
-                ? 'save resolved after page reload — awaiting effect chain lost'
-                : 'save dismissed after page reload before rolling — awaiting effect chain lost'),
+        reason: rolled
+            ? 'save resolved after page reload — awaiting effect chain lost'
+            : 'save dismissed after page reload before rolling — awaiting effect chain lost',
         description,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[savePrompt] Error logging lapsed save:', e); });

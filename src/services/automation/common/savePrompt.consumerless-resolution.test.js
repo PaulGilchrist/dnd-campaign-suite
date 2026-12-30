@@ -15,7 +15,10 @@
 //  • a LIVE same-page createSaveListener consumer suppresses the lane entirely
 //    (live chain byte-unchanged — one roll, one row pair, no lapse copy) —
 //    pinned once, on the richest prompt shape, in the lapsed-gate-advisory
-//    describe below;
+//    describe below; the CROSS-TAB twin (bug-symbol-cross-tab-false-save-lapsed)
+//    extends the same suppression to a foreign live owner-tab marker — the
+//    producer chain parked on a LIVE peer page consumes the answer itself, so
+//    the lane stands down with zero rows (pinned in the liveness describe);
 //  • modal-family prompts (never listed in pendingSaveListenerPrompts) are
 //    byte-inert;
 //  • suppressOutcomeLog (turn-END repeat-save lanes that stamp their own
@@ -25,14 +28,16 @@
 //  • no stash ⇒ no lastAttack write (self-guarded restore is byte-inert for
 //    every non-Shield-Bash lane; the unit face of that guard lives in
 //    shieldBash.test.js).
-// Lapsed-copy liveness branch (backlog 2026-11-18 NB): the reload-worded copy
-// must only claim a reload when the producer page is actually gone. The
+// Cross-tab stand-down (bug-symbol-cross-tab-false-save-lapsed): the
+// consumerless rescue runs ONLY when the producer chain genuinely died. The
 // truthful signal: createSaveListener stamps an owner-tab token on its armed
 // pendingSavePrompts row and the owning page STRIPS its markers via a
-// keepalive POST on `pagehide` — so a reloaded/closed producer leaves no live
-// marker (byte-identical reload copy) while a parked-LIVE peer's foreign
-// token drives honest "from another window" copy asserting NEITHER "after a
-// page reload" NOR "with the lost page" (both rolled and dismissed branches).
+// keepalive POST on `pagehide` — so a reloaded/closed producer leaves no
+// live marker (the honest reload-worded lapse pair rides, byte-identical)
+// while a parked-LIVE peer's foreign token proves a live consumer owns the
+// prompt: the lane stands down entirely (zero rows, no advisory, stash
+// untouched — the peer's chain/modal consumes the answer and writes the
+// outcome rows; a lapse row beside that application contradicts it).
 // Uses the REAL useRuntimeState module (store + fetch lane), sibling
 // convention to savePrompt.drain-evict.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -101,13 +106,12 @@ function replayedPrompt(promptId, extra = {}) {
 const FAILED_DETAIL = { promptId: 'unused', success: false, roll: 7, total: 6, saveBonus: -1 };
 const GLAIVE_STASH = { attackerName: 'EvasiveFighter', targetName: 'Goblin', attackName: 'Glaive', damageType: 'Slashing', total: 12, hit: true };
 
-// Byte-exact lapse copies per branch (backlog 2026-11-18 NB): the reload face
-// stays byte-identical to the original fix wording; the live-peer face
-// asserts NEITHER "after a page reload" NOR "with the lost page".
+// Byte-exact reload-face lapse copies (backlog 2026-11-18 NB): byte-identical
+// to the original fix wording — the ONLY lapse face left after the cross-tab
+// stand-down (bug-symbol-cross-tab-false-save-lapsed retired the "from
+// another window" copies with the lane's live-peer stand-down).
 const RELOAD_ROLLED_COPY = "Goblin's STR save (DC 17) against Shield Bash was resolved after a page reload — the Shield Bash awaiting it lapsed with the lost page (effect not applied, no chooser available).";
 const RELOAD_DISMISSED_COPY = "Goblin's STR save (DC 17) against Shield Bash was dismissed after a page reload before rolling — the Shield Bash lapsed with the lost page (no effect).";
-const LIVE_ROLLED_COPY = "Goblin's STR save (DC 17) against Shield Bash was resolved from another window — the Shield Bash awaiting it lapsed (effect not applied, no chooser available).";
-const LIVE_DISMISSED_COPY = "Goblin's STR save (DC 17) against Shield Bash was dismissed from another window before rolling — the Shield Bash lapsed (no effect).";
 
 beforeEach(() => {
     clearAllStores();
@@ -201,30 +205,49 @@ describe('resolveConsumerlessSavePrompt — replayed rider prompt, chain dead wi
         expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toBeNull();
     });
 
-    // Live-peer lapse copy (backlog 2026-11-18 NB): the two-tab face — the
-    // armed row still carries a FOREIGN owner-tab marker, so the producer is
-    // parked on a live peer and the copy must not claim anything reloaded.
+    // Cross-tab stand-down (bug-symbol-cross-tab-false-save-lapsed): the
+    // two-tab face — the armed row still carries a FOREIGN owner-tab marker,
+    // so the producer chain is parked on a LIVE peer page that consumes the
+    // answer itself. The lane must stand down ENTIRELY (the same suppression
+    // the same-page registry gives): no save_result, no save_lapsed, no
+    // stash restore — a lapse row beside the peer's real application is the
+    // false "effect not applied, no chooser available" record this bug filed.
     it.each([
-        ['rolled', { ...FAILED_DETAIL }, LIVE_ROLLED_COPY, true],
-        ['dismissed', null, LIVE_DISMISSED_COPY, false],
-    ])('producer parked on a LIVE peer page — %s: copy claims neither a reload nor a lost page, the rest of the rescue lane unchanged', async (_label, detail, expectedCopy, expectSaveResult) => {
+        ['rolled', { ...FAILED_DETAIL }],
+        ['dismissed', null],
+    ])('producer parked on a LIVE peer page — %s: the lane stands down entirely (zero rows, stash untouched)', async (_label, detail) => {
         const promptId = `live-peer-${_label}`;
         seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH }, ownerTab: 'tab-some-other-page' });
 
         resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), detail && { ...detail, promptId });
         await flush();
 
-        const rows = addEntry.mock.calls.map(([, entry]) => entry);
-        expect(rows.some(e => e.type === 'save_result')).toBe(expectSaveResult);
-        const lapseRows = rows.filter(e => e.automationType === 'save_lapsed');
-        expect(lapseRows).toHaveLength(1);
-        expect(lapseRows[0].description).toBe(expectedCopy);
-        expect(lapseRows[0].description).not.toContain('after a page reload');
-        expect(lapseRows[0].description).not.toContain('with the lost page');
-        expect(lapseRows[0].reason).toContain('from another live window');
-        // the FT-082 stash is restored in both branches.
-        expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toMatchObject({ attackName: 'Glaive' });
-        expect(getRuntimeValue('EvasiveFighter', '_shieldBashBaseAttack', CAMPAIGN)).toBeNull();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toBeNull();
+        expect(getRuntimeValue('EvasiveFighter', '_shieldBashBaseAttack', CAMPAIGN)).toMatchObject({ attackName: 'Glaive' });
+    });
+
+    // The filed bug's exact shape: a Symbol player-save prompt booked through
+    // createSaveListener (suppressOutcomeLog — the symbol lane stamps its own
+    // attributed verdict; attacker + source set) answered on a tab whose
+    // registry is empty while the producer's SymbolTriggerModal is parked on
+    // a live peer. Pre-fix this lane stamped the false save_lapsed beside the
+    // peer's verdict + hp_change rows; post-fix it writes ZERO rows.
+    it('Symbol cross-tab shape (suppressOutcomeLog + attacker): rolled answer writes ZERO rows while the producer modal is parked on a live peer', async () => {
+        const promptId = 'symbol-cross-tab-1';
+        seedReplay(promptId, { ownerTab: 'tab-the-gm-page' });
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, {
+            targetName: 'ElderPaladin',
+            attackerName: 'DivinationWizard',
+            saveType: 'CON',
+            saveDc: 19,
+            sourceName: 'DivinationWizard',
+            suppressOutcomeLog: true,
+        }), { promptId, targetName: 'ElderPaladin', success: true, roll: 19, total: 29, saveBonus: 10 });
+        await flush();
+
+        expect(addEntry).not.toHaveBeenCalled();
     });
 });
 
