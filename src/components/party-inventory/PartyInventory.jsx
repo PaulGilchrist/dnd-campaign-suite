@@ -5,7 +5,7 @@ import { addEntry } from '../../services/ui/logService.js';
 import { loadEquipment, loadMagicItems } from '../../services/ui/dataLoader.js';
 import { loadInventory, applyItemIntent, adjustCurrency, transferInventory, normalizeInventory } from '../../services/campaign/inventoryService.js';
 import { characterCurrency } from '../../services/campaign/characterCurrency.js';
-import { equipmentDescriptionText, findMagicItemByName, magicItemDescriptionText } from '../../services/items/catalogItems.js';
+import { CATALOG_SOURCE_CUSTOM, equipmentDescriptionText, findMagicItemByName, magicItemDescriptionText } from '../../services/items/catalogItems.js';
 import { isWholeQuantity } from '../../services/shared/quantityUtils.js';
 import Popup from '../common/Popup.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -559,7 +559,21 @@ function ItemEditModal({ form, equipmentData, magicItemData, isNew, saving, erro
   // does, and the existing-item-with-description rule is untouched.
   const [pickerOpen, setPickerOpen] = useState(false);
   const handleCatalogPick = (pick) => {
-    onChange({ ...form, name: pick.name });
+    // Custom-add on a NEW draft clears the description (QA backlog 2026-12-30 —
+    // the stale-autofill trap): the picker's custom row means "this name is NOT
+    // a catalog item", so a description autofilled from a DIFFERENT catalog item
+    // must not ride along under the custom name into Save (a mislabeled-content
+    // trap if the item is later awarded). The new-draft lane is catalog-driven
+    // by design — autofill REPLACES there (handleNameChange's `form.id === ''`
+    // guard) — so a blank slate is the consistent face; the GM can still type a
+    // description before saving. The EDIT lane is UNCHANGED: a custom-add there
+    // is a rename, and the documented no-clobber law keeps the authored
+    // description ("name swaps, desc stays"). Catalog-source picks are untouched
+    // in both lanes — the parent's handleNameChange autofill lane owns the
+    // description from here (a custom name that still normalizes to a catalog
+    // match re-autofills there, per the no-clobber law).
+    const description = form.id === '' && pick.source === CATALOG_SOURCE_CUSTOM ? '' : form.description;
+    onChange({ ...form, name: pick.name, description });
     setPickerOpen(false);
   };
   return (
