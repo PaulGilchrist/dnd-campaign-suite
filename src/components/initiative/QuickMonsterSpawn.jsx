@@ -7,16 +7,12 @@ import * as mapsService from '../../services/maps/mapsService.js'
 // name/type/subtype search, inclusive CR parsing and the bounded un-narrowed
 // render cap all live in services/encounters/monsterBestiarySearch.js.
 import { filterMonsters, isBestiaryNarrowed, capBestiaryRows, compareMonsters } from '../../services/encounters/monsterBestiarySearch.js'
+import { isWholeQuantity } from '../../services/shared/quantityUtils.js'
 import './QuickMonsterSpawn.css'
 
-// The item-qty-gate family's whole-number check — mirrored locally from
-// PartyInventory.jsx's isWholeQuantity (module-scoped there, not exported; that
-// file is the read-only precedent for this lane — same mirror rationale as
-// WizardStepInventory.jsx). Whole integer ≥ 1, or not a quantity.
-function isWholeQuantity(value) {
-    const qty = Number(value);
-    return Number.isInteger(qty) && qty >= 1;
-}
+// The item-qty-gate family's whole-number check now rides the shared util
+// (services/shared/quantityUtils.js — owner-ruled tidy 2026-12-29, item 6b;
+// this file's former local mirror is retired).
 
 // Quick mob spawn (roadmap Item 4, 2026-11-19): "+ Monster" next to "+ NPC" on
 // the initiative tracker. Type a published monster's name, pick the row, set a

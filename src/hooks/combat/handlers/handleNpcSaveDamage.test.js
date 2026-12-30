@@ -1,5 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-25
+// Last-write note 2026-12-29 (census two-leg applied-stamp fix — NEW pin: the
+// save lane's lastAttack actualDamage/damageApplied now stamp the COMBINED
+// applied total across both legs (buildSaveLastAttackEntry ← the call site's
+// honest per-leg resolveAppliedDamage sum); refusal/floor/secondary-refusal
+// faces are byte-identical and stay pinned):
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/rules/features/viciousMockeryService.js', () => ({
@@ -451,6 +456,31 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
             // A refused leg contributes nothing to the concentration total.
             expect(applyDamageToTarget.mock.calls[1][4].concentrationTotalDamage).toBeUndefined();
             errSpy.mockRestore();
+        });
+
+        // Census two-leg fix 2026-12-29 (owner ruling — fleet shared-record
+        // semantics): the save lane's lastAttack stamp carries the COMBINED
+        // applied total (both legs' honest resolveAppliedDamage reads —
+        // secondary 4 + primary 6 → 10), never the pre-fix primary-only 6.
+        // MUTANT: revert the stamp to primaryFinalDamage → 6 → RED.
+        it('two-leg save attack: the lastAttack applied face stamps the COMBINED total (secondary 4 + primary 6 → 10)', async () => {
+            rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+            // Secondary leg applies FIRST (rollAndApplySecondarySaveDamage)
+            // and lands 4; the primary leg then applies 6.
+            applyDamageToTarget
+                .mockResolvedValueOnce({ finalDamage: 4, newHp: 9, damageReduced: false })
+                .mockResolvedValueOnce({ finalDamage: 6, newHp: 3, damageReduced: false });
+
+            await callHandler(createFn(), {
+                attackerName: 'TestWizard',
+                autoDamageSecondaryFormula: '1d6',
+                autoDamageSecondaryName: 'Secondary Burn',
+                autoDamageSecondaryDamageType: 'poison',
+            });
+
+            const lastAttack = setRuntimeValue.mock.calls.find((call) => call[1] === 'lastAttack')[2];
+            expect(lastAttack.actualDamage).toBe(10);
+            expect(lastAttack.damageApplied).toBe(true);
         });
     });
 

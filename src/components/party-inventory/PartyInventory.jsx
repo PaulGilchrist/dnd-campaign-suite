@@ -6,6 +6,7 @@ import { loadEquipment, loadMagicItems } from '../../services/ui/dataLoader.js';
 import { loadInventory, applyItemIntent, adjustCurrency, transferInventory, normalizeInventory } from '../../services/campaign/inventoryService.js';
 import { characterCurrency } from '../../services/campaign/characterCurrency.js';
 import { equipmentDescriptionText, findMagicItemByName, magicItemDescriptionText } from '../../services/items/catalogItems.js';
+import { isWholeQuantity } from '../../services/shared/quantityUtils.js';
 import Popup from '../common/Popup.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import CatalogItemPickerModal from '../common/CatalogItemPickerModal.jsx';
@@ -43,10 +44,10 @@ const EMPTY_FORM = { id: '', name: '', quantity: 1, description: '' };
 // joined this gate on owner ruling 2026-12-29 (RUN8 triage A1): it keeps the typed
 // quantity VERBATIM as a draft and commits through a confirm button gated on this same
 // whole-number ≥ 1 check — the `parseInt || 1` fabrication is retired everywhere.
-function isWholeQuantity(value) {
-  const qty = Number(value);
-  return Number.isInteger(qty) && qty >= 1;
-}
+// The predicate itself lives in the shared util (src/services/shared/
+// quantityUtils.js — owner-ruled tidy 2026-12-29, item 6b: this file's
+// canonical body was extracted there byte-identically and the three mirrors
+// now import it).
 
 // Move-modal draft stepping (Class C extension of the item-qty-gate family, owner
 // ruling B4-1): the move draft holds raw typed input — the field is never rewritten

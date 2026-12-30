@@ -683,8 +683,18 @@ function buildCounterspellStampFields({ name, overchannelSpellLevel }) {
     };
 }
 
-function buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, spellSchool, overchannelSpellLevel }) {
+function buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, totalAppliedDamage, spellSchool, overchannelSpellLevel }) {
     const saveOutcome = isSoulstitchProtected ? 'success' : (saveResult.success ? 'success' : 'failure');
+    // Census two-leg fix 2026-12-29 (owner ruling): totalAppliedDamage is the
+    // lane's COMBINED applied total (both legs' honest resolveAppliedDamage
+    // reads summed at the call site — primaryFinalDamage intercept-aware per
+    // this lane's #646 stamp law; secondaryFinalDamage, null on a refused
+    // secondary leg, folds in addition). This writer stamps the record's ONE
+    // canonical applied face for the WHOLE attack. The pre-fix primary-only
+    // read undercounted two-leg save-lane riders (absorbed primary + landed
+    // secondary stamped 0/false — the 'resolved' gates read a dealt attack as
+    // un-dealt).
+    const actualDamage = totalAppliedDamage ?? 0;
     return {
         attackerName: attackerName || null,
         targetName: target.name,
@@ -726,20 +736,20 @@ function buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets
         // (damageRollback/bastionOfLaw/MonsterCardHelpers fall back to
         // primaryDamage+secondaryDamage — the raw roll total — when
         // actualDamage is nullish).
-        actualDamage: primaryFinalDamage ?? 0,
-        damageApplied: primaryFinalDamage > 0,
+        actualDamage,
+        damageApplied: actualDamage > 0,
         statusEffects: statusEffects || null,
         affectedTargets: affectedTargets || [target.name],
         timestamp: Date.now(),
     };
 }
 
-function storeSaveLastAttack({ context, campaignName, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, characterName }) {
+function storeSaveLastAttack({ context, campaignName, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, totalAppliedDamage, characterName }) {
     const { attackerName, statusEffects, affectedTargets, spellSchool, overchannelSpellLevel } = context || {};
     if (!attackerName || !target?.name) {
         console.error('[handleNpcSaveDamage] lastAttack missing required fields:', { attackerName, targetName: target?.name, characterName });
     }
-    const entry = buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, spellSchool, overchannelSpellLevel });
+    const entry = buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, totalAppliedDamage, spellSchool, overchannelSpellLevel });
     setRuntimeValue('campaign', 'lastAttack', entry, campaignName);
 }
 
@@ -905,7 +915,17 @@ export function createNpcSaveDamageHandler(deps) {
         if (secondaryResult) popupData.targetOldHp = secondaryOldHp ?? popupData.targetOldHp;
         assignSecondaryFields(popupData, secondaryResult, SECONDARY_POPUP_SUFFIXES);
 
-        storeSaveLastAttack({ context, campaignName, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, primaryFinalDamage, characterName });
+        // Census two-leg fix 2026-12-29 (owner ruling — fleet shared-record
+        // semantics): the record's ONE canonical applied face stamps the
+        // COMBINED total — both legs' honest resolveAppliedDamage reads
+        // (primaryFinalDamage intercept-aware per the #646 stamp law above;
+        // secondaryFinalDamage, null on a refused secondary leg — folds in
+        // addition), never the primary-only read. A two-leg save-lane attack
+        // whose primary leg is absorbed but whose secondary lands now reads
+        // as damage-dealt on the fleet faces (findLastAttack totalDamage /
+        // the monsterJinx-GuardianProtection-RedirectAttack 'resolved' gates /
+        // the portent + reactionBonus undo heals / rollbackDamage / SHD).
+        storeSaveLastAttack({ context, campaignName, target, saveResult, saveType, saveDc, formula, name, damageType, adjustedTotal, isSoulstitchProtected, totalAppliedDamage: (primaryFinalDamage ?? 0) + (secondaryFinalDamage ?? 0), characterName });
 
         setPopupHtml(popupData);
 

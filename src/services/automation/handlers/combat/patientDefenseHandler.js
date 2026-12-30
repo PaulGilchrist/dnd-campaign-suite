@@ -150,11 +150,25 @@ async function refusePatientDefenseDodge({ action, auto, playerName, campaignNam
     // lastDisengageAction event ALONGSIDE the branch (common/disengageEvent.js).
     stampDisengageActionEvent({ creatureName: playerName, sourceName: action.name, campaignName });
 
+    // Corrupt-store copy honesty (owner-ruled 6a, 2026-12-29): this fallback is
+    // reached by TWO faces — the finite no-FP face (currentFocus < cost, the
+    // "no Focus Points available" claim is TRUE) and the corrupt-store face
+    // (non-finite currentFocus slips past the NaN-safe `>= cost` gate; the
+    // store is unreadable, NOT provably empty, so the "no Focus Points
+    // available" claim is unverifiable and the raw `${currentFocus}/${cost}`
+    // would print "NaN"). COPY-FACE ONLY: the routing, every write, and every
+    // row type are byte-identical across both faces — only the copy strings
+    // branch. The Disengage grant is real on both faces, so both copies keep
+    // claiming it.
+    const focusReadable = Number.isFinite(currentFocus);
+
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
         abilityName: action.name,
-        description: `${playerName} used ${action.name} to Disengage as a bonus action (no Focus Points available for Dodge).`,
+        description: focusReadable
+            ? `${playerName} used ${action.name} to Disengage as a bonus action (no Focus Points available for Dodge).`
+            : `${playerName} used ${action.name} to Disengage as a bonus action (Focus Points could not be read, so the Dodge upgrade was not resolved).`,
     }).catch((e) => { console.error("[patientDefenseHandler:log-error]", e); });
 
     return {
@@ -163,7 +177,9 @@ async function refusePatientDefenseDodge({ action, auto, playerName, campaignNam
             type: 'automation_info',
             name: action.name,
             automationType: auto.type,
-            description: `${playerName} used ${action.name}: Disengage as a bonus action. (No Focus Points available for Dodge${isHeightened ? ` + Temporary Hit Points` : ''}. ${currentFocus}/${cost} Focus Points)`,
+            description: focusReadable
+                ? `${playerName} used ${action.name}: Disengage as a bonus action. (No Focus Points available for Dodge${isHeightened ? ` + Temporary Hit Points` : ''}. ${currentFocus}/${cost} Focus Points)`
+                : `${playerName} used ${action.name}: Disengage as a bonus action. (Focus Points could not be read, so the Dodge upgrade was not resolved. Disengage is still granted.)`,
             automation: auto,
         },
     };

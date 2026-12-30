@@ -6,6 +6,7 @@ import { computePassiveSkills } from '../../shared/computePassiveSkills.js';
 import { deduplicateAndSort } from '../../shared/deduplicateAndSort.js';
 import { normalizeDamageResistanceTypes } from './damageResistanceTypes.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { extractDarkvisionFeet } from '../../rules/core/senseUtils.js';
 import { resolveElfishLineage } from '../../automation/handlers/class-other/elfishLineageHandler.js';
 import { resolveFiendishLegacy } from '../../automation/handlers/class-other/fiendishLegacyHandler.js';
 
@@ -215,13 +216,9 @@ const raceRules = {
           }
 };
 
-function extractDarkvisionFeet(value) {
-    if (!value) return 0;
-    const match = String(value).match(/(\d+)\s*ft/i);
-    return match ? parseInt(match[1], 10) : 0;
-}
-
-
+// extractDarkvisionFeet was a byte-identical local copy of the canonical in
+// rules/core/senseUtils.js — deduped 2026-12-29 (owner-ruled tidy item 6c):
+// the canonical is now exported and imported above; the local copy is deleted.
 
 function resolveGnomishLineage(playerStats) {
     return playerStats.race?.lineage

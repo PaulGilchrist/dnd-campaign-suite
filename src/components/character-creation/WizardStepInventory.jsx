@@ -2,15 +2,11 @@ import React, { useState, useEffect } from 'react';
 // No component-specific CSS needed - uses shared wizard styles
 import { useEquipmentSearch } from '../../hooks/ui/useEquipmentSearch.js';
 import EquipmentSearchModal from './EquipmentSearchModal.jsx';
+import { isWholeQuantity } from '../../services/shared/quantityUtils.js';
 
-// The item-qty-gate family's whole-number check — mirrored locally from
-// PartyInventory.jsx's isWholeQuantity (module-scoped there, not exported; that
-// file is the read-only precedent for this lane). Whole integer ≥ 1, or not a
-// quantity.
-function isWholeQuantity(value) {
-  const qty = Number(value);
-  return Number.isInteger(qty) && qty >= 1;
-}
+// The item-qty-gate family's whole-number check now rides the shared util
+// (services/shared/quantityUtils.js — owner-ruled tidy 2026-12-29, item 6b;
+// this file's former local mirror is retired).
 
 // The item-qty-gate family's gold check — the isWholeQuantity idiom with the gold
 // floor (whole ≥ 0, the field's min="0"). A blank/whitespace draft NEVER

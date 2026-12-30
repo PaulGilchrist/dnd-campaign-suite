@@ -1,5 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-24
+// Last-write note 2026-12-29 (census two-leg applied-stamp fix — NEW pin: the
+// save-based attack lane's lastAttack actualDamage/damageApplied now stamp the
+// COMBINED applied total (buildSaveAttackDamageFields ← computeSaveDamageOutcome
+// totalDamageDealt); refusal/floor/single-leg faces are byte-identical and stay
+// pinned):
 // Base event-handlers lane for useLoggedDiceRollEventHandlers.setupEventListeners:
 // listener registration/install-guard lifecycle, generic save-result event dispatch
 // (pending-prompt resolution, resilient-sphere short-circuit, evasion/damage plumbing,
@@ -270,6 +275,24 @@ describe('save-result event', () => {
         expect(hpCall[1].damageBreakdown).toEqual([
             expect.objectContaining({ damageType: 'necrotic', amount: 5 }),
         ]);
+    });
+
+    // Census two-leg fix 2026-12-29 (owner ruling — fleet shared-record
+    // semantics): the save-based attack lane's lastAttack stamp carries the
+    // COMBINED applied total (computeSaveDamageOutcome totalDamageDealt —
+    // primary applied 10 + secondary applied 10 → 20), never the pre-fix
+    // primary-leg-only 10. The fleet faces (findLastAttack totalDamage / the
+    // 'resolved' gates / undo heals / rollbackDamage / SHD) read this ONE face.
+    // MUTANT: revert the stamp to appliedDamage → 10 → RED.
+    it('two-leg save attack: the lastAttack applied face stamps the COMBINED total (primary 10 + secondary 10 → 20)', async () => {
+        createSavePrompt('p628t', {
+            autoDamageSecondaryFormula: '1d10', autoDamageSecondaryName: 'Secondary',
+            autoDamageSecondaryDamageType: 'necrotic',
+        });
+        await fire({ promptId: 'p628t' });
+
+        const lastAttackCall = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        expect(lastAttackCall[2]).toMatchObject({ actualDamage: 20, damageApplied: true });
     });
 
     // --- evasion (CLA-211 chooser-gated; pure math owned by computeDamageAfterEvasion lane) ---

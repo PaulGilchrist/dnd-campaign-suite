@@ -8,16 +8,11 @@ import { loadCombatSummary } from './combatData.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import * as mapsService from '../maps/mapsService.js';
 import { buildSpawnTokenRows, renumberSeriesToken } from '../maps/spawnTokenPlacement.js';
+import { isWholeQuantity } from '../shared/quantityUtils.js';
 
-// The item-qty-gate family's whole-number check — mirrored locally from
-// PartyInventory.jsx's isWholeQuantity (module-scoped there, not exported; that
-// file is the read-only precedent for this lane — same mirror rationale as
-// WizardStepInventory.jsx / QuickMonsterSpawn.jsx). Whole integer ≥ 1, or not
-// a quantity.
-function isWholeQuantity(value) {
-    const qty = Number(value);
-    return Number.isInteger(qty) && qty >= 1;
-}
+// The item-qty-gate family's whole-number check now rides the shared util
+// (services/shared/quantityUtils.js — owner-ruled tidy 2026-12-29, item 6b;
+// this file's former local mirror is retired).
 
 // Quick mob spawn (roadmap Item 4, 2026-11-19): the tracker's "+ Monster"
 // picker spawns N initiative-ready cards of ONE published monster through the

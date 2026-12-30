@@ -1,5 +1,9 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
+// Last-write note 2026-12-29 (census two-leg applied-stamp fix — storeDamageLastAttack
+// now stamps the record's actualDamage with the lane's COMBINED applied total
+// (computeDamageOutcome totalDamageDealt), never the primary-leg-only read; NEW pin:
+// the single-leg merged-data storage face pins actualDamage 8):
 // Plain-damage BASE lane: core dispatch (entry → applyDamageToTarget → combined
 // damage-roll log → hp_change essentials + primary-leg invisibility), threshold
 // stamping, crit log formatting, storeDamageLastAttack, and the ray-of-enfeeble
@@ -246,6 +250,12 @@ describe('Plain damage core flow', () => {
                 primaryDamageType: 'slashing',
                 damageTypes: ['slashing'],
                 damageApplied: true,
+                // Census two-leg fix 2026-12-29: the record's canonical applied
+                // face stamps the lane's combined total — on the single-leg face
+                // that is the primary leg's applied 8 (byte-identical to the old
+                // read; the fix's delta lives on the two-leg face, pinned in
+                // handlePlainDamage.secondaryDamage.test.js).
+                actualDamage: 8,
             });
             expect(writes[0][3]).toBe('test-campaign');
         });

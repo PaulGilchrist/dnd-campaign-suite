@@ -1,9 +1,12 @@
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
 /**
- * Extract darkvision range in feet from a value string like "120 ft."
+ * Extract darkvision range in feet from a value string like "120 ft.".
+ * Exported 2026-12-29 (owner-ruled tidy item 6c): race-rules/2024.js's
+ * byte-identical local copy was deleted in favor of this canonical — the
+ * body below is unchanged.
  */
-function extractDarkvisionFeet(value) {
+export function extractDarkvisionFeet(value) {
     if (!value) return 0;
     const match = String(value).match(/(\d+)\s*ft/i);
     return match ? parseInt(match[1], 10) : 0;

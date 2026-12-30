@@ -1,5 +1,9 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-29 15:23:13
+// Last-write note 2026-12-29 (owner-ruled item 6a — corrupt-store copy honesty:
+// added the NaN-store face pin below; the finite no-FP face keeps its
+// byte-identical exact-string pin in the "insufficient focus" describe above,
+// untouched)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -194,6 +198,85 @@ describe('patientDefenseHandler — insufficient focus (plain Disengage refusal)
             abilityName: actionName,
             description: logDesc,
         });
+    });
+});
+
+// ── Corrupt store: non-finite focusPoints (owner-ruled 6a, 2026-12-29) ────
+// The NaN-safe `>= cost` gate routes a corrupt store to the SAME fallback as
+// the finite no-FP face (owner design: "a Monk never refused" — a loud refusal
+// would change that design; the fallback GRANTS the Disengage half with zero FP
+// writes). COPY-FACE ONLY fix: the corrupt face's copy must not print "NaN" and
+// must not claim the unverifiable "no Focus Points available" — the store is
+// unreadable, not provably empty. The finite 0-focus face above pins the
+// byte-identical original copy and is UNCHANGED.
+
+describe('patientDefenseHandler — corrupt store (NaN focusPoints) copy honesty', () => {
+
+    it.each([
+        {
+            label: 'base',
+            actionName: 'Patient Defense',
+            stats: makePlayerStats(2, 3),
+        },
+        {
+            label: 'heightened',
+            actionName: 'Heightened Patient Defense',
+            stats: makePlayerStats(10, 3, 6),
+        },
+    ])('$label corrupt face: same fallback grants Disengage, copy states the truth without NaN, zero FP writes', async ({ actionName, stats }) => {
+        setupRuntimeMocks({
+            // The corrupt store: getRuntimeValue hands back NaN (the raw
+            // undefined → maxFocus path is the separate "falls back to
+            // class-table maxFocus" pin above; here the value EXISTS but is
+            // unreadable).
+            'TestMonk:focusPoints:test-campaign': NaN,
+        });
+
+        const result = await handle(makeAction({ name: actionName }), stats, campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe(actionName);
+        // Copy honesty: no "NaN" anywhere, and the copy says what actually
+        // happened — focus data unreadable, Dodge not resolved, Disengage
+        // STILL granted (that is the truth of this branch).
+        expect(result.payload.description).not.toContain('NaN');
+        expect(result.payload.description).toContain('Disengage as a bonus action');
+        expect(result.payload.description).toContain('Focus Points could not be read');
+        expect(result.payload.description).toContain('Disengage is still granted');
+
+        // The ability_use row keeps the same honest wording family — the
+        // unverifiable "(no Focus Points available for Dodge.)" claim is
+        // replaced on this face only.
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'ability_use',
+            characterName: 'TestMonk',
+            abilityName: actionName,
+            description: `TestMonk used ${actionName} to Disengage as a bonus action (Focus Points could not be read, so the Dodge upgrade was not resolved).`,
+        });
+        const logDescriptions = logService.addEntry.mock.calls.map(call => call[1].description);
+        expect(logDescriptions.every(d => !d.includes('NaN'))).toBe(true);
+        // No refusal row — the corrupt face is the exhaustion-flavored
+        // fallback, byte-identical in row shape to the finite face (exactly
+        // one ability_use row, no additional refusal rows).
+        const abilityUseRows = logService.addEntry.mock.calls.filter(call => call[1].type === 'ability_use');
+        expect(abilityUseRows).toHaveLength(1);
+
+        // Disengage STILL granted — the full grant face asserted as today:
+        // te bucket write + expiration clock + disengage event stamp.
+        expectNoOaRider(actionName);
+        expectDisengageStamp(actionName);
+        // ZERO FP writes (the fallback never spends — same as the finite
+        // no-FP face) and no Dodge buff.
+        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
+            call => call[1] === 'focusPoints',
+        );
+        expect(focusWrites).toHaveLength(0);
+        expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+        const dodgeExpirations = expirations.addExpiration.mock.calls.filter(
+            call => call[0].effects.some(e => e.type === 'remove_active_buff'),
+        );
+        expect(dodgeExpirations).toHaveLength(0);
     });
 });
 

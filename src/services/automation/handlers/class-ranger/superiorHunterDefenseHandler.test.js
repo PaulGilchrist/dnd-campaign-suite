@@ -8,6 +8,10 @@
 // the dominant-type popup number pins (raw leg → totalDamage). NEW faces:
 // immunity hits both editions (2024 refusal / 5e legal-use-zero-heal) + the 2024
 // resisted-hit applied claim):
+// Last-write note 2026-12-29 (follow-on, owner ruling — two-leg applied-stamp
+// fix: NEW pin that a two-leg hit halves the COMBINED applied damage 10 + 5 = 15
+// → heal 7; the writer-side combined stamp lives in
+// handlePlainDamage.secondaryDamage.test.js):
 // Behavioral contract for superiorHunterDefenseHandler, organized by rule face:
 // trigger-gate refusals (spend nothing), the CLA-371 hit gate + reaction latch,
 // the 2024 resistance lane (B2-9(a)) incl. the CLA-345 merged buff+expiration
@@ -809,6 +813,35 @@ describe('superiorHunterDefenseHandler', () => {
                 type: 'ability_use',
                 description: expect.stringContaining("halving the attack's fire damage against you."),
             }));
+        });
+
+        // Census two-leg pin 2026-12-29 (owner ruling — writer stamps the
+        // COMBINED applied total): a two-leg hit's record face carries applied
+        // 10 + 5 = 15 (the engine's totalDamageDealt), so the 2014 halve base
+        // is the combined 15 → heal floor(15/2) = 7 — never the pre-fix
+        // primary-leg-only 10 → 5 undercount. MUTANT: revert the writer stamp
+        // to the primary leg → the record face reads 10 → heal 5 → RED.
+        it('5e: a TWO-LEG hit halves the COMBINED applied damage (10 + 5 → heal 7, popup claims 15)', async () => {
+            getRuntimeValue.mockReturnValue([]);
+            applyHealingToTarget.mockResolvedValue({ actualHeal: 7, oldHp: 8, newHp: 15 });
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { damageType: 'Slashing', primaryDamageType: 'Slashing', secondaryDamageType: 'Necrotic', primaryDamage: 10, secondaryDamage: 5, targetName: 'Test Ranger' },
+                attackerName: 'Orc',
+                targetName: 'Test Ranger',
+                primaryDamage: 10,
+                secondaryDamage: 5,
+                totalDamage: 15, // COMBINED applied (10 + 5) — the writer's canonical face
+                damageTypes: ['Slashing'],
+                primaryDamageType: 'Slashing',
+                secondaryDamageType: 'Necrotic',
+            });
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Test Ranger', 7, 'test-campaign');
+            expect(result.payload.description).toContain('(Last damage taken: 15 Slashing)');
+            expect(result.payload.description).toContain('Retroactively healed for 7 HP');
+            expect(result.resolved).toBe(true);
         });
 
         it('handles when combat context is null', async () => {

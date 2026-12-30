@@ -745,7 +745,7 @@ function applyPopupApplyResult(popupData, { applyResult, appliedDamage, targetMa
 }
 
 // Store damage rolls for later access (e.g., Piercer feat) — merge into existing lastAttack
-async function storeDamageLastAttack({ context, campaignName, target, damageType, adjustedTotal, displayRolls, appliedDamage }) {
+async function storeDamageLastAttack({ context, campaignName, target, damageType, adjustedTotal, displayRolls, totalAppliedDamage }) {
     const { attackerName, targetName, attackName, spellName, statusEffects, affectedTargets } = context || {};
     const existingLastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName) || {};
     // fixpass#646 (??-face sweep, #613 honest-null contract; sibling of #628
@@ -759,7 +759,15 @@ async function storeDamageLastAttack({ context, campaignName, target, damageType
     // ACTUALLY applied — 0 on refusal and on a resolved floor (damageApplied
     // false), the applied number otherwise; damageApplied is the engine-
     // processed predicate, never a constant.
-    const actualDamage = appliedDamage ?? 0;
+    // Census two-leg fix 2026-12-29 (owner ruling): totalAppliedDamage is the
+    // lane's COMBINED applied total (computeDamageOutcome totalDamageDealt —
+    // primary applied + secondary applied); this writer stamps the record's ONE
+    // canonical applied face for the WHOLE attack. The pre-fix primary-only
+    // read undercounted two-leg attacks (absorbed primary + landed secondary
+    // stamped 0/false — the 'resolved' gates read a dealt attack as un-dealt).
+    // The totalDamageDealt sum is always a finite number (a refused leg's null
+    // folds in addition); `?? 0` stays the writer's honest-absent idiom.
+    const actualDamage = totalAppliedDamage ?? 0;
     setRuntimeValue('campaign', 'lastAttack', {
         ...existingLastAttack,
         // Always populate from context to ensure attack-based spells have these fields
@@ -1619,7 +1627,7 @@ export function createPlainDamageHandler(deps) {
             endInvisibilityOnHostileAction(characterName, campaignName);
         }
 
-        const { hpLost, tempHpAbsorb, newHp, hpAfterDamage, oldHp, isUnconscious, maxHp, threshold } = computeDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, target });
+        const { totalDamageDealt, hpLost, tempHpAbsorb, newHp, hpAfterDamage, oldHp, isUnconscious, maxHp, threshold } = computeDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, target });
 
         const isCrit = context?.isAutoCrit || false;
 
@@ -1667,7 +1675,21 @@ export function createPlainDamageHandler(deps) {
         setPopupHtml(popupData);
 
         if (popupData.rolls && popupData.damageType) {
-            await storeDamageLastAttack({ context, campaignName, target, damageType, adjustedTotal, displayRolls, appliedDamage });
+            // Census two-leg fix 2026-12-29 (owner ruling — fleet shared-record
+            // semantics): the record's ONE canonical applied face stamps the
+            // COMBINED total — computeDamageOutcome's totalDamageDealt (primary
+            // applied + secondary applied, the lane's own canonical combined
+            // read, already computed for the hp frame at :1555) — never the
+            // primary-leg-only resolveAppliedDamage read. The old stamp
+            // UNDERCOUNTED two-leg attacks: a hit whose primary leg was absorbed
+            // but whose secondary leg LANDED stamped actualDamage 0 /
+            // damageApplied false, so the fleet 'resolved' gates (monsterJinx/
+            // GuardianProtection/RedirectAttack), the portent + reactionBonus
+            // undo heals, rollbackDamage, and the SHD halve base all read a
+            // dealt attack as un-dealt. Refusal/floor/intercept faces are
+            // byte-identical (a refused leg's null folds in the sum; the
+            // intercept's damageDealt IS the applied number).
+            await storeDamageLastAttack({ context, campaignName, target, damageType, adjustedTotal, displayRolls, totalAppliedDamage: totalDamageDealt });
         }
 
         await runFollowupTargets({ context, combatSummary, target, campaignName, characterName, characters, name, formula, modifier, damageType, adjustedTotal, displayRolls, gwfBaseRolls, gwfDisplayRolls, setPopupHtml, logEntry });

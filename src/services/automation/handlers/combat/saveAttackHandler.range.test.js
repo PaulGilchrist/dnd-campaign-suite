@@ -1,5 +1,11 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-28 23:31:42
+// Last-write note 2026-12-29 (comment-only tidy — owner-ruled item 6d: the
+// header's "sibling 30/10 copies live in warpingImplosionHandler.js:23 /
+// radianceOfDawnHandler.js:117" claim corrected against current code — both
+// siblings retired the 30/10 tail in the Class A B5-13 census and now refuse
+// loudly with their own pins; zero behavior change, the @maintained-by-ai
+// marker above is preserved untouched).
 // saveAttackHandler range-resolution contract (Class A B5-13 census lane —
 // gated.md item 3, 2026-12-27): the ROW is the sole author of every picker
 // gate. This file deliberately runs the REAL rangeToFeet (NO rangeValidation
@@ -16,9 +22,11 @@
 // cross-remove: routing/cost/expiration pins in saveAttackHandler.handle.test.js
 // / handle-2.test.js / .spend-on-confirm.test.js (those mock rangeToFeet → 30
 // and pin the baseRange leg; spend-on-confirm pins the real Barbarian
-// Intimidating Presence row's routing); the sibling 30/10 copies live in
-// their own handlers (warpingImplosionHandler.js:23, radianceOfDawnHandler.js:117)
-// with their own pins — untouched by this lane.
+// Intimidating Presence row's routing); the sibling emanation handlers
+// (warpingImplosionHandler.js, radianceOfDawnHandler.js) retired their
+// 30/10 tails in the same Class A B5-13 census — both now resolve the row's
+// authored range first and refuse loudly (never a silent 30/10) with their
+// own pins, untouched by this lane.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports (rangeValidation.js intentionally NOT mocked) ───

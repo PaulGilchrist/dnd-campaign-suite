@@ -267,7 +267,7 @@ function buildSaveOutcomeFields(detail) {
     };
 }
 
-function buildSaveAttackDamageFields(pending, detail, appliedDamage) {
+function buildSaveAttackDamageFields(pending, detail, totalAppliedDamage) {
     // fixpass#628 (||-face sweep, #613 honest-null contract): the old
     // `appliedDamage || finalDamage` stamped the RAW pre-application total into
     // lastAttack.actualDamage whenever the engine REFUSED (appliedDamage null)
@@ -277,7 +277,14 @@ function buildSaveAttackDamageFields(pending, detail, appliedDamage) {
     // exactly these two fields). Honest shape: the damage ACTUALLY applied —
     // 0 on refusal and on a resolved floor (damageApplied false), the applied
     // number otherwise.
-    const actualDamage = appliedDamage ?? 0;
+    // Census two-leg fix 2026-12-29 (owner ruling): totalAppliedDamage is the
+    // lane's COMBINED applied total (computeSaveDamageOutcome totalDamageDealt
+    // — primary applied + secondary applied); this writer stamps the record's
+    // ONE canonical applied face for the WHOLE save-based attack. The pre-fix
+    // primary-only read undercounted two-leg save-attack riders (absorbed
+    // primary + landed secondary stamped 0/false — the 'resolved' gates read a
+    // dealt attack as un-dealt).
+    const actualDamage = totalAppliedDamage ?? 0;
     return {
         damageFormula: pending.formula || null,
         attackName: pending.name || pending.sourceName || null,
@@ -305,12 +312,12 @@ function buildSaveAttackDamageFields(pending, detail, appliedDamage) {
     };
 }
 
-function buildSaveLastAttackData({ detail, pending, characterName, appliedDamage }) {
+function buildSaveLastAttackData({ detail, pending, characterName, totalAppliedDamage }) {
     return {
         attackerName: pending.attackerName || pending.sourceAttackerName || characterName,
         targetName: detail.targetName,
         ...buildSaveOutcomeFields(detail),
-        ...buildSaveAttackDamageFields(pending, detail, appliedDamage),
+        ...buildSaveAttackDamageFields(pending, detail, totalAppliedDamage),
         timestamp: Date.now(),
     };
 }
@@ -653,7 +660,7 @@ async function handleSaveResult(detail, { characterName, campaignName, logEntry,
         : null;
     const secondaryFinalDamage = secondaryResult ? secondaryResult.finalDamage : 0;
 
-    const { hpLost, tempHpAbsorb, newHp, maxHp, hpAfterDamage, oldHp, isUnconscious, threshold, isPlayer } = computeSaveDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, combatSummary, pendingTargetName, targetMaxHp });
+    const { totalDamageDealt, hpLost, tempHpAbsorb, newHp, maxHp, hpAfterDamage, oldHp, isUnconscious, threshold, isPlayer } = computeSaveDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, combatSummary, pendingTargetName, targetMaxHp });
 
     const damageBreakdown = buildSaveDamageBreakdown(applyResult, pending, appliedDamage, secondaryResult);
 
@@ -686,7 +693,16 @@ async function handleSaveResult(detail, { characterName, campaignName, logEntry,
     if (spellHandlerOwnsLastAttack(checkLastAttack, pending)) {
         return;
     }
-    const saveLastAttackData = buildSaveLastAttackData({ detail, pending, characterName, appliedDamage });
+    // Census two-leg fix 2026-12-29 (owner ruling — fleet shared-record
+    // semantics): the record's ONE canonical applied face stamps the lane's
+    // COMBINED total (computeSaveDamageOutcome totalDamageDealt — primary
+    // applied + secondary applied, the lane's own canonical combined read),
+    // never the primary-leg-only appliedDamage read: a two-leg save attack
+    // whose primary leg is absorbed but whose secondary lands must read as
+    // damage-dealt on the fleet faces (findLastAttack totalDamage / the
+    // monsterJinx-GuardianProtection-RedirectAttack 'resolved' gates / the
+    // portent + reactionBonus undo heals / rollbackDamage / SHD).
+    const saveLastAttackData = buildSaveLastAttackData({ detail, pending, characterName, totalAppliedDamage: totalDamageDealt });
     setRuntimeValue('campaign', 'lastAttack', saveLastAttackData, pending.campaignName);
 
     const popupData = buildSavePopupData({ detail, pending, applyResult, newHp, maxHp, appliedDamage, secondaryResult });

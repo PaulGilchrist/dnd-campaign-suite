@@ -277,16 +277,18 @@ const buildPublishSnapshot = (s) => {
   if (s.travelMode === MODES.INACTIVE && !s.destination) {
     return null;
   }
-  // dailyBudget is the hook's SYNCED value — resolveInitialTravelState parks
-  // the lazy getter there while no value exists, so resolve it before the
-  // snapshot reaches JSON (a function byte would break the round-trip).
-  const budget = typeof s.dailyBudget === 'function' ? s.dailyBudget() : s.dailyBudget;
+  // dailyBudget is NUMERIC at every call site (owner ruling 2026-12-29
+  // consolidation): the two raw-init sites carry resolveInitialTravelState's
+  // output — its dailyBudget face resolves once at the resolve point — and
+  // the two synced-state sites carry useSyncedState's value, which resolves
+  // any function default on both miss-legs (useSyncedState.js:34-44). The
+  // former typeof-function resolve is retired as provably dead (Class E).
   return {
     travelMode: s.travelMode,
     travelPace: s.travelPace,
     destination: s.destination,
     accruedCost: s.accruedCost,
-    dailyBudget: budget,
+    dailyBudget: s.dailyBudget,
     dayExhausted: s.dayExhausted,
     forcedMarchHours: s.forcedMarchHours,
     believedPosition: s.believedPosition,
@@ -300,7 +302,16 @@ const resolveInitialTravelState = (initialTravelState) => {
     travelPace: init.travelPace || 'normal',
     destination: init.destination || null,
     accruedCost: typeof init.accruedCost === 'number' ? init.accruedCost : 0,
-    dailyBudget: typeof init.dailyBudget === 'number' ? init.dailyBudget : lazyDailyBudget,
+    // The lazy face resolves HERE, once (owner ruling 2026-12-29, "Fix #1"):
+    // init is fully NUMERIC for every consumer — the synced-state default,
+    // both raw-init publish snapshots, the adoption effect — which retires
+    // the typeof-function guards at those seams as provably dead (Class E).
+    // lazyDailyBudget is pure (static TRAVEL_PACES table — travelService.js),
+    // so eager resolution is byte-identical to the parked getter each
+    // consumer used to resolve for itself; a non-numeric face (the unvalidated
+    // SSE travelState lane can carry any JSON face) still normalizes to the
+    // base exactly as the typeof check always did — never a fabricated default.
+    dailyBudget: typeof init.dailyBudget === 'number' ? init.dailyBudget : lazyDailyBudget(),
     dayExhausted: !!init.dayExhausted,
     forcedMarchHours: typeof init.forcedMarchHours === 'number' ? init.forcedMarchHours : 0,
     // R5 (Phase 2): the believed position rides the trip's lifetime — the file
@@ -830,7 +841,7 @@ export default function useTravelManagement({
     setTravelPace(init.travelPace);
     _setDestinationRaw(init.destination);
     setAccruedCost(init.accruedCost);
-    setDailyBudget(typeof init.dailyBudget === 'function' ? init.dailyBudget() : init.dailyBudget);
+    setDailyBudget(init.dailyBudget);
     setDayExhausted(init.dayExhausted);
     setForcedMarchHours(init.forcedMarchHours);
     // R5 (Phase 2): the believed position materializes with the rest of the
@@ -1387,7 +1398,7 @@ export default function useTravelManagement({
       setLastMessage(FM_MAX_EXHAUSTION_MESSAGE);
       return false;
     }
-    // B7-A #47 (2026-12-20): no lazy-getter defense here — the SYNCED dailyBudget is provably numeric at every press (useSyncedState's useState unwraps the parked function default at mount; the raw init-object copy is what buildPublishSnapshot and the adoption effect resolve).
+    // B7-A #47 (2026-12-20): no lazy-getter defense here — the SYNCED dailyBudget is provably numeric at every press (since the 2026-12-29 consolidation resolveInitialTravelState resolves the lazy face once at the resolve point, so no function default is ever parked; useSyncedState.js:34-44 resolves any function default on both miss-legs regardless).
     const penalizedBudget = applyExhaustionSpeedPenaltyToBudget(dailyBudget, 1);
     if (penalizedBudget === dailyBudget) {
       setLastMessage(FM_ZERO_BUDGET_MESSAGE);

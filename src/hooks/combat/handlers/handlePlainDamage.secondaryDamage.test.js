@@ -1,5 +1,10 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-26
+// Last-write note 2026-12-29 (census two-leg applied-stamp fix — NEW pins: the
+// campaign lastAttack record's actualDamage/damageApplied now stamp the lane's
+// COMBINED applied total (storeDamageLastAttack ← computeDamageOutcome
+// totalDamageDealt); the absorbed-primary + landed-secondary face is the
+// fleet 'resolved'-gate correctness face):
 // Lane: the autoDamageSecondary* rider on PLAIN damage — the designated owner
 // of the secondary-damage contract (the hitClause lane explicitly deferred all
 // redundant secondary-leg tests here). Guards rollAndApplySecondaryPlainDamage:
@@ -212,6 +217,44 @@ describe('handlePlainDamage secondary-damage rider', () => {
             expect(d.secondaryRolls).toEqual([6, 4]);
             expect(d.secondaryFinalDamage).toBe(8);
         }
+    });
+
+    // Census two-leg fix 2026-12-29 (owner ruling — fleet shared-record
+    // semantics): the campaign lastAttack record's ONE canonical applied face
+    // (actualDamage + damageApplied — read fleet-wide via findLastAttack's
+    // actualDamage-first totalDamage and the monsterJinx/GuardianProtection/
+    // RedirectAttack 'resolved' gates) stamps the COMBINED applied total across
+    // BOTH legs — never the pre-fix primary-leg-only read that UNDERCOUNTED
+    // two-leg attacks. Mutant: revert the stamp to the primary leg → 13 becomes
+    // 5 / the absorbed face 5 becomes 0 → RED.
+    it('stamps the record actualDamage with the COMBINED applied total (secondary 8 + primary 5 → 13)', async () => {
+        rollExpression.mockReturnValueOnce({ total: 10, rolls: [6, 4], modifier: 0 });
+        queueLegs(leg(8, 5), leg(5, 8));
+
+        await elBlast();
+
+        const write = setRuntimeValue.mock.calls.find((c) => c[1] === 'lastAttack');
+        expect(write).toBeDefined();
+        expect(write[2]).toMatchObject({
+            actualDamage: 13,   // 8 secondary + 5 primary — the combined applied total
+            damageApplied: true,
+        });
+    });
+
+    it('the absorbed-primary face: primary applied 0 + secondary landed 5 → actualDamage 5, damageApplied true — the resolved gates read a dealt attack', async () => {
+        rollExpression.mockReturnValueOnce({ total: 10, rolls: [6, 4], modifier: 0 });
+        // Secondary leg applies FIRST and lands 5; the primary leg then applies
+        // 0 (engine-resolved floor — e.g. the primary type fully resisted).
+        queueLegs(leg(5, 8), leg(0, 13));
+
+        await elBlast();
+
+        const write = setRuntimeValue.mock.calls.find((c) => c[1] === 'lastAttack');
+        expect(write).toBeDefined();
+        expect(write[2]).toMatchObject({
+            actualDamage: 5,    // the landed secondary leg — never the old primary-only 0
+            damageApplied: true,
+        });
     });
 
     it('no secondary formula — single primary apply, log and popup omit every secondary field', async () => {

@@ -20,6 +20,7 @@ import { sweepNewCombatClocks } from '../../services/rules/effects/zoneDurationC
 import { clearCombatLatches } from '../../services/automation/common/oncePerTurn.js'
 import { clearAllPendingOas, prunePendingOas } from '../../services/combat/pendingOpportunityAttacks.js'
 import { quickSpawnMonster } from '../../services/encounters/quickMonsterSpawn.js'
+import { isWholeQuantity } from '../../services/shared/quantityUtils.js'
 import { getMonsterImageUrl } from '../../services/npcs/monsterUtils.js'
 import { resolvePlayerHpTruth } from './displayCreatureUtils.js'
 
@@ -887,11 +888,12 @@ export function createCreatureHandlers({
         // gates its Spawn CTA on whole-quantity ≥ 1; this guard keeps the lane
         // honest if it is ever invoked programmatically — the retired
         // `parseInt(qty, 10) || 1` fabrication (blank/0/1.5/-3 → a manufactured
-        // 1) must never reach the join lane. The isWholeQuantity predicate
-        // (PartyInventory.jsx idiom) inlined here because this file's import
-        // surface is outside this fix's fence.
+        // 1) must never reach the join lane. The isWholeQuantity predicate rides
+        // the shared util import (services/shared/quantityUtils.js — the four
+        // mirrored copies were unified there 2026-12-29, item 6b); the inline
+        // copy this lane carried while the util did not exist is retired.
         const count = Number(qty)
-        if (!Number.isInteger(count) || count < 1) {
+        if (!isWholeQuantity(count)) {
             console.error(`[handleQuickSpawnMonster] refusing spawn — qty must be a whole number ≥ 1, got ${JSON.stringify(qty)}`)
             return false
         }
