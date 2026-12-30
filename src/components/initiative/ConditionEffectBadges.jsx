@@ -26,12 +26,6 @@ function getEffectDescription(label) {
     return label
 }
 
-function removeConditionByKey(creatureName, conditionKey, campaignName) {
-    const conditions = getRuntimeValue(creatureName, 'activeConditions') || []
-    const filtered = conditions.filter(c => String(c).toLowerCase() !== conditionKey.toLowerCase())
-    setRuntimeValue(creatureName, 'activeConditions', filtered, campaignName)
-}
-
 // Drain-to-evict lives in the shared writeTargetEffectsBucket
 // (services/combat/conditions/targetEffectsBucket.js — backlog 2026-12-01 run H:
 // ONE canonical writer for the campaign targetEffects bucket).
@@ -876,7 +870,6 @@ function applyEffectAdvisories(badges, ctx) {
 }
 
 const REMOVE_HANDLERS = {
-    condition: (badge, ctx) => removeConditionByKey(ctx.creatureName, badge.removeKey, ctx.campaignName),
     target_effect: (badge, ctx) => {
         // bug-hidden-badge-removal-leaks-stealth-advantage-marker: the Hide
         // grant's OWN hidden te (source 'Hide') carries the
