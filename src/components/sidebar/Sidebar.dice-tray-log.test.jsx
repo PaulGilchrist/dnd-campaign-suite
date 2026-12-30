@@ -9,6 +9,10 @@
  * d100 pair-sum math itself is owned by dice-roller/diceUtils.test.js), plus
  * the retired auto-hide: the die stays until dismissed (the old DicePopup
  * auto-hide lane is gone; a re-roll swaps the die in place).
+ * Author attribution (log-honesty standard — no characterName → empty author
+ * slot, never fabricated): an active character's roll stamps THAT character's
+ * name; no character on the GM machine keeps the documented 'GM'; no character
+ * on a visitor stamps NO characterName at all (the misattribution fix).
  * React.lazy mounts the stub a microtask after the click — every mount
  * assertion goes through findByTestId. */
 import { render, screen, fireEvent, act } from '@testing-library/react';
@@ -37,13 +41,13 @@ vi.mock('../dice-roller/DiceStage.jsx', () => ({
   },
 }));
 
-function renderSidebar() {
+function renderSidebar({ activeCharacter = null, isLocalhost = true } = {}) {
   return render(
     <Sidebar
       campaignName="test-campaign"
       characters={[]}
-      activeCharacter={null}
-      isLocalhost
+      activeCharacter={activeCharacter}
+      isLocalhost={isLocalhost}
       activeView="charSheet"
     />
   );
@@ -76,8 +80,8 @@ describe('Sidebar dice tray → campaign log', () => {
   it.each([
     ['d20', 17],
     ['d100', 37],
-  ])('appends a GM roll entry stamped with the SETTLED face value (%s → %i)', async (die, value) => {
-    renderSidebar();
+  ])('no active character on the GM machine: keeps the documented %s GM roll entry stamped with the SETTLED face value (%i)', async (die, value) => {
+    renderSidebar(); // activeCharacter=null, isLocalhost — the GM branch
     fireEvent.click(screen.getByTitle(`Roll ${die}`));
     expect(await screen.findByTestId('dice-stage-stub')).toHaveAttribute('data-die-type', die);
     fireResult(value);
@@ -90,6 +94,41 @@ describe('Sidebar dice tray → campaign log', () => {
       rolls: [value],
       total: value,
       formula: die,
+    });
+  });
+
+  it("an active character rolls: stamps THAT character's name, never the GM", async () => {
+    renderSidebar({ activeCharacter: { name: 'AasimarTest' } });
+    fireEvent.click(screen.getByTitle('Roll d20'));
+    expect(await screen.findByTestId('dice-stage-stub')).toHaveAttribute('data-die-type', 'd20');
+    fireResult(14);
+    expect(mockAddEntry).toHaveBeenCalledTimes(1);
+    expect(mockAddEntry).toHaveBeenCalledWith('test-campaign', {
+      type: 'roll',
+      rollType: 'dice',
+      characterName: 'AasimarTest',
+      name: 'Dice Tray d20',
+      rolls: [14],
+      total: 14,
+      formula: 'd20',
+    });
+  });
+
+  it('a VISITOR with no active character: NO characterName key — the honest empty author slot, never a fabricated GM', async () => {
+    renderSidebar({ activeCharacter: null, isLocalhost: false });
+    fireEvent.click(screen.getByTitle('Roll d20'));
+    expect(await screen.findByTestId('dice-stage-stub')).toHaveAttribute('data-die-type', 'd20');
+    fireResult(9);
+    expect(mockAddEntry).toHaveBeenCalledTimes(1);
+    const entry = mockAddEntry.mock.calls[0][1];
+    expect(entry).not.toHaveProperty('characterName');
+    expect(entry).toEqual({
+      type: 'roll',
+      rollType: 'dice',
+      name: 'Dice Tray d20',
+      rolls: [9],
+      total: 9,
+      formula: 'd20',
     });
   });
 

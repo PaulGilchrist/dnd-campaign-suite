@@ -40,6 +40,17 @@ function activeClass(activeView, view) {
     return `sidebar-section-header${activeView === view ? ' active' : ''}`;
 }
 
+// Dice-tray author stamp (log-honesty standard: no characterName → the log's
+// empty author slot, never a fabricated identity — the LogGeneric.test.jsx
+// header-honesty pin). Active character → that character's name (the same
+// stamp every other log lane gives the acting character); no character on the
+// GM machine → 'GM' (documented existing behavior); no character on a visitor
+// → NO key at all, so a LAN player's roll is never misattributed to the GM.
+function diceAuthorStamp(activeCharacter, isLocalhost) {
+    if (activeCharacter) return { characterName: activeCharacter.name };
+    return isLocalhost ? { characterName: 'GM' } : {};
+}
+
 function getActiveInfo(activeView, activeCharacter, isLocalhost) {
     if (activeView === 'charSheet' && activeCharacter) {
         return { label: activeCharacter.name, icon: 'fa-user' };
@@ -273,7 +284,7 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
         addEntry(campaignName, {
             type: 'roll',
             rollType: 'dice',
-            characterName: 'GM',
+            ...diceAuthorStamp(activeCharacter, isLocalhost),
             name: `Dice Tray ${label}`,
             rolls: [value],
             total: value,
