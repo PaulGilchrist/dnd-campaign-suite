@@ -118,9 +118,18 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   carry biome identity) — candidate follow-up if ever wanted. Cliff risers split out as P1-09b
   (owner asked where the higher-poly work lived; risers touch pinned relief topology so they get
   their own sign-off window).
-- [ ] **P1-09b Hex cliff risers (higher-poly terrain).** Vertical riser quads between elevation
-  bands so terraces read as cliffs; duplicate corner vertices ONLY on delta edges (≥1 band),
-  keep aggregated corners elsewhere so same-elevation border blending survives.
+- [x] **P1-09b Hex cliff risers (higher-poly terrain).** **REVERTED 2026-12-30 per owner
+  ruling ("it look worse") — never committed; working tree restored to the P1-09 commit.**
+  Three passes tried: (1) integrated per-side lips in the fan → structural wedge gaps where a
+  stepped edge met a smooth edge at a shared corner + shadow acne; (2) overlay escarpment shell
+  offset in front of the ramp → watertight but fence-ring look with a base gap; (3) foot sunk
+  into the ramp → gap gone, still gamey-contour, not natural rock.
+  **DESIGN LESSON (durable):** vertical cliff faces and the praised blended-corner borders are
+  INCOMPATIBLE under the current relief topology — vertex-color blending needs shared aggregated
+  corners; cliffs need per-side corners; one vertex cannot be both. Any future cliff work must
+  be a relief REWORK (per-hex elevation plates with texture-blended borders, abandoning
+  vertex-color blending) and deserves its own plan window. The committed smooth diorama +
+  P1-09 grain/water stands as the hex terrain's current look.
 - [ ] **P1-10 Settlement ground + prop kit.** Ground texture plus prop scatter (trees/rocks/
   fences/wells/stalls/bridges). Assets: `public/models/props/`. Depends: P1-02.
 
