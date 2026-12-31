@@ -46,7 +46,6 @@ import { drawMonogramDisc, monogramRingHex } from '../../../services/maps/tokenM
 // minted encounter maps render the same species through Map3D's placed-item
 // lane. Colors come from the registry so both boards share one palette.
 import {
-    hashCell,
     PROP_SPECIES,
     createSpruceGeometry,
     createPineGeometry,
@@ -54,6 +53,9 @@ import {
     createWillowGeometries,
     createRockGeometry,
 } from '../../../services/maps/propGeometry.js';
+// P2-04: the seeded grove law — shared with the 2D authoring board's sprite
+// layer (settlementPropScatter.js), so both surfaces grow the SAME town grove.
+import { scatterSettlementProps } from '../../../services/maps/settlementPropScatter.js';
 // Pure canvas-label layout reused UNCHANGED from the hex diorama (the
 // screen-constant label law — labelHeightForSpan/labelSpriteLayout are
 // exported pure helpers for exactly this cross-scene reuse).
@@ -479,61 +481,13 @@ export class Settlement3DScene {
     // the town board stops reading as props-on-void. Untagged instanced lanes
     // (census shape unchanged), flat-shaded to match the building set, seeded
     // per cell so the same town always grows the same grove.
-    // P1-10: cells a prop must not stand on — building footprints (+1 margin)
-    // and every road centerline cell (+1). Lifted out of _scatterProps so both
-    // stay under the complexity ratchet.
-    _propOccupied(roads, buildings) {
-        const occupied = new Set();
-        for (const b of buildings || []) {
-            for (let gx = b.x - 1; gx < b.x + b.w + 1; gx += 1) {
-                for (let gy = b.y - 1; gy < b.y + b.h + 1; gy += 1) occupied.add(`${gx},${gy}`);
-            }
-        }
-        for (const road of roads || []) {
-            const pts = roadRenderPoints(road, roads || []);
-            for (const p of pts) {
-                const cx = Math.floor(p.x);
-                const cz = Math.floor(p.y);
-                for (let dx = -1; dx <= 1; dx += 1) {
-                    for (let dz = -1; dz <= 1; dz += 1) occupied.add(`${cx + dx},${cz + dz}`);
-                }
-            }
-        }
-        return occupied;
-    }
-
-    _scatterProps(roads, buildings) {
-        const span = this._gridSize || 1;
-        const occupied = this._propOccupied(roads, buildings);
-        const lanes = { spruce: [], pine: [], broad: [], willow: [], rocksA: [], rocksB: [], bushes: [] };
-        for (let gx = 1; gx < span - 1; gx += 2) {
-            for (let gy = 1; gy < span - 1; gy += 2) {
-                if (occupied.has(`${gx},${gy}`)) continue;
-                const h1 = hashCell(gx, gy, 101);
-                if (h1 > 0.14) continue;
-                const h2 = hashCell(gx, gy, 211);
-                const h3 = hashCell(gx, gy, 307);
-                const item = {
-                    x: gx + 0.5 + (h2 - 0.5) * 0.6,
-                    z: gy + 0.5 + (h3 - 0.5) * 0.6,
-                    qy: h3 * Math.PI * 2,
-                    sy: 0.8 + hashCell(gx, gy, 701) * 0.5,
-                };
-                // P1-10 pass 2: VARIETY, not one repeated solid — spruce vs
-                // pine cones, oak vs maple vs WILLOW broadleaf, two rock
-                // shapes, and per-instance height so no two read alike.
-                if (h1 < 0.03) lanes.spruce.push({ ...item, s: 0.65 + h2 * 0.6 });
-                else if (h1 < 0.045) lanes.pine.push({ ...item, s: 0.75 + h2 * 0.6 });
-                else if (h1 < 0.07) lanes.broad.push({ ...item, s: 0.7 + h2 * 0.6, warm: hashCell(gx, gy, 601) > 0.5 });
-                else if (h1 < 0.085) lanes.willow.push({ ...item, s: 0.7 + h2 * 0.5 });
-                else if (h1 < 0.11) {
-                    const rock = { ...item, s: 0.6 + h2 * 0.6 };
-                    (hashCell(gx, gy, 803) > 0.5 ? lanes.rocksA : lanes.rocksB).push(rock);
-                } else lanes.bushes.push({ ...item, s: 0.7 + h3 * 0.5 });
-            }
-        }
-        this._placePropLanes(lanes);
-    }
+// P2-04: the seeded grove law lives in the SHARED service (settlementPropScatter)
+// — the 2D authoring board draws the SAME lanes as family sprites, so a town
+// grows the same grove on both surfaces. This scene keeps only the 3D painting.
+_scatterProps(roads, buildings) {
+    const lanes = scatterSettlementProps(this._gridSize || 1, roads, buildings);
+    this._placePropLanes(lanes);
+}
 
     // P1-10 pass 2: one instanced lane per prop family/variant; canopies carry
     // per-instance color (oak/maple) through instanceColor; every lane honours

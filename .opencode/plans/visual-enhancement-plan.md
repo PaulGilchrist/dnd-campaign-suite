@@ -210,7 +210,24 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   gradient fixture + channel-ordering in WaterLayer.test; 2 TerrainKeyLegend
   pins. Live proof: DOM bytes == helper bytes for all three tiers on Audit
   Wilds (rgb 90,156,215 / 73,129,182 / 63,116,169). Gates: 38,666/38,666 + lint 0.
-- [ ] **P2-04** Settlement 2D ground tint/texture hint (subtle; 2D is the authoring surface).
+- [x] **P2-04** Settlement 2D ground tint/texture hint (subtle; 2D is the authoring surface).
+  Signed off — see record below. Owner parity call mid-batch (2026-12-30): "You did 2D
+  ground trees and rocks on the dynamic encounter 2D maps" → the settlement 2D board
+  joins them. THREE deliverables:
+  (1) GROUND TEXTURE HINT — `SettlementGridLayer` ground becomes a hand-authored
+  deterministic mottle pattern (dark/light grass patches + dry specks, all inset
+  ≥20px from the 8-cell tile edges so the repeat is seam-free) under the unchanged
+  grid; low-contrast so the authoring surface keeps clarity priority.
+  (2) SHARED SCATTER LAW — NEW `services/maps/settlementPropScatter.js`: the seeded
+  grove (occupancy = building footprints + road centerlines, +1 margin; stride-2
+  scan; hash-per-cell determinism) lifted OUT of settlement3dScene into a pure
+  service; the 3D scene now consumes it (byte-identical lanes) — ONE law, two boards.
+  (3) 2D GROVE — NEW `SettlementPropLayer`: the SAME items as family sprites
+  (itemSpriteHref tree/boulder/bush — the encounter 2D mapping law), pointer-events
+  none + aria-hidden (authoring surface keeps every press), mounted between grid and
+  roads so ribbons/footprints stay on top. Live: 41 sprites on Audit Haven, zero
+  console errors, grove avoids roads/buildings. Pins: 4 scatter-service + 2 layer.
+  Gates: 38,674/38,674 + lint 0.
 - [ ] **P2-05** Campaign select cards (campaign identity, last-played hook, party summary).
 - [ ] **P2-06** TV mode portrait + HP-bar redesign (replace gray initial circles; keep spotlight).
 - [ ] **P2-07** Character sheet hierarchy (collapsible sections; feature prose as cards/tooltips).

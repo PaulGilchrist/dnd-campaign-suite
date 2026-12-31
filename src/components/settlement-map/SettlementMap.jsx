@@ -47,6 +47,7 @@ import useSettlementTokenDragging from './hooks/useSettlementTokenDragging.js';
 import useSettlementTokenActions from './hooks/useSettlementTokenActions.js';
 import useSettlementWeave from './hooks/useSettlementWeave.js';
 import SettlementGridLayer from './SettlementGridLayer.jsx';
+import SettlementPropLayer from './SettlementPropLayer.jsx';
 import SettlementRoadLayer from './SettlementRoadLayer.jsx';
 import SettlementBuildingLayer from './SettlementBuildingLayer.jsx';
 import SettlementTokenLayer from './SettlementTokenLayer.jsx';
@@ -612,6 +613,14 @@ function SettlementMap({
                     onContextMenu={(e) => e.preventDefault()}
                 >
                     <SettlementGridLayer gridSize={gridSize} />
+                    {/* P2-04: the seeded grove as family sprites — under the
+                        roads/buildings/tokens, pointer-transparent (the
+                        authoring surface keeps every press). */}
+                    <SettlementPropLayer
+                        gridSize={gridSize}
+                        roads={mapData.roads}
+                        buildings={mapData.buildings}
+                    />
                     <SettlementRoadLayer
                         roads={mapData.roads}
                         onRoadPointerDown={handleRoadPress}
