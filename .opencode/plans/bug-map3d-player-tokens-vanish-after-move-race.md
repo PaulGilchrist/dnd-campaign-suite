@@ -1,6 +1,6 @@
 # bug-map3d-player-tokens-vanish-after-move-race
 
-**Status: OPEN — filed 2026-12-31 by the 3D-GAMEPLAY Phase 5 engagement investigation (indoor ride, test-campaign).**
+**Status: FIXED 2026-12-31 — Phase 6 Stage 5 (plan phase6-flight-altitude.md). Build-generation counter re-seeds the token patch lane after every completed build; pinned + live-proven.**
 
 ## Symptom
 
@@ -55,5 +55,22 @@ the players bucket.
 
 ## Repro status
 
-OPEN — wiped once (the first move of the session), survived 3 attempts
-including a wrapped run. Do not close without a live repro or the fix landing.
+Wiped once (the first move of the session), survived 3 attempts including a wrapped run — NOT reproducible on demand, but the window was structural.
+
+## Resolution (2026-12-31, Phase 6 Stage 5)
+
+The proposed fix shape landed exactly as filed: Map3D.jsx bumps a `buildGen`
+counter when buildMap resolves `true` (the same `.then` that flips `built`),
+and `buildGen` rides the `updateTokens` effect deps — so the patch lane
+re-seeds from `mapData.players` after EVERY completed build generation, and a
+build-only dep change can never leave the players bucket empty again.
+
+- Pin: `Map3D.test.jsx` — "a COMPLETED rebuild re-seeds the token patch lane":
+  a placedItems change re-fires buildMap and the patch lane re-seeds the full
+  roster (never empty) with mapData unchanged.
+- Live proof (test-campaign, indoor 3D): an airborne FeyRanger moved via
+  click-to-move kept all 11 tokens (census `players: 11`, drop-line census 1)
+  with zero console errors; the full suite ran green (39,063/39,063).
+- Sibling lane shipped in the same stage: the 3D token LIFT (body off the
+  cell + amber drop-line + floor footprint anchor) rides the SAME patch lane —
+  `map3dScene.altitude.test.js` owns its pins.

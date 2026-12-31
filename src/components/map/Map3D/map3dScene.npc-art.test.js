@@ -55,10 +55,15 @@ const tokenAt = (scene, kind, gridX, gridY) =>
         return Math.abs(o.position.x - x) < 0.01 && Math.abs(o.position.z - z) < 0.01;
     });
 
-// Avatar discs are token CHILDREN. An array (not .find) so tests can pin the
-// EXACT disc count: precedence must yield one disc, never one per lane.
-const avatarDiscs = (token) =>
-    token ? token.children.filter((c) => c.userData.census?.kind === 'avatar') : [];
+// Avatar discs are token children. Migrated with Phase 6 flight: discs ride
+// the token's bodyGroup (the lift lane) now, so the lookup descends one level
+// into it. Still an array (not .find) so tests can pin the EXACT disc count:
+// precedence must yield one disc, never one per lane.
+const avatarDiscs = (token) => {
+    if (!token) return [];
+    const body = token.children.find((c) => c.userData.isTokenBody);
+    return (body ? body.children : token.children).filter((c) => c.userData.census?.kind === 'avatar');
+};
 
 const CANVAS_CTX = {
     font: '', textAlign: '', textBaseline: '', lineWidth: 0, strokeStyle: '', fillStyle: '',

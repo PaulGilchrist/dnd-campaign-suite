@@ -2,7 +2,8 @@ import { CELL_SIZE, HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
 import { knownFloorStyle } from '../../../config/floorStyles.js';
 import { knownWallStyle } from '../../../config/wallStyles.js';
 import { getAssetUrl } from './map3dAssets.js';
-import { createOverlayGroup, ghostOverlayColor } from './map3dSpellOverlays.js';
+import { createOverlayGroup, ghostOverlayColor, ftToUnits } from './map3dSpellOverlays.js';
+import { getAltitudeFt } from '../../../services/maps/tokenAltitude.js';
 import { computeEffectiveWalls } from '../../../services/maps/effectiveWalls.js';
 import { buildCavernLoops } from '../../../services/maps/cavernContours.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
@@ -1074,6 +1075,9 @@ export class Map3DScene {
             hoverCell: 0,
             coordLabel: 0,
             tokenFootprint: 0,
+            // Phase 6 flight: the amber altitude drop-line (airborne tokens
+            // only — 0 on a grounded board, the honest absence face).
+            altitudeDropLine: 0,
             gridLattice: 0,
             selectionRing: 0,
             reachableCell: 0,
@@ -1575,6 +1579,15 @@ export class Map3DScene {
     _makeToken(name, color, stroke) {
         const THREE = this.THREE;
         const g = new THREE.Group();
+        // Phase 6 flight (owner ruling 2026-12-31): the token SPLITS in two —
+        // the FLOOR lane (ring + cell footprint, the Phase-1 cell anchor that
+        // must survive orbit at ANY altitude) stays on the group at y≈0, and
+        // the BODY lane (base puck + monogram/portrait + label) rides a
+        // bodyGroup that _applyTokenAltitude lifts off the cell. Grounded
+        // tokens are byte-identical: the bodyGroup sits at y 0.
+        const bodyGroup = new THREE.Group();
+        bodyGroup.userData.isTokenBody = true;
+        g.add(bodyGroup);
         // P1-07 pass 2 (owner): the billboard portrait carries identity now, so
         // the cylinder is a base puck at HALF height (48 → 24); portrait and
         // label anchors follow the new top.
@@ -1583,7 +1596,7 @@ export class Map3DScene {
             new THREE.MeshStandardMaterial({ color, roughness: 0.5, transparent: true, opacity: 0.85 }));
         body.position.y = 12;
         body.castShadow = true;
-        g.add(body);
+        bodyGroup.add(body);
         const ring = new THREE.Mesh(
             new THREE.RingGeometry(18, 20, 28),
             new THREE.MeshBasicMaterial({ color: stroke, side: THREE.DoubleSide }));
@@ -1593,7 +1606,9 @@ export class Map3DScene {
         // Phase-1 cell anchor: a square footprint ON the cell boundary (inset
         // 0 — inside the boundary the base puck's radius-20 circle would hide
         // it) so the occupied cell reads at ANY orbit angle — the billboard
-        // portrait can lean (parallax), the footprint cannot.
+        // portrait can lean (parallax), the footprint cannot. Airborne tokens
+        // keep it ON THE FLOOR CELL (the anchor law): the drop-line lane below
+        // connects it to the lifted body.
         const footprint = this._makeCellFrame(GRID_STRONG_COLOR, 0.8, 0, 3);
         footprint.position.y = 0.6;
         footprint.userData.census = { kind: 'tokenFootprint' };
@@ -1602,12 +1617,12 @@ export class Map3DScene {
         // rides as a bare cylinder; arriving art swaps it via _attachAvatarSprite.
         const monogram = this._makeMonogram(name, stroke);
         monogram.position.y = 46;
-        g.add(monogram);
+        bodyGroup.add(monogram);
         // Labels are always built; setToggles flips .visible so toggling
         // never needs a scene rebuild.
         const label = this._makeLabel(name);
         label.position.y = 76;
-        g.add(label);
+        bodyGroup.add(label);
         return g;
     }
 
@@ -1631,10 +1646,56 @@ export class Map3DScene {
     }
 
     // P1-07: art swap — the monogram fallback leaves, the portrait sprite arrives.
+    // (Phase 6: the monogram rides the token's bodyGroup — the lane _applyTokenAltitude
+    // lifts — so the swap searches there; the arriving portrait inherits the lift.)
     _attachAvatarSprite(token, tex) {
-        const mono = token.children.find((c) => c.userData.isTokenMonogram);
-        if (mono) token.remove(mono);
-        token.add(this._makeAvatar(tex));
+        const body = token.children.find((c) => c.userData.isTokenBody);
+        const mono = (body || token).children.find((c) => c.userData.isTokenMonogram);
+        if (mono) mono.parent.remove(mono);
+        (body || token).add(this._makeAvatar(tex));
+    }
+
+    // Phase 6 flight (owner ruling 2026-12-31): the altitude drop-line — a
+    // unit-height vertical segment (scaled by _applyTokenAltitude) from the
+    // floor footprint up to the lifted body, so the cell anchor reads even at
+    // play zoom where the footprint alone is ambiguous. Amber family, matching
+    // the 2D airborne badge and the sheet listing (one concept, one color).
+    _makeAltitudeDropLine() {
+        const THREE = this.THREE;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0], 3));
+        const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xfcd34d, transparent: true, opacity: 0.8 }));
+        line.position.y = 0.6; // top of the footprint frame
+        line.userData.census = { kind: 'altitudeDropLine' };
+        return line;
+    }
+
+    /**
+     * Phase 6 flight (owner ruling 2026-12-31): apply ONE token's altitude —
+     * lift the bodyGroup to ftToUnits(altitudeFt) and grow/shrink the drop-line
+     * from the floor footprint to the body base. The GROUP never moves off the
+     * cell (position stays (cellX, 0, cellZ)): the footprint/ring lane is the
+     * Phase-1 cell anchor and must survive orbit at any altitude. Absent/junk
+     * altitude reads the ground band via getAltitudeFt — the body sits at y 0
+     * and no drop-line exists (honest absence, never a fabricated height).
+     */
+    _applyTokenAltitude(token, player) {
+        const lift = ftToUnits(getAltitudeFt(player));
+        const body = token.children.find((c) => c.userData.isTokenBody);
+        if (body) body.position.y = lift;
+        let drop = token.children.find((c) => c.userData.census?.kind === 'altitudeDropLine');
+        if (lift > 0) {
+            if (!drop) {
+                drop = this._makeAltitudeDropLine();
+                token.add(drop);
+            }
+            // Footprint top (0.6) → body base (lift): the segment spans exactly
+            // the airborne gap.
+            drop.scale.y = lift - 0.6;
+        } else if (drop) {
+            this._disposeObject(drop);
+            token.remove(drop);
+        }
     }
 
     /**
@@ -1670,6 +1731,9 @@ export class Map3DScene {
                 }
             }
             token.position.set(this.cellX(p.gridX), 0, this.cellZ(p.gridY));
+            // Phase 6 flight: the altitude rides the patch lane (never a
+            // rebuild) — the body lifts off the cell while the footprint stays.
+            this._applyTokenAltitude(token, p);
             token.visible = isPlayerVisible(p, fog || new Set(), isLocalhost);
         }
         for (const [id, token] of [...this._tokenGroups]) {

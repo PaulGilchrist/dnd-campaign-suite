@@ -154,7 +154,13 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
     // `${placedItemLabel(item)} — last seen here`, not the bare name. Canvas
     // pixels are unreadable in jsdom, so _makeLabel stamps the rendered text
     // into sprite.userData.labelText — that seam is what these pins assert.
-    const ghostLabel = (scene) => ghostIn(scene).children.find((o) => o.userData.isTokenLabel);
+    // Migrated with Phase 6 flight: the label rides the token's bodyGroup
+    // (the lift lane) now, so the lookup descends one level into it.
+    const ghostLabel = (scene) => {
+        const ghost = ghostIn(scene);
+        const lane = ghost.children.find((c) => c.userData.isTokenBody);
+        return (lane ? lane.children : ghost.children).find((o) => o.userData.isTokenLabel);
+    };
 
     it('ghost label wording: "<Name> — last seen here" (same suffix law as the 2D twin)', () => {
         const scene = builtScene();
@@ -175,8 +181,12 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         scene._buildNpcs([monster()], new Set(), false, null, scene.buildGen);
         scene._buildLastKnownTokens([monster()], new Set(['8,2']), false,
             new Map([['m1', { gridX: 2, gridY: 2 }]]));
-        const live = scene.mapGroup.children.find((o) => o.userData.census?.kind === 'monsters')
-            .children.find((o) => o.userData.isTokenLabel);
+        // Migrated with Phase 6 flight: the live label rides the monster
+        // token's bodyGroup (the lift lane) — descend one level.
+        const liveToken = scene.mapGroup.children.find((o) => o.userData.census?.kind === 'monsters');
+        const liveLane = liveToken.children.find((c) => c.userData.isTokenBody);
+        const live = (liveLane ? liveLane.children : liveToken.children)
+            .find((o) => o.userData.isTokenLabel);
         const ghost = ghostLabel(scene);
         // 'Goblin' → 6 chars × 40 + 40 pad = 280 canvas px.
         expect(live.scale.x).toBeCloseTo(14 * 280 / 128);

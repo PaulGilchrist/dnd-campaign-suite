@@ -135,6 +135,9 @@ describe('Map3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             rulerLine: 0,
             rulerPoint: 0,
             rulerLabel: 0,
+            // Phase 6 flight: every fixture token here is grounded, so the
+            // altitude drop-line bucket is the honest absence face (0).
+            altitudeDropLine: 0,
             // Phase-3 wand lane: the ghost placement cursor is absent at rest.
             overlayPreview: 0,
             items: { barrel: 2, bed: 1 },

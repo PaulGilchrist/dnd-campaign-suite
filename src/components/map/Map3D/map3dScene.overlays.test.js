@@ -123,7 +123,11 @@ describe('Map3DScene overlay/toggle/camera lane (camera-reset fix)', () => {
             scene.showLabels = false;
             const token = scene._makeToken('Aria', 0x4a90d9, 0x2c5f8a);
             scene.mapGroup.add(token);
-            const label = token.children.find((o) => o.userData.isTokenLabel);
+            // Migrated with Phase 6 flight: the label rides the token's
+            // bodyGroup (the lift lane) — descend one level into it.
+            const bodyLane = token.children.find((c) => c.userData.isTokenBody);
+            const label = (bodyLane ? bodyLane.children : token.children)
+                .find((o) => o.userData.isTokenLabel);
             expect(label).toBeTruthy();
             expect(label.visible).toBe(false);
             scene.setToggles({ showLabels: true });

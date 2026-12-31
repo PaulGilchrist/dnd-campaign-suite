@@ -17,6 +17,14 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
     // Set once the FIRST buildMap() has fully populated the scene (see the
     // build effect below); gates the dev census handle.
     const [built, setBuilt] = useState(false);
+    // bug-map3d-player-tokens-vanish-after-move-race (fixed Phase 6 Stage 5):
+    // buildMap clears the graph SYNCHRONOUSLY, but `built` stays true across
+    // rebuilds — so a commit that changed a BUILD-ONLY dep (walls/placedItems/
+    // ghostCells/…) could empty the board while the token patch lane's deps sat
+    // unchanged and never re-seeded. buildGen bumps on EVERY completed build
+    // and rides the patch lane's deps, so the lane re-seeds after every build
+    // generation — the empty-board window is closed by construction.
+    const [buildGen, setBuildGen] = useState(0);
     const [initError, setInitError] = useState(null);
     const [showLabels, setShowLabels] = useState(true);
     const [showTorch, setShowTorch] = useState(true);
@@ -212,14 +220,23 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             // populated the scene; superseded/disposed builds resolve `false`
             // (their scene-side gen guard bails before framing). A rejected
             // build is an honest console.error, never a silent success.
-            .then((filled) => { if (filled) setBuilt(true); })
+            // buildGen bumps with every completed build (the token patch lane
+            // re-seeds off it — the vanish-race fix above).
+            .then((filled) => {
+                if (!filled) return;
+                setBuilt(true);
+                setBuildGen((g) => g + 1);
+            })
             .catch((e) => console.error('[Map3D] 3D scene build failed:', e));
     }, [ready, gridSize, walls, placedItems, fog, isLocalhost, npcImages, bgFill, floorStyle, wallStyle, ghostCells]);
 
     // Token patch lane (Phase 2): player moves DIFF in place (settlement's
     // updateTokens precedent). Gated on `built` — clearMap owns the graph
     // until the first build lands, and seeding before it would stack tokens
-    // into a group the build is about to discard.
+    // into a group the build is about to discard. buildGen rides the deps so
+    // the lane ALSO re-seeds after every completed rebuild (the vanish-race
+    // fix: a build-only dep change clears the graph and this lane must never
+    // stay silent across it).
     useEffect(() => {
         const scene = sceneRef.current;
         if (!ready || !built || !scene || !mapData) return;
@@ -229,7 +246,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             fog: fog || new Set(),
             isLocalhost,
         });
-    }, [ready, built, mapData, playerAvatars, fog, isLocalhost]);
+    }, [ready, built, buildGen, mapData, playerAvatars, fog, isLocalhost]);
 
     // Labels/Torch are visibility flags applied by setToggles — no rebuild.
     // Declared after the build effect so the first build sees the flags set.

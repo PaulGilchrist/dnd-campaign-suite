@@ -635,3 +635,38 @@ describe('Map3D Phase-6 altitude stepper (plan phase6-flight-altitude.md)', () =
         expect(chip.querySelector('.map3d-altitude-label').textContent).toContain('Aria: 0 ft');
     });
 });
+
+describe('Map3D build-generation re-seed (bug-map3d-player-tokens-vanish-after-move-race fix)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        initMock.mockResolvedValue(undefined);
+        pickLane.handlers = null;
+        constructedContainers.length = 0;
+    });
+
+    it('a COMPLETED rebuild re-seeds the token patch lane — a build-only dep change never leaves the players bucket empty', async () => {
+        const { props, rerender } = renderMap3D();
+        await act(async () => {});
+        // First build completed: the patch lane seeded the full roster exactly
+        // once (built + buildGen flip in one batched render).
+        expect(updateTokensMock).toHaveBeenCalledTimes(1);
+        expect(updateTokensMock.mock.calls[0][0].players).toHaveLength(1);
+        updateTokensMock.mockClear();
+        buildMapMock.mockClear();
+
+        // A commit that changes a BUILD-ONLY dep (placedItems): the build
+        // effect re-fires and buildMap CLEARS the graph synchronously, while
+        // mapData — the patch lane's other dep — never changes. Pre-fix, the
+        // lane stayed silent across the clear (`built` stays true): the vanish
+        // race. The build generation counter bumps when the rebuild completes,
+        // so the lane MUST re-seed the full roster here.
+        await act(async () => {
+            rerender(<Map3D {...props} placedItems={[...defaultPlacedItems, { id: 'i3', type: 'table', name: 'Desk', gridX: 8, gridY: 8, visible: true }]} />);
+        });
+        expect(buildMapMock).toHaveBeenCalledTimes(1); // the rebuild fired
+        expect(updateTokensMock).toHaveBeenCalledTimes(1); // …and the lane re-seeded
+        const reseed = updateTokensMock.mock.calls[0][0];
+        expect(reseed.players).toHaveLength(1); // roster intact — never empty
+        expect(reseed.players[0]).toMatchObject({ id: 'p1', name: 'Aria' });
+    });
+});
