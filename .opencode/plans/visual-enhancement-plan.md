@@ -567,103 +567,63 @@ removed from the toolbelt's hideable set and always renders.
 - [x] **P4-02** Cross-link names wherever they appear (log rows, tracker, sheets) into the
   palette/editors.
 
-  - **RESUMPTION BRIEF (owner chose PAUSE-for-compact before Phase 4, 2027-01-01;
-    resume here at P4-01).** Tree clean at `255a0d222` (P3-03). Dev server UP
-    (`npm run dev` > /tmp/dnd-dev8.log, background shell) — **Express has NO watch
-    mode: restart it after any `server/` edit** or routes 404/stale. Phases 1–3
-    COMPLETE and signed (P1-01…P2-06, P3-01/02/03/04); P2-07 SKIPPED by owner.
-    - *P4-01 goal:* Ctrl+K (Cmd+K on Mac) command palette — search-and-jump to
-      characters, NPCs, quests, spells, monsters, maps, sessions, log — from
-      anywhere. Overlay component (HelpDrawer / ToolbeltDialogHost precedent), NOT
-      a view and NOT a sidebar item (owner sidebar-slimming law: the palette exists
-      partly so the sidebar stays lean).
-    - *Survey targets (reuse, don't invent):* nav registries
-      `src/services/ui/sidebarNav.js` (NAV_ITEMS/VIEW_LABELS/TOOLBELT_VIEWS),
-      `src/routes/config.js` (VIEWS/SIDEBAR_VIEWS), `src/routes/viewHelp.js`;
-      entity lanes with load services: quests/npcs/factions/settlements/dungeons/
-      encounters/maps/sessions/notes/inventory services under
-      `src/services/campaign|npcs|maps|encounters/`; characters = App's characters
-      list (a character hit must SELECT the character — the onCharacterClick intent
-      lane exists in App — then open charSheet); log = useLog/logService (a log hit
-      = campaignLog view-level for v1); monsters/spells from the data lanes
-      (`src/services/ui/dataLoader.js` getDataPath — 5e vs 2024).
-    - *Open design calls to settle at start (charter: semantics = owner short-list
-      if unresolvable):* monsters/spells have NO dedicated view — investigate
-      whether a read-only card/modal viewer already exists (MonsterCardModal is
-      initiative-context); if none, PROPOSE to owner (skip in v1 vs. open a card
-      modal) before building. Keyboard idiom: arrows + Enter + Esc; no game timers
-      (palette is pure UI — the no-timers law is untouched). Search sources cached
-      per campaign, invalidated on the ONE shared SSE lane's list frames
-      (sseClient law — never a new EventSource).
-    - **DESIGN SETTLED 2027-01-01 (owner rulings — build to this):**
-      (1) Survey result: MonsterCardModal is combat-coupled (initiative slot +
-      targeting); MonsterStatCard (handouts/) is a read-only paper card straight
-      off the monsters.json row; spells have NO card component at all. Owner chose
-      IN-APP reference cards (dnd-tools = formatting inspiration only — its
-      deep links /spells?index= and /monsters/search?index= were verified working
-      and our index values match, but the owner keeps lookups in-app).
-      (2) OWNER LAW: monster reference cards are GM-ONLY — players must NEVER
-      look up monster details during combat (gives away strengths/weaknesses);
-      spell cards are available to EVERYONE (players need spells to choose
-      attacks). The palette gates sources by client: monsters + all GM-owned
-      entity lanes (quests/npcs/factions/settlements/dungeons/encounters/sessions)
-      GM-only; maps ride for everyone (mapsManager is player-visible + the lane
-      GET is player-readable — P3-03 player-face probe proved it); characters +
-      spells + player-visible views ride for everyone.
-      (3) OWNER LAW: monster card → spell card chain — the monster reference
-      overlay wraps MonsterStatCard in a click-delegation wrapper (the P3-03
-      Chronicle pattern): <em> spans whose text matches a loaded spell name
-      (case-insensitive exact) become doors to the SpellCard. MonsterStatCard
-      stays UNTOUCHED (print-safe); the combat MonsterCardModal stays as-is
-      (there, clicking a spell CASTS it — that is its job).
-      (4) SpellCard = shared presentational card (common/SpellCard.jsx),
-      dnd-tools-inspired formatting: name + level badge (Cantrip / Nth-level) +
-      school + ritual/concentration chips; casting time / range / components
-      (+material) / duration; sanitized description (the ONE sink — sanitizeHtml,
-      the SpellDetailPopup idiom); higher-level paragraphs; classes footer;
-      honest dashes for missing fields. Spell ruleset = the ACTIVE character's
-      `rules` field, defaulting '5e' — ONE canonical source per search (the 320
-      overlapping 5e/2024 indices carry different text; merging would violate
-      one-shape law). Character-sheet integration (SpellDetailPopup's description
-      block → the full card) is a FOLLOW-ON batch — the casting popup is the
-      riskiest surface in the app (~30 pinned test files) and gets its own
-      individually-revertible commit.
-      (5) Component shape: CommandPalette is SELF-CONTAINED (its own open state
-      + Ctrl/Cmd+K window listener) — App mounts it once with existing props
-      (campaignName, characters, activeCharacter, isLocalhost from campaignMgmt,
-      campaignType from useCampaignMeta, onNavigate=setActiveView,
-      onCharacterSelect=handleCharacterClick); ZERO new statements in the App
-      component body (App is AT the max-statements ceiling — the helpOpen
-      multi-declarator comment is the evidence). Views source = NAV_ITEMS +
-      VIEW_LABELS filtered by localhostOnly (player) + arenaHidden (arena);
-      help/external openers skipped; atlas stays behind its GM-hub door (not in
-      NAV_ITEMS by the P3-01 ruling). Activation: view → setActiveView (atlas-door
-      precedent); character → handleCharacterClick (select + sheet); entity →
-      owning view (view-level doors, P3-03 law; P4-02 extends into editors);
-      monster/spell → reference-card overlay (Escape/backdrop/× zero-state
-      dismissal, HandoutPreview house law). Keyboard: arrows + Enter + Esc,
-      input focused on open, focus restored on close (app modal law), aria
-      listbox/option + activedescendant. hiddenViews (toolbelt) is IGNORED by
-      the palette — it is a findability tool and hidden views still work; noted
-      for the record. Lane loading on open, fail-soft per leg (a dead leg
-      contributes no hits, never wrong ones); monsters/spells ride dataLoader
-      (cached + in-flight dedup). NO SSE subscription — opens fetch fresh
-      (the planner precedent); the sseClient law (never a new EventSource) is
-      untouched.
-    - *P4-02 after P4-01:* name cross-links in log rows / tracker / sheets route
-      INTO the palette/editors — the P3-03 Chronicle prose-link module
-      (`src/services/ui/chronicleEntityLinks.js`) is the precedent shape (exact
-      one-lane names, honest degradation) but the destination is now the palette /
-      entity editors, so re-survey rather than copy.
-    - *Workflow (standing):* owner sign-off before ANY commit; `test-campaign` is the
-      ONLY editable campaign (Frostfall / Testing G* are production — never
-      select/write); gates = targeted tests → `npm run lint` (0) → `npm run test:run`
-      → Playwright live verify (GM face; player face over LAN IP where the lane is
-      GM-gated) → present for sign-off → commit → append an e2e-explore coverage row
-      in docs/app-exploration.md + mark the plan row. No game timers; adjudication
-      prompts wait indefinitely; single GM machine (no multi-tab GM-edit races to
-      fix). The plan file is the durable record — DELETE only when ALL batches
-      complete (then confirm e2e rows landed).
+  **Implemented + verified 2027-01-01.** Owner ruling: OWNING-VIEW doors (the
+  proven P3-03 law — one engine shared with Chronicle, GM-gated by handler).
+  - LOG ROWS (the batch's substance): the row wrapper (LogEntryRenderer) is the
+    ONE chokepoint — prose entries (narrative + recap) run the SAME honest-match
+    transform (chronicleEntityLinks: exact, case-sensitive, word-boundary,
+    one-lane-only; code spans/links protected) BEFORE the markdown sink, and the
+    wrapper intercepts fragment-link clicks (the Chronicle ProseBeat delegation
+    pattern). STRUCTURED fields door straight (no prose matching): encounter
+    rows' names → Encounter Builder; narrative/recap session stamps + recap
+    subjects → Sessions planner. One door idiom (`.log-entity-door`, the
+    dashed-underline chip) for prose links and structured doors alike.
+  - GM GATING by the handler (App passes onNavigate only on localhost): a
+    player client fetches NO lanes (unit-pinned), renders NO links and NO doors,
+    and sees plain ink — never dead doors (the Chronicle P3-03 law).
+  - TRACKER / SHEETS (surveyed, honestly recorded): the tracker's name surfaces
+    ALREADY door — creature-card avatars open the monster card modal (GM) or the
+    PC sheet; the TV next-up rail is display-only by design (the TV lane carries
+    no presses). The character sheet renders no unlinked entity-name prose
+    (ally badges open the ally modal; the roster opens sheets). Nothing to add;
+    recorded rather than fabricated.
+  - Pins: 6 (Log.entity-links.test.jsx — prose door + click, session stamp door,
+    encounter structured door, recap subject door, player zero-fetch-zero-link,
+    ambiguous-name plain ink). Gates: lint 0; 38,810/38,810; no-timers guard OK.
+  - Live (GM): the sandbox narrative row renders three doors (Marta Copperkettle /
+    The Lost Artifact / Undermountain); the quest door lands on the Quests view;
+    four encounter rows door to the builder. Live (LAN-IP player): 0 links, 0
+    doors, plain prose.
+
+  **P4-02b — human-readable log text (owner law 2027-01-01, same cycle).**
+  "Logs should not show things like party_joined_initiative… Just separate
+  english words. It is meant to be read by a human and not meant to look like
+  code." Audited EVERY rendered log surface for code identifiers:
+  - THE LEAK: the automation row's title fell back to the raw `automationType`
+    key (`entry.name || entry.automationType`) — now humanized through the
+    shared label formatter ('party_joined_initiative' → 'Party Joined
+    Initiative'); an authored name still wins verbatim.
+  - THE ROLL MODE BADGE: `(entry.mode).toUpperCase()` glued camel/snake mode
+    values into identifiers ('bewitchingMagic' → 'BEWITCHINGMAGIC'). The badge
+    CSS already uppercases visually, so the JS now renders the humanized label
+    ('Bewitching Magic'); the hardcoded DISADVANTAGE/ADVANTAGE literals became
+    title-case words for one idiom (TvRollPanel + LogRoll pins updated).
+  - THE HUMANIZER ITSELF: `formatEntryTypeLabel` now splits camelCase/PascalCase
+    humps BEFORE the separator split (owner law is casing-comprehensive), so
+    'partyJoinedInitiative' reads 'Party Joined Initiative'; initialism
+    correction (GM/AI) still applies. Single-word D&D ability abbreviations
+    (STR save, WISDOM save) and player-authored names (FeyRanger) are words /
+    names, not identifiers — left verbatim by design.
+  - Verified clean surfaces: type labels + filter facets (already humanized),
+    generic fallback rows, condition/encounter/loot/spell/travel rows (values
+    are human text or single words), AI audit lines, music rows.
+  - Pins: 5 humanizer pins (camel/Pascal/initialism-after-split) + 4
+    AutomationEntry title-law pins; existing LogRoll/TvRoll badge pins moved to
+    the title-case idiom. Gates: lint 0; 38,815/38,815; no-timers guard OK.
+  - Live (GM log): automation titles read 'Party Joined Initiative' /
+    'Manual Encounter Map Minted'; a per-label scan of every rendered log
+    element finds ZERO snake_case and zero camelCase identifiers (the only
+    camel-shaped text left is the player-named character 'FeyRanger').
 
 ## Phase 5 — Learnability
 

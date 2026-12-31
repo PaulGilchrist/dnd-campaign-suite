@@ -1,4 +1,4 @@
-import { formatTimestamp, getRollIconType } from './log-utils.js';
+import { formatTimestamp, formatEntryTypeLabel, getRollIconType } from './log-utils.js';
 
 const DAMAGE_ROLL_TYPES = ['damage', 'save-damage', 'aoe-damage', 'overchannel-damage', 'graze-damage'];
 
@@ -85,7 +85,11 @@ function RollModeBadges({ entry }) {
     <>
       {showBothDiceRolls(entry) && (
         <span className={`log-mode-badge ${entry.mode || 'normal'}`}>
-          {(entry.mode || 'normal').toUpperCase()}
+          {/* Owner law 2027-01-01: human English in any casing — the badge
+              CSS already uppercases visually, so the JS never glues a
+              camel/snake mode value into an identifier ('bewitchingMagic'
+              reads 'BEWITCHING MAGIC' via the label, not 'BEWITCHINGMAGIC'). */}
+          {formatEntryTypeLabel(entry.mode || 'normal')}
         </span>
       )}
       {entry.isNatural20 && <span className="log-nat-badge log-nat20">NAT 20</span>}
@@ -124,7 +128,7 @@ function SaveInfoBadge({ entry }) {
     <span className="log-save-info">
       {entry.saveType.toUpperCase()} save DC {entry.saveDc}
       {entry.mode === 'disadvantage' && (
-        <span className="log-mode-badge disadvantage">DISADVANTAGE</span>
+        <span className="log-mode-badge disadvantage">Disadvantage</span>
       )}
     </span>
   );
@@ -291,10 +295,10 @@ function RollConditionSave({ entry }) {
     <span className={`log-condition-save ${entry.success ? 'log-condition-success' : 'log-condition-failure'}`}>
       vs {entry.condition} (DC {entry.dc}): {entry.success ? 'SUCCESS' : 'FAILURE'}
       {entry.mode === 'disadvantage' && (
-        <span className="log-mode-badge disadvantage">DISADVANTAGE</span>
+        <span className="log-mode-badge disadvantage">Disadvantage</span>
       )}
       {entry.mode === 'advantage' && (
-        <span className="log-mode-badge advantage">ADVANTAGE{entry.advantageSources && entry.advantageSources.length > 0 ? ` (${entry.advantageSources.join(', ')})` : ''}</span>
+        <span className="log-mode-badge advantage">Advantage{entry.advantageSources && entry.advantageSources.length > 0 ? ` (${entry.advantageSources.join(', ')})` : ''}</span>
       )}
     </span>
   );
