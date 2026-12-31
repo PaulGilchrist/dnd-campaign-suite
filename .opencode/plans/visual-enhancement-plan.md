@@ -176,7 +176,22 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   the "play zoom" pain was clustered tokens. 8 unit pins + Players suite migrated (label found
   by name, not inside the group). Gates: 38,657/38,657 + lint 0. Ride: reminted forest arena,
   13-token cluster → 10 readable stacked labels, 3 hidden, zero smear.
-- [ ] **P2-02** Map manager thumbnails (mini canvas render per map row).
+- [x] **P2-02** Map manager thumbnails (mini canvas render per map row).
+  Signed off — see record below. NEW pure painter `services/maps/mapThumbnail.js`
+  (one painter per doc type on a recording-safe canvas-2d contract, honest
+  refusal on null ctx / unknown type): indoor = bg fill + wall blocks + player
+  dots; outdoor = per-hex tinted fills on the board's OWN hex geometry
+  (tintedTerrainFill; ROWS RIDE `gridSize` — the HexMap.jsx outdoor-stage law,
+  no hexRows field exists on outdoor docs); settlement = ground + road
+  centerlines (roadMergeOrder/roadRenderPoints) + roof-tint footprints.
+  `MapThumbnail.jsx` row component: LAZY fetch (IntersectionObserver-gated —
+  mount-time zero-probe law stays intact; jsdom/no-observer shows the honest
+  icon face without fetching), per-slug epoch invalidation bumped by the
+  editor's map-data-<campaign>-<slug> SSE through the row's existing
+  Subscriber (no new connection, no server cache). 48px square ahead of the
+  name lane. 5 painter pins + 2 epoch-lane pins (visible-row fetch + foreign-
+  slug silence). Gates: 38,664/38,664 + lint 0. Ride: all 9 test-campaign rows
+  render true content (towns, dungeon walls, hex mosaics), 0 failures.
 - [ ] **P2-03** Hex 2D palette/legend readability (terrain key, coast blending).
 - [ ] **P2-04** Settlement 2D ground tint/texture hint (subtle; 2D is the authoring surface).
 - [ ] **P2-05** Campaign select cards (campaign identity, last-played hook, party summary).

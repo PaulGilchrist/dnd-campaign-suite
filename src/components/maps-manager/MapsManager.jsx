@@ -19,6 +19,7 @@ import GenerateTerrainModal from './GenerateTerrainModal.jsx';
 import GenerateSettlementMapModal from './GenerateSettlementMapModal.jsx';
 import CarveWorldMapModal from './CarveWorldMapModal.jsx';
 import AiDressButton from './AiDressButton.jsx';
+import MapThumbnail from './MapThumbnail.jsx';
 import { regenerateMapDocument, describeGenerationOpts } from '../../services/maps/regenerateMap.js';
 import './MapsManager.css';
 import DraftFlag from '../common/DraftFlag.jsx';
@@ -431,6 +432,11 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
     // fires the activate/deactivate confirmations (MapToggleNotice sink).
     // 4000ms mirrors CampaignSelection's post-delete notice duration.
     const { message: toggleNotice, show: showToggleNotice } = useEphemeralToast(4000);
+    // P2-02: per-slug thumbnail epochs — the editor's map-data-<campaign>-<slug>
+    // broadcast bumps the edited map's epoch so its row thumbnail refetches
+    // (no server-side cache, no extra SSE connection: the row's existing
+    // Subscriber fans every event through handleSSEEvent).
+    const [thumbEpochs, setThumbEpochs] = useState({});
     // GM Copilot (Phase 1): arms the one-time "the map is live" explainer
     // after a successful activation. Per-tab trigger; the settled state is
     // the shared gmCopilot campaign key, so it never repeats on any device.
@@ -519,6 +525,11 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                 // contract of the activate face above).
                 setMapsGuarded(prev => prev.map(m => (m.isActive ? { ...m, isActive: false } : m)));
             }
+          } else if (event.key.startsWith(`map-data-${campaignName}-`)) {
+            // P2-02: the edited map's slug — bump its thumbnail epoch so the
+            // row's canvas refetches (see thumbEpochs above).
+            const slug = event.key.slice(`map-data-${campaignName}-`.length);
+            setThumbEpochs(prev => ({ ...prev, [slug]: (prev[slug] || 0) + 1 }));
           }
       }, [campaignName, loadMapsList, setMapsGuarded]);
 
@@ -864,6 +875,14 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                             onPointerDown={renameLockPointerDown(renamingMap, map.fileName)}
                             title={map.description || undefined}
                         >
+                            {/* P2-02: the mini canvas render of this map's doc —
+                                lazy (viewport-gated fetch), epoch-invalidated by
+                                the editor's map-data SSE broadcast. */}
+                            <MapThumbnail
+                                campaignName={campaignName}
+                                map={map}
+                                epoch={thumbEpochs[map.slug] || 0}
+                            />
                             <div className="maps-manager-item-info">
                                 {renamingMap === map.fileName ? (
                                 <input

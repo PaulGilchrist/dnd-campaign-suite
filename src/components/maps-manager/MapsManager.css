@@ -190,6 +190,29 @@
     min-width: 0;
 }
 
+/* P2-02: the row thumbnail — a mini canvas render of the map document
+   (MapThumbnail.jsx / services/maps/mapThumbnail.js). Fixed square ahead of
+   the name lane; the row's column-gap stays 0 so the margin owns the spacing
+   (the one-row desktop face is untouched). The failed face is the same box
+   with the map icon (honest placeholder, never a blank square). */
+.map-thumb {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    margin-right: 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color);
+    background-color: var(--background-color-card-hover);
+}
+
+.map-thumb-failed {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-muted);
+    font-size: 16px;
+}
+
 .maps-manager-item-name {
     font-size: 15px;
     font-weight: 500;
