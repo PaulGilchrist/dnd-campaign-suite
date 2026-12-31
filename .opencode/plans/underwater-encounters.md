@@ -154,8 +154,8 @@ The app HAS a movement-budget enforcement lane (opt-in via `campaign.enforcement
 - **No UI screenshot** — backend wiring; effect observable only when a water encounter fires (needs Phase 4). Owner approved standalone commit.
 
 ### Phase 1 — UNDERWATER SCENE
-- **Status:** CODE + TESTS + LINT + LIVE 2D/3D VERIFIED ✅ — awaiting owner commit approval
-- **Commit:** (pending owner approval)
+- **Status:** COMPLETE ✅ — committed
+- **Commit:** `a2aba2ad8` — "Underwater encounters Phase 1: underwater scene" (12 files: sea_items.py + 5 sprites + propGeometry/map3dScene/PlacedItems/generator/test + plan). NOT committed (test-campaign sandbox, intentional): `audit-wilds.json` terrain paint + `underwater-preview.json` verification map.
 - **What changed:**
   - `scripts/item-art/sea_items.py` (NEW): Blender-MCP `bpy` batch rendering 5 sea-item sprites (288² RGBA, top-down ortho ~20° tilt, transparent, sRGB→linear colors) to `public/images/items/{kelp,coral,seaStack,wreck,debris}.png`. Run via `execute_blender_code` (Blender 5.2.2 LTS, owner started it).
   - `src/services/maps/propGeometry.js`: `PROP_SPECIES` gains the 5 sea species (family === own id) + `SEA_ITEM_TYPES`/`isSeaItem` + `createSeaItemGeometries(THREE, type)` procedural 3D factories (multi-part {geo,color}).
@@ -165,4 +165,5 @@ The app HAS a movement-budget enforcement lane (opt-in via `campaign.enforcement
   - `src/services/encounters/outdoorEncounterGenerator.test.js`: water contract row updated (bgFill + sea allowedTypes); non-vacuity branch simplified (no empty biome remains).
 - **Verification:** 3249/3249 tests pass; `eslint` 0 warnings/0 errors on all changed files; live Playwright in test-campaign: created an "Underwater Preview" map (API) with the 5 sea types + water bgFill → 2D renders deep-blue seabed + sprites; 3D renders procedural sea geometry tinted by bgFill ("17 items"). Screenshots: `phase1-underwater-2d.png`, `phase1-underwater-2d-zoom.png`, `phase1-underwater-3d.png` (in `.playwright-mcp/`, gitignored — owner law: Playwright screenshots never commit). Individual 288² sprites reviewed in-conversation (style-consistent low-poly).
 - **Notes / mutations to record:** during verification I painted a few water hexes in Audit Wilds (test-campaign sandbox; party hex (10,12) now water) and created the "Underwater Preview" map (left in place for owner inspection — delete on request). The party-marker Start-Encounter confirm flow was fiddly to drive headlessly (context-menu confirm didn't register via synthetic clicks); the generator→arena spawn path is unit-tested instead.
-- **Next:** owner commit approval → commit → then the movement-rules phase (Rules A + B above).
+- **Fixtures committed for e2e-explore (`8f1d955a6`, renamed displayName `8f1d955a6`+):** test-campaign map displayName **"Underwater Encounter Map"** (file `maps/underwater-preview.json` — 30×30 underwater board, all 5 sea types; the displayName is what the Maps list + e2e-explore show, so it was renamed off "Preview" for clarity) + `maps/audit-wilds.json` water hexes around (10,12). Owner 2026-12-31: ok to save underwater maps to speed up later e2e-explore runs; name it so e2e-explore knows it's the underwater map. A Coverage/discovery entry for the underwater feature lives in `docs/app-exploration.md` ("awaiting first e2e-explore descent").
+- **Next:** movement-rules phase (Rules A + B above), or Phase 2 (ship deck) / Phase 5 (cover) on owner call.
