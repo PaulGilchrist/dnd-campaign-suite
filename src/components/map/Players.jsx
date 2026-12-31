@@ -1,6 +1,7 @@
 
 import { tokenStackTransform } from '../../services/maps/tokenStackOffsets.js';
 import { isTokenOwnedHere } from '../../services/maps/tokenOwnership.js';
+import { deconflictTokenLabels } from '../../services/maps/labelDeconflict.js';
 import { TOOL_SELECT } from '../../config/mapConfig';
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import {
@@ -197,25 +198,38 @@ function PlayerToken({ player, characters, gridCenterX, gridCenterY, isLocalhost
                     {player.name.charAt(0).toUpperCase()}
                 </text>
             )}
-            {/* Label visibility (Item 5): a stored hideLabel removes the
-              label element entirely — no hidden-but-present chrome. */}
-            {!cosmetics.hideLabel && (
-                <text
-                    x={cx}
-                    y={cy + RADIUS - 4}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize="18"
-                    fontWeight="bold"
-                    className="creature-name"
-                >
-                    {player.name}
-                </text>
-            )}
+            {/* P2-01: the name label lives in its OWN component (PlayerTokenLabel,
+                rendered by the container AFTER every token body) so labels paint
+                ABOVE all discs — the hoisted-TokenStatusLayer occlusion law. The
+                stack/offset/hide slot rides in as a prop. */}
             {/* Status chips + the uniform condition ring paint in the hoisted
                 TokenStatusLayer (Map.jsx) above every token disc — RG 2026-11-19
                 occlusion fix; this lane keeps no chip DOM. */}
         </g>
+    );
+}
+
+// P2-01: one token's name label, hoisted above every disc by the container's
+// two-pass render. Keeps its OWN cosmetics hook (the per-token reactivity law:
+// an SSE echo of another bucket never re-renders this token) and renders
+// NOTHING when hideLabel is set or the deconflict slot hid the label.
+function PlayerTokenLabel({ player, cx, cy, campaignName, labelSlot }) {
+    const cosmetics = normalizeTokenCosmetics(
+        useRuntimeValue(player.name, TOKEN_COSMETICS_KEY, campaignName),
+    );
+    if (cosmetics.hideLabel || !labelSlot || labelSlot.hidden) return null;
+    return (
+        <text
+            x={cx}
+            y={cy + RADIUS + labelSlot.dy}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fontSize="18"
+            fontWeight="bold"
+            className="creature-name"
+        >
+            {player.name}
+        </text>
     );
 }
 
@@ -224,6 +238,26 @@ const Players = ({ players, characters, gridCenterX, gridCenterY, isLocalhost, f
     // booleans that never set tool, Paint/Erase carry their own values) —
     // exactly one armed state produces the cue.
     const selectArmed = tool === TOOL_SELECT;
+
+    // P2-01: the deterministic label-collision pass over every VISIBLE token
+    // (selected/dragging first; stack/offset/hide per labelDeconflict.js).
+    // hideLabel cosmetics stay a per-token read — a hidden-label token still
+    // reserves its slot (documented conservative edge in the service).
+    // `players` is consumed DIRECTLY (the loud-fail contract: a non-array is
+    // a contract violation that throws here, as the Players suite pins).
+    const visiblePlayers = players
+        .filter((p) => isLocalhost || !fog?.has(`${p.gridX},${p.gridY}`));
+    const labelLayout = deconflictTokenLabels(visiblePlayers.map((p) => {
+        const offset = tokenOffsets?.get(p.id);
+        return {
+            id: p.id,
+            cx: gridCenterX(p.gridX) + (offset?.dx || 0),
+            cy: gridCenterY(p.gridY) + (offset?.dy || 0),
+            radius: RADIUS,
+            name: p.name,
+            priority: (selectedPlayer?.id === p.id || dragging?.playerId === p.id) ? 1 : 0,
+        };
+    }));
 
     return (
         <>
@@ -234,9 +268,7 @@ const Players = ({ players, characters, gridCenterX, gridCenterY, isLocalhost, f
               the SSE lane coerces null/absent to [] — the 2026-10-27-M
               stripping-PUT lane is closed server-side, so the render path
               consumes the prop directly. */}
-            {players.map((player) => {
-                // Hide creature from players if cell is fogged
-                if (!isLocalhost && fog?.has(`${player.gridX},${player.gridY}`)) return null;
+            {visiblePlayers.map((player) => {
                 // Same-cell stacking: a non-zero offset (buried token) rides a
                 // transform AND the .token-buried fade class; stack tops and
                 // single tokens keep no transform attribute and the plain
@@ -258,6 +290,23 @@ const Players = ({ players, characters, gridCenterX, gridCenterY, isLocalhost, f
                         stack={stack}
                         selectArmed={selectArmed}
                         localCharacterName={localCharacterName}
+                    />
+                );
+            })}
+            {/* P2-01 second pass: every name label AFTER every token body, so
+                stacked labels paint above the discs below them (the hoisted
+                status-layer occlusion law). Coordinates carry the stack-fan
+                offset exactly like the deconflict geometry. */}
+            {visiblePlayers.map((player) => {
+                const offset = tokenOffsets?.get(player.id);
+                return (
+                    <PlayerTokenLabel
+                        key={`label-${player.id}`}
+                        player={player}
+                        cx={gridCenterX(player.gridX) + (offset?.dx || 0)}
+                        cy={gridCenterY(player.gridY) + (offset?.dy || 0)}
+                        campaignName={campaignName}
+                        labelSlot={labelLayout.get(player.id)}
                     />
                 );
             })}

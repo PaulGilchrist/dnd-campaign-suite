@@ -101,7 +101,13 @@ describe('Players', () => {
             expect(disc).toHaveAttribute('cx', String(cx));
             expect(disc).toHaveAttribute('cy', String(cy));
             expect(disc).toHaveAttribute('r', String(RADIUS));
-            const nameText = group.querySelector('text.creature-name');
+            // P2-01: the name label is HOISTED above every disc (the container's
+            // two-pass render — the hoisted status-layer occlusion law), so it
+            // no longer lives inside the token group; roster names are unique,
+            // so the label is found by name.
+            const nameText = [...container.querySelectorAll('text.creature-name')]
+                .find((t) => t.textContent === player.name);
+            expect(nameText, player.name).toBeInTheDocument();
             expect(nameText).toHaveAttribute('x', String(cx));
             expect(nameText).toHaveAttribute('y', String(cy + RADIUS - 4));
             expect(nameText.textContent).toBe(player.name);

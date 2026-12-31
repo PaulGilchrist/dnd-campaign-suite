@@ -165,7 +165,17 @@ signed-off batch. Check the box only after owner sign-off AND commit.
 
 ## Phase 2 — Creation-bench clarity (2D; clarity over beauty)
 
-- [ ] **P2-01** Indoor token label collision handling at play zoom (stack/offset/hide rules).
+- [x] **P2-01** Indoor token label collision handling at play zoom (stack/offset/hide rules).
+  Signed off — see record below. NEW pure service `services/maps/labelDeconflict.js`: priority
+  (selected/dragging first, stable array order) → stack (up to MAX_LABEL_STACKS=2 downward
+  steps) → hide; width is a char-count estimate (no DOM measurement lane). Players.jsx two-pass
+  render: token bodies first, then a hoisted `PlayerTokenLabel` pass (its own cosmetics hook —
+  per-token reactivity law intact) so labels paint ABOVE all discs (the hoisted-TokenStatusLayer
+  occlusion law); hideLabel still suppresses rendering and conservatively reserves its slot
+  (documented edge). Collision is GEOMETRIC not zoom-driven (SVG viewBox scales uniformly) —
+  the "play zoom" pain was clustered tokens. 8 unit pins + Players suite migrated (label found
+  by name, not inside the group). Gates: 38,657/38,657 + lint 0. Ride: reminted forest arena,
+  13-token cluster → 10 readable stacked labels, 3 hidden, zero smear.
 - [ ] **P2-02** Map manager thumbnails (mini canvas render per map row).
 - [ ] **P2-03** Hex 2D palette/legend readability (terrain key, coast blending).
 - [ ] **P2-04** Settlement 2D ground tint/texture hint (subtle; 2D is the authoring surface).
