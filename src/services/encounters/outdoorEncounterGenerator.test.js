@@ -40,8 +40,10 @@ const roster = (items) => items.map((i) => `${i.type}@${i.gridX},${i.gridY}`);
 
 describe('generateOutdoorEncounter', () => {
   it('byte-exact flagship: desert g20 at hex (-5, 2) returns the full pinned scene', () => {
-    // 0.015*400 = 6 items (no clamp), 50/50 boulder/bush weights land 3/3,
-    // all coordinates outside the center clear zone [6..14]^2.
+    // 0.015*400 = 6 items (no clamp), the 25/25/50 boulderA/boulderB/bush
+    // weights land 3×boulderB + 3×bush on these draws, all coordinates
+    // outside the center clear zone [6..14]^2. P1-11: items carry the
+    // human-readable `name` (placedItemLabel reads it first).
     expect(generateOutdoorEncounter('desert', 20, ['Finn', 'Zariel', 'Thorin', 'Lyra'], -5, 2)).toEqual({
       type: 'indoor',
       parentTerrain: 'desert',
@@ -49,12 +51,12 @@ describe('generateOutdoorEncounter', () => {
       gridSize: 20,
       walls: [],
       placedItems: [
-        { id: 'boulder-0', type: 'boulder', gridX: 15, gridY: 4, visible: true },
-        { id: 'bush-1', type: 'bush', gridX: 10, gridY: 18, visible: true },
-        { id: 'bush-2', type: 'bush', gridX: 13, gridY: 15, visible: true },
-        { id: 'bush-3', type: 'bush', gridX: 9, gridY: 2, visible: true },
-        { id: 'boulder-4', type: 'boulder', gridX: 2, gridY: 10, visible: true },
-        { id: 'boulder-5', type: 'boulder', gridX: 3, gridY: 1, visible: true },
+        { id: 'boulderB-0', type: 'boulderB', name: 'Boulder', gridX: 15, gridY: 4, visible: true },
+        { id: 'bush-1', type: 'bush', name: 'Bush', gridX: 10, gridY: 18, visible: true },
+        { id: 'bush-2', type: 'bush', name: 'Bush', gridX: 13, gridY: 15, visible: true },
+        { id: 'bush-3', type: 'bush', name: 'Bush', gridX: 9, gridY: 2, visible: true },
+        { id: 'boulderB-4', type: 'boulderB', name: 'Boulder', gridX: 2, gridY: 10, visible: true },
+        { id: 'boulderB-5', type: 'boulderB', name: 'Boulder', gridX: 3, gridY: 1, visible: true },
       ],
       players: [
         { id: 'finn', name: 'Finn', gridX: 9, gridY: 9 },
@@ -71,13 +73,14 @@ describe('generateOutdoorEncounter', () => {
   });
 
   it('byte-exact forest roster: 24 items at 6% density on g20, hex (1, 2)', () => {
-    // round(400 * 0.06) = 24 attempts, all placed: tree-weighted (14/24) with
-    // boulders/bushes from the 60/15/25 weights, clear zone [6..14]^2 avoided.
+    // round(400 * 0.06) = 24 attempts, all placed: the P1-11 species weights
+    // (spruce 25/pine 20/oak 15/boulderA 8/boulderB 7/bush 25) over the same
+    // draws, clear zone [6..14]^2 avoided.
     expect(roster(generateOutdoorEncounter('forest', 20, [], 1, 2).placedItems)).toEqual([
-      'tree@14,18', 'boulder@1,6', 'tree@3,8', 'bush@9,16', 'boulder@4,6', 'tree@5,1',
-      'tree@14,15', 'tree@15,12', 'boulder@17,9', 'bush@10,18', 'tree@7,1', 'tree@15,13',
-      'tree@15,11', 'tree@5,10', 'tree@12,2', 'boulder@2,16', 'tree@1,17', 'tree@18,18',
-      'bush@1,18', 'tree@11,17', 'tree@7,15', 'bush@14,16', 'boulder@12,4', 'boulder@2,17',
+      'spruce@14,18', 'boulderB@1,6', 'spruce@3,8', 'bush@9,16', 'boulderB@4,6', 'spruce@5,1',
+      'spruce@14,15', 'oak@15,12', 'boulderA@17,9', 'bush@10,18', 'oak@7,1', 'oak@15,13',
+      'spruce@15,11', 'pine@5,10', 'spruce@12,2', 'boulderB@2,16', 'pine@1,17', 'pine@18,18',
+      'bush@1,18', 'pine@11,17', 'spruce@7,15', 'bush@14,16', 'boulderA@12,4', 'boulderB@2,17',
     ]);
   });
 
@@ -91,19 +94,19 @@ describe('generateOutdoorEncounter', () => {
   });
 
   it.each([
-    ['forest', '#2D5E37', ['tree', 'boulder', 'bush']],
-    ['plains', '#7A9B6A', ['tree', 'boulder', 'bush']],
-    ['mountains', '#6F6F62', ['boulder', 'tree', 'bush']],
-    ['hills', '#6B8E50', ['boulder', 'tree', 'bush']],
-    ['swamp', '#4A6B3A', ['tree', 'boulder', 'bush']],
-    ['desert', '#C4B080', ['boulder', 'bush']],
-    ['tundra', '#8CA0A0', ['boulder', 'bush']],
-    ['beach', '#D4C080', ['boulder', 'tree', 'bush']],
+    ['forest', '#2D5E37', ['spruce', 'pine', 'oak', 'boulderA', 'boulderB', 'bush']],
+    ['plains', '#7A9B6A', ['oak', 'maple', 'spruce', 'boulderA', 'boulderB', 'bush']],
+    ['mountains', '#6F6F62', ['boulderA', 'boulderB', 'spruce', 'pine', 'bush']],
+    ['hills', '#6B8E50', ['boulderA', 'boulderB', 'oak', 'maple', 'bush']],
+    ['swamp', '#4A6B3A', ['willow', 'oak', 'maple', 'boulderB', 'bush']],
+    ['desert', '#C4B080', ['boulderA', 'boulderB', 'bush']],
+    ['tundra', '#8CA0A0', ['boulderA', 'boulderB', 'spruce', 'bush']],
+    ['beach', '#D4C080', ['boulderA', 'boulderB', 'oak', 'maple', 'bush']],
     ['water', '#356090', []],
     // Coercion honesty (#959): unknown/null/'' silently fall back to the plains biome.
-    ['underwater', '#7A9B6A', ['tree', 'boulder', 'bush']],
-    [null, '#7A9B6A', ['tree', 'boulder', 'bush']],
-    ['', '#7A9B6A', ['tree', 'boulder', 'bush']],
+    ['underwater', '#7A9B6A', ['oak', 'maple', 'spruce', 'boulderA', 'boulderB', 'bush']],
+    [null, '#7A9B6A', ['oak', 'maple', 'spruce', 'boulderA', 'boulderB', 'bush']],
+    ['', '#7A9B6A', ['oak', 'maple', 'spruce', 'boulderA', 'boulderB', 'bush']],
   ])('biome %s → bgFill %s and only item types %j', (terrainType, bgFill, allowedTypes) => {
     const result = generateOutdoorEncounter(terrainType, 20, [], 0, 0);
     expect(result.bgFill).toBe(bgFill);
@@ -155,7 +158,7 @@ describe('generateOutdoorEncounter', () => {
     const coords = new Set();
     const ids = new Set();
     for (const item of placedItems) {
-      expect(item.id).toMatch(/^(tree|boulder|bush)-\d+$/);
+      expect(item.id).toMatch(/^(spruce|pine|oak|maple|willow|boulderA|boulderB|bush)-\d+$/);
       expect(item.visible).toBe(true);
       expect(ids.has(item.id)).toBe(false);
       ids.add(item.id);

@@ -14,8 +14,11 @@ function hashSeed(col, row) {
 const BIOME_FEATURES = {
   forest: {
     features: [
-      { type: 'tree', weight: 60, label: 'Tree', minDist: 2 },
-      { type: 'boulder', weight: 15, label: 'Boulder', minDist: 1 },
+      { type: 'spruce', weight: 25, label: 'Spruce', minDist: 2 },
+      { type: 'pine', weight: 20, label: 'Pine', minDist: 2 },
+      { type: 'oak', weight: 15, label: 'Oak', minDist: 2 },
+      { type: 'boulderA', weight: 8, label: 'Boulder', minDist: 1 },
+      { type: 'boulderB', weight: 7, label: 'Boulder', minDist: 1 },
       { type: 'bush', weight: 25, label: 'Bush', minDist: 1 },
     ],
     density: 0.06,
@@ -23,8 +26,11 @@ const BIOME_FEATURES = {
   },
   plains: {
     features: [
-      { type: 'tree', weight: 10, label: 'Tree', minDist: 2 },
-      { type: 'boulder', weight: 35, label: 'Boulder', minDist: 2 },
+      { type: 'oak', weight: 10, label: 'Oak', minDist: 2 },
+      { type: 'maple', weight: 5, label: 'Maple', minDist: 2 },
+      { type: 'spruce', weight: 5, label: 'Spruce', minDist: 2 },
+      { type: 'boulderA', weight: 15, label: 'Boulder', minDist: 2 },
+      { type: 'boulderB', weight: 10, label: 'Boulder', minDist: 2 },
       { type: 'bush', weight: 55, label: 'Bush', minDist: 1 },
     ],
     density: 0.02,
@@ -32,8 +38,10 @@ const BIOME_FEATURES = {
   },
   mountains: {
     features: [
-      { type: 'boulder', weight: 70, label: 'Boulder', minDist: 1 },
-      { type: 'tree', weight: 15, label: 'Tree', minDist: 2 },
+      { type: 'boulderA', weight: 35, label: 'Boulder', minDist: 1 },
+      { type: 'boulderB', weight: 35, label: 'Boulder', minDist: 1 },
+      { type: 'spruce', weight: 10, label: 'Spruce', minDist: 2 },
+      { type: 'pine', weight: 5, label: 'Pine', minDist: 2 },
       { type: 'bush', weight: 15, label: 'Bush', minDist: 1 },
     ],
     density: 0.05,
@@ -41,17 +49,21 @@ const BIOME_FEATURES = {
   },
   hills: {
     features: [
-      { type: 'boulder', weight: 40, label: 'Boulder', minDist: 2 },
-      { type: 'tree', weight: 25, label: 'Tree', minDist: 2 },
-      { type: 'bush', weight: 35, label: 'Bush', minDist: 1 },
+      { type: 'boulderA', weight: 20, label: 'Boulder', minDist: 2 },
+      { type: 'boulderB', weight: 20, label: 'Boulder', minDist: 2 },
+      { type: 'oak', weight: 15, label: 'Oak', minDist: 2 },
+      { type: 'maple', weight: 5, label: 'Maple', minDist: 2 },
+      { type: 'bush', weight: 40, label: 'Bush', minDist: 1 },
     ],
     density: 0.03,
     bgFill: '#6B8E50',
   },
   swamp: {
     features: [
-      { type: 'tree', weight: 50, label: 'Tree', minDist: 2 },
-      { type: 'boulder', weight: 10, label: 'Boulder', minDist: 1 },
+      { type: 'willow', weight: 20, label: 'Willow', minDist: 2 },
+      { type: 'oak', weight: 15, label: 'Oak', minDist: 2 },
+      { type: 'maple', weight: 15, label: 'Maple', minDist: 2 },
+      { type: 'boulderB', weight: 10, label: 'Boulder', minDist: 1 },
       { type: 'bush', weight: 40, label: 'Bush', minDist: 1 },
     ],
     density: 0.06,
@@ -59,7 +71,8 @@ const BIOME_FEATURES = {
   },
   desert: {
     features: [
-      { type: 'boulder', weight: 50, label: 'Boulder', minDist: 2 },
+      { type: 'boulderA', weight: 25, label: 'Boulder', minDist: 2 },
+      { type: 'boulderB', weight: 25, label: 'Boulder', minDist: 2 },
       { type: 'bush', weight: 50, label: 'Bush', minDist: 1 },
     ],
     density: 0.015,
@@ -67,17 +80,21 @@ const BIOME_FEATURES = {
   },
   tundra: {
     features: [
-      { type: 'boulder', weight: 70, label: 'Boulder', minDist: 2 },
-      { type: 'bush', weight: 30, label: 'Bush', minDist: 1 },
+      { type: 'boulderA', weight: 35, label: 'Boulder', minDist: 2 },
+      { type: 'boulderB', weight: 35, label: 'Boulder', minDist: 2 },
+      { type: 'spruce', weight: 15, label: 'Spruce', minDist: 2 },
+      { type: 'bush', weight: 15, label: 'Bush', minDist: 1 },
     ],
     density: 0.02,
     bgFill: '#8CA0A0',
   },
   beach: {
     features: [
-      { type: 'boulder', weight: 40, label: 'Boulder', minDist: 2 },
-      { type: 'tree', weight: 30, label: 'Tree', minDist: 2 },
-      { type: 'bush', weight: 30, label: 'Bush', minDist: 1 },
+      { type: 'boulderA', weight: 20, label: 'Boulder', minDist: 2 },
+      { type: 'boulderB', weight: 20, label: 'Boulder', minDist: 2 },
+      { type: 'oak', weight: 15, label: 'Oak', minDist: 2 },
+      { type: 'maple', weight: 10, label: 'Maple', minDist: 2 },
+      { type: 'bush', weight: 35, label: 'Bush', minDist: 1 },
     ],
     density: 0.025,
     bgFill: '#D4C080',
@@ -154,6 +171,10 @@ export function generateOutdoorEncounter(terrainType, gridSize, marchingOrder, c
       placedItems.push({
         id: `${feature.type}-${itemIdCounter++}`,
         type: feature.type,
+        // P1-11: human-readable label for the 2D title/tooltip lane
+        // (placedItemLabel reads item.name first — "Willow (12,4)", not
+        // "willow (12,4)").
+        name: feature.label,
         gridX: result.gx,
         gridY: result.gy,
         visible: true,

@@ -1,6 +1,9 @@
 
 import { CELL_SIZE, HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 import { itemSpriteHref } from '../../services/maps/itemSprites';
+// P1-11: shared-kit prop species ride their family's renderer + sprite in 2D
+// (the full species face lives in 3D — see itemSprites.js / map3dScene.js).
+import { PROP_SPECIES, isPropSpecies } from '../../services/maps/propGeometry';
 // One label, one source of truth (ItemDetailsDock.jsx uses the same fn):
 // renamed/AI-Dressed items title as their plain `name`; unnamed props as
 // `type (x,y)` so two same-type markers are distinguishable by a pure DOM
@@ -420,7 +423,9 @@ function PlacedItems({
     const dispatchedTypes = new Set([
         ...Object.keys(propRenderers), 'door', 'npc', 'monster',
     ]);
-    const ghosts = placedItems.filter(i => !dispatchedTypes.has(i.type));
+    // P1-11: species are dispatched through their family lanes below — the
+    // ghost pass must skip them or they would render twice.
+    const ghosts = placedItems.filter(i => !dispatchedTypes.has(i.type) && !isPropSpecies(i.type));
 
     return (
         <>
@@ -458,6 +463,14 @@ function PlacedItems({
             {renderItems('trap', i => renderProp(i, propRenderers.trap))}
             {renderItems('tree', i => renderProp(i, propRenderers.tree))}
             {renderItems('web', i => renderProp(i, propRenderers.web))}
+            {/* P1-11: species family lanes — spruce/pine/oak/maple/willow ride
+                the tree renderer (tree.png sprite), boulderA/boulderB the
+                boulder renderer. renderProp's itemSpriteHref resolves the
+                family art from the shared registry. */}
+            {placedItems.filter(i => PROP_SPECIES[i.type]?.family === 'tree')
+                .map(i => renderProp(i, propRenderers.tree))}
+            {placedItems.filter(i => PROP_SPECIES[i.type]?.family === 'boulder')
+                .map(i => renderProp(i, propRenderers.boulder))}
             {ghosts.map(i => renderProp(i, {})).filter(Boolean)}
         </>
     );

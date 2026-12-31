@@ -266,6 +266,33 @@ const settlementGround = () => {
     return { albedo, height };
 };
 
+// ---- P1-11: tileable outdoor ground (grayscale, biome-tinted) --------------
+// NEAR-WHITE grayscale patchiness: minted encounter maps tint this with their
+// biome bgFill (material color × map), so one kit serves grass, sand, tundra
+// and water tonal variation without per-biome albedo atlases. Values stay
+// high (0.8–1.0) so the tint dominates and the map reads as shading, not hue.
+const outdoorGround = () => {
+    const albedo = Buffer.alloc(SIZE * SIZE * 4);
+    const height = new Float32Array(SIZE * SIZE);
+    for (let y = 0; y < SIZE; y += 1) {
+        for (let x = 0; x < SIZE; x += 1) {
+            const i = y * SIZE + x;
+            const u = (x / SIZE) * 8;
+            const v = (y / SIZE) * 8;
+            const patch = pfbm(u, v, 113, 8);
+            const grain = pfbm(u * 6, v * 6, 127, 48) * 0.3;
+            const val = Math.min(1, 0.8 + patch * 0.16 + grain * 0.12);
+            const g = Math.round(val * 255);
+            albedo[i * 4] = g;
+            albedo[i * 4 + 1] = g;
+            albedo[i * 4 + 2] = g;
+            albedo[i * 4 + 3] = 255;
+            height[i] = pfbm(u * 3, v * 3, 131, 24);
+        }
+    }
+    return { albedo, height };
+};
+
 mkdirSync(OUT, { recursive: true });
 const emit = (name, { albedo, height }) => {
     writePng(join(OUT, `${name}_diffuse.png`), albedo);
@@ -287,4 +314,5 @@ const emitRelief = (name, { height }, strength) => {
 emitRelief('detail_grain', detailGrain(), 1.0);
 emitRelief('water_ripples', waterRipples(), 1.6);
 emit('settlement_ground', settlementGround());
+emit('outdoor_ground', outdoorGround());
 console.log('done — public/models/textures/');

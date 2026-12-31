@@ -149,15 +149,19 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   under `public/models/props/` remains the future upgrade). Encounter-map reuse of this kit =
   P1-11 (feature-sized, own batch).
 
-- [ ] **P1-11 Encounter-map visual kit (owner request 2026-12-30, post-/compact).** Minted
-  encounter maps (hex travel → Start Encounter; playtest staging) should wear the new kit:
-  biome ground texture on the encounter floor + the prop species (spruce/pine/oak/maple/willow/
-  two rock shapes/bushes) as obstacles instead of the fixed tree/boulder/bush furniture trio.
-  Approach: lift prop geometry + scatter rules into a shared service
-  (`services/maps/propGeometry.js`); mint pipeline picks species by biome (`parentTerrain`);
-  ground texture per biome (grass first; desert/tundra variants later); 2D editor face per
-  species is an owner ruling inside the batch (rich-3D/simple-2D vs full sprites). Feature-
-  sized: own batch, own sign-off window. Runs AFTER the owner's /compact following P1-10.
+- [x] **P1-11 Encounter-map visual kit (owner request 2026-12-30, post-/compact).** Signed off —
+  see record below. Minted encounter maps (hex travel → Start Encounter; playtest staging) now
+  wear the shared kit: NEW shared service `services/maps/propGeometry.js` (species registry +
+  geometry factories + scatter hash — settlement3dScene refactored onto it, zero duplication);
+  `outdoorEncounterGenerator` BIOME_FEATURES place species (spruce/pine/oak/maple/willow/
+  boulderA/boulderB + GLB 'bush') with biome weights + human-readable `name`; Map3D renders
+  species procedurally (`_speciesProto`/`_placeSpeciesProp`, census-tagged items, fallback-box
+  lane stays reserved for ghosts); grayscale `outdoor_ground` kit tints mint floors via bgFill
+  (material color × map — one kit, every biome); 2D = family sprites (itemSprites reads
+  PROP_SPECIES; PlacedItems species family lanes, ghost pass skips species). Owner ruling
+  self-adjudicated per charter: rich-3D/simple-2D family-sprite face (per-species 2D art =
+  future batch). Gates: 3196 tests + lint 0; rides: minted forest arena (54 items, 6 species),
+  2D 54/54 family sprites 0 ghosts, Audit Haven regression clean.
 
 ## Phase 2 — Creation-bench clarity (2D; clarity over beauty)
 

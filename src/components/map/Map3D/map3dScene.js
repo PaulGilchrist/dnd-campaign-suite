@@ -9,6 +9,10 @@ import { applyCameraStep } from '../../../services/maps/cameraStep.js';
 import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
 import { drawMonogramDisc, monogramRingHex } from '../../../services/maps/tokenMonogram.js';
 import { isItemVisible, isCreatureToken, isPlayerVisible } from './map3dVisibility.js';
+// P1-11: the shared prop kit — minted encounter maps place species (spruce/
+// pine/oak/maple/willow/boulderA/boulderB) rendered procedurally here; the
+// settlement board shares the same geometry service.
+import { PROP_SPECIES, isPropSpecies, createSpruceGeometry, createPineGeometry, createBroadleafGeometries, createWillowGeometries, createRockGeometry } from '../../../services/maps/propGeometry.js';
 // One label law shared with the 2D twin (PlacedItems.jsx imports the same fn):
 // the ghost title base is placedItemLabel(item), so the nameless-token face
 // reads identically on both surfaces.
@@ -626,12 +630,15 @@ export class Map3DScene {
         await this._loadWallTextures();
         // P1-08: the authored floor/masonry kit loads with the rock triple so
         // the build lanes below always find it (or its honest fallback).
-        const [floorSet, masonrySet] = await Promise.all([
+        // P1-11: outdoor_ground joins the ride — the mint-map floor tint.
+        const [floorSet, masonrySet, outdoorSet] = await Promise.all([
             this._loadTextureSet('floor_flagstone'),
             this._loadTextureSet('wall_masonry'),
+            this._loadTextureSet('outdoor_ground'),
         ]);
         this._floorTexSet = floorSet;
         this._masonryTexSet = masonrySet;
+        this._outdoorGroundSet = outdoorSet;
         await this._loadFlameTexture();
         if (gen !== this.buildGen || this.disposed) return false;
         this._buildFloorAndGrid(gridSize, bgFill, floorStyle);
@@ -796,6 +803,27 @@ export class Map3DScene {
                 material.color.set(0xffffff);
                 material.roughness = 0.95;
             }
+        } else if (this._outdoorGroundSet && this._outdoorGroundSet.diffuse) {
+            // P1-11: minted encounter floors (bgFill carriers) wear the
+            // grayscale outdoor-ground kit TINTED by the biome bgFill —
+            // material color × map keeps the biome hue and adds tonal
+            // patchiness + undulation. One tile per 8 cells. The kit-unavailable
+            // path keeps the flat fill (the _loadTextureSet lane already logged
+            // its refusal — no silent fabrication here either).
+            const set = this._outdoorGroundSet;
+            const rep = Math.max(1, Math.round(gridSize / 8));
+            const apply = (src) => {
+                const c = src.clone();
+                c.wrapS = c.wrapT = THREE.RepeatWrapping;
+                c.repeat.set(rep, rep);
+                c.needsUpdate = true;
+                return c;
+            };
+            material.map = apply(set.diffuse);
+            material.normalMap = set.normal ? apply(set.normal) : null;
+            if (material.normalMap) material.normalScale.set(0.45, 0.45);
+            material.roughnessMap = set.roughness ? apply(set.roughness) : null;
+            material.roughness = 1;
         }
         const floor = new THREE.Mesh(new THREE.PlaneGeometry(size, size), material);
         floor.rotation.x = -Math.PI / 2;
@@ -1012,13 +1040,73 @@ export class Map3DScene {
         mesh.rotation.y = -rot + (item.open ? Math.PI / 2 : 0);
     }
 
+    // P1-11: the species prototype group (cached per scene; NEVER added to
+    // mapGroup, so _disposeObject never touches it — each placed item clones
+    // geometry + materials via _cloneAsset, the _cloneAsset precedent).
+    // Settlement-unit scale (~2.2 tallest); _buildPlacedItems scales to cell.
+    _speciesProto(type) {
+        this._speciesProtos = this._speciesProtos || {};
+        if (this._speciesProtos[type]) return this._speciesProtos[type];
+        const THREE = this.THREE;
+        const def = PROP_SPECIES[type];
+        const group = new THREE.Group();
+        const add = (geo, color) => {
+            const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+                color, roughness: 0.9, flatShading: true,
+            }));
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            group.add(mesh);
+        };
+        if (type === 'spruce') add(createSpruceGeometry(THREE), def.color);
+        else if (type === 'pine') add(createPineGeometry(THREE), def.color);
+        else if (type === 'oak' || type === 'maple') {
+            const { trunk, crown } = createBroadleafGeometries(THREE);
+            add(trunk, def.trunk);
+            add(crown, def.color);
+        } else if (type === 'willow') {
+            const { trunk, crown } = createWillowGeometries(THREE);
+            add(trunk, def.trunk);
+            add(crown, def.color);
+        } else {
+            // boulderA / boulderB — the two baked rock shapes (settlement seeds).
+            add(createRockGeometry(THREE, type === 'boulderA' ? 401 : 457), def.color);
+        }
+        this._speciesProtos[type] = group;
+        return group;
+    }
+
+    // P1-11: the per-item gating law (creature tokens render as tokens;
+    // secret doors are walls to players; fog visibility) — lifted out of
+    // _buildPlacedItems so the dispatch loop stays under its ratchet.
+    _shouldBuildItem(item, fog, isLocalhost) {
+        if (isCreatureToken(item)) return false;
+        if (item.type === 'secretDoor' && !isLocalhost) return false;
+        return isItemVisible(item, fog, isLocalhost);
+    }
+
+    // P1-11: shared-kit species item — procedural clone (no GLB; the
+    // fallback-box lane stays reserved for genuine ghost types).
+    _placeSpeciesProp(item, isLocalhost) {
+        const mesh = this._cloneAsset(this._speciesProto(item.type), item.type);
+        this._placePlacedItem(mesh, item);
+        // Settlement units → cell units (AFTER _placePlacedItem, which sets its
+        // own CELL_SIZE scale): the tallest species (~2.2) lands at ~0.9 of a
+        // cell width; rocks read at their baked size.
+        mesh.scale.setScalar(CELL_SIZE * 0.42);
+        if (isLocalhost && item.visible === false) this._setDimmed(mesh);
+        this.mapGroup.add(mesh);
+    }
+
     async _buildPlacedItems(items, fog, isLocalhost, gen) {
         for (const item of items || []) {
-            if (isCreatureToken(item)) continue; // creatures are rendered as tokens
-            // Players never see a secret-door model: hidden it is a wall, discovered
-            // it is an empty cell. The GM always sees the actual model.
-            if (item.type === 'secretDoor' && !isLocalhost) continue;
-            if (!isItemVisible(item, fog, isLocalhost)) continue;
+            if (!this._shouldBuildItem(item, fog, isLocalhost)) continue;
+            // P1-11: shared-kit species render procedurally (no GLB art exists —
+            // the fallback-box lane stays reserved for genuine ghost types).
+            if (isPropSpecies(item.type)) {
+                this._placeSpeciesProp(item, isLocalhost);
+                continue;
+            }
             const proto = await this._loadAsset(item.type);
             // Supersession re-check (buildGen law, twin of buildMap's stage
             // guards): a foreign whole-doc PUT adopted while this generation

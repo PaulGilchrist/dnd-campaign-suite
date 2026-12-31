@@ -42,6 +42,18 @@ import { CREATURE_ITEM_TYPES, isStackedToken } from '../../../services/maps/toke
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
 import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
 import { drawMonogramDisc, monogramRingHex } from '../../../services/maps/tokenMonogram.js';
+// P1-11: the prop kit (species geometry + scatter hash) is a SHARED service —
+// minted encounter maps render the same species through Map3D's placed-item
+// lane. Colors come from the registry so both boards share one palette.
+import {
+    hashCell,
+    PROP_SPECIES,
+    createSpruceGeometry,
+    createPineGeometry,
+    createBroadleafGeometries,
+    createWillowGeometries,
+    createRockGeometry,
+} from '../../../services/maps/propGeometry.js';
 // Pure canvas-label layout reused UNCHANGED from the hex diorama (the
 // screen-constant label law — labelHeightForSpan/labelSpriteLayout are
 // exported pure helpers for exactly this cross-scene reuse).
@@ -61,12 +73,6 @@ const TOKEN_COLORS = {
 // Ground/board palette: muted town grass + faint grid (the 2D board's grid
 // layer, 3D whisper). Roads sit above it; the grid never z-fights (0.01 lift).
 const GROUND_COLOR = 0x66754d;
-// P1-10: deterministic cell hash for the prop scatter (seeded per board so the
-// same town always grows the same grove).
-const hashCell = (x, y, s) => {
-    const h = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453;
-    return h - Math.floor(h);
-};
 const GRID_COLOR = 0x57653f;
 const SKY_ZENITH = 0x6f9cc9;
 const SKY_HORIZON = 0xc9d8e4;
@@ -560,87 +566,23 @@ export class Settlement3DScene {
             inst.receiveShadow = true;
             this.mapGroup.add(inst);
         };
-        const spruceGeo = new THREE.ConeGeometry(0.45, 2.2, 6);
-        spruceGeo.translate(0, 1.1, 0);
-        const pineGeo = new THREE.ConeGeometry(0.7, 1.5, 7);
-        pineGeo.translate(0, 0.75, 0);
-        const { trunk: broadTrunk, crown: broadCrown } = this._broadleafGeometries();
-        const { trunk: willowTrunk, crown: willowCrown } = this._willowGeometries();
-        const oak = new THREE.Color(0x3A6B35);
-        const maple = new THREE.Color(0x9A6B2F);
-        place(spruceGeo, 0x2D5E37, lanes.spruce);
-        place(pineGeo, 0x35682F, lanes.pine);
-        place(broadTrunk, 0x6B4A2B, lanes.broad);
+        const spruceGeo = createSpruceGeometry(THREE);
+        const pineGeo = createPineGeometry(THREE);
+        const { trunk: broadTrunk, crown: broadCrown } = createBroadleafGeometries(THREE);
+        const { trunk: willowTrunk, crown: willowCrown } = createWillowGeometries(THREE);
+        const oak = new THREE.Color(PROP_SPECIES.oak.color);
+        const maple = new THREE.Color(PROP_SPECIES.maple.color);
+        place(spruceGeo, PROP_SPECIES.spruce.color, lanes.spruce);
+        place(pineGeo, PROP_SPECIES.pine.color, lanes.pine);
+        place(broadTrunk, PROP_SPECIES.oak.trunk, lanes.broad);
         place(broadCrown, 0xffffff, lanes.broad, lanes.broad.map((it) => (it.warm ? maple : oak)));
-        place(willowTrunk, 0x7A5C3A, lanes.willow);
-        place(willowCrown, 0x7A9B57, lanes.willow);
-        place(this._rockGeometry(401), 0x8A8578, lanes.rocksA);
-        place(this._rockGeometry(457), 0x7E7A6E, lanes.rocksB);
+        place(willowTrunk, PROP_SPECIES.willow.trunk, lanes.willow);
+        place(willowCrown, PROP_SPECIES.willow.color, lanes.willow);
+        place(createRockGeometry(THREE, 401), PROP_SPECIES.boulderA.color, lanes.rocksA);
+        place(createRockGeometry(THREE, 457), PROP_SPECIES.boulderB.color, lanes.rocksB);
         const bushGeo = new THREE.IcosahedronGeometry(0.4, 0);
         bushGeo.translate(0, 0.3, 0);
         place(bushGeo, 0x35502E, lanes.bushes);
-    }
-
-    // P1-10 pass 2: rocks stop being grey dice — a hash-jittered icosahedron
-    // (baked per seed, so two shapes serve the board) squashed and sunk into
-    // the ground so the silhouette is a boulder, not a solid of revolution.
-    _rockGeometry(seed) {
-        const THREE = this.THREE;
-        const geo = new THREE.IcosahedronGeometry(0.5, 1);
-        const pos = geo.attributes.position;
-        for (let i = 0; i < pos.count; i += 1) {
-            const x = pos.getX(i);
-            const y = pos.getY(i);
-            const z = pos.getZ(i);
-            const n = hashCell(Math.round(x * 37), Math.round(y * 41) + Math.round(z * 53) * 7, seed);
-            const k = 0.75 + n * 0.5;
-            pos.setXYZ(i, x * k, y * k * 0.72, z * k);
-        }
-        geo.computeVertexNormals();
-        geo.translate(0, 0.22, 0);
-        return geo;
-    }
-
-    // P1-10 pass 2: willow — slender tall trunk under a WIDE, flat drooping
-    // crown in willow olive; the silhouette says willow at a glance.
-    _willowGeometries() {
-        const THREE = this.THREE;
-        const trunk = new THREE.CylinderGeometry(0.1, 0.14, 1.6, 6);
-        trunk.translate(0, 0.8, 0);
-        const crown = new THREE.IcosahedronGeometry(0.95, 1);
-        const pos = crown.attributes.position;
-        for (let i = 0; i < pos.count; i += 1) {
-            const x = pos.getX(i);
-            const y = pos.getY(i);
-            const z = pos.getZ(i);
-            const n = hashCell(Math.round(x * 23) + Math.round(z * 29) * 5, Math.round(y * 37), 907);
-            const k = 0.8 + n * 0.4;
-            pos.setXYZ(i, x * k, y * k * 0.45, z * k);
-        }
-        crown.computeVertexNormals();
-        crown.translate(0, 1.5, 0);
-        return { trunk, crown };
-    }
-
-    // P1-10 pass 2: broadleaf pair — visible trunk + jittered crown blob whose
-    // color varies per instance (oak green / maple amber).
-    _broadleafGeometries() {
-        const THREE = this.THREE;
-        const trunk = new THREE.CylinderGeometry(0.12, 0.16, 1.1, 6);
-        trunk.translate(0, 0.55, 0);
-        const crown = new THREE.IcosahedronGeometry(0.75, 1);
-        const pos = crown.attributes.position;
-        for (let i = 0; i < pos.count; i += 1) {
-            const x = pos.getX(i);
-            const y = pos.getY(i);
-            const z = pos.getZ(i);
-            const n = hashCell(Math.round(x * 29) + Math.round(z * 31) * 3, Math.round(y * 43), 503);
-            const k = 0.8 + n * 0.45;
-            pos.setXYZ(i, x * k, y * k * 0.85, z * k);
-        }
-        crown.computeVertexNormals();
-        crown.translate(0, 1.5, 0);
-        return { trunk, crown };
     }
 
     _buildRoads(roads) {
