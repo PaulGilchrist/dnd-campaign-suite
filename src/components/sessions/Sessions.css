@@ -391,3 +391,79 @@
   padding: 6px 12px;
   font-size: 0.85rem;
 }
+
+/* --- Loose Threads digest (P3-02) --- */
+.sessions-threads-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sessions-threads-failed {
+  font-size: 0.85rem;
+  color: var(--color-error-light);
+}
+
+.sessions-threads-empty {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.sessions-threads-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sessions-threads-group-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.sessions-threads-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sessions-threads-delta {
+  margin-left: 8px;
+  font-size: 0.85em;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.sessions-threads-delta i {
+  font-size: 0.8em;
+}
+
+.sessions-threads-note {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.sessions-threads-notes {
+  font-size: 0.85rem;
+  color: var(--color-text);
+  white-space: pre-wrap;
+  border-left: 2px solid var(--border-color);
+  padding-left: 8px;
+}
+
+/* Compact digest line in the Mark-as-Played prompt (phrasing-safe span). */
+.sessions-played-threads {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.sessions-played-threads i {
+  color: var(--color-primary);
+  margin-right: 4px;
+}

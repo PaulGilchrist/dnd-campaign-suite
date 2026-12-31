@@ -12,12 +12,36 @@
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import { buildSessionPlayedLogText } from '../../services/campaign/sessionPlannerUtils.js';
 
+// Compact one-line digest summary for the recap prompt (P3-02): the GM closes
+// the session knowing what is STILL loose. PHRASING-SAFE by the same law as
+// the Preview line — the shared shell renders children inside a <p>, so this
+// is block-display spans only, never a div/list. null/empty threads render
+// nothing (the digest section in the planner is the full surface).
+function threadsSummaryLine(threads) {
+    if (!threads) return null;
+    const parts = [];
+    if (threads.openQuests.length > 0) {
+        parts.push(`${threads.openQuests.length} open quest${threads.openQuests.length === 1 ? '' : 's'}`);
+    }
+    if (threads.unseenNpcs.length > 0) {
+        parts.push(`${threads.unseenNpcs.length} unseen NPC${threads.unseenNpcs.length === 1 ? '' : 's'}`);
+    }
+    if (threads.factionDrift.rows.length > 0) {
+        parts.push(`faction drift in ${threads.factionDrift.rows.length}`);
+    }
+    if (threads.carriedHooks && (threads.carriedHooks.unchecked.length > 0 || threads.carriedHooks.notes !== '')) {
+        parts.push(`leftovers from ${threads.carriedHooks.sessionName}`);
+    }
+    return parts.length > 0 ? `Still loose: ${parts.join(' · ')}.` : null;
+}
+
 // `pendingSession` is the staged editingSession (null = closed). The displayed
 // name mirrors the confirm path's law: the LIVE form name when typed, else the
 // row's original — so the Preview names exactly what the row will write.
-function SessionPlayedModal({ pendingSession, formData, recap, onRecapChange, onCancel, onConfirm }) {
+function SessionPlayedModal({ pendingSession, formData, recap, onRecapChange, onCancel, onConfirm, looseThreads = null }) {
   if (!pendingSession) return null;
   const sessionName = (formData?.name || '').trim() || pendingSession.name;
+  const threadsLine = threadsSummaryLine(looseThreads);
   return (
     <DeleteConfirmModal
       titleId="sessions-played-title"
@@ -29,6 +53,13 @@ function SessionPlayedModal({ pendingSession, formData, recap, onRecapChange, on
       <label className="sessions-played-recap-label" htmlFor="session-played-recap">
         Session recap (optional) — added to the campaign log:
       </label>
+      {/* P3-02: the compact loose-threads line sits between the label and the
+          textarea — phrasing-safe spans, see threadsSummaryLine above. */}
+      {threadsLine && (
+        <span className="sessions-played-threads" aria-live="polite">
+          <i className="fa-solid fa-compass" aria-hidden="true" /> {threadsLine}
+        </span>
+      )}
       <textarea
         id="session-played-recap"
         className="ct-textarea sessions-played-recap-input"

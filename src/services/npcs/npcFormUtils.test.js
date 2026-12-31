@@ -66,6 +66,7 @@ describe('npcFormUtils', () => {
         notes: '',
         tags: '',
         attitude: 'neutral',
+        met: false, // P3-02 Met-by-the-party flag (loose-threads digest reads met !== true as unseen)
         image: '',
         imageName: '',
         imagePath: '',

@@ -36,6 +36,21 @@ function NPCRoleplayForm({ formData, onFieldChange }) {
         ))}
       </select>
 
+      {/* Met-by-the-party flag (visual-enhancement plan P3-02, owner ruling
+          2026-12-31): the Sessions loose-threads digest lists every NPC that
+          is NOT marked met as "unseen" — tick this the first time the party
+          actually meets them. GM-owned lifecycle state; the AI refine
+          projection strips it. */}
+      <label className="enforcement-toggle npcs-met-toggle" htmlFor="npc-met">
+        <input
+          id="npc-met"
+          type="checkbox"
+          checked={formData.met === true}
+          onChange={(e) => onFieldChange('met', e.target.checked)}
+        />
+        <span>Met by the party</span>
+      </label>
+
       <PreviewToggle
         id="npc-appearance"
         value={formData.appearance}

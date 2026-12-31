@@ -58,4 +58,23 @@ describe('NPCRoleplayForm', () => {
     expect(options.map((o) => o.value)).toEqual(ATTITUDE_OPTIONS.map((o) => o.value));
     ATTITUDE_OPTIONS.forEach(({ label }, i) => expect(options[i]).toHaveTextContent(label));
   });
+
+  // Met-by-the-party flag (P3-02, owner ruling 2026-12-31): the loose-threads
+  // digest reads `met !== true` as unseen, so the toggle must report the
+  // boolean under the `met` key — checked state mirrors the row (a legacy row
+  // without the field renders UNCHECKED: never marked = unseen).
+  it('renders the Met-by-the-party checkbox from formData.met and reports its change', () => {
+    renderForm({ ...defaultFormData, met: true });
+    expect(screen.getByLabelText('Met by the party')).toBeChecked();
+    fireEvent.click(screen.getByLabelText('Met by the party'));
+    expect(mockOnFieldChange).toHaveBeenCalledTimes(1);
+    expect(mockOnFieldChange).toHaveBeenCalledWith('met', false);
+  });
+
+  it('a legacy row without the met field renders the checkbox unchecked', () => {
+    const legacy = { ...defaultFormData };
+    delete legacy.met;
+    renderForm(legacy);
+    expect(screen.getByLabelText('Met by the party')).not.toBeChecked();
+  });
 });

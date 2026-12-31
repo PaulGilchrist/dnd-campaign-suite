@@ -29,6 +29,11 @@ export function getDefaultFormData(overrides = {}) {
     notes: '',
     tags: '',
     attitude: 'neutral',
+    // Met-by-the-party flag (visual-enhancement plan P3-02, owner ruling
+    // 2026-12-31): the GM marks an NPC as met; the Sessions loose-threads
+    // digest reads `met !== true` as unseen. GM-owned lifecycle state — the
+    // AI refine projection strips it (npcSchema is additionalProperties:false).
+    met: false,
     image: '',
     imageName: '',
     imagePath: '',
@@ -82,7 +87,7 @@ export function cleanNPCData(data) {
  */
 export function projectNPCForRefine(data) {
   const projected = cleanNPCData(data);
-  for (const field of ['image', 'imageName', 'imagePath']) {
+  for (const field of ['image', 'imageName', 'imagePath', 'met']) {
     delete projected[field];
   }
   // cleanNPCData only maps '' → null for HP; the HP input keeps the raw

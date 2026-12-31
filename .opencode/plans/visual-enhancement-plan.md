@@ -331,8 +331,61 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   pending at commit. Live: fold returns the real test-campaign binds (POI
   Showcase → Thornhold → Ironhaven/The Lost Artifact/Marta Copperkettle/Iron
   Consortium); GM Screen → Atlas door → view rides.
-- [ ] **P3-02** Sessions "loose threads" digest: open quests, unseen NPCs, faction drift,
+- [x] **P3-02** Sessions "loose threads" digest: open quests, unseen NPCs, faction drift,
   carried-over hooks; flows into the planner checklist and post-play recap.
+  **Implemented + verified 2026-12-31/2027-01-01.** Owner settled the three semantics
+  BEFORE building (charter: semantics = owner short-list), rulings 2026-12-31:
+  (1) unseen NPC = a NEW `met` flag on the NPC row (GM-toggled checkbox in the
+  Roleplay tab); `met !== true` is unseen — a legacy row without the field has
+  never been marked, so absence has ONE defined reading (never a dual-shape
+  branch); (2) faction drift baseline = `factionSnapshot` ({name: influence})
+  stamped onto the session row AT MARK-PLAYED from the current factions lane —
+  drift compares vs the MOST RECENT played session carrying a snapshot; a failed
+  factions leg stamps nothing (stamping {} would fabricate "zero influence
+  everywhere"); (3) carried-over hooks = the PREVIOUS session's leftovers — its
+  unchecked CUSTOM checklist items (auto items are link-derived prep) + its
+  notes.
+  - THREE pieces, every lane keeping its ONE read path:
+    • PURE SERVICE — `src/services/campaign/sessionDigest.js`:
+      `buildLooseThreads({sessions, quests, npcs, factions, planningSessionName})`
+      + `buildFactionSnapshot` + the `findPreviousSession`/`findDriftBaseline`
+      helpers. Fail-soft per leg: a lane that failed to load arrives as null and
+      is reported in `failedLegs` — never read as an empty list (that would
+      fabricate "no open quests"). Quest open-ness rides the lane's own
+      `normalizeQuestStatus`; drift only compares factions present in BOTH the
+      baseline and the current lane (a faction added after the baseline has no
+      prior value — honest omission, not a fabricated delta).
+    • PLANNER SURFACE — `LooseThreadsSection.jsx` in the session planner
+      (between Contingencies and the Checklist, because its one action is
+      flowing a thread INTO the checklist): open quests + unseen NPCs each with
+      a "Checklist" door riding the planner's EXISTING custom-item lane
+      (`Follow up on "X"` / `Introduce "X"`); faction drift rows are
+      informational (influence numbers are not tasks) with honest
+      no-drift / no-baseline-yet notes; leftovers from the previous session
+      with carry-forward doors + read-only notes. Failed legs render an honest
+      retry line; an all-tied-up campaign reads "No loose threads".
+      Sessions.jsx feeds it from the SAME picker batch (factions added as the
+      batch's seventh loader — raw rows ride `digestRaw` in the picker cache;
+      PICKER_ENTITIES stays at six per the picker-cache contract, so faction
+      freshness rides component-scope remount / picker-entity invalidation).
+    • POST-PLAY — Mark-as-Played stamps `factionSnapshot` onto the played row
+      (the drift baseline for the next session); SessionPlayedModal carries a
+      compact PHRASING-SAFE "Still loose: …" summary line between the recap
+      label and the textarea.
+  - Refine-lane hygiene: `met` (npcSchema) and `factionSnapshot` (sessionSchema)
+    are GM-owned — both stripped in projectNPCForRefine /
+    projectSessionForRefine (additionalProperties:false would otherwise kill
+    every editor-sourced refine; the avatar-trio / playedAt precedent).
+  - Pins: 15 service pins (sessionDigest.test.js) + 6 end-to-end planner pins
+  (Sessions.loose-threads.test.jsx: digest faces, checklist flow, snapshot
+  stamp, recap summary, failed-leg honesty, empty state) + 2 NPCRoleplayForm
+  pins (met checkbox contract, legacy-row-unchecked). Gates: lint 0;
+  38,727/38,727. Live ride (test-campaign): planner digest shows the real
+  binds; quest→checklist door works; Mark-as-Played stamps
+  `{'The Iron Consortium': 3}`; influence bumped to 4 via the API lane shows
+  the 3→4 drift row after remount; met-toggle removes Marta from unseen;
+  recap prompt shows "Still loose: 1 open quest · 2 unseen NPCs". Sandbox
+  artifacts restored to HEAD (sessions/npcs/factions/log clean).
 - [ ] **P3-03** Chronicle name cross-links (entity names become navigation).
 
 ## Owner-directed sidebar slimming (2026-12-31)

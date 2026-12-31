@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useCrudList } from '../../hooks/useCrudList.js';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
 import { plainSaveError } from '../../services/ui/saveErrorCopy.js';
@@ -18,6 +18,8 @@ import { loadNPCs } from '../../services/npcs/npcsService.js';
 import { loadQuests } from '../../services/campaign/questsService.js';
 import { loadSettlements } from '../../services/campaign/settlementsService.js';
 import { loadNotes } from '../../services/campaign/notesService.js';
+import { loadFactions } from '../../services/campaign/factionsService.js';
+import { buildLooseThreads, buildFactionSnapshot } from '../../services/campaign/sessionDigest.js';
 import { activateMap } from '../../services/maps/mapsService.js';
 import { addNPCToInitiative } from '../../services/npcs/npcCombatService.js';
 import { npcHasStatBlock } from '../../services/encounters/npcStatBlockUtils.js';
@@ -36,15 +38,23 @@ import './Sessions.css';
 
 // The six entity lists whose changes must invalidate the picker cache below
 // (server publishes `<entity>-list-<campaign>` for each — see server/routes/*).
+// Factions rides the SAME batch as a loose-threads digest input (P3-02) but is
+// deliberately NOT in this list: the picker-cache contract (pinned by
+// Sessions.picker-cache.test.jsx) is that non-picker lanes never refetch the
+// six pickers. Digest freshness for factions therefore rides the same
+// component-scope + picker-entity invalidation as everything else in the
+// batch — a view remount or any picker-entity edit refreshes it.
 const PICKER_ENTITIES = ['maps', 'encounters', 'npcs', 'quests', 'settlements', 'notes'];
 
 async function loadResourceOptions(campaignName) {
   const loaders = [
     ['maps', loadMaps], ['encounters', loadEncounters], ['npcs', loadNPCs],
     ['quests', loadQuests], ['settlements', loadSettlements], ['notes', loadNotes],
+    ['factions', loadFactions],
   ];
   const settled = await Promise.allSettled(loaders.map(([, fn]) => fn(campaignName)));
   const raw = {};
+  const failedKeys = new Set();
   // A failed list is filled with [] for display but marks the batch incomplete
   // so it is never cached (dataLoader's "failure is a cache miss by law").
   let complete = true;
@@ -56,6 +66,7 @@ async function loadResourceOptions(campaignName) {
       // so this batch wrapper logs NOTHING — it owns only the single inline
       // planner hint below (improve sessions-picker-failure-double-console).
       raw[key] = [];
+      failedKeys.add(key);
       complete = false;
     } else {
       raw[key] = Array.isArray(r.value) ? r.value : (r.value?.[key] || []);
@@ -72,7 +83,16 @@ async function loadResourceOptions(campaignName) {
       label: (n.description || '').replace(/[#*_>`]/g, '').trim().substring(0, 60) || n.id,
     })),
   };
-  return { options, complete };
+  // Loose-threads digest inputs (P3-02): the RAW rows the pickers project away
+  // (quest status, the NPC met flag, faction influence). A failed leg stays
+  // null — buildLooseThreads reports it in failedLegs instead of reading a
+  // dead leg as an empty list (which would fabricate "no open quests").
+  const digestRaw = {
+    quests: failedKeys.has('quests') ? null : raw.quests,
+    npcs: failedKeys.has('npcs') ? null : raw.npcs,
+    factions: failedKeys.has('factions') ? null : raw.factions,
+  };
+  return { options, complete, digestRaw };
 }
 
 // sessionState.name projection + GM-only handler gate (kept module-scope so
@@ -156,6 +176,11 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
     confirmMessage: 'Reload the session list and discard your unsaved edits?',
   });
   const [picker, setPicker] = useState({ maps: [], encounters: [], npcs: [], quests: [], settlements: [], notes: [] });
+  // Loose-threads digest inputs (P3-02) — raw quest/npc/faction rows from the
+  // SAME batch as the picker options, cached together with them. null until
+  // the first successful batch settles (the planner shows no digest section
+  // rather than a fabricated empty one).
+  const [digestRaw, setDigestRaw] = useState(null);
   // Picker-options cache for the lifetime of this view mount (improve
   // 2026-10-29-W backlog): re-fetching all six link lists on EVERY planner
   // open meant a second open seconds later cost 6 more GETs with nothing
@@ -222,15 +247,17 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
     const cached = pickerCache.current;
     if (cached && cached.campaign === campaignName) {
       setPicker(cached.options);
+      setDigestRaw(cached.digestRaw);
       setPickerLoadFailed(false);
       return;
     }
     let cancelled = false;
-    loadResourceOptions(campaignName).then(({ options, complete }) => {
+    loadResourceOptions(campaignName).then(({ options, complete, digestRaw: raw }) => {
       if (cancelled) return;
       setPicker(options);
+      setDigestRaw(raw);
       setPickerLoadFailed(!complete);
-      if (complete) pickerCache.current = { campaign: campaignName, options };
+      if (complete) pickerCache.current = { campaign: campaignName, options, digestRaw: raw };
     });
     return () => { cancelled = true; };
   }, [modalOpen, campaignName]);
@@ -241,6 +268,22 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
   };
 
   const otherSessions = sessions.filter(s => s.name !== formData?.name);
+
+  // Loose-threads digest (P3-02) — derived over the SAME raw rows the picker
+  // batch fetched (quests/npcs/factions) plus the live sessions list. null
+  // until the first batch settles: the planner then shows no digest section
+  // rather than a fabricated empty one. Recomputed on every sessions change,
+  // so marking a session played immediately refreshes carried-over hooks.
+  const looseThreads = useMemo(() => {
+    if (!digestRaw) return null;
+    return buildLooseThreads({
+      sessions,
+      quests: digestRaw.quests,
+      npcs: digestRaw.npcs,
+      factions: digestRaw.factions,
+      planningSessionName: (formData?.name || '').trim() || editingSession?.name || '',
+    });
+  }, [digestRaw, sessions, formData?.name, editingSession?.name]);
 
   // Keep the auto-generated baseline in sync with the linked resources
   useEffect(() => {
@@ -630,12 +673,21 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
     const recap = playedRecap.trim();
     const playedAt = new Date().toISOString();
     const playedName = formData.name.trim() || target.name;
+    // Faction-drift baseline (P3-02, owner ruling 2026-12-31): stamp the
+    // CURRENT influence of every faction onto the played row so the next
+    // session's digest can report "what moved since we last played". A failed
+    // factions leg yields null — stamping {} would fabricate "zero influence
+    // everywhere", so the row simply carries no baseline (the digest then
+    // falls back to the previous played snapshot, honestly).
     const updated = {
       ...formData,
       name: playedName,
       summary: recap || formData.summary,
       status: 'played',
       playedAt,
+      ...(digestRaw && Array.isArray(digestRaw.factions)
+        ? { factionSnapshot: buildFactionSnapshot(digestRaw.factions) }
+        : {}),
     };
     try {
       await saveSession(campaignName, updated, target.name);
@@ -775,6 +827,8 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
           recapBusy={recapBusy}
           onWriteRecap={activeSessionHandlerFor(isLocalhost, handleWriteRecap)}
           stackedDialogs={[pendingDelete, discardDialog, pendingPlayedSession, pendingUnarmedNpc]}
+          looseThreads={looseThreads}
+          onAddThreadToChecklist={handleAddChecklistItem}
         />
       )}
 
@@ -799,6 +853,7 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
         onRecapChange={setPlayedRecap}
         onCancel={handleCancelMarkPlayed}
         onConfirm={handleConfirmMarkPlayed}
+        looseThreads={looseThreads}
       />
 
       {/* Dirty-draft toll (QA backlog 2026-11-24): SIBLING mount above the

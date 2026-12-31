@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import AiRefineButton from '../common/AiRefineButton.jsx';
+import LooseThreadsSection from './LooseThreadsSection.jsx';
 import { useCtModalDismiss } from '../../hooks/ui/useCtModalDismiss.js';
 import { getAiStatus } from '../../services/ai/aiClient.js';
 import {
@@ -441,6 +442,8 @@ function SessionPlannerModal({
   recapBusy,
   onWriteRecap,
   stackedDialogs,
+  looseThreads = null,
+  onAddThreadToChecklist = null,
 }) {
   const [copied, setCopied] = useState('');
 
@@ -564,6 +567,13 @@ function SessionPlannerModal({
             onRemove={onRemoveContingency}
             onTextChange={onStringContingencyChange}
             onTextRemove={onStringContingencyRemove}
+          />
+
+          {/* Loose Threads digest (P3-02) — sits directly above the checklist
+              because its one action is flowing a thread INTO the checklist. */}
+          <LooseThreadsSection
+            threads={looseThreads}
+            onAddToChecklist={onAddThreadToChecklist}
           />
 
           <ChecklistSection

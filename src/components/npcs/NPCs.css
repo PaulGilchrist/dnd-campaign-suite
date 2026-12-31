@@ -430,3 +430,15 @@
   border-color: #cc8800;
   color: #7a5200;
 }
+
+/* Met-by-the-party toggle (visual-enhancement plan P3-02). The checkbox row
+   mirrors the .enforcement-toggle kit, but that kit lives in
+   EnforcementSection.css — scoped here so the NPC form never depends on the
+   Admin section's CSS having loaded. */
+.npcs-met-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    margin: 8px 0;
+}

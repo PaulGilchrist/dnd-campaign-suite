@@ -140,7 +140,7 @@ export function checklistProgress(checklist) {
  */
 export function projectSessionForRefine(data) {
   const projected = { ...data };
-  for (const field of ['playedAt', 'checklist', 'contingencies']) {
+  for (const field of ['playedAt', 'checklist', 'contingencies', 'factionSnapshot']) {
     delete projected[field];
   }
   return projected;
