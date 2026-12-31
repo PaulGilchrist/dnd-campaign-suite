@@ -15,7 +15,8 @@
 //   usePoiManagement.test.js ............. findHexPath/isRoadConnectable integration only
 // Pinned: key bytes + inverse, offset<->axial round-trip identity (the safety net for every
 // conversion seam — a wrong conversion breaks travel SILENTLY), pixel<->hex goldens (0-is-data,
-// signed coords), cube-rounding incl. all three correction arms + exact-tie rows, seeded
+// signed coords), board-aware pixelToHex (full-sweep center round-trip, rim clamp goldens,
+// out-of-band null — T3b), cube-rounding incl. all three correction arms + exact-tie rows, seeded
 // nearest-center fuzz invariant (T4b), exact ordered neighbor sets (axial primitive + offset
 // wrapper), distance tables, golden hexagon corners/path bytes, RECTANGLE grid enumeration +
 // dimensions, winding-hash goldens (asymmetric, linear, default 5), road-connectable truth
@@ -24,6 +25,7 @@
 // branch/cycle corridor coverage (T22), descriptor bytes + windingWaypoints shape law.
 import { describe, it, expect, vi } from 'vitest';
 import { mulberry32 } from './rng.js';
+import { HEX_SIZE } from '../../config/outdoorConfig.js';
 import {
   hexKey,
   parseHexKey,
@@ -32,6 +34,7 @@ import {
   pixelToAxial,
   hexRound,
   pixelToHexSnapped,
+  pixelToHex,
   hexNeighbors,
   offsetNeighbors,
   offsetToAxial,
@@ -141,6 +144,62 @@ describe('hexMapUtils', () => {
     expect(f.q).toBeCloseTo(frac.q, 9);
     expect(f.r).toBeCloseTo(frac.r, 9);
     expect(pixelToHexSnapped(x, y, size)).toEqual(snapped);
+  });
+
+  // T3b — pixelToHex: the BOARD-AWARE picking inverse (plan 3d-gameplay
+  // Phase 1; hex3dScene._pickHexFromEvent's math). THE LAW: centers
+  // round-trip through hexToPixel at the canonical HEX_SIZE; points over the
+  // board rectangle always answer a board hex (chamfered corners included);
+  // up to half a hex beyond the rectangle the nearest EDGE hex clamps;
+  // beyond the band the answer is an honest null (never a clamp-to-edge lie).
+  describe('pixelToHex (board-aware picking inverse)', () => {
+    const cols = 6;
+    const rows = 4;
+    const dims = getHexGridPixelDimensions(cols, rows, HEX_SIZE);
+    const inBoard = (hex) => hex !== null
+      && hex.col >= 0 && hex.col < cols && hex.row >= 0 && hex.row < rows;
+    const isEdge = (hex) => inBoard(hex)
+      && (hex.col === 0 || hex.col === cols - 1 || hex.row === 0 || hex.row === rows - 1);
+
+    it('round-trips EVERY hex center (corners + odd-row shifts) back to its own hex', () => {
+      for (const { col, row } of getAllHexes(cols, rows)) {
+        const p = hexToPixel(col, row, HEX_SIZE);
+        expect(pixelToHex(p.x, p.y, cols, rows), `center of ${col},${row}`).toEqual({ col, row });
+      }
+    });
+
+    it('answers a board hex for points over the rectangle — chamfered corners included', () => {
+      // The rectangle's corners sit in the chamfered corner region (inside
+      // the rectangle, outside every hexagon) — still a board hex, never null.
+      expect(pixelToHex(dims.offsetX, dims.offsetY, cols, rows)).toEqual({ col: 0, row: 0 });
+      expect(pixelToHex(dims.offsetX + dims.width, dims.offsetY + dims.height, cols, rows))
+        .toEqual({ col: cols - 1, row: rows - 1 });
+      expect(inBoard(pixelToHex(dims.centerX, dims.centerY, cols, rows))).toBe(true);
+    });
+
+    it('clamps points up to half a hex beyond the rectangle to the nearest edge hex', () => {
+      // West rim at the row-0 line: 5px outside, nearest center is (0,0).
+      expect(pixelToHex(dims.offsetX - 5, 0, cols, rows)).toEqual({ col: 0, row: 0 });
+      // Exactly at the band edge (inclusive): still clamped.
+      expect(pixelToHex(dims.offsetX - HEX_SIZE / 2, 0, cols, rows)).toEqual({ col: 0, row: 0 });
+      // South rim: 5px below the last row clamps to the bottom-row hex
+      // (2,3) — the nearest odd-row center below the board's middle.
+      expect(pixelToHex(dims.centerX, dims.offsetY + dims.height + 5, cols, rows))
+        .toEqual({ col: 2, row: rows - 1 });
+      // Every in-band rim probe answers an EDGE hex — the clamp never
+      // fabricates an interior pick from outside the board.
+      expect(isEdge(pixelToHex(dims.offsetX - 5, dims.centerY, cols, rows))).toBe(true);
+      expect(isEdge(pixelToHex(dims.offsetX + dims.width + 5, dims.centerY, cols, rows))).toBe(true);
+      expect(isEdge(pixelToHex(dims.centerX, dims.offsetY - 5, cols, rows))).toBe(true);
+    });
+
+    it('answers null beyond the half-hex band (honest absence) and for an empty board', () => {
+      expect(pixelToHex(dims.offsetX - HEX_SIZE / 2 - 0.001, 0, cols, rows)).toBeNull();
+      expect(pixelToHex(dims.offsetX - HEX_SIZE * 2, dims.centerY, cols, rows)).toBeNull();
+      expect(pixelToHex(dims.centerX, dims.offsetY - HEX_SIZE * 2, cols, rows)).toBeNull();
+      expect(pixelToHex(1e6, 1e6, cols, rows)).toBeNull();
+      expect(pixelToHex(0, 0, 0, 0)).toBeNull();
+    });
   });
 
   // T4 — cube-rounding bytes: q-leg correction, r-leg correction,

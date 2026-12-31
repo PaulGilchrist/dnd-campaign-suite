@@ -14,6 +14,7 @@ import { createRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import POIPopover from './POIPopover.jsx';
+import { popoverScreenAnchor } from '../../services/maps/hexViewMath.js';
 
 // The POI label deliberately DIFFERS from the settlement name — a bound POI
 // may be authored under any label; the card's header shows the POI label and
@@ -223,5 +224,80 @@ describe('POIPopover — enter lane + dismiss laws', () => {
         // the measure lane never ran).
         expect(card.style.left).toMatch(/^-?\d+(\.\d+)?px$/);
         expect(card.style.top).toMatch(/^-?\d+(\.\d+)?px$/);
+    });
+});
+
+// Phase-4 anchor lane (plan 3d-gameplay.md): the card moved to the always-
+// mounted play lane OUTSIDE the 2D/3D swap — its offsetParent is now the
+// .hex-map ROOT, not the canvas. The svg-projection anchor converts into
+// root-space via anchorBaseRef (2D, pixel-identical to the old face); the 3D
+// pick's click anchor (anchorPoint, already root-space) wins outright.
+describe('POIPopover — Phase-4 anchor lane', () => {
+    const VIEW = { panX: 0, panY: 0, zoom: 2, svgWidth: 600, svgHeight: 400 };
+
+    it('anchorPoint (the 3D pick click anchor) wins over the measured svg projection', () => {
+        const svgRef = createRef();
+        render(
+            <div style={{ position: 'relative', width: 800, height: 600 }}>
+                <svg ref={svgRef} width="800" height="600" />
+                <POIPopover
+                    poi={POI}
+                    story={story()}
+                    view={VIEW}
+                    svgRef={svgRef}
+                    anchorPoint={{ left: 42, top: 99 }}
+                    isLocalhost={false}
+                    onClose={vi.fn()}
+                />
+            </div>,
+        );
+        const card = screen.getByTestId('poi-popover');
+        // The measured lane would answer the jsdom corner ({8, 8}) — the
+        // anchorPoint bytes win regardless.
+        expect(card.style.left).toBe('42px');
+        expect(card.style.top).toBe('99px');
+    });
+
+    it('anchorBaseRef converts the svg-space projection into the base element space (2D pixel parity across the mount move)', () => {
+        const svgRef = createRef();
+        const baseRef = createRef();
+        const tree = (view) => (
+            <div ref={baseRef} style={{ position: 'relative', width: 600, height: 560 }}>
+                <svg ref={svgRef} width="800" height="600" />
+                <POIPopover
+                    poi={POI}
+                    story={story()}
+                    view={view}
+                    svgRef={svgRef}
+                    anchorBaseRef={baseRef}
+                    isLocalhost={false}
+                    onClose={vi.fn()}
+                />
+            </div>
+        );
+        const { container, rerender } = render(tree(VIEW));
+        // Instance spies AFTER first render (jsdom zero rects answered the
+        // corner fallback), then a fresh view identity re-runs the measure
+        // lane against the mocked rects: svg at the viewport origin, base
+        // offset (200, 40) — the conversion must subtract that offset.
+        vi.spyOn(container.querySelector('svg'), 'getBoundingClientRect')
+            .mockReturnValue({ left: 0, top: 0, width: 800, height: 600 });
+        vi.spyOn(container.firstChild, 'getBoundingClientRect')
+            .mockReturnValue({ left: 200, top: 40, width: 600, height: 560 });
+        rerender(tree({ ...VIEW }));
+
+        const svgRect = { left: 0, top: 0, width: 800, height: 600 };
+        const projected = popoverScreenAnchor(POI, VIEW, svgRect, 300);
+        const card = screen.getByTestId('poi-popover');
+        expect(parseFloat(card.style.left)).toBeCloseTo(projected.left + svgRect.left - 200, 6);
+        expect(parseFloat(card.style.top)).toBeCloseTo(projected.top + svgRect.top - 40, 6);
+    });
+
+    it('without anchorBaseRef the projection lands unconverted (the legacy harness face stays byte-identical)', () => {
+        const { container } = renderPopover({ story: story({ settlement: SETTLEMENT }) });
+        const card = container.querySelector('.poi-popover');
+        // jsdom zero rects → the pure function's corner answer {8, 8} verbatim.
+        expect(card.style.left).toBe('8px');
+        expect(card.style.top).toBe('8px');
     });
 });

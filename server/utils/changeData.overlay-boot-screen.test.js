@@ -25,6 +25,7 @@ const validSphere = (overrides = {}) => ({
     widthFt: 0,
     distanceFt: 0,
     sizeFt: 0,
+    heightFt: 0,
     color: 'rgba(80,255,80,0.07)',
     mapName: 'test-map',
     ...overrides,

@@ -39,6 +39,7 @@ describe('isValidOverlay — size params must sit inside PARAM_BOUNDS', () => {
     startGridX: 3,
     startGridY: 4,
     angle: 0,
+    heightFt: 0,
     color: COLOR,
     mapName: 'test-map',
     ...overrides,
@@ -78,7 +79,7 @@ describe('isValidOverlay — size params must sit inside PARAM_BOUNDS', () => {
 describe('isValidOverlay — mapName scope law', () => {
   const base = {
     id: 'ov-1', shape: 'sphere', startGridX: 3, startGridY: 4, angle: 0,
-    radiusFt: 20, color: 'rgba(255,80,60,0.07)',
+    radiusFt: 20, heightFt: 0, color: 'rgba(255,80,60,0.07)',
   };
 
   it.each([
@@ -107,7 +108,7 @@ describe('isValidOverlay — mapName scope law', () => {
 describe('isValidOverlay — row-identity (id) law', () => {
   const base = {
     shape: 'sphere', startGridX: 3, startGridY: 4, angle: 0,
-    radiusFt: 20, color: 'rgba(255,80,60,0.07)', mapName: 'test-map',
+    radiusFt: 20, heightFt: 0, color: 'rgba(255,80,60,0.07)', mapName: 'test-map',
   };
 
   it.each([

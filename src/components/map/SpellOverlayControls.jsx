@@ -1,22 +1,31 @@
 import { OverlayShape, SHAPE_LABELS, DEFAULTS, isValidOverlay } from '../../models/SpellOverlay.js';
 
+// Elevation (owner ruling 2026-12-31): every shape carries an "Elevation (ft)"
+// field — 0 is the floor, a positive value floats the 3D volume (and shows an
+// "@ N'" chip suffix in 2D, the top-down board's only place altitude is
+// visible). The floor/ceiling mirror PARAM_BOUNDS.heightFt ({ min: 0 }).
 const PARAM_FIELDS = {
     [OverlayShape.SPHERE]: [
         { param: 'radiusFt', label: 'Radius (ft)', min: '5', step: '5', fallback: 20 },
+        { param: 'heightFt', label: 'Elevation (ft)', min: '0', step: '5', fallback: 0 },
     ],
     [OverlayShape.CYLINDER]: [
         { param: 'radiusFt', label: 'Radius (ft)', min: '5', step: '5', fallback: 20 },
+        { param: 'heightFt', label: 'Elevation (ft)', min: '0', step: '5', fallback: 0 },
     ],
     [OverlayShape.CUBE]: [
         { param: 'sizeFt', label: 'Size (ft)', min: '5', step: '5', fallback: 15 },
+        { param: 'heightFt', label: 'Elevation (ft)', min: '0', step: '5', fallback: 0 },
     ],
     [OverlayShape.CONE]: [
         { param: 'distanceFt', label: 'Distance (ft)', min: '5', step: '5', fallback: 60 },
         { param: 'coneAngle', label: 'Cone Spread (°)', min: '1', max: '360', fallback: 90 },
+        { param: 'heightFt', label: 'Elevation (ft)', min: '0', step: '5', fallback: 0 },
     ],
     [OverlayShape.LINE]: [
         { param: 'distanceFt', label: 'Distance (ft)', min: '5', step: '5', fallback: 60 },
         { param: 'widthFt', label: 'Width (ft)', min: '5', step: '5', fallback: 5 },
+        { param: 'heightFt', label: 'Elevation (ft)', min: '0', step: '5', fallback: 0 },
     ],
 };
 
@@ -76,10 +85,15 @@ const ShapeParamsRow = ({ selectedShape, shapeParams, handleParamChange, isActiv
 // Active-chip label: shape name + origin cell, e.g. "Sphere (12,8)" — with
 // 2+ zones the bare shape name is anonymous, so the × couldn't say WHICH
 // zone it removes (backlog 2026-11-08 EQ). Same `Name (x,y)` disambiguation
-// shape as placedItemLabel (hooks/usePlacedItems.js). Rows reaching here are
-// pre-screened by isValidOverlay, so the coords are always finite.
-const overlayChipLabel = (overlay) =>
-    `${SHAPE_LABELS[overlay.shape] || overlay.shape} (${overlay.startGridX},${overlay.startGridY})`;
+// shape as placedItemLabel (hooks/usePlacedItems.js). Airborne zones name
+// their altitude (owner ruling 2026-12-31): "Sphere (12,8) @ 20'" — 2D is
+// top-down, so the chip is the ONLY place elevation is visible; floor rows
+// stay byte-identical (no "@ 0'"). Rows reaching here are pre-screened by
+// isValidOverlay, so the coords AND heightFt are always finite.
+const overlayChipLabel = (overlay) => {
+    const base = `${SHAPE_LABELS[overlay.shape] || overlay.shape} (${overlay.startGridX},${overlay.startGridY})`;
+    return overlay.heightFt > 0 ? `${base} @ ${overlay.heightFt}'` : base;
+};
 
 // Exported so the 3D tier (Map3D) can mount the identical Active-list +
 // Clear All face over its canvas (backlog 2026-12-06 BI): same component,
@@ -121,6 +135,10 @@ const SpellOverlayControls = ({
     onClearAll,
     onCancelMode,
     isActive,
+    // Optional placement-hint override (plan 3d-gameplay Phase 3): the 3D wand
+    // lane uses a two-click aim idiom, not the 2D drag, so it supplies its own
+    // hint copy. Unset (the 2D sidebar) keeps the byte-identical default line.
+    placementHint = null,
 }) => {
     // Enforce each field's declared floor AND ceiling at the input lane:
     // `0`, negatives and unparseable text used to land in state (and then in
@@ -190,7 +208,7 @@ const SpellOverlayControls = ({
 
             {isActive && (
                 <div className="spell-overlay-hint">
-                    Click map to place{DRAG_HINT_SHAPES.includes(selectedShape) ? ', drag for angle' : ''}
+                    {placementHint || `Click map to place${DRAG_HINT_SHAPES.includes(selectedShape) ? ', drag for angle' : ''}`}
                 </div>
             )}
 

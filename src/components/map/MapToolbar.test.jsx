@@ -421,7 +421,7 @@ describe('MapToolbar', () => {
                     spellMode: null,
                     setSpellMode,
                     overlays: [
-                        { id: 'o1', shape: OverlayShape.SPHERE, startGridX: 1, startGridY: 2, radiusFt: 20, color: 'rgba(255,80,60,0.07)', mapName: 'test-map' },
+                        { id: 'o1', shape: OverlayShape.SPHERE, startGridX: 1, startGridY: 2, radiusFt: 20, heightFt: 0, color: 'rgba(255,80,60,0.07)', mapName: 'test-map' },
                     ],
                     removeOverlay,
                 }),

@@ -24,6 +24,14 @@ vi.mock('./map3dScene.js', () => ({
         buildMap(data) { buildMapMock(data); return Promise.resolve(true); }
         setToggles() {}
         updateSpellOverlays() {}
+        setGridIntensity() {}
+        setCoordsMode() {}
+        setRuler() {}
+        updateTokens() {}
+        selectToken() {}
+        clearSelection() {}
+        setPickHandlers() {}
+        setOverlayPreview() {}
         topDown() {}
         dispose() {}
     },

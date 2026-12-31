@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Map3DScene } from './map3dScene.js';
+import { Map3DScene, nextGridIntensity } from './map3dScene.js';
 import { buildCensusLine } from './map3dCensus.js';
-import { ActiveOverlays } from '../SpellOverlayControls.jsx';
-import { isValidOverlay } from '../../../models/SpellOverlay.js';
+import SpellOverlayControls from '../SpellOverlayControls.jsx';
+import { isValidOverlay, OverlayShape, createOverlay, angleFromDelta, ROTATABLE_SHAPES } from '../../../models/SpellOverlay.js';
 import { computePlayerAvatars } from '../../../services/maps/playerAvatars.js';
+import { computeMoveContext } from '../../../services/maps/tokenMoveCommit.js';
 import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
+import useRuler from '../hooks/useRuler.js';
 import './Map3D.css';
 
-function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onExit }) {
+function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onTokenMove, spellMode, setSpellMode, selectedShape, setSelectedShape, shapeParams, setShapeParams, onPlaceOverlay, onExit }) {
     const containerRef = useRef(null);
     const sceneRef = useRef(null);
     const [ready, setReady] = useState(false);
@@ -17,6 +19,14 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
     const [initError, setInitError] = useState(null);
     const [showLabels, setShowLabels] = useState(true);
     const [showTorch, setShowTorch] = useState(true);
+    // Phase-1 readability lanes (plan 3d-gameplay.md). Owner design 2026-12-31:
+    // the grid RESTS at the low whisper face (a lattice that fights the authored
+    // floor costs more than it gives); move actions lift it prominently via the
+    // scene's setGridEmphasis lane (wired with Phase 2's click-to-move).
+    const [gridIntensity, setGridIntensity] = useState('normal');
+    const [coordsMode, setCoordsMode] = useState(false);
+    const [hoverTip, setHoverTip] = useState(null);
+    const { rulerMode, setRulerMode, rulerStart, rulerEnd, handleRulerPointerDown } = useRuler();
 
     const { gridSize, walls, players, bgFill, floorStyle, wallStyle, displayName } = mapData || {};
 
@@ -50,38 +60,139 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
         };
     }, []);
 
-    // Full scene rebuild: structural map inputs only. Overlays and the
-    // Labels/Torch toggles have their own lightweight effects below — they
-    // must NOT tear down (and re-frame) the whole scene.
-    //
-    // Token cosmetics (Item 5) are DELIBERATELY NOT honored here — stated
-    // precisely so the deviation is documented, not silent: per-token ring
-    // color, per-token label visibility, and the dashed condition ring are
-    // 2D-only in 3D. Why: those three all read the per-character RUNTIME
-    // buckets (tokenCosmetics / activeConditions + campaign targetEffects)
-    // through React's useRuntimeValue subscription lane; the scene-build
-    // lane consumes plain map-document props filtered by the PURE shared
-    // predicates in map3dVisibility.js (fog/hidden laws) and holds no store
-    // access — feeding per-creature store values across the WebGL boundary
-    // would mean fabricating a second cosmetics/conditions plumbing lane
-    // whose every edit also tears down the full scene via the buildMap dep
-    // array (expensive, and against the never-a-second-source-of-truth law
-    // this file's census pattern exists to protect). The 3D board keeps its
-    // OWN honest global Labels toggle (scene.setToggles), which is view
-    // state, not personalization; the 2D/3D parity the app promises covers
-    // the visibility/fog/ghost laws (map3dCensus), not per-token cosmetics.
+    // Phase-2 move lane: click-to-move selection (press-time walkable region
+    // + the scene's ring/preview/emphasis). The commit itself lives in
+    // Map.jsx's onTokenMove — the shared tokenMoveCommit service.
+    const [selection, setSelection] = useState(null);
+
+    const clearSelectionNow = useCallback(() => {
+        setSelection(null);
+        sceneRef.current?.clearSelection();
+    }, []);
+
+    // Phase-3 wand lane: cone/line/cube pin their ORIGIN on the first click,
+    // then the second click aims + commits (the 2D drag's two-point idiom
+    // transferred — no orbit-drag conflict). sphere/cylinder carry no draft
+    // (one click commits at angle 0). The draft is per-client ephemeral UI —
+    // never game state.
+    const [wandDraft, setWandDraft] = useState(null);
+
+    const toggleWand = useCallback(() => {
+        if (spellMode) {
+            setSpellMode(null);
+            setWandDraft(null);
+            return;
+        }
+        // Interlock (the MapToolbar toggleSpellMode law verbatim): arming the
+        // wand disarms the ruler — one click is never both a measurement and a
+        // placement. `selectedShape || SPHERE` mirrors the 2D toolbar's
+        // defensive-only fallback (the producer guarantees a shape).
+        if (rulerMode) setRulerMode(false);
+        setSpellMode(selectedShape || OverlayShape.SPHERE);
+        setWandDraft(null);
+    }, [spellMode, setSpellMode, rulerMode, setRulerMode, selectedShape]);
+
+    // Shape picker (interlocked — the MapToolbar onSelectShape law verbatim):
+    // picking a shape re-arms the wand with it. A live draft's origin belongs
+    // to the OLD shape's geometry — drop it (the card resets params itself).
+    const handleSelectShape = useCallback((shape) => {
+        setSelectedShape(shape);
+        setSpellMode(shape);
+        setWandDraft(null);
+    }, [setSelectedShape, setSpellMode]);
+
+    const handleCancelWand = useCallback(() => {
+        setSpellMode(null);
+        setWandDraft(null);
+    }, [setSpellMode]);
+
+    // The wand placement commit (extracted from onPick to keep it inside the
+    // complexity ratchet): sphere/cylinder place on ONE click at angle 0;
+    // cone/line/cube pin their origin on the first click, the second aims +
+    // commits. The row rides createOverlay — the SAME canonical builder the 2D
+    // click path uses — through Map.jsx's onPlaceOverlay (the SAME addOverlay).
+    const handleWandPick = useCallback((cell) => {
+        if (ROTATABLE_SHAPES.includes(spellMode)) {
+            if (!wandDraft) {
+                setWandDraft({ originCell: cell });
+                return;
+            }
+            onPlaceOverlay(createOverlay(
+                spellMode,
+                wandDraft.originCell.gridX,
+                wandDraft.originCell.gridY,
+                angleFromDelta(
+                    cell.gridX - wandDraft.originCell.gridX,
+                    cell.gridY - wandDraft.originCell.gridY),
+                shapeParams,
+            ));
+            setWandDraft(null);
+        } else {
+            onPlaceOverlay(createOverlay(spellMode, cell.gridX, cell.gridY, 0, shapeParams));
+        }
+    }, [spellMode, wandDraft, shapeParams, onPlaceOverlay]);
+
+    // The ghost placement cursor (Phase 3): follows the hover cell while
+    // armed; cone/line/cube pin their origin on the first click and aim at the
+    // hover cell until the second click commits. ONE reading of the angle law
+    // with 2D (angleFromDelta — the same atan2 convention createOverlay
+    // stores). Elevation rides shapeParams.heightFt, so the cursor floats live.
+    const wandPreview = useMemo(() => {
+        if (!spellMode) return null;
+        const cell = wandDraft ? wandDraft.originCell : (hoverTip ? hoverTip.cell : null);
+        if (!cell) return null;
+        const angle = wandDraft && hoverTip
+            ? angleFromDelta(
+                hoverTip.cell.gridX - wandDraft.originCell.gridX,
+                hoverTip.cell.gridY - wandDraft.originCell.gridY)
+            : 0;
+        return { shape: spellMode, params: shapeParams, cell, angle };
+    }, [spellMode, shapeParams, wandDraft, hoverTip]);
+
+    useEffect(() => {
+        sceneRef.current?.setOverlayPreview(wandPreview);
+    }, [ready, wandPreview]);
+
+    // The wand card's placement hint (surface-specific copy): sphere/cylinder
+    // place on one click; cone/line/cube name the two-click aim stage.
+    const wandPlacementHint = useMemo(() => {
+        if (!spellMode) return null;
+        if (!ROTATABLE_SHAPES.includes(spellMode)) return 'Click the board to place';
+        return wandDraft
+            ? 'Click the aim point to place — the origin is pinned'
+            : 'Click to pin the origin — then click the aim point';
+    }, [spellMode, wandDraft]);
+
+    // A structural rebuild invalidates the pinned interaction state — the move
+    // selection's walkable region AND the wand's draft origin (a resize can
+    // push it off-board). Drop both rather than let stale pins admit illegal
+    // moves or commits. (No read of either in the body: clearing is idempotent
+    // and the scene guards its own no-op, so the dep list stays exactly the
+    // structural inputs.)
+    useEffect(() => {
+        setSelection(null);
+        sceneRef.current?.clearSelection();
+        setWandDraft(null);
+    }, [gridSize, walls, placedItems]);
+
+    // Full scene rebuild: structural map inputs ONLY. Players are NOT here —
+    // a committed token move must never tear down the board; the updateTokens
+    // patch lane below diffs moves in place. Overlays and the Labels/Torch
+    // toggles have their own lightweight effects for the same reason.
+    // (Per-token cosmetics stay 2D-only by design: they read per-character
+    // RUNTIME buckets, and feeding those across the WebGL boundary would
+    // fabricate a second source of truth; the 3D/2D parity law covers the
+    // visibility/fog/ghost lanes (map3dCensus), not cosmetics.)
     useEffect(() => {
         const scene = sceneRef.current;
-        if (!ready || !scene || !mapData) return;
+        if (!ready || !scene || !gridSize) return;
         scene.buildMap({
             gridSize: gridSize || 30,
             walls: walls ? Array.from(walls) : [],
             items: placedItems || [],
-            players,
             fog: fog || new Set(),
             isLocalhost,
             npcImages,
-            playerAvatars,
             bgFill,
             floorStyle,
             // Wall-style toggle (owner 2026-12-26): cavern mode jitters the
@@ -102,7 +213,22 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             // build is an honest console.error, never a silent success.
             .then((filled) => { if (filled) setBuilt(true); })
             .catch((e) => console.error('[Map3D] 3D scene build failed:', e));
-    }, [ready, mapData, gridSize, walls, bgFill, floorStyle, wallStyle, placedItems, players, fog, isLocalhost, npcImages, playerAvatars, ghostCells]);
+    }, [ready, gridSize, walls, placedItems, fog, isLocalhost, npcImages, bgFill, floorStyle, wallStyle, ghostCells]);
+
+    // Token patch lane (Phase 2): player moves DIFF in place (settlement's
+    // updateTokens precedent). Gated on `built` — clearMap owns the graph
+    // until the first build lands, and seeding before it would stack tokens
+    // into a group the build is about to discard.
+    useEffect(() => {
+        const scene = sceneRef.current;
+        if (!ready || !built || !scene || !mapData) return;
+        scene.updateTokens({
+            players: mapData.players || [],
+            playerAvatars,
+            fog: fog || new Set(),
+            isLocalhost,
+        });
+    }, [ready, built, mapData, playerAvatars, fog, isLocalhost]);
 
     // Labels/Torch are visibility flags applied by setToggles — no rebuild.
     // Declared after the build effect so the first build sees the flags set.
@@ -111,6 +237,114 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
         if (!ready || !scene) return;
         scene.setToggles({ showLabels, showTorch });
     }, [ready, showLabels, showTorch]);
+
+    // Phase-1 readability lanes are scene PATCH lanes (never a rebuild): grid
+    // intensity, edge coordinate labels, ruler measurement.
+    useEffect(() => {
+        sceneRef.current?.setGridIntensity(gridIntensity);
+    }, [ready, gridIntensity]);
+
+    useEffect(() => {
+        sceneRef.current?.setCoordsMode(coordsMode);
+    }, [ready, coordsMode]);
+
+    useEffect(() => {
+        sceneRef.current?.setRuler({ start: rulerStart, end: rulerEnd });
+    }, [ready, rulerStart, rulerEnd]);
+
+    // Pointer pick lane: hover feeds the coordinate chip; clicks route by
+    // mode — ruler clicks feed the 2D ruler state machine (handleRulerPointerDown
+    // with raycast cells standing in for SVG coords — ONE reading of ruler
+    // semantics on both surfaces); otherwise a click selects a token or commits
+    // the selected token's move through Map.jsx's onTokenMove (the shared
+    // tokenMoveCommit service — one move pipeline with the 2D drag).
+    useEffect(() => {
+        const scene = sceneRef.current;
+        if (!ready || !scene) return;
+        scene.setPickHandlers({
+            onHover: (cell, clientX, clientY) => {
+                if (!cell) {
+                    setHoverTip(null);
+                    return;
+                }
+                const rect = containerRef.current?.getBoundingClientRect();
+                if (!rect) {
+                    setHoverTip(null);
+                    return;
+                }
+                setHoverTip({ cell, x: clientX - rect.left, y: clientY - rect.top });
+            },
+            onPick: (cell, e) => {
+                if (!cell) return;
+                if (rulerMode) {
+                    handleRulerPointerDown(
+                        { preventDefault() {}, pointerId: 0 },
+                        { rulerMode, rulerStart, rulerEnd, getGridFromEvent: () => cell, svgRef: { current: null } }
+                    );
+                    return;
+                }
+                // Wand placement lane (Phase 3): while armed, clicks place (never
+                // select — the 2D wand's placement-lane law). The commit lives in
+                // handleWandPick (extracted for the complexity ratchet).
+                if (spellMode) {
+                    handleWandPick(cell);
+                    return;
+                }
+                if (selection) {
+                    // Clicking the selected token's own cell cancels the move.
+                    if (cell.gridX === selection.cell.gridX && cell.gridY === selection.cell.gridY) {
+                        clearSelectionNow();
+                        return;
+                    }
+                    const player = (mapData.players || []).find((p) => p.id === selection.playerId);
+                    if (player) {
+                        onTokenMove({
+                            player,
+                            requestedX: cell.gridX,
+                            requestedY: cell.gridY,
+                            startX: selection.startX,
+                            startY: selection.startY,
+                            unconstrained: selection.unconstrained,
+                            reachable: selection.reachable,
+                        });
+                    }
+                    clearSelectionNow();
+                    return;
+                }
+                // No selection: a click on a token's cell selects it (the GM
+                // may Shift-click for the narrative-teleport lane, the 2D
+                // drag's Shift law verbatim).
+                const target = (mapData.players || []).find((p) => p.gridX === cell.gridX && p.gridY === cell.gridY);
+                if (!target) return;
+                const unconstrained = Boolean(isLocalhost && e && e.shiftKey);
+                const ctx = computeMoveContext({
+                    player: target,
+                    mapData,
+                    walls,
+                    placedItems: placedItems || [],
+                    gridSize,
+                    unconstrained,
+                    campaignName,
+                    characters,
+                });
+                setSelection({
+                    playerId: target.id,
+                    cell,
+                    startX: target.gridX,
+                    startY: target.gridY,
+                    unconstrained,
+                    reachable: ctx.reachable,
+                    budgetReachable: ctx.budgetReachable,
+                });
+                scene.selectToken({
+                    playerId: target.id,
+                    cell,
+                    reachable: ctx.reachable,
+                    budgetReachable: ctx.budgetReachable,
+                });
+            },
+        });
+    }, [ready, rulerMode, rulerStart, rulerEnd, handleRulerPointerDown, selection, clearSelectionNow, mapData, isLocalhost, walls, placedItems, gridSize, campaignName, characters, onTokenMove, spellMode, handleWandPick]);
 
     // Spell overlays are an additive sub-layer patched in place. mapData is a
     // dep so a not-yet-built scene (overlays arriving before the map) repaints
@@ -137,6 +371,9 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             get census() {
                 const scene = sceneRef.current;
                 return scene ? scene.getCensus() : null;
+            },
+            get scene() {
+                return sceneRef.current;
             },
         };
         return () => { delete globalThis.__map3d; };
@@ -208,6 +445,44 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                     <button onClick={handleTopDown} title="Top-down view" aria-label="Top-down view">
                         <i className="fa-solid fa-arrow-down"></i> Top-down
                     </button>
+                    {/* Phase-1 readability toolbar (plan 3d-gameplay.md): grid
+                        intensity cycle, edge coordinates, two-cell ruler. */}
+                    <button
+                        onClick={() => setGridIntensity(nextGridIntensity(gridIntensity))}
+                        title={`Grid lines: ${gridIntensity} — click to cycle off / normal / strong`}
+                        aria-label={`Grid lines: ${gridIntensity}`}
+                    >
+                        <i className="fa-solid fa-table-cells"></i> Grid
+                    </button>
+                    <button
+                        onClick={() => setCoordsMode((prev) => !prev)}
+                        title="Show grid coordinate labels (the 0-based column,row numbers map messages cite)"
+                        aria-label="Coords"
+                        aria-pressed={coordsMode}
+                    >
+                        <i className="fa-solid fa-border-all"></i> Coords
+                    </button>
+                    {/* Phase-3 wand toggle (plan 3d-gameplay.md): the 3D twin of
+                        the 2D toolbar Spell button — same aria-label, same
+                        .active pressed face, same ruler interlock. Arming
+                        mounts the wand card over the viewport. */}
+                    <button
+                        className={spellMode ? 'active' : ''}
+                        onClick={toggleWand}
+                        title="Place a spell-effect zone on the board"
+                        aria-label="Spell"
+                        aria-pressed={!!spellMode}
+                    >
+                        <i className="fa-solid fa-wand-magic-sparkles"></i> Spell
+                    </button>
+                    <button
+                        onClick={() => setRulerMode((prev) => !prev)}
+                        title="Measure distance — click two cells on the board"
+                        aria-label="Ruler"
+                        aria-pressed={rulerMode}
+                    >
+                        <i className="fa-solid fa-ruler"></i> Ruler
+                    </button>
                     <label className="map3d-toggle">
                         <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> Labels
                     </label>
@@ -223,24 +498,48 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                 lives in map3dScene.js (LEFT pan / RIGHT orbit / wheel zoom). */}
             <div className="map3d-hint no-print">
                 <i className="fa-solid fa-circle-info"></i>
-                <span>Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down</span>
+                <span>Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down · Click a token, then a cell, to move · Ruler: click two cells</span>
             </div>
             <div className="map3d-viewport" ref={containerRef}>
                 {initError && <div className="map3d-error">{initError}</div>}
                 {!initError && !ready && <div className="map3d-loading">Loading 3D map…</div>}
-                {/* Zero valid rows hides the whole card — the same zero-face
-                    law as the 2D panel (no `Active (0)` ghost). */}
-                {visibleOverlays.length > 0 && (
-                    <div className="spell-overlay-controls">
-                        <div className="spell-overlay-header">
-                            <i className="fa-solid fa-wand-magic-sparkles"></i> Spell Overlay
-                        </div>
-                        <ActiveOverlays
-                            overlays={visibleOverlays}
-                            onClearAll={onClearOverlays}
-                            onRemoveOverlay={onRemoveOverlay}
-                        />
+                {/* Hover coordinate chip (Phase 1): follows the pointer over the
+                    floor and names the cell under it — the "which square am I
+                    on" answer while orbiting. Position is the one dynamic value
+                    (cursor-follow); everything else lives in Map3D.css. */}
+                {hoverTip && (
+                    <div className="map3d-cell-chip" style={{ left: hoverTip.x, top: hoverTip.y }}>
+                        ({hoverTip.cell.gridX},{hoverTip.cell.gridY})
                     </div>
+                )}
+                {/* Ruler armed feedback (owner report 2026-12-31): without a
+                    visible armed state the first measure click reads as dead. */}
+                {rulerMode && (
+                    <div className="map3d-ruler-armed no-print">
+                        <i className="fa-solid fa-ruler"></i> Ruler armed — click two cells to measure · a third click restarts
+                    </div>
+                )}
+                {/* Phase-3 wand card: the SAME SpellOverlayControls component the
+                    2D sidebar mounts — shape picker + params (now incl. the
+                    Elevation field) + Cancel + Active list. ONE canonical card
+                    across both surfaces (extend, don't fork). The gate mirrors
+                    the 2D toolbar law (spellMode || hasOverlays): the card shows
+                    while the wand is armed OR the board carries a valid row
+                    (manage-only face). Malformed rows get no chip and no vote —
+                    the card pre-screens internally. */}
+                {(spellMode || visibleOverlays.length > 0) && (
+                    <SpellOverlayControls
+                        selectedShape={selectedShape}
+                        setSelectedShape={handleSelectShape}
+                        shapeParams={shapeParams}
+                        setShapeParams={setShapeParams}
+                        overlays={overlays || []}
+                        onRemoveOverlay={onRemoveOverlay}
+                        onClearAll={onClearOverlays}
+                        onCancelMode={handleCancelWand}
+                        isActive={!!spellMode}
+                        placementHint={wandPlacementHint}
+                    />
                 )}
             </div>
         </div>

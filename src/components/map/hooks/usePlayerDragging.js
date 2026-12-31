@@ -1,15 +1,6 @@
 import { useState, useCallback } from 'react';
 import { CELL_SIZE, isPaintTool } from '../../../config/mapConfig';
-import { setRuntimeValue, getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { computeMovementObstacles,
-    computeReachable,
-    findNearestValid,
-} from '../../../services/maps/reachability.js';
-import { clampMovementDrop, reachableWithinBudget } from '../../../services/combat/movementBudget.js';
-import { remainingMovement, resolveSpeedFeet } from '../../../services/combat/turnState.js';
-import { chargeMovement } from '../../../services/combat/chargeEconomy.js';
-import { onTokenMoveLanded } from '../../../services/combat/opportunityTrigger.js';
-import { addEntry } from '../../../services/ui/logService.js';
+import { commitTokenMove, computeMoveContext } from '../../../services/maps/tokenMoveCommit.js';
 
 function toSvgPoint(svg, clientX, clientY) {
     const pt = svg.createSVGPoint();
@@ -20,162 +11,15 @@ function toSvgPoint(svg, clientX, clientY) {
     return pt.matrixTransform(ctm.inverse());
 }
 
-function clampToGrid(v, gridSize) {
-    return Math.max(0, Math.min(gridSize - 1, v));
-}
-
-function findFreeSquare(startX, startY, occupiedSquares, gridSize) {
-    const found = findNearestValid(
-        startX,
-        startY,
-        (x, y) => !occupiedSquares.has(`${x},${y}`),
-        gridSize
-    );
-    return { targetX: found ? found.x : startX, targetY: found ? found.y : startY };
-}
-
 /**
- * L5-002 (§7.3): clamp a drop to the creature's remaining movement budget.
- * Returns { targetX, targetY, moveCostFeet, requestedFeet, speedFeet,
- * budgetActive, snapped, creatureName }.
- * Enforcement off, no campaign, or GM Shift unconstrained ⇒ budgetActive:false and
- * the drop passes through untouched (the L1–4 guarantee). Snapped drops log a
- * reason and report snapped:true so the board can surface the clamp visually
- * (the clamp toast in Map.jsx) — UI-only fields, never persisted.
+ * The 2D drag lane. ALL move semantics (occupied redirect, walkable-region
+ * redirect, L5-002 budget clamp + log row, redirect toast copy, players[]
+ * write, steady-aim/charge/opportunity bookkeeping) live in the shared
+ * services/maps/tokenMoveCommit.js service — the 3D click-to-move lane calls
+ * the SAME pipeline, so a drag and a raycast click can never drift into two
+ * readings of one move. This hook keeps only the DOM/SVG half: press-time
+ * context, the live ghost move, and pointer capture discipline.
  */
-function resolveMovementBudgetDrop({ dragging, targetX, targetY, player, mapData, walls, placedItems, gridSize, campaignName, characters }) {
-    const enforcement = campaignName ? getRuntimeValue('campaign', 'enforcement') : null;
-    const passthrough = { targetX, targetY, moveCostFeet: 0, requestedFeet: 0, speedFeet: 0, budgetActive: false, snapped: false, creatureName: null };
-    if (!enforcement || enforcement.mode !== 'on' || !enforcement.movementBudget || dragging.unconstrained) {
-        return passthrough;
-    }
-    const creatureName = player.name || player.id;
-    const speedFeet = resolveSpeedFeet(player, characters);
-    const clamped = clampMovementDrop({
-        turnState: getRuntimeValue('campaign', 'turnState') || {},
-        creatureName,
-        speedFeet,
-        from: { gridX: dragging.startX, gridY: dragging.startY },
-        to: { gridX: targetX, gridY: targetY },
-        obstacles: computeMovementObstacles(walls, placedItems),
-        terrain: mapData.terrain,
-        gridSize,
-    });
-    let outX = targetX;
-    let outY = targetY;
-    let snapped = false;
-    if (clamped.target.gridX !== targetX || clamped.target.gridY !== targetY) {
-        snapped = true;
-        addEntry(campaignName, {
-            type: 'enforcement_denied',
-            creature: creatureName,
-            bucket: 'movement',
-            rule: 'movementBudget',
-            source: 'map-drag',
-            reason: `Out of movement — snapped to the remaining budget (${clamped.costFeet} ft this move).`,
-        }).catch((e) => { console.error('[usePlayerDragging:movement-log]', e); });
-        outX = clamped.target.gridX;
-        outY = clamped.target.gridY;
-    }
-    return { targetX: outX, targetY: outY, moveCostFeet: clamped.costFeet, requestedFeet: clamped.requestedFeet, speedFeet, budgetActive: true, snapped, creatureName };
-}
-
-/**
- * Post-drop bookkeeping: Steady Aim's moved-this-turn stamp, the
- * movement-budget charge (budgetActive:false ⇒ no-op, enforcement off),
- * and the §8.4 opportunity-attack trigger (returns synchronously with
- * zero work while enforcement.opportunityAttacks is off).
- */
-function finalizePlayerMove({ dragging, player, targetX, targetY, campaignName, budget, mapData, setPopupHtml }) {
-    if (!campaignName || !player) return;
-    const startGridX = dragging.startX ?? player.gridX;
-    const startGridY = dragging.startY ?? player.gridY;
-    if (startGridX === targetX && startGridY === targetY) return;
-    setRuntimeValue(player.name || player.id, 'steadyAimMovedThisTurn', true, campaignName);
-    if (budget.budgetActive) {
-        chargeMovement({ creatureName: player.name || player.id, feet: budget.moveCostFeet, campaignName });
-    }
-    onTokenMoveLanded({
-        campaignName,
-        moverName: player.name || player.id,
-        moverIsPlayer: true,
-        fromCell: { gridX: startGridX, gridY: startGridY },
-        toCell: { gridX: targetX, gridY: targetY },
-        mapData,
-        setPopupHtml,
-    }).catch((e) => { console.error('[usePlayerDragging:opportunity-trigger]', e); });
-}
-
-/**
- * L5-002 persistence-race fix: press-time budget-pinned ghost region — the
- * cells this creature can still pay for this turn, or null when the lane is
- * inactive (enforcement off / no campaign / GM Shift unconstrained ⇒ the
- * drag lane stays byte-identical to pre-L5, the L1–4 guarantee).
- *
- * Raw over-budget ghost cells were reaching disk through autosave and the
- * save's own map-data SSE echo then overwrote the clamped pointerUp commit —
- * the snap billed + logged while the token persisted past budget. Gating the
- * live move to this set keeps EVERY persistence lane legal; the press-time
- * snapshot is intentional: mid-drag turnState churn is re-adjudicated at
- * drop by resolveMovementBudgetDrop, which stays the billing/logging
- * authority (snapToBudget cells are a subset of this same-budget BFS region,
- * so the drop-side clamped write is always inside the pinned region too).
- */
-function pressBudgetRegion({ campaignName, unconstrained, player, obstacles, mapData, gridSize, characters }) {
-    if (unconstrained || !campaignName) return null;
-    const enforcement = getRuntimeValue('campaign', 'enforcement');
-    if (!enforcement || enforcement.mode !== 'on' || !enforcement.movementBudget) return null;
-    return reachableWithinBudget({
-        from: { gridX: player.gridX, gridY: player.gridY },
-        obstacles,
-        terrain: mapData.terrain,
-        gridSize,
-        budgetFeet: remainingMovement(
-            getRuntimeValue('campaign', 'turnState') || {},
-            player.name || player.id,
-            resolveSpeedFeet(player, characters),
-        ),
-    });
-}
-
-/**
- * Drop-time redirect toast copy (display-only, hoisted to keep handlePointerUp
- * under the lint complexity cap). Two redirect legs share the one .map-toast
- * channel, one honest toast per drop:
- * - L5-002 budget clamp (copy law, backlog 2026-11-09): a zero-cost snap means
- *   the token never left its cell (0 ft of budget left at drop) — nothing was
- *   clamped back, so name the full block truthfully; otherwise the copy names
- *   BOTH quantities (feet moved this move vs feet requested) or the whole-turn
- *   cap, so no bare number ever reads as "remaining movement". The
- *   enforcement_denied log row stays byte-identical on every leg.
- * - Item 6 #1 occupied-cell honesty: a drop landing on another token's cell
- *   redirects to the nearest free reachable cell (or back to the turn-start
- *   cell when none is free). It used to happen with zero message, so the drag
- *   read as swallowed. Name the landing cell on the same display-only lane.
- */
-function showDropRedirectToast({ showSnapToast, budget, dropOccupied, clampedGridX, clampedGridY, targetX, targetY, dragging, player }) {
-    if (budget.snapped) {
-        if (budget.moveCostFeet === 0) {
-            showSnapToast(`${budget.creatureName} cannot move — no movement left this turn.`);
-        } else if (budget.moveCostFeet >= budget.speedFeet) {
-            // This move charged the creature's entire per-turn budget
-            // (e.g. 30 ft off a fresh 30): the number is the total-at-cap,
-            // never a remaining figure.
-            showSnapToast(`${budget.creatureName}'s movement used up at ${budget.speedFeet} ft.`);
-        } else {
-            showSnapToast(`${budget.creatureName} moved only ${budget.moveCostFeet} ft of ${budget.requestedFeet} requested.`);
-        }
-        return;
-    }
-    if (!dropOccupied || (targetX === clampedGridX && targetY === clampedGridY)) return;
-    const moverName = player.name || player.id;
-    const startGridX = dragging.startX ?? player.gridX;
-    const startGridY = dragging.startY ?? player.gridY;
-    showSnapToast(targetX === startGridX && targetY === startGridY
-        ? `Cell occupied — ${moverName} stayed at (${targetX},${targetY}).`
-        : `Cell occupied — ${moverName} moved to (${targetX},${targetY}).`);
-}
-
 export default function usePlayerDragging({
     svgRef,
     mapData,
@@ -248,13 +92,9 @@ export default function usePlayerDragging({
         // (narrative teleports); everyone else may only drag the token
         // through cells it could actually walk through.
         const unconstrained = Boolean(isLocalhost && e.shiftKey);
-        const obstacles = computeMovementObstacles(walls, placedItems);
-        const reachable = unconstrained
-            ? null
-            : computeReachable(player.gridX, player.gridY, obstacles, gridSize);
-
-        // L5-002: movement-budget pinned region (null ⇒ enforcement off).
-        const budgetReachable = pressBudgetRegion({ campaignName, unconstrained, player, obstacles, mapData, gridSize, characters });
+        const { reachable, budgetReachable } = computeMoveContext({
+            player, mapData, walls, placedItems, gridSize, unconstrained, campaignName, characters,
+        });
 
         // #910: capture only once the drag has verifiably started (house pattern:
         // useRuler.js guards, validates, then captures; mirrors the #883 fix in
@@ -304,8 +144,8 @@ export default function usePlayerDragging({
         const cx = svgPt.x - dragging.offsetX;
         const cy = svgPt.y - dragging.offsetY;
 
-        const clampedGridX = clampToGrid(Math.floor(cx / CELL_SIZE), gridSize);
-        const clampedGridY = clampToGrid(Math.floor(cy / CELL_SIZE), gridSize);
+        const clampedGridX = Math.max(0, Math.min(gridSize - 1, Math.floor(cx / CELL_SIZE)));
+        const clampedGridY = Math.max(0, Math.min(gridSize - 1, Math.floor(cy / CELL_SIZE)));
 
         if (!dragging.unconstrained) {
             // Keep the token inside its walkable region so the fog of war
@@ -361,58 +201,30 @@ export default function usePlayerDragging({
         const cx = svgPt.x - dragging.offsetX;
         const cy = svgPt.y - dragging.offsetY;
 
-        const clampedGridX = clampToGrid(Math.floor(cx / CELL_SIZE), gridSize);
-        const clampedGridY = clampToGrid(Math.floor(cy / CELL_SIZE), gridSize);
-
-        // Collision detection: find the nearest unoccupied grid square
-        const occupiedSquares = new Set(
-            mapData.players
-                .filter((c) => c.id !== dragging.playerId)
-                .map((c) => `${c.gridX},${c.gridY}`)
-        );
-        const dropOccupied = occupiedSquares.has(`${clampedGridX},${clampedGridY}`);
-
-        let targetX;
-        let targetY;
-        if (dragging.unconstrained) {
-            ({ targetX, targetY } = findFreeSquare(clampedGridX, clampedGridY, occupiedSquares, gridSize));
-        } else {
-            // The drop must be a cell the player could walk to: reachable
-            // from where the drag started, not a wall or closed door, and
-            // unoccupied. Otherwise snap to the nearest such cell, falling
-            // back to the player's current cell if none exists.
-            const found = findNearestValid(
-                clampedGridX,
-                clampedGridY,
-                (x, y) => dragging.reachable.has(`${x},${y}`) && !occupiedSquares.has(`${x},${y}`),
-                gridSize
-            );
-            targetX = found ? found.x : player.gridX;
-            targetY = found ? found.y : player.gridY;
-        }
-
-        // L5-002: clamp the drop to the movement budget (budgetActive:false ⇒
-        // passthrough — enforcement off is byte-identical to today).
-        const budget = resolveMovementBudgetDrop({ dragging, targetX, targetY, player, mapData, walls, placedItems, gridSize, campaignName, characters });
-        targetX = budget.targetX;
-        targetY = budget.targetY;
-        // Visual counterpart of the enforcement_denied log + the occupied-
-        // snap honesty fix (Item 6 #1): the token lands on a redirected cell,
-        // so say so BEFORE it reads as a stuck drag. Copy law lives in
-        // showDropRedirectToast above.
-        showDropRedirectToast({ showSnapToast, budget, dropOccupied, clampedGridX, clampedGridY, targetX, targetY, dragging, player });
-
-        setMapData((prev) => ({
-            ...prev,
-            players: prev.players.map((c) =>
-                c.id === dragging.playerId ? { ...c, gridX: targetX, gridY: targetY } : c
-            )
-        }));
+        // The whole drop pipeline (redirects, budget clamp, toast, write,
+        // bookkeeping) is the shared commit service — same bytes the 3D lane
+        // runs for a raycast click.
+        commitTokenMove({
+            player,
+            mapData,
+            gridSize,
+            walls,
+            placedItems,
+            campaignName,
+            characters,
+            requestedX: Math.floor(cx / CELL_SIZE),
+            requestedY: Math.floor(cy / CELL_SIZE),
+            startX: dragging.startX,
+            startY: dragging.startY,
+            unconstrained: dragging.unconstrained,
+            reachable: dragging.reachable,
+            setMapData,
+            showSnapToast,
+            setPopupHtml,
+        });
 
         setDragging(null);
+    }, [dragging, mapData, gridSize, walls, placedItems, campaignName, characters, setMapData, showSnapToast, setPopupHtml, svgRef]);
 
-        finalizePlayerMove({ dragging, player, targetX, targetY, campaignName, budget, mapData, setPopupHtml });
-    }, [dragging, mapData, gridSize, setMapData, svgRef, campaignName, walls, placedItems, characters, showSnapToast, setPopupHtml]);
-
-    return { dragging, snapToast, handlePointerDown, handlePointerMove, handlePointerUp };
+    return { dragging, snapToast, showSnapToast, handlePointerDown, handlePointerMove, handlePointerUp };
 }

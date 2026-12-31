@@ -56,6 +56,9 @@ import {
 // P2-04: the seeded grove law — shared with the 2D authoring board's sprite
 // layer (settlementPropScatter.js), so both surfaces grow the SAME town grove.
 import { scatterSettlementProps } from '../../../services/maps/settlementPropScatter.js';
+// Phase-1 pick/highlight primitives (plan 3d-gameplay.md) — the SAME shared
+// pure helpers the indoor/hex scenes build on (THREE injected, headless-safe).
+import { ndcFromClient, floorHit, cellFromWorld, squareFrameMesh } from '../../../services/maps/scenePicking.js';
 // Pure canvas-label layout reused UNCHANGED from the hex diorama (the
 // screen-constant label law — labelHeightForSpan/labelSpriteLayout are
 // exported pure helpers for exactly this cross-scene reuse).
@@ -76,6 +79,19 @@ const TOKEN_COLORS = {
 // layer, 3D whisper). Roads sit above it; the grid never z-fights (0.01 lift).
 const GROUND_COLOR = 0x66754d;
 const GRID_COLOR = 0x57653f;
+// Grid intensity lane (plan 3d-gameplay Phase 1) + owner design ruling
+// 2026-12-31: the lattice RESTS at the town's own whisper face (default
+// 'normal' — byte-identical to the pre-Phase-1 read); a move action lifts it
+// to the bright full-opacity face via setGridEmphasis and restores the whisper
+// on commit/cancel. At rest, cell readability is carried by the hover frame +
+// coord chip + token footprints + ruler; the lattice carries it during moves.
+export const GRID_LEVELS = ['off', 'normal', 'strong'];
+export const nextGridIntensity = (level) => GRID_LEVELS[(GRID_LEVELS.indexOf(level) + 1) % GRID_LEVELS.length];
+const GRID_NORMAL_COLOR = GRID_COLOR; // the whisper — today's read, unchanged
+// The manual 'strong' face and the move-mode emphasis face are the indoor
+// lane's numbers — one measurement language across the three 3D boards.
+const GRID_STRONG_COLOR = 0x9db4c9;
+const GRID_EMPHASIS_COLOR = 0xcfe2f2;
 const SKY_ZENITH = 0x6f9cc9;
 const SKY_HORIZON = 0xc9d8e4;
 
@@ -165,6 +181,20 @@ export class Settlement3DScene {
         this._textureCache = {};
         this._sharedTextures = new Set();
         this._textureLoader = null;
+        // Phase-1 gameplay readability lanes (plan 3d-gameplay.md): grid
+        // intensity, hover cell highlight, ruler.
+        this.gridIntensity = 'normal';
+        this._gridEmphasis = false;
+        this._gridHelper = null;
+        this._hoverMesh = null;
+        this._hoverCellKey = null;
+        this.rulerGroup = null;
+        this._rulerStart = null;
+        this._rulerEnd = null;
+        this._feetPerCell = null;
+        this._onHover = null;
+        this._onPick = null;
+        this._pointerDownAt = null;
     }
 
     async init() {
@@ -205,6 +235,25 @@ export class Settlement3DScene {
         controls.maxPolarAngle = Math.PI * 0.495; // never dive under the board
         controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
         this.controls = controls;
+
+        // Ruler lane lives OUTSIDE mapGroup (the indoor precedent) so a scene
+        // rebuild never erases a measurement in flight.
+        this.rulerGroup = new THREE.Group();
+        scene.add(this.rulerGroup);
+
+        // Pointer pick lane (plan 3d-gameplay Phase 1): hover highlight +
+        // click-to-act. OrbitControls keeps left-drag pan / right-drag orbit;
+        // a pointerup within a 6px threshold of its pointerdown is a CLICK,
+        // anything farther is a camera gesture and never acts.
+        const dom = renderer.domElement;
+        dom.addEventListener('pointermove', (e) => this._handlePointerMove(e));
+        dom.addEventListener('pointerdown', (e) => { this._pointerDownAt = { x: e.clientX, y: e.clientY }; });
+        dom.addEventListener('pointerup', (e) => this._handlePointerUp(e));
+        dom.addEventListener('pointerleave', () => {
+            this._pointerDownAt = null;
+            this._setHoverCell(null);
+            if (this._onHover) this._onHover(null);
+        });
 
         // Daylight rig tuned for a town-scale board (buildings ~1–2 units on a
         // 20–120 unit board): soft ambient + hemisphere fill + one shadow sun.
@@ -333,6 +382,195 @@ export class Settlement3DScene {
         return applyCameraStep(this.controls, this.camera, input);
     }
 
+    // ---- Phase-1 gameplay readability lanes (plan 3d-gameplay.md) ----------
+
+    /** Install the hover/click callbacks (Settlement3D.jsx owns mode routing). */
+    setPickHandlers({ onHover, onPick }) {
+        this._onHover = onHover;
+        this._onPick = onPick;
+    }
+
+    // Settlement world space: 1 cell = 1 world unit, board spans [0, span]
+    // (NOT centered) — cellFromWorld takes cellSize 1 / half 0, and cell
+    // centers are (gridX + 0.5, gridY + 0.5).
+    _pickCellFromEvent(e) {
+        if (!this.camera || !this.renderer || !this._gridSize) return null;
+        const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
+        const hit = floorHit(this.THREE, this.camera, ndc, 0);
+        return cellFromWorld(hit, 1, 0, this._gridSize);
+    }
+
+    _handlePointerMove(e) {
+        if (this._pointerDownAt) return; // camera drag in progress — hover holds
+        const cell = this._pickCellFromEvent(e);
+        this._setHoverCell(cell);
+        if (this._onHover) this._onHover(cell, e.clientX, e.clientY);
+    }
+
+    _setHoverCell(cell) {
+        const key = cell ? `${cell.gridX},${cell.gridY}` : null;
+        if (key === this._hoverCellKey) return;
+        this._hoverCellKey = key;
+        const mesh = this._hoverMesh;
+        if (!mesh) return;
+        if (!cell) {
+            mesh.visible = false;
+            return;
+        }
+        mesh.visible = true;
+        mesh.position.set(cell.gridX + 0.5, 0.06, cell.gridY + 0.5);
+    }
+
+    _handlePointerUp(e) {
+        const down = this._pointerDownAt;
+        this._pointerDownAt = null;
+        if (!down) return;
+        const dx = e.clientX - down.x;
+        const dy = e.clientY - down.y;
+        if (dx * dx + dy * dy > 36) return; // orbit/pan drag — not a click
+        if (this._onPick) this._onPick(this._pickCellFromEvent(e), e);
+    }
+
+    /** Grid line intensity: 'off' | 'normal' | 'strong' (GRID_LEVELS). */
+    setGridIntensity(level) {
+        if (!GRID_LEVELS.includes(level)) {
+            console.error(`[settlement3dScene] Unknown grid intensity: ${level}`);
+            return;
+        }
+        this.gridIntensity = level;
+        this._applyGridIntensity();
+    }
+
+    /**
+     * Move-mode grid emphasis (owner design 2026-12-31): while a move action
+     * is in flight the lattice lifts to the bright face regardless of the
+     * resting intensity; clearing restores the resting level. A patch lane —
+     * never a rebuild. (Phase 2 wires the trigger; the lane + pins land now.)
+     */
+    setGridEmphasis(active) {
+        this._gridEmphasis = Boolean(active);
+        this._applyGridIntensity();
+    }
+
+    _applyGridIntensity() {
+        const grid = this._gridHelper;
+        if (!grid) return;
+        const level = this._gridEmphasis ? 'strong' : this.gridIntensity;
+        const mat = grid.material;
+        // Uniform line colors: vertexColors off so the material color owns the
+        // read (a GridHelper bakes per-vertex colors by default).
+        mat.vertexColors = false;
+        mat.transparent = true;
+        if (level === 'off') {
+            grid.visible = false;
+        } else {
+            grid.visible = true;
+            if (this._gridEmphasis) {
+                mat.color.set(GRID_EMPHASIS_COLOR);
+                mat.opacity = 1;
+            } else {
+                mat.color.set(level === 'strong' ? GRID_STRONG_COLOR : GRID_NORMAL_COLOR);
+                mat.opacity = level === 'strong' ? 0.85 : 0.35;
+            }
+        }
+        mat.needsUpdate = true;
+    }
+
+    /** Ruler patch lane: rebuild the measure line/points/label in place. */
+    setRuler({ start, end }) {
+        this._rulerStart = start || null;
+        this._rulerEnd = end || null;
+        this._rebuildRuler();
+    }
+
+    _rebuildRuler() {
+        if (!this.rulerGroup) return;
+        this._clearGroup(this.rulerGroup);
+        const start = this._rulerStart;
+        const end = this._rulerEnd;
+        if (!start || !this._gridSize) return;
+        const THREE = this.THREE;
+        // Cell CENTERS (the 2D SettlementRulerOverlay's cell() law): the
+        // measure reads point-to-point, not corner-to-corner.
+        const at = (cell) => new THREE.Vector3(cell.gridX + 0.5, 0.5, cell.gridY + 0.5);
+        const a = at(start);
+        if (end) {
+            const b = at(end);
+            const line = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([a, b]),
+                new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false }));
+            line.renderOrder = 1003;
+            line.userData.census = { kind: 'rulerLine' };
+            this.rulerGroup.add(line);
+            const label = this._makeRulerLabel(this._rulerLabelText(start, end), a.clone().add(b).multiplyScalar(0.5));
+            if (label) this.rulerGroup.add(label);
+        }
+        for (const p of end ? [a, at(end)] : [a]) {
+            const dot = new THREE.Mesh(
+                // Cell-proportioned (0.16 of a cell) — a raw indoor-scale
+                // radius-4 sphere is board-wide here; 0.1 was sub-pixel at
+                // fit zoom (owner report 2026-12-31: ruler clicks read as
+                // dead). ~13px on screen at fit zoom.
+                new THREE.SphereGeometry(0.16, 12, 12),
+                new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false }));
+            dot.position.copy(p);
+            dot.renderOrder = 1003;
+            dot.userData.census = { kind: 'rulerPoint' };
+            this.rulerGroup.add(dot);
+        }
+    }
+
+    // The EXACT bytes SettlementRulerOverlay.jsx renders — feet through the
+    // doc's OWN feetPerCell (never a second scale source). Refuses loudly,
+    // never fabricates, when the doc carries no scale.
+    _rulerLabelText(start, end) {
+        if (!this._feetPerCell) {
+            console.error('[settlement3dScene] ruler label refused — document carries no feetPerCell');
+            return null;
+        }
+        const dx = end.gridX - start.gridX;
+        const dy = end.gridY - start.gridY;
+        return `${Math.round(Math.hypot(dx, dy) * this._feetPerCell)} ft`;
+    }
+
+    _makeRulerLabel(text, position) {
+        if (!text) return null;
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        canvas.height = 96;
+        const ctx0 = canvas.getContext('2d');
+        if (!ctx0) {
+            console.error('[settlement3dScene] No 2D canvas context for ruler label');
+            return null;
+        }
+        // Snug canvas (the _makeLabel law): the sprite is sized to the BOARD
+        // (12% of span), so a fixed 512px canvas spent most of it on margin
+        // and the glyphs read tiny at play zoom (owner report 2026-12-31).
+        ctx0.font = 'bold 44px -apple-system, sans-serif';
+        canvas.width = Math.ceil(ctx0.measureText(text).width) + 48;
+        const ctx = canvas.getContext('2d'); // width assignment resets state
+        ctx.font = 'bold 44px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(text, canvas.width / 2, 48);
+        ctx.fillStyle = '#ffe9b0';
+        ctx.fillText(text, canvas.width / 2, 48);
+        const tex = new THREE.CanvasTexture(canvas);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        // Board-proportional legibility (owner report 2026-12-31, settlement
+        // zoom): the fixed 1.6-unit sprite was 4% of a 40-unit board — tiny.
+        // Width = 12% of the board span, height from the snug canvas aspect.
+        const w = (this._mapSpan || this._gridSize || 1) * 0.12;
+        const h = w * (canvas.height / canvas.width);
+        sprite.scale.set(w, h, 1);
+        sprite.position.copy(position).add(new THREE.Vector3(0, h * 1.1, 0));
+        sprite.renderOrder = 1004;
+        sprite.userData.census = { kind: 'rulerLabel' };
+        return sprite;
+    }
+
     _frameCamera() {
         if (this._framed) return; // one frame per board — the board remounts per map
         this._framed = true;
@@ -395,12 +633,20 @@ export class Settlement3DScene {
     async buildMap(data) {
         if (!this.renderer) return false;
         const gen = ++this.buildGen;
-        const { gridSize, roads, buildings, isLocalhost } = data;
+        const { gridSize, roads, buildings, isLocalhost, feetPerCell } = data;
         this._gridSize = gridSize || 0;
         this._mapSpan = Math.max(gridSize || 1, 1);
         this._labelWorldH = labelHeightForSpan(this._mapSpan);
+        // The doc's OWN scale source — the ruler label reads feet through it
+        // (the SettlementRulerOverlay law: never a second scale source).
+        this._feetPerCell = feetPerCell;
 
         this._clearGroup(this.mapGroup);
+        // Phase-1 lane refs die with the old mapGroup's children (the indoor
+        // clearMap precedent) — _buildGround re-arms them.
+        this._gridHelper = null;
+        this._hoverMesh = null;
+        this._hoverCellKey = null;
         this._buildGround();
         this._buildRoads(roads || []);
         // P1-10: props after roads so the occupancy set sees every centerline.
@@ -469,12 +715,23 @@ export class Settlement3DScene {
         this.mapGroup.add(ground);
 
         // The 2D grid layer, 3D whisper (the board reads its cells without the
-        // 2D line weight).
+        // 2D line weight). The intensity lane owns its material face; the
+        // resting 'normal' level is byte-identical to this whisper.
         const grid = new THREE.GridHelper(span, this._gridSize || 1, GRID_COLOR, GRID_COLOR);
         grid.position.set(span / 2, 0.01, span / 2);
-        grid.material.transparent = true;
-        grid.material.opacity = 0.35;
         this.mapGroup.add(grid);
+        this._gridHelper = grid;
+        this._applyGridIntensity();
+        // Hover cell highlight (Phase 1): the cell frame that tracks the
+        // pointer across the board — the "which square am I on" answer while
+        // orbiting, not just top-down. Settlement scale: 1 cell = 1 world
+        // unit, so the frame is a 0.42-half outline sitting 0.06 above ground.
+        this._hoverMesh = squareFrameMesh(this.THREE, 0.42, 0.07, 0x7fd4ff, 0.85);
+        this._hoverMesh.rotation.x = -Math.PI / 2;
+        this._hoverMesh.position.y = 0.06;
+        this._hoverMesh.visible = false;
+        this._hoverMesh.userData.census = { kind: 'hoverCell' };
+        this.mapGroup.add(this._hoverMesh);
     }
 
     // P1-10: seeded prop scatter — trees/rocks/bushes on unoccupied cells so
@@ -725,6 +982,7 @@ _scatterProps(roads, buildings) {
             token.userData.census = { kind: 'players' };
             token.position.set(p.gridX + 0.5 + fan.dx, 0, p.gridY + 0.5 + fan.dy);
             this.tokenGroup.add(token);
+            this._addTokenFootprint(p.gridX, p.gridY);
             const url = playerAvatars ? playerAvatars[p.id] : null;
             if (url) this._attachAvatar(token, url, gen);
         }
@@ -747,9 +1005,27 @@ _scatterProps(roads, buildings) {
             token.position.set(item.gridX + 0.5 + fan.dx, 0, item.gridY + 0.5 + fan.dy);
             if (item.visible === false) this._setDimmed(token); // GM lane only (above)
             this.tokenGroup.add(token);
+            this._addTokenFootprint(item.gridX, item.gridY, item.visible === false);
             const url = itemAvatarUrl(item, campaignName, npcImages);
             if (url) this._attachAvatar(token, url, gen);
         }
+    }
+
+    // Phase-1 cell anchor: a square frame ON the token's cell boundary (inset
+    // 0 — inside the boundary the base puck would hide it) at the TRUE cell
+    // center: the stack fan offset is CANCELLED, so every member of a
+    // crowded-cell stack anchors the SAME cell. It rides tokenGroup (cleared
+    // with every token patch) — never inside a token group, which would
+    // inherit the fan offset. Light lattice color, 0.8 opacity, just above
+    // the ground/road lifts (0.05) and below the hover frame (0.06) — the two
+    // frames are concentric, non-overlapping bands.
+    _addTokenFootprint(gridX, gridY, dimmed = false) {
+        const footprint = squareFrameMesh(this.THREE, 0.5, 0.075, GRID_STRONG_COLOR, 0.8);
+        footprint.rotation.x = -Math.PI / 2;
+        footprint.position.set(gridX + 0.5, 0.05, gridY + 0.5);
+        footprint.userData.census = { kind: 'tokenFootprint' };
+        if (dimmed) this._setDimmed(footprint); // the GM hidden-row law covers the anchor too
+        this.tokenGroup.add(footprint);
     }
 
     // The token disc: cylinder + ring + name label (the map3dScene _makeToken
@@ -841,9 +1117,15 @@ _scatterProps(roads, buildings) {
 
     // ---- live census (dev handle) ------------------------------------------------
     // Reads the LIVE scene graph every call (the Map3DScene.getCensus law):
-    // patch-lane writes show through with no remount.
+    // patch-lane writes show through with no remount. Phase-1 readability
+    // lanes (plan 3d-gameplay.md): hover highlight, per-token cell footprints,
+    // ruler lane — every tagged kind gets a seed so an unknown kind can never
+    // NaN the object.
     getCensus() {
-        const census = { buildings: 0, roads: 0, players: 0, npcs: 0, monsters: 0 };
+        const census = {
+            buildings: 0, roads: 0, players: 0, npcs: 0, monsters: 0,
+            hoverCell: 0, tokenFootprint: 0, rulerLine: 0, rulerPoint: 0, rulerLabel: 0,
+        };
         const visit = (obj) => {
             const kind = obj.userData?.census?.kind;
             if (kind && kind in census) census[kind] += 1;
@@ -851,6 +1133,7 @@ _scatterProps(roads, buildings) {
         };
         if (this.mapGroup) this.mapGroup.children.forEach(visit);
         if (this.tokenGroup) this.tokenGroup.children.forEach(visit);
+        if (this.rulerGroup) this.rulerGroup.children.forEach(visit);
         return census;
     }
 
@@ -862,6 +1145,15 @@ _scatterProps(roads, buildings) {
         this._resizeObserver = null;
         if (this.mapGroup) this._clearGroup(this.mapGroup);
         if (this.tokenGroup) this._clearGroup(this.tokenGroup);
+        if (this.rulerGroup) {
+            this._clearGroup(this.rulerGroup);
+            if (this.scene) this.scene.remove(this.rulerGroup);
+            this.rulerGroup = null;
+        }
+        // Phase-1 lane refs die with their groups (the indoor clearMap precedent).
+        this._gridHelper = null;
+        this._hoverMesh = null;
+        this._hoverCellKey = null;
         for (const tex of this._sharedTextures) tex.dispose();
         this._sharedTextures.clear();
         this.renderer?.dispose();

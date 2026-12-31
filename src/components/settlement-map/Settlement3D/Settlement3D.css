@@ -167,3 +167,38 @@
     border-color: #334;
     color: #bcd;
 }
+
+/* Hover coordinate chip (plan 3d-gameplay Phase 1) — follows the pointer over
+   the board; pointer-events none so it never eats canvas drags. The left/top
+   inline values are the one dynamic axis (cursor-follow); the look is here
+   (the .map3d-cell-chip bytes, mirrored under the settlement3d- name). */
+.settlement3d-cell-chip {
+    position: absolute;
+    pointer-events: none;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(16, 22, 30, 0.92);
+    border: 1px solid #3a5a72;
+    color: #cfe3f5;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    transform: translate(14px, 14px);
+    z-index: 5;
+}
+
+/* Ruler armed feedback (owner report 2026-12-31) — persistent chip while the
+   measure lane is armed; pointer-events none so it never eats canvas drags. */
+.settlement3d-ruler-armed {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 10px;
+    border-radius: 4px;
+    background: rgba(40, 34, 16, 0.92);
+    border: 1px solid #8a7a3a;
+    color: #ffe9b0;
+    font-size: 12px;
+    pointer-events: none;
+    z-index: 6;
+}

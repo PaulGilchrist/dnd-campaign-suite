@@ -51,6 +51,7 @@ import MonsterNameAutocomplete from '../common/MonsterNameAutocomplete.jsx';
 import usePlacedItems from './hooks/usePlacedItems.js';
 import { buildTokenStackOffsets } from '../../services/maps/tokenStackOffsets.js';
 import usePlayerDragging from './hooks/usePlayerDragging';
+import { commitTokenMove } from '../../services/maps/tokenMoveCommit.js';
 import useItemDragging from './hooks/useItemDragging';
 import useNpcImageCache from './hooks/useNpcImageCache';
 import useSSESync from './hooks/useSSESync';
@@ -571,7 +572,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         handleSpellOverlayEvent(event);
     }, [handleMapSSEEvent, handleSpellOverlayEvent]);
 
-    const { dragging, snapToast, handlePointerDown, handlePointerMove, handlePointerUp } = usePlayerDragging({
+    const { dragging, snapToast, showSnapToast, handlePointerDown, handlePointerMove, handlePointerUp } = usePlayerDragging({
         svgRef, mapData, gridSize, panX, panY, setMapData, gridCenterX, gridCenterY, rulerMode, spellMode, tool, campaignName,
         isLocalhost, walls: getWalls(mapData), placedItems, characters, setPopupHtml: showMapNotice,
     });
@@ -940,6 +941,29 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // value the 2D PlacedItems receives — the 3D ghost face is
                     // the same derived memory, never a second tracker.
                     ghostCells={ghostCells}
+                    // Phase-2 click-to-move commit lane (plan 3d-gameplay.md):
+                    // the 3D selection routes through the SAME shared commit
+                    // service the 2D drag runs — one move pipeline, one set of
+                    // log rows, one toast channel.
+                    onTokenMove={({ player, requestedX, requestedY, startX, startY, unconstrained, reachable }) => commitTokenMove({
+                        player, mapData, gridSize, walls: getWalls(mapData), placedItems,
+                        campaignName, characters, requestedX, requestedY, startX, startY,
+                        unconstrained, reachable, setMapData, showSnapToast, setPopupHtml: showMapNotice,
+                    })}
+                    // Phase-3 wand lane (plan 3d-gameplay.md): the 3D chrome
+                    // mounts the SAME wand card and commits through the SAME
+                    // addOverlay handler; spellMode/shape state is SHARED with
+                    // the 2D sidebar (one armed wand across view modes — arm in
+                    // 2D, switch to 3D, the wand is still armed). onPlaceOverlay
+                    // is the hook's addOverlay; Map3D builds the row with the
+                    // canonical createOverlay builder (one row shape, both surfaces).
+                    spellMode={spellMode}
+                    setSpellMode={setSpellMode}
+                    selectedShape={selectedShape}
+                    setSelectedShape={setSelectedShape}
+                    shapeParams={shapeParams}
+                    setShapeParams={setShapeParams}
+                    onPlaceOverlay={addOverlay}
                     onExit={() => setViewMode('2d')}
                 />
             ) : (

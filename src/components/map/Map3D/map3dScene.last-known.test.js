@@ -215,7 +215,12 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
     it('live token labels stay bare (no suffix) and the Labels toggle keeps hiding ghost labels too', () => {
         const scene = builtScene();
         scene._buildNpcs([monster()], new Set(), false, null, scene.buildGen);
-        scene._buildPlayers([{ id: 'p1', name: 'War_Cleric', gridX: 1, gridY: 1 }], new Set(), false, null, scene.buildGen);
+        scene.updateTokens({
+            players: [{ id: 'p1', name: 'War_Cleric', gridX: 1, gridY: 1 }],
+            playerAvatars: null,
+            fog: new Set(),
+            isLocalhost: false,
+        });
         scene._buildLastKnownTokens([monster()], new Set(['8,2']), false,
             new Map([['m1', { gridX: 2, gridY: 2 }]]));
 

@@ -19,14 +19,14 @@ import { OverlayShape, DEFAULTS } from '../../models/SpellOverlay.js';
 // old `Angle (°)` label collided with the hint's ORIENTATION meaning
 // (backlog FU 2026-11-09) — while the param key stays the contract.
 const SHAPE_CASES = [
-  { shape: OverlayShape.SPHERE, hint: 'Click map to place', fields: [{ param: 'radiusFt', label: 'Radius (ft)', fallback: 20 }] },
-  { shape: OverlayShape.CYLINDER, hint: 'Click map to place', fields: [{ param: 'radiusFt', label: 'Radius (ft)', fallback: 20 }] },
-  { shape: OverlayShape.CUBE, hint: 'Click map to place, drag for angle', fields: [{ param: 'sizeFt', label: 'Size (ft)', fallback: 15 }] },
-  { shape: OverlayShape.CONE, hint: 'Click map to place, drag for angle', fields: [{ param: 'distanceFt', label: 'Distance (ft)', fallback: 60 }, { param: 'coneAngle', label: 'Cone Spread (°)', fallback: 90 }] },
-  { shape: OverlayShape.LINE, hint: 'Click map to place, drag for angle', fields: [{ param: 'distanceFt', label: 'Distance (ft)', fallback: 60 }, { param: 'widthFt', label: 'Width (ft)', fallback: 5 }] },
+  { shape: OverlayShape.SPHERE, hint: 'Click map to place', fields: [{ param: 'radiusFt', label: 'Radius (ft)', fallback: 20 }, { param: 'heightFt', label: 'Elevation (ft)', fallback: 0 }] },
+  { shape: OverlayShape.CYLINDER, hint: 'Click map to place', fields: [{ param: 'radiusFt', label: 'Radius (ft)', fallback: 20 }, { param: 'heightFt', label: 'Elevation (ft)', fallback: 0 }] },
+  { shape: OverlayShape.CUBE, hint: 'Click map to place, drag for angle', fields: [{ param: 'sizeFt', label: 'Size (ft)', fallback: 15 }, { param: 'heightFt', label: 'Elevation (ft)', fallback: 0 }] },
+  { shape: OverlayShape.CONE, hint: 'Click map to place, drag for angle', fields: [{ param: 'distanceFt', label: 'Distance (ft)', fallback: 60 }, { param: 'coneAngle', label: 'Cone Spread (°)', fallback: 90 }, { param: 'heightFt', label: 'Elevation (ft)', fallback: 0 }] },
+  { shape: OverlayShape.LINE, hint: 'Click map to place, drag for angle', fields: [{ param: 'distanceFt', label: 'Distance (ft)', fallback: 60 }, { param: 'widthFt', label: 'Width (ft)', fallback: 5 }, { param: 'heightFt', label: 'Elevation (ft)', fallback: 0 }] },
 ];
 
-const PREV_PARAMS = { radiusFt: 20, sizeFt: 15, distanceFt: 60, coneAngle: 90, widthFt: 5 };
+const PREV_PARAMS = { radiusFt: 20, sizeFt: 15, distanceFt: 60, coneAngle: 90, widthFt: 5, heightFt: 0 };
 
 describe('SpellOverlayControls', () => {
   const setSelectedShape = vi.fn();
@@ -100,7 +100,7 @@ describe('SpellOverlayControls', () => {
   // server refuses with a named 400.
   it('clamps below-min input to the field min and unparseable input to the fallback', () => {
     renderComponent({ selectedShape: OverlayShape.SPHERE, isActive: true });
-    const input = screen.getByRole('spinbutton');
+    const input = screen.getByLabelText('Radius (ft)');
     for (const [value, expected] of [['0', 5], ['-3', 5], ['4', 5], ['not-a-number', 20], ['', 20]]) {
       fireEvent.change(input, { target: { value } });
       expect(appliedParams()).toEqual(expect.objectContaining({ radiusFt: expected }));
@@ -135,7 +135,7 @@ describe('SpellOverlayControls', () => {
   // carried 0 (bug-overlay-falsy-param-placement-silent-ghost).
   it('renders the stored value verbatim, never masking it with the fallback', () => {
     renderComponent({ selectedShape: OverlayShape.SPHERE, isActive: true, shapeParams: { radiusFt: 0 } });
-    expect(screen.getByRole('spinbutton')).toHaveValue(0);
+    expect(screen.getByLabelText('Radius (ft)')).toHaveValue(0);
   });
 
   it('shows the params-apply-to-next-placement hint while armed', () => {
@@ -153,6 +153,7 @@ describe('SpellOverlayControls', () => {
     distanceFt: 60,
     coneAngle: 53,
     widthFt: 5,
+    heightFt: 0,
     color: 'rgba(255,80,60,0.07)',
     mapName: 'test-map',
     ...item,

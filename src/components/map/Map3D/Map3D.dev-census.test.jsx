@@ -32,6 +32,14 @@ vi.mock('./map3dScene.js', () => ({
         }
         setToggles() {}
         updateSpellOverlays() {}
+        setGridIntensity() {}
+        setCoordsMode() {}
+        setRuler() {}
+        updateTokens() {}
+        selectToken() {}
+        clearSelection() {}
+        setPickHandlers() {}
+        setOverlayPreview() {}
         topDown() {}
         dispose() {}
         getCensus() {

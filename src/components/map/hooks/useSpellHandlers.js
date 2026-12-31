@@ -1,16 +1,13 @@
 import { useState, useCallback, useRef } from 'react';
-import { OverlayShape, createOverlay, hitTestOverlay, svgOrigin } from '../../../models/SpellOverlay';
+import { OverlayShape, createOverlay, hitTestOverlay, svgOrigin, angleFromDelta, ROTATABLE_SHAPES } from '../../../models/SpellOverlay';
 
 const EDGE_FRACTION = 0.25;
-const ROTATABLE_SHAPES = [OverlayShape.CONE, OverlayShape.LINE, OverlayShape.CUBE];
 
+// The 2D drag's heading derivation delegates to the model's canonical law —
+// ONE reading of the angle convention on both surfaces (the 3D two-click aim
+// calls angleFromDelta directly).
 function computeAngle(originX, originY, cursorX, cursorY) {
-    const dx = cursorX - originX;
-    const dy = cursorY - originY;
-    const radians = Math.atan2(dy, dx);
-    let degrees = radians * (180 / Math.PI);
-    if (degrees < 0) degrees += 360;
-    return degrees;
+    return angleFromDelta(cursorX - originX, cursorY - originY);
 }
 
 function capturePointer(svgRef, e) {

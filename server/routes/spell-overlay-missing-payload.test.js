@@ -48,6 +48,7 @@ const validSphere = (overrides = {}) => ({
     startGridX: 3,
     startGridY: 4,
     radiusFt: 20,
+    heightFt: 0,
     color: 'rgba(255,80,60,0.07)',
     mapName: 'test-map',
     ...overrides,

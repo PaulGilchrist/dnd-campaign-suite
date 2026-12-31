@@ -140,6 +140,14 @@ function overlayShapeProblem(overlay) {
     if (badSize) {
         return `${badSize} must be a positive number for a ${overlay.shape}`;
     }
+    // Elevation law (owner ruling 2026-12-31): every row carries a finite
+    // heightFt within bounds (0 = the floor; airborne zones float in 3D).
+    // isParamInBounds' finite gate rejects NaN/undefined/negative in one read
+    // — the client isValidOverlay applies the same clause (one canonical
+    // validation, both sides).
+    if (!isParamInBounds('heightFt', overlay.heightFt)) {
+        return `heightFt must be a number of at least 0 (0 = floor) for a ${overlay.shape} (got ${overlay.heightFt})`;
+    }
     const boundsProblem = paramBoundsProblem(overlay, sizeKeys);
     if (boundsProblem) {
         return boundsProblem;
@@ -189,7 +197,7 @@ const storedId = (overlay) => overlay?.id;
 // it wrote the shared board. Rows themselves ride the shared shape guard.
 function overlayPayloadError(action, overlays) {
     if (overlays !== undefined && overlays !== null && !Array.isArray(overlays)) {
-        return `Spell overlay rejected: overlays must be an array of overlay objects — got ${typeof overlays}. Expected { id, shape, startGridX, startGridY, mapName, … } with finite coordinates, a positive size for the shape (e.g. radiusFt for a sphere), and the map slug the zone is placed on.`;
+        return `Spell overlay rejected: overlays must be an array of overlay objects — got ${typeof overlays}. Expected { id, shape, startGridX, startGridY, mapName, … } with finite coordinates, a positive size for the shape (e.g. radiusFt for a sphere), a non-negative elevation (heightFt, 0 = floor), and the map slug the zone is placed on.`;
     }
     if (!overlays || overlays.length === 0) {
         return `Spell overlay rejected: the ${action} action requires a non-empty overlays array — the payload carried no overlays. Expected { action: "${action}", overlays: [{ id, shape, startGridX, startGridY, … }] }.`;
@@ -197,7 +205,7 @@ function overlayPayloadError(action, overlays) {
     for (const overlay of overlays) {
         const problem = overlayShapeProblem(overlay);
         if (problem) {
-            return `Spell overlay rejected: every overlay needs an id, a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere), a color string and a mapName — ${problem}.`;
+            return `Spell overlay rejected: every overlay needs an id, a known shape, finite startGridX/startGridY numbers, a positive size for its shape (e.g. radiusFt for a sphere), a non-negative elevation (heightFt, 0 = floor), a color string and a mapName — ${problem}.`;
         }
     }
     return null;

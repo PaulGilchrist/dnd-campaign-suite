@@ -63,10 +63,15 @@ const buildAllLanes = async (scene) => {
         { id: 'bed1', type: 'bed', gridX: 4, gridY: 2, rotation: 90, visible: true },
         { id: 'g1', type: 'ghostProp', gridX: 6, gridY: 6, visible: true },
     ], new Set(), true, scene.buildGen);
-    scene._buildPlayers([
-        { id: 'p1', name: 'Aria', gridX: 1, gridY: 1 },
-        { id: 'p2', name: 'Bram', gridX: 1, gridY: 2 },
-    ], new Set(), true, null, scene.buildGen);
+    scene.updateTokens({
+        players: [
+            { id: 'p1', name: 'Aria', gridX: 1, gridY: 1 },
+            { id: 'p2', name: 'Bram', gridX: 1, gridY: 2 },
+        ],
+        playerAvatars: null,
+        fog: new Set(),
+        isLocalhost: true,
+    });
     scene._buildNpcs([
         { id: 'n1', type: 'npc', name: 'Orc', gridX: 5, gridY: 1, visible: true },
         { id: 'm1', type: 'monster', name: 'Goblin', gridX: 5, gridY: 2, visible: true },
@@ -117,6 +122,21 @@ describe('Map3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             torchLights: 1,
             fogCells: 4, // merged fog mesh reports its cell count
             overlays: 0,
+            // Phase-1 readability lanes (plan 3d-gameplay.md): the hover mesh
+            // is built with the floor; 4 tokens (2 players + npc + monster)
+            // each carry a cell footprint; the thick lattice face is built
+            // hidden; ruler lane never invoked here.
+            hoverCell: 1,
+            coordLabel: 0,
+            tokenFootprint: 4,
+            gridLattice: 1,
+            selectionRing: 0,
+            reachableCell: 0,
+            rulerLine: 0,
+            rulerPoint: 0,
+            rulerLabel: 0,
+            // Phase-3 wand lane: the ghost placement cursor is absent at rest.
+            overlayPreview: 0,
             items: { barrel: 2, bed: 1 },
         });
     });
@@ -138,10 +158,15 @@ describe('Map3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             if (!url.includes('bram')) tex.image = { src: url };
             return Promise.resolve(tex);
         };
-        scene._buildPlayers([
-            { id: 'p1', name: 'Aria', gridX: 1, gridY: 1 },
-            { id: 'p2', name: 'Bram', gridX: 1, gridY: 2 },
-        ], new Set(), true, { p1: 'aria.png', p2: 'bram.png' }, scene.buildGen);
+        scene.updateTokens({
+            players: [
+                { id: 'p1', name: 'Aria', gridX: 1, gridY: 1 },
+                { id: 'p2', name: 'Bram', gridX: 1, gridY: 2 },
+            ],
+            playerAvatars: { p1: 'aria.png', p2: 'bram.png' },
+            fog: new Set(),
+            isLocalhost: true,
+        });
         await new Promise((resolve) => setTimeout(resolve, 0)); // let the async disc-add land
 
         const census = scene.getCensus();

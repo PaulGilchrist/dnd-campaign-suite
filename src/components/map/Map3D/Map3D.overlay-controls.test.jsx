@@ -4,17 +4,18 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Map3D from './Map3D.jsx';
 
-// 3D-tier overlay MANAGE lane (backlog 2026-12-06 BI): while the canvas
-// dwells, the Active list + Clear All mount over the viewport via the SAME
-// exported ActiveOverlays component the 2D panel renders, riding the hook
-// handlers Map hands down (the handoff itself is pinned by Map.test.jsx T5;
-// the scene patch lane is pinned by Map3D.test.jsx). This file owns: card
-// presence/scope (chips, count, Clear All, per-chip Remove by accessible
-// name), malformed-row screening parity with the 2D panel (no phantom vote,
-// zero-face = card absent, never `Active (0)`), click→handler routing, and
-// the OUT-OF-SCOPE gate: the card never grows a placement affordance (no
-// Shape select / param inputs / wand-arm UI). Map3DScene is mocked; three.js
-// is never loaded here.
+// 3D-tier spell-overlay WAND lane (plan 3d-gameplay.md Phase 3): while the
+// canvas dwells, the SAME SpellOverlayControls card the 2D sidebar mounts
+// floats over the viewport — shape picker + params (incl. Elevation) + Cancel
+// + Active list — riding the hook handlers Map hands down (the handoff itself
+// is pinned by Map.test.jsx; the scene patch lane is pinned by Map3D.test.jsx).
+// This file owns the CARD FACE: presence/scope (chips incl. the airborne "@ N'"
+// suffix, count, Clear All, per-chip Remove by accessible name), malformed-row
+// screening parity with the 2D panel (no phantom vote, zero-face = card absent
+// while unarmed, never `Active (0)`), the armed placement face (enabled shape
+// select + param inputs + Cancel + hint), the interlocked shape picker, and
+// Cancel-disarms. The click-to-PLACE flow (raycast commit, two-click cone aim)
+// is pinned by Map3D.test.jsx. Map3DScene is mocked; three.js is never loaded.
 
 const updateOverlaysMock = vi.fn();
 const buildMapMock = vi.fn();
@@ -37,6 +38,14 @@ vi.mock('./map3dScene.js', () => ({
         updateSpellOverlays(overlays) {
             updateOverlaysMock(overlays);
         }
+        setGridIntensity() {}
+        setCoordsMode() {}
+        setRuler() {}
+        updateTokens() {}
+        selectToken() {}
+        clearSelection() {}
+        setPickHandlers() {}
+        setOverlayPreview() {}
         stepCamera() {}
         topDown() {}
         dispose() {}
@@ -44,15 +53,17 @@ vi.mock('./map3dScene.js', () => ({
 }));
 
 // Canonical committed rows (per-map scope law: mapName = active board slug).
+// heightFt is REQUIRED-valid (elevation ruling 2026-12-31) — a row without it
+// is malformed and screened off the display lanes.
 const sphereRow = (id = 'o1', x = 3, y = 4) => ({
     id, shape: 'sphere', mapName: 'sbx-board', startGridX: x, startGridY: y,
     angle: 0, radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0,
-    color: 'rgba(255,80,60,0.07)',
+    heightFt: 0, color: 'rgba(255,80,60,0.07)',
 });
 const coneRow = (id = 'o2', x = 5, y = 6) => ({
     id, shape: 'cone', mapName: 'sbx-board', startGridX: x, startGridY: y,
     angle: 0, radiusFt: 0, coneAngle: 53, widthFt: 0, distanceFt: 60, sizeFt: 0,
-    color: 'rgba(255,80,60,0.07)',
+    heightFt: 0, color: 'rgba(255,80,60,0.07)',
 });
 
 const mapData = {
@@ -61,6 +72,8 @@ const mapData = {
     walls: new Set(),
     players: [],
 };
+
+const SPHERE_PARAMS = { radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, heightFt: 0, color: 'rgba(255,80,60,0.07)' };
 
 const renderMap3D = (overrides = {}) => {
     const props = {
@@ -74,6 +87,14 @@ const renderMap3D = (overrides = {}) => {
         overlays: [],
         onRemoveOverlay: vi.fn(),
         onClearOverlays: vi.fn(),
+        // Phase-3 wand lane props (Map.jsx shares the 2D spell state).
+        spellMode: null,
+        setSpellMode: vi.fn(),
+        selectedShape: 'sphere',
+        setSelectedShape: vi.fn(),
+        shapeParams: SPHERE_PARAMS,
+        setShapeParams: vi.fn(),
+        onPlaceOverlay: vi.fn(),
         onExit: vi.fn(),
         ...overrides,
     };
@@ -82,12 +103,12 @@ const renderMap3D = (overrides = {}) => {
 
 const card = (container) => container.querySelector('.map3d-viewport .spell-overlay-controls');
 
-describe('Map3D overlay manage card (Active list + Clear All in the 3D tier)', () => {
+describe('Map3D spell-overlay wand card (the 2D SpellOverlayControls face in the 3D tier)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('mounts the 2D ActiveOverlays face over the viewport for the board rows', async () => {
+    it('mounts the manage face over the viewport for board rows while unarmed', async () => {
         const { container } = renderMap3D({ overlays: [sphereRow(), coneRow()] });
         await act(async () => {});
 
@@ -98,6 +119,16 @@ describe('Map3D overlay manage card (Active list + Clear All in the 3D tier)', (
         expect(panel.querySelector('.spell-overlay-item[title="Sphere (3,4)"]')).not.toBeNull();
         expect(panel.querySelector('.spell-overlay-item[title="Cone (5,6)"]')).not.toBeNull();
         expect(screen.getByRole('button', { name: 'Clear All' })).toBeInTheDocument();
+        // Unarmed = manage-only face: the shape picker renders but is disabled.
+        expect(panel.querySelector('select')).toBeDisabled();
+    });
+
+    it('airborne zones carry the "@ N\'" chip suffix; floor zones stay byte-identical', async () => {
+        const { container } = renderMap3D({ overlays: [{ ...sphereRow('o1'), heightFt: 20 }, sphereRow('o2', 8, 9)] });
+        await act(async () => {});
+        const panel = card(container);
+        expect(panel.querySelector('.spell-overlay-item[title="Sphere (3,4) @ 20\'"]')).not.toBeNull();
+        expect(panel.querySelector('.spell-overlay-item[title="Sphere (8,9)"]')).not.toBeNull();
     });
 
     it('routes Clear All and per-chip Remove to the hook handlers Map provides', async () => {
@@ -112,10 +143,12 @@ describe('Map3D overlay manage card (Active list + Clear All in the 3D tier)', (
         expect(props.onRemoveOverlay).not.toHaveBeenCalledWith('o1');
     });
 
-    it('screens malformed rows like the 2D panel: no phantom chip, no vote', async () => {
+    it('screens malformed rows like the 2D panel: mapless, junk shape, and missing elevation never vote', async () => {
         const mapless = { ...sphereRow('bad1'), mapName: undefined };
         const junkShape = { ...sphereRow('bad2'), shape: 'dodecahedron' };
-        const { container } = renderMap3D({ overlays: [mapless, junkShape, coneRow('o2')] });
+        const noElevation = { ...sphereRow('bad3') };
+        delete noElevation.heightFt; // the elevation law makes a heightFt-less row malformed
+        const { container } = renderMap3D({ overlays: [mapless, junkShape, noElevation, coneRow('o2')] });
         await act(async () => {});
 
         const panel = card(container);
@@ -125,23 +158,40 @@ describe('Map3D overlay manage card (Active list + Clear All in the 3D tier)', (
         expect(panel.querySelectorAll('.spell-overlay-item')).toHaveLength(1);
     });
 
-    it('hides the card entirely at zero valid rows — never an Active (0) ghost', async () => {
+    it('hides the card at zero valid rows while unarmed — never an Active (0) ghost', async () => {
         const { container } = renderMap3D({ overlays: [{ ...coneRow(), mapName: '' }] });
         await act(async () => {});
         expect(card(container)).toBeNull();
     });
 
-    it('stays manage-only: no shape select, no param inputs, no placement hint', async () => {
-        const { container } = renderMap3D({ overlays: [sphereRow()] });
+    it('armed card grows the placement face: enabled shape select, param inputs (incl. Elevation), Cancel, hint', async () => {
+        const { container } = renderMap3D({ spellMode: 'sphere', overlays: [] });
         await act(async () => {});
         const panel = card(container);
         expect(panel).not.toBeNull();
-        // The 2D controls card owns these placement affordances; the 3D card
-        // must NOT grow them (criterion 4: 2D remains the placement lane).
-        expect(panel.querySelector('select')).toBeNull();
-        expect(panel.querySelector('input[type="number"]')).toBeNull();
-        expect(panel.querySelector('.spell-overlay-hint')).toBeNull();
-        expect(panel.querySelector('.spell-overlay-cancel-btn')).toBeNull();
+        expect(panel.querySelector('select')).toBeEnabled();
+        // sphere → radiusFt + heightFt numeric inputs, both enabled.
+        const inputs = panel.querySelectorAll('input[type="number"]');
+        expect(inputs).toHaveLength(2);
+        inputs.forEach((input) => expect(input).toBeEnabled());
+        expect(screen.getByLabelText('Elevation (ft)')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+        expect(screen.getByText('Click the board to place')).toBeInTheDocument();
+    });
+
+    it('shape picker is interlocked: selecting a shape re-arms the wand with it', async () => {
+        const { container, props } = renderMap3D({ spellMode: 'sphere' });
+        await act(async () => {});
+        fireEvent.change(card(container).querySelector('select'), { target: { value: 'cone' } });
+        expect(props.setSelectedShape).toHaveBeenCalledWith('cone');
+        expect(props.setSpellMode).toHaveBeenCalledWith('cone');
+    });
+
+    it('Cancel disarms the wand', async () => {
+        const { props } = renderMap3D({ spellMode: 'sphere' });
+        await act(async () => {});
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(props.setSpellMode).toHaveBeenCalledWith(null);
     });
 
     it('adopts board rows live: an overlays prop change re-renders the card chips', async () => {

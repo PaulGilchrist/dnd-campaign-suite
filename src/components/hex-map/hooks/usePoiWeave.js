@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo } from 'react';
 import { HEX_SIZE } from '../../../config/outdoorConfig';
-import { hexToPixel, offsetDistance } from '../../../services/maps/hexMapUtils';
+import { hexToPixel } from '../../../services/maps/hexMapUtils';
+import { poiEnterable } from '../../../services/maps/poiEnterable';
 import { HEX_FIT_INSET_PX, fitHexView, fitPointSetView, hexGridPixelBounds } from '../../../services/maps/hexViewMath';
 import usePoiStoryData from './usePoiStoryData.js';
 import { buildPoiStory, rowWithBindings } from '../../../services/maps/poiStory.js';
@@ -72,15 +73,11 @@ export default function usePoiWeave({
         () => ({ panX, panY, zoom, svgWidth, svgHeight }),
         [panX, panY, zoom, svgWidth, svgHeight],
     );
-    // The card's Enter button mirrors POILayer's isEnterable law exactly
-    // (visible + linked + valid target + party adjacency): a bound POI keeps
-    // its enter lane through the popover.
-    const popoverEnterable = !!popoverPoi
-        && popoverPoi.visible !== false
-        && !!popoverPoi.linkedMap
-        && validLinkedMaps.has(popoverPoi.linkedMap)
-        && !!partyPosition
-        && offsetDistance(partyPosition, { col: popoverPoi.col, row: popoverPoi.row }) === 1;
+    // The card's Enter button rides the SAME shared predicate as POILayer's
+    // ring/badge and the 3D POI pick routing (services/maps/poiEnterable.js —
+    // visible + linked + valid target + party adjacency): a bound POI keeps
+    // its enter lane through the popover, and no two faces can drift.
+    const popoverEnterable = poiEnterable(popoverPoi, validLinkedMaps, partyPosition);
 
     // ── Bind editor (GM only) ──
     const [bindPoiId, setBindPoiId] = useState(null);

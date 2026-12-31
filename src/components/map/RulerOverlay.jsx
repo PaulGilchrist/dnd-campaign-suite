@@ -1,3 +1,5 @@
+import { rulerLabel } from '../../services/maps/rulerMath.js';
+
 const RulerOverlay = ({ start, end, cellSize }) => {
     if (!start) return null;
 
@@ -15,18 +17,12 @@ const RulerOverlay = ({ start, end, cellSize }) => {
     const ex = end.gridX * cellSize + cellSize / 2;
     const ey = end.gridY * cellSize + cellSize / 2;
 
-    const dx = end.gridX - start.gridX;
-    const dy = end.gridY - start.gridY;
-    const cellDist = Math.sqrt(dx * dx + dy * dy);
-    const feetDist = Math.round(cellDist * 5);
-
     const mx = (sx + ex) / 2;
     const my = (sy + ey) / 2;
 
-    // Integer grids can never produce a sub-cell distance (smallest non-zero leg is 1 cell),
-    // so no "<1" case: a zero-length leg reads "0 cells", a 1-cell leg is singular.
-    const cells = Math.round(cellDist);
-    const label = `${feetDist} ft (${cells} cell${cells === 1 ? '' : 's'})`;
+    // The label bytes live in the shared rulerMath seam (one reading of
+    // "how many feet", 2D + 3D alike).
+    const label = rulerLabel(start, end);
     const labelWidth = label.length * 6.5 + 12;
 
     return (

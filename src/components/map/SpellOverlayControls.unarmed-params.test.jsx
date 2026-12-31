@@ -45,7 +45,7 @@ describe('SpellOverlayControls unarmed param face', () => {
         const unarmed = renderControls();
         expect(unarmed.getByRole('combobox')).toBeDisabled();
         const inputs = unarmed.getAllByRole('spinbutton');
-        expect(inputs).toHaveLength(1); // sphere → radiusFt only; disabled, not hidden
+        expect(inputs).toHaveLength(2); // sphere → radiusFt + heightFt; disabled, not hidden
         inputs.forEach((input) => expect(input).toBeDisabled());
         expect(unarmed.queryByText(/Click map to place/)).not.toBeInTheDocument();
         expect(unarmed.queryByText('Params apply to the next placement only')).not.toBeInTheDocument();
@@ -53,7 +53,7 @@ describe('SpellOverlayControls unarmed param face', () => {
 
         const armed = renderControls({ isActive: true });
         expect(armed.getByRole('combobox')).toBeEnabled();
-        expect(armed.getAllByRole('spinbutton')).toHaveLength(1);
+        expect(armed.getAllByRole('spinbutton')).toHaveLength(2);
         armed.getAllByRole('spinbutton').forEach((input) => expect(input).toBeEnabled());
     });
 });

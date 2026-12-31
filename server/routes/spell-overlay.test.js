@@ -43,6 +43,7 @@ const overlay = (item) => ({
     startGridX: 0,
     startGridY: 0,
     radiusFt: 20,
+    heightFt: 0,
     color: 'rgba(255,80,60,0.07)',
     mapName: 'test-map',
     ...item,

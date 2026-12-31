@@ -21,6 +21,10 @@ export const SHAPE_LABELS = {
 export const OVERLAY_FILL_ALPHA = 0.07;
 export const OVERLAY_STROKE_ALPHA = 0.2;
 
+// heightFt (owner ruling 2026-12-31): every zone carries an elevation — 0 is
+// the floor, a positive value floats the volume above it (a Fireball lofted to
+// catch a flying monster; the book allows airborne points of origin). Every
+// shape's DEFAULTS carries it so createOverlay always stamps the field.
 export const DEFAULTS = {
   sphere: {
     radiusFt: 20,
@@ -28,6 +32,7 @@ export const DEFAULTS = {
     widthFt: 0,
     distanceFt: 0,
     sizeFt: 0,
+    heightFt: 0,
     color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
   },
   cylinder: {
@@ -36,6 +41,7 @@ export const DEFAULTS = {
     widthFt: 0,
     distanceFt: 0,
     sizeFt: 0,
+    heightFt: 0,
     color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
   },
   cube: {
@@ -44,6 +50,7 @@ export const DEFAULTS = {
     widthFt: 0,
     distanceFt: 0,
     sizeFt: 15,
+    heightFt: 0,
     color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
   },
   cone: {
@@ -52,6 +59,7 @@ export const DEFAULTS = {
     widthFt: 0,
     distanceFt: 60,
     sizeFt: 0,
+    heightFt: 0,
     color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
   },
   line: {
@@ -60,8 +68,23 @@ export const DEFAULTS = {
     widthFt: 5,
     distanceFt: 60,
     sizeFt: 0,
+    heightFt: 0,
     color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
   },
+};
+
+// The shapes whose heading the placer sets (2D: drag from the origin; 3D: the
+// second click aims). ONE canonical list — useSpellHandlers and the 3D wand
+// lane both read it from here.
+export const ROTATABLE_SHAPES = [OverlayShape.CONE, OverlayShape.LINE, OverlayShape.CUBE];
+
+// Canonical overlay heading law (one reading on both surfaces): clockwise
+// degrees from +X (east), y-down — the same convention createOverlay stores in
+// `angle` and map3dSpellOverlays maps to a negative three.js Y rotation. The
+// 2D drag handler and the 3D two-click aim both derive their angle here.
+export const angleFromDelta = (dx, dy) => {
+  const degrees = Math.atan2(dy, dx) * (180 / Math.PI);
+  return degrees < 0 ? degrees + 360 : degrees;
 };
 
 export const toGrid = (ft) => ft / 5;
@@ -92,11 +115,18 @@ export const PARAM_BOUNDS = {
   distanceFt: { min: 5 },
   widthFt: { min: 5 },
   coneAngle: { min: 1, max: 360 },
+  // Elevation floor (owner ruling 2026-12-31): 0 is the floor, never negative.
+  heightFt: { min: 0 },
 };
 
 export const isParamInBounds = (key, value) => {
   const bounds = PARAM_BOUNDS[key];
   if (!bounds) return true;
+  // Non-finite values are outside EVERY numeric bound — a bare comparison
+  // would silently pass NaN/undefined through (NaN < min is false), so the
+  // finite gate is load-bearing for the elevation clause and every future
+  // bounds consumer.
+  if (!Number.isFinite(value)) return false;
   if (value < bounds.min) return false;
   return bounds.max === undefined || value <= bounds.max;
 };
@@ -124,10 +154,12 @@ export const isValidOverlayId = (id) =>
  * True when an overlay row carries everything the renderer reads: a non-empty
  * string id (the row-identity law, backlog 2026-12-06 BJ), a known shape,
  * finite startGridX/startGridY, a positive size for its shape WITHIN the
- * declared PARAM_BOUNDS, a color string, and a non-empty mapName (the
- * per-active-map scope law, owner ruling 2026-12-06). Anything else must be
- * skipped by the board renderer AND the panel (no phantom rows) — and the
- * server GET/boot screens drop pre-existing id-less/mapless rows automatically.
+ * declared PARAM_BOUNDS, a finite heightFt within bounds (elevation law,
+ * owner ruling 2026-12-31 — 0 = floor), a color string, and a non-empty
+ * mapName (the per-active-map scope law, owner ruling 2026-12-06). Anything
+ * else must be skipped by the board renderer AND the panel (no phantom rows)
+ * — and the server GET/boot screens drop pre-existing id-less/mapless rows
+ * automatically.
  * @param {unknown} overlay
  * @returns {boolean}
  */
@@ -144,6 +176,10 @@ export const isValidOverlay = (overlay) => {
   if (!Number.isFinite(overlay.startGridX) || !Number.isFinite(overlay.startGridY)) return false;
   if (!sizeKeys.every((key) => Number.isFinite(overlay[key]) && overlay[key] > 0
         && isParamInBounds(key, overlay[key]))) return false;
+  // Elevation law (owner ruling 2026-12-31): every row carries a finite
+  // heightFt within bounds (0 = the floor; airborne zones float in 3D). The
+  // bounds predicate's finite gate rejects NaN/undefined/negative in one read.
+  if (!isParamInBounds('heightFt', overlay.heightFt)) return false;
   if (typeof overlay.color !== 'string' || overlay.color.trim() === '') return false;
   return isValidMapName(overlay.mapName);
 };

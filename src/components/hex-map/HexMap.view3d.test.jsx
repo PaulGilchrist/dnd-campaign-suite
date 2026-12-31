@@ -54,12 +54,20 @@ vi.mock('./HexGridLayer.jsx', () => ({ default: () => <g /> }));
 vi.mock('./RiverLayer.jsx', () => ({ default: () => <g /> }));
 vi.mock('./RoadLayer.jsx', () => ({ default: () => <g /> }));
 vi.mock('./PartyMarkerLayer.jsx', () => ({ default: () => <g /> }));
-vi.mock('./POILayer.jsx', () => ({ default: () => <g /> }));
+// Capture the POI layer's props so the swap-lane tests can open the story
+// popover through the 2D click seam (the Phase-4 enter/exit retire law).
+const { poiLayerProps } = vi.hoisted(() => ({ poiLayerProps: { current: null } }));
+vi.mock('./POILayer.jsx', () => ({
+    default: (props) => {
+        poiLayerProps.current = props;
+        return <g />;
+    },
+}));
 vi.mock('./POIContextMenu.jsx', () => ({ default: () => null }));
 vi.mock('./POIPanel.jsx', () => ({ default: () => null }));
 vi.mock('./MarchingOrderPanel.jsx', () => ({ default: () => null }));
 vi.mock('./WeatherOverlay.jsx', () => ({ default: () => null }));
-vi.mock('./EventDialog.jsx', () => ({ default: () => null }));
+vi.mock('./EventDialog.jsx', () => ({ default: ({ event }) => (event ? <div data-testid="event-dialog" /> : null) }));
 vi.mock('./TravelPanel.jsx', () => ({ default: ({ isTravelActive }) => (isTravelActive ? <div data-testid="travel-panel" /> : null) }));
 vi.mock('./TravelToast.jsx', () => ({ default: ({ message }) => (message ? <div data-testid="travel-toast">{message}</div> : null) }));
 // vi.mock factories are hoisted — a loop variable is out of scope there, so
@@ -101,6 +109,7 @@ import useHexHover from './hooks/useHexHover.js';
 import useTerrainPainting from './hooks/useTerrainPainting.js';
 import usePoiManagement from './hooks/usePoiManagement.js';
 import useTravelManagement from '../../hooks/management/useTravelManagement.js';
+import useTravelToolSync from './hooks/useTravelToolSync.js';
 import useEncounterGeneration from './hooks/useEncounterGeneration.js';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
 import useLog from '../../hooks/runtime/useLog.js';
@@ -144,7 +153,40 @@ function makeMapLoader(overrides = {}) {
     return { ...merged, hexCols: hexColsForSquare(merged.gridSize), setHexCols: vi.fn() };
 }
 
+// The travel fixture as a factory: the swap-lane tests override faces
+// (pendingEvent, isTravelActive) without restating the whole contract.
+function makeTravelMgmt(overrides = {}) {
+    return {
+        travelMode: 'inactive', travelPace: 'normal',
+        destination: null,
+        accruedCost: 0, dailyBudget: 4, dayExhausted: false,
+        lastMessage: null, pendingEvent: null,
+        eventFrequency: 'normal', rerollsRemaining: 3,
+        currentPosition: null,
+        paceInfo: { id: 'normal', name: 'Normal' },
+        horseback: false, boat: false, forcedMarchHours: 0,
+        partyHasMaxExhaustion: false,
+        isTravelActive: false,
+        startPlanning: vi.fn(), cancelTravel: vi.fn(),
+        setDestination: vi.fn(), setHorseback: vi.fn(), setBoat: vi.fn(),
+        changePace: vi.fn(), stepToHex: vi.fn(() => ({ moved: false })),
+        forceCamp: vi.fn(), forcedMarch: vi.fn(),
+        acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
+        setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
+        // The R12 decision face's read seam (HexMap's stepCostBadgeEntries) —
+        // a sentinel the forwarding pins assert verbatim.
+        stepCostEntries: () => STEP_COST_ENTRIES,
+        ...overrides,
+    };
+}
+
+const STEP_COST_ENTRIES = [{ hex: { col: 11, row: 10 }, cost: 1.5, exceeds: false }];
+
 function setupDefaultMocks() {
+    // clearAllMocks does NOT reset return values — a previous test's
+    // mockReturnValue would leak into the next one. The committed face falls
+    // back to travelMgmt.isTravelActive when the sync hook answers nothing.
+    useTravelToolSync.mockReset();
     useMapLoader.mockReturnValue(makeMapLoader());
     useZoomPan.mockReturnValue({
         svgWidth: 1039, svgHeight: 519,
@@ -175,24 +217,7 @@ function setupDefaultMocks() {
         handleLinkMap: vi.fn(), handleUnlinkMap: vi.fn(), handleRemoveRoads: vi.fn(),
         pendingDelete: null, cancelDelete: vi.fn(), confirmDelete: vi.fn(),
     });
-    useTravelManagement.mockReturnValue({
-        travelMode: 'inactive', travelPace: 'normal',
-        destination: null,
-        accruedCost: 0, dailyBudget: 4, dayExhausted: false,
-        lastMessage: null, pendingEvent: null,
-        eventFrequency: 'normal', rerollsRemaining: 3,
-        currentPosition: null,
-        paceInfo: { id: 'normal', name: 'Normal' },
-        horseback: false, boat: false, forcedMarchHours: 0,
-        partyHasMaxExhaustion: false,
-        isTravelActive: false,
-        startPlanning: vi.fn(), cancelTravel: vi.fn(),
-        setDestination: vi.fn(), setHorseback: vi.fn(), setBoat: vi.fn(), stepCostEntries: () => [],
-        changePace: vi.fn(), stepToHex: vi.fn(() => ({ moved: false })),
-        forceCamp: vi.fn(), forcedMarch: vi.fn(),
-        acceptEvent: vi.fn(), skipEvent: vi.fn(), rerollEvent: vi.fn(),
-        setEventFrequency: vi.fn(), setLastMessage: vi.fn(),
-    });
+    useTravelManagement.mockReturnValue(makeTravelMgmt());
     useEncounterGeneration.mockReturnValue({
         generateMonsterPlacements: vi.fn(),
         handleStartEncounter: vi.fn(),
@@ -209,6 +234,7 @@ describe('HexMap 2D ↔ 3D swap', () => {
         vi.clearAllMocks();
         childProps.toolbar = null;
         childProps.hex3d = null;
+        poiLayerProps.current = null;
         setupDefaultMocks();
     });
 
@@ -268,5 +294,77 @@ describe('HexMap 2D ↔ 3D swap', () => {
         expect(screen.getByTestId('hex3d')).toBeInTheDocument();
         expect(screen.getByTestId('travel-toast')).toHaveTextContent('map load refused');
         expect(screen.getByTestId('subscriber')).toBeInTheDocument();
+    });
+
+    // ── Phase-4 play-time lane (plan 3d-gameplay.md): the travel console +
+    // interrupt dialogs mount OUTSIDE the swap — a trip in flight keeps its
+    // full face while the diorama dwells. The pick ROUTING matrix is pinned
+    // in HexMap.play3d.test.jsx; the 3D toolbar's own faces in
+    // HexMap3D/HexMap3D.test.jsx.
+    it('the travel console survives the swap: an active trip keeps its panel face in 3D, and the committed face drives the 3D toggle', () => {
+        useTravelToolSync.mockReturnValue({ travelPanelOpen: true });
+        render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
+
+        expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('enter-3d'));
+
+        expect(screen.getByTestId('hex3d')).toBeInTheDocument();
+        expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
+        // The ONE committed boolean also feeds the 3D toolbar toggle's
+        // pressed face (travelActive prop).
+        expect(childProps.hex3d.travelActive).toBe(true);
+        expect(childProps.hex3d.onToggleTravel).toBeTypeOf('function');
+        // The R12 decision face rides the same committed gate: while the
+        // trip is live the 3D stage receives the hook's entries verbatim.
+        expect(childProps.hex3d.stepCostEntries).toEqual(STEP_COST_ENTRIES);
+    });
+
+    it('a fired travel event keeps its dialog face in 3D (event-pause without leaving the diorama)', () => {
+        useTravelToolSync.mockReturnValue({ travelPanelOpen: true });
+        useTravelManagement.mockReturnValue(makeTravelMgmt({
+            isTravelActive: true,
+            pendingEvent: { type: 'weatherChange', title: 'Squall', description: 'The sky turns.' },
+        }));
+        render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
+
+        expect(screen.getByTestId('event-dialog')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId('enter-3d'));
+
+        // The interrupt is not stranded behind the swap: the GM resolves it
+        // over the diorama (Accept/Skip/Re-roll ride the same handlers).
+        expect(screen.getByTestId('hex3d')).toBeInTheDocument();
+        expect(screen.getByTestId('event-dialog')).toBeInTheDocument();
+    });
+
+    it('the 3D stage receives the Phase-4 pick handlers (routing lives in HexMap.play3d.test.jsx)', () => {
+        render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
+        fireEvent.click(screen.getByTestId('enter-3d'));
+        expect(childProps.hex3d.travelActive).toBe(false);
+        expect(childProps.hex3d.onToggleTravel).toBeTypeOf('function');
+        expect(childProps.hex3d.onPoiPick).toBeTypeOf('function');
+        expect(childProps.hex3d.onBoardPick).toBeTypeOf('function');
+        // Travel idle → the R12 face is empty (the committed gate).
+        expect(childProps.hex3d.stepCostEntries).toEqual([]);
+    });
+
+    it('entering 3D retires a popover opened in 2D, and leaving 3D retires one opened there (the anchor belongs to the surface it opened on)', () => {
+        const boundPoi = { id: 'pb', type: 'tower', col: 1, row: 1, visible: true, label: 'Bound Tower', npcIds: ['marta'] };
+        useMapLoader.mockReturnValue(makeMapLoader({ pois: [boundPoi] }));
+        render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
+
+        // 2D open → enter 3D: the swap retires it.
+        act(() => poiLayerProps.current.onPoiActivate(boundPoi));
+        expect(screen.getByTestId('poi-popover')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('enter-3d'));
+        expect(screen.queryByTestId('poi-popover')).not.toBeInTheDocument();
+
+        // 3D open → exit: the swap retires it again.
+        act(() => childProps.hex3d.onPoiPick({ poiId: 'pb', clientX: 100, clientY: 100 }));
+        expect(screen.getByTestId('poi-popover')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('hex3d-exit'));
+        expect(mapSvg()).toBeInTheDocument();
+        expect(screen.queryByTestId('poi-popover')).not.toBeInTheDocument();
     });
 });

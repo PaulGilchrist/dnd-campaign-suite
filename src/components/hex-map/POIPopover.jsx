@@ -285,21 +285,31 @@ function GmOnlySections({ resolved, isLocalhost, onOpenDungeons, onStartEncounte
     );
 }
 
-function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, onOpenDungeons, onStartEncounter, enterable = false, onEnter, onClose }) {
+function POIPopover({ poi, story, view, svgRef, anchorBaseRef, anchorPoint, isLocalhost, onOpenSettlements, onOpenDungeons, onStartEncounter, enterable = false, onEnter, onClose }) {
     const [anchor, setAnchor] = useState(null);
 
     // Re-measure on every view change (pan/zoom/map-switch) so the card tracks
     // its POI; the resize listener covers container resizes. No game state —
-    // pure display positioning.
+    // pure display positioning. Phase-4 anchor lane (plan 3d-gameplay.md):
+    // `anchorPoint` (the 3D POI pick's static click point, already in the
+    // host-root space) WINS and skips measurement entirely; `anchorBaseRef`
+    // converts the svg-space projection into the card's offsetParent space
+    // (the card mounts at the .hex-map root while the projection is
+    // svg-rect-relative — the sidebar offset between the two is the delta).
     useLayoutEffect(() => {
-        if (!poi || !svgRef?.current) { setAnchor(null); return undefined; }
+        if (anchorPoint || !poi || !svgRef?.current) { setAnchor(null); return undefined; }
         const measure = () => {
-            setAnchor(popoverScreenAnchor(poi, view, svgRef.current.getBoundingClientRect(), CARD_WIDTH_PX));
+            const svgRect = svgRef.current.getBoundingClientRect();
+            const projected = popoverScreenAnchor(poi, view, svgRect, CARD_WIDTH_PX);
+            const baseRect = anchorBaseRef?.current?.getBoundingClientRect();
+            setAnchor(baseRect && baseRect.width > 0
+                ? { left: projected.left + svgRect.left - baseRect.left, top: projected.top + svgRect.top - baseRect.top }
+                : projected);
         };
         measure();
         window.addEventListener('resize', measure);
         return () => window.removeEventListener('resize', measure);
-    }, [poi, view, svgRef]);
+    }, [poi, view, svgRef, anchorBaseRef, anchorPoint]);
 
     // Escape closes (the modal-family dismiss law: plain close, zero writes).
     useEffect(() => {
@@ -315,6 +325,9 @@ function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, 
 
     const resolved = story || { settlement: null, dungeon: null, encounter: null, quests: [], npcs: [], factions: [] };
     const hasContent = popoverHasContent(resolved, enterable);
+    // Phase-4 anchor lane: the 3D pick's click anchor (root-space, set by
+    // the host) wins over the measured svg-projection anchor.
+    const effectiveAnchor = anchorPoint || anchor;
 
     return (
         <div
@@ -322,7 +335,7 @@ function POIPopover({ poi, story, view, svgRef, isLocalhost, onOpenSettlements, 
             data-testid="poi-popover"
             role="dialog"
             aria-label={`${poi.label || typeName(poi)} details`}
-            style={anchor ? { left: `${anchor.left}px`, top: `${anchor.top}px` } : undefined}
+            style={effectiveAnchor ? { left: `${effectiveAnchor.left}px`, top: `${effectiveAnchor.top}px` } : undefined}
         >
             <div className="poi-popover-header">
                 <span className="poi-popover-type">

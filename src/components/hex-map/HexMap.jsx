@@ -9,6 +9,7 @@ import {
     TERRAIN_TYPES, POI_TYPES
 } from '../../config/outdoorConfig.js';
 import { hexKey, hexToPixel, hexToSVGPath, offsetNeighbors } from '../../services/maps/hexMapUtils.js';
+import { poiEnterable } from '../../services/maps/poiEnterable.js';
 import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGridPixelBounds, isHexPanClampPinned } from '../../services/maps/hexViewMath.js';
 import TerrainLayer from './TerrainLayer.jsx';
 import WaterLayer from './WaterLayer.jsx';
@@ -119,15 +120,30 @@ function rejectedNoticeName(mapDisplayName, parentDisplayName) {
     return mapDisplayName || parentDisplayName;
 }
 
+// Phase-4 3D popover anchor (plan 3d-gameplay.md): the picked model's click
+// point in ROOT CSS px, clamped with the 2D lane's margins (8px edge, the
+// 300px card width, a reserved header band — the popoverScreenAnchor
+// heuristics) so the card's header + close button stay on-screen at any
+// board edge. Hoisted per the rejectedNoticeName max-statements precedent.
+function poiPickAnchorPoint(rect, clientX, clientY) {
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+    const left = Math.min(Math.max(clientX - rect.left + 12, 8), Math.max(8, rect.width - 308));
+    const top = Math.min(Math.max(clientY - rect.top + 12, 8), Math.max(8, rect.height - 128));
+    return { left, top };
+}
+
 // 2D console ↔ read-only 3D diorama stage (indoor Map.jsx viewMode twin).
 // The branch lives HERE — a hoisted component — so the swap never inflates
 // HexMap's own render complexity (rejectedNoticeName precedent). In 3D the
 // toolbar/canvas/panels subtree is replaced wholesale; every hook above
 // (travel, SSE sync, painting) keeps running, so a trip in flight continues
-// and its SSE ticks patch the diorama live via HexMap3D's patch lanes.
+// and its SSE ticks patch the diorama live via HexMap3D's patch lanes. The
+// play-time faces (travel console, event/challenge dialogs, POI popover)
+// mount OUTSIDE this swap — see the Phase-4 lane in the render below.
 function HexMapStage({
     viewMode, mapData, hexCols, hexRows, terrain, rivers, roads, pois,
     partyPosition, weather, isLocalhost,
+    travelActive, onToggleTravel, onPoiPick, onBoardPick, stepCostEntries,
     onExit, children,
 }) {
     if (viewMode !== '3d') return children;
@@ -143,6 +159,11 @@ function HexMapStage({
             partyPosition={partyPosition}
             weather={weather}
             isLocalhost={isLocalhost}
+            travelActive={travelActive}
+            onToggleTravel={onToggleTravel}
+            onPoiPick={onPoiPick}
+            onBoardPick={onBoardPick}
+            stepCostEntries={stepCostEntries}
             onExit={onExit}
         />
     );
@@ -452,9 +473,11 @@ function HexDescRailZone({ mapData }) {
 
 function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName, onOpenSettlements, onOpenDungeons }) {
     // svgRef: the viewBox coordinate transforms; autoFitArmedRef: the mount
-    // auto-fit one-shot (consumeMountFit below) — one statement to keep HexMap
-    // inside its max-statements ceiling.
-    const svgRef = useRef(null), autoFitArmedRef = useRef(true);
+    // auto-fit one-shot (consumeMountFit below); hexMapRootRef: the ROOT
+    // element the Phase-4 popover anchors convert into (the card mounts
+    // outside the 2D/3D swap — the svg-space projection needs the offset).
+    // One statement to keep HexMap inside its max-statements ceiling.
+    const svgRef = useRef(null), autoFitArmedRef = useRef(true), hexMapRootRef = useRef(null);
 
     // ── Display-only map toast (arrival + POI-enter refusal + rejected-load
     // notice share one slot) ──
@@ -466,8 +489,8 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // state); the timer only hides the display. Declared BEFORE the loader so
     // the rejected-load notice below can wire into it (map-fresh-fallback-
     // silent).
-    const [mapToast, setMapToast] = useState(null);
-    const mapToastTimerRef = useRef(null);
+    const [mapToast, setMapToast] = useState(null),
+        mapToastTimerRef = useRef(null);
     const showMapToast = useCallback((message, duration) => {
         clearTimeout(mapToastTimerRef.current);
         setMapToast(message);
@@ -888,6 +911,18 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         panX, panY, zoom, svgWidth, svgHeight,
     });
 
+    // ── Phase-4 story-popover anchor lane (plan 3d-gameplay.md) ───────────
+    // ONE open lane for every surface: each open resets the anchor first —
+    // null = the 2D svg-projection lane inside POIPopover (byte-identical to
+    // the pre-Phase-4 face), a point = the 3D pick's clamped click anchor —
+    // so a stale anchor can never leak across the 2D/3D boundary. State +
+    // opener share ONE declarator (the file's ceiling law).
+    const [poiPickAnchor, setPoiPickAnchor] = useState(null),
+        openPoiPopover = useCallback((poi, anchor = null) => {
+            setPoiPickAnchor(anchor);
+            handlePoiActivate(poi);
+        }, [handlePoiActivate]);
+
     // ── Outdoor loot door (story-campaign-commands WS3) ────────────────────
     // State + apply lane live in usePoiWeave (the POI weave hook already owns
     // the bind door's state and the ONE setPois merge); HexMap destructures
@@ -1089,23 +1124,23 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         logTravel('event_accept', pos, tileTerrain, weather, { evt });
     }, [travelMgmt, partyPosition, handleStartEncounter, generateMonsterPlacements, handleGenerateWeather, terrain, weather, logTravel, campaignName, characters, isLocalhost, showMapToast]);
 
+    // Event resolution twins share ONE declarator (the file's ceiling law).
     const handleEventSkip = useCallback(() => {
         const evt = travelMgmt.pendingEvent;
         travelMgmt.skipEvent();
         const pos = travelMgmt.currentPosition || partyPosition;
         logTravel('event_skip', pos, hexTerrainAt(terrain, pos), weather, { evt });
-    }, [travelMgmt, partyPosition, terrain, weather, logTravel]);
-
-    const handleEventReroll = useCallback(() => {
-        const evt = travelMgmt.pendingEvent;
-        const fired = travelMgmt.rerollEvent();
-        const pos = travelMgmt.currentPosition || partyPosition;
-        logTravel('event_reroll', pos, hexTerrainAt(terrain, pos), weather, { evt });
-        // A re-roll that lands on a CHALLENGE opens the modal (the legacy
-        // pending event it replaces is consumed by the lane) — the opened row
-        // speaks through the narration stub like every other challenge seam.
-        if (fired?.challenge) logChallengeOpened(fired.challenge, pos, hexTerrainAt(terrain, pos));
-    }, [travelMgmt, partyPosition, terrain, weather, logTravel, logChallengeOpened]);
+    }, [travelMgmt, partyPosition, terrain, weather, logTravel]),
+        handleEventReroll = useCallback(() => {
+            const evt = travelMgmt.pendingEvent;
+            const fired = travelMgmt.rerollEvent();
+            const pos = travelMgmt.currentPosition || partyPosition;
+            logTravel('event_reroll', pos, hexTerrainAt(terrain, pos), weather, { evt });
+            // A re-roll that lands on a CHALLENGE opens the modal (the legacy
+            // pending event it replaces is consumed by the lane) — the opened row
+            // speaks through the narration stub like every other challenge seam.
+            if (fired?.challenge) logChallengeOpened(fired.challenge, pos, hexTerrainAt(terrain, pos));
+        }, [travelMgmt, partyPosition, terrain, weather, logTravel, logChallengeOpened]);
 
     const handleForcedMarch = useCallback(() => {
         // forcedMarch() owns the march decision: true = exhaustion charged
@@ -1156,6 +1191,34 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         routePlanning.planRouteChoice(hex);
     }, [partyPosition, hexCols, hexRows, travelMgmt, handleStep, routePlanning]);
 
+    // ── Phase-4 3D pick handlers (plan 3d-gameplay.md) — ONE declarator ──
+    // handlePoiPick3D: ONE interpretation of the POI click semantics, shared
+    // with POILayer's routing law — a BOUND POI opens the read-only popover
+    // (anchored at the clamped click point); an unbound POI enters only
+    // under the shared poiEnterable predicate (the golden-ring law); anything
+    // else is inert (the 2D dead drag has no 3D counterpart — authoring stays
+    // 2D). Hidden rows need no gate here: the scene never builds them for LAN
+    // clients, and the GM's dimmed hidden rows fail poiEnterable's visible
+    // check exactly like POILayer's.
+    // handle3DBoardPick: the diorama's empty-board click mirrors the 2D svg
+    // click — retire any open popover, and while the travel tool is armed
+    // (the SAME gate the 2D onClick reads) route the hex to the step/route
+    // lane. Owner ruling R1 semantics ride unchanged: the handler owns the
+    // ring/budget/adjacency law, this is only the seam.
+    const handlePoiPick3D = useCallback(({ poiId, clientX, clientY }) => {
+        const poi = pois.find((p) => p.id === poiId);
+        if (!poi) return;
+        if (poiStory.boundPoiIds.has(poi.id)) {
+            openPoiPopover(poi, poiPickAnchorPoint(hexMapRootRef.current?.getBoundingClientRect(), clientX, clientY));
+            return;
+        }
+        if (poiEnterable(poi, validLinkedMaps, partyPosition)) handlePoiEnter(poi);
+    }, [pois, poiStory.boundPoiIds, openPoiPopover, validLinkedMaps, partyPosition, handlePoiEnter]),
+        handle3DBoardPick = useCallback((hex) => {
+            closePopover();
+            if (tool === TOOL_TRAVEL) handleTravelHexClick(hex);
+        }, [closePopover, tool, handleTravelHexClick]);
+
     // R5 (Phase 2): a GM marker drag is a DELIBERATE reposition — it re-orients
     // the party (believed = actual; a lost party does not stay lost across a GM
     // move). Idle (no trip): the believed key stays untouched — it is a
@@ -1198,7 +1261,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         // data-testid: outdoor twin of the Map.jsx mount-proof hook — the maps
         // list "Open" lane asserts [data-testid="map-editor"] for any mounted
         // map editor, indoor or outdoor.
-        <div className="hex-map" data-testid="map-editor">
+        <div className="hex-map" data-testid="map-editor" ref={hexMapRootRef}>
             <Subscriber campaignName={campaignName} handleEvent={handleSSEEvent} />
             <HexMapStage
                 viewMode={viewMode}
@@ -1212,7 +1275,17 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 partyPosition={partyPosition}
                 weather={weather}
                 isLocalhost={isLocalhost}
-                onExit={() => setViewMode('2d')}
+                travelActive={travelPanelOpen}
+                onToggleTravel={() => setTool(tool === TOOL_TRAVEL ? TOOL_NONE : TOOL_TRAVEL)}
+                onPoiPick={handlePoiPick3D}
+                onBoardPick={handle3DBoardPick}
+                // The R12 decision face's entries — the SAME seam the 2D
+                // HexStepCostBadges layer reads (travelPanelOpen-gated).
+                stepCostEntries={stepCostBadgeEntries(travelPanelOpen, travelMgmt)}
+                // Entering/leaving 3D retires any open story popover: its 2D
+                // anchor (or 3D click anchor) belongs to the surface it was
+                // opened on, and the swap makes the old face meaningless.
+                onExit={() => { closePopover(); setViewMode('2d'); }}
             >
             {/* Docked sidebar + full-height board column (map-controls-sidebar
                 plan, owner 2026-12-26): the canvas is the flex remainder of a
@@ -1259,7 +1332,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 // GM-gated piece.
                 bigPicture={bigPicture}
                 onToggleBigPicture={handleToggleBigPicture}
-                onEnter3D={() => setViewMode('3d')}
+                onEnter3D={() => { closePopover(); setViewMode('3d'); }}
                 isLocalhost={isLocalhost}
                 // AI Dress in the hex toolbar (GM-only, POI/q,r lane) — the
                 // same component as the list-row shortcut, docked variant;
@@ -1405,7 +1478,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             // behavior byte-for-byte), and big-picture mode
                             // lifts the label gate for bound POIs only.
                             boundPoiIds={poiStory.boundPoiIds}
-                            onPoiActivate={handlePoiActivate}
+                            onPoiActivate={openPoiPopover}
                             bigPicture={bigPicture}
                             boardWidth={svgWidth}
                             boardHeight={svgHeight}
@@ -1560,53 +1633,22 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                         onDeleteConfirm={placedActions.confirmDelete}
                     />
 
-                    {/* The party-marker Start Encounter door's mint confirm — the
-                        arena-mint tier of the unified confirm family (same chrome,
-                        same "Yes, Start" CTA). The gate lives INSIDE the hoisted
-                        component (the PlacedEncounterConfirms precedent), so this
-                        render stays branch-free: Cancel is inert, confirm mints the
-                        arena + writes the one audit row (useMintEncounterConfirm). */}
-                    <MintEncounterConfirm
-                        pending={pendingMint}
-                        onCancel={cancelMint}
-                        onConfirm={confirmMint}
-                    />
-
-                    {/* Journey-trail reset confirm + the story popover + the
+                    {/* Journey-trail reset confirm + the
                         big-picture summary chip (map-campaign-weave §2/§4) —
                         each gate lives INSIDE its hoisted component (the
                         DeleteFromMapModal pending precedent), so this render
                         stays branch-free: the confirm stages through the
-                        shared DeleteConfirmModal tier, the popover is the
-                        read-only card on EVERY origin (unbound POIs never arm
-                        it — their click keeps today's behavior), and the chip
-                        carries the journey count + the GM-only reset. */}
+                        shared DeleteConfirmModal tier, and the chip carries
+                        the journey count + the GM-only reset. The story
+                        popover + the party-marker mint confirm moved to the
+                        Phase-4 always-mounted play lane below — both faces
+                        must survive the 2D/3D swap (the popover's Start-
+                        Encounter door stages the mint tier). */}
                     <JourneyTrailResetConfirm
                         pending={trailReset.pendingDelete}
                         journeyTrail={journeyTrail}
                         onCancel={trailReset.cancelDelete}
                         onConfirm={trailReset.confirmDelete}
-                    />
-                    <POIPopover
-                        poi={popoverPoi}
-                        story={popoverStory}
-                        view={popoverView}
-                        svgRef={svgRef}
-                        isLocalhost={isLocalhost}
-                        onOpenSettlements={onOpenSettlements}
-                        onOpenDungeons={onOpenDungeons}
-                        enterable={popoverEnterable}
-                        onEnter={() => handlePoiEnter(popoverPoi)}
-                        // The popover's Encounter-section Start door
-                        // (encounter-map-bindings Phase 2): the raw saved
-                        // name stages the shared confirm tier, and arming
-                        // retires the popover (the one-modal-surface law the
-                        // settlement lane ships).
-                        onStartEncounter={(encounterName) => {
-                            placedActions.requestStartByName(encounterName);
-                            closePopover();
-                        }}
-                        onClose={closePopover}
                     />
                     <JourneyTrailSummary
                         open={bigPicture}
@@ -1680,6 +1722,43 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 onClose={() => setEncounterPanelOpen(false)}
             />
 
+            {/* 2D authoring doors stay INSIDE the swap (they are staged only
+                from the 2D POI context menu). The play-time faces — travel
+                console, event/challenge dialogs, story popover, mint confirm
+                — moved to the Phase-4 always-mounted lane after
+                </HexMapStage>. */}
+            <div className="no-print">
+                {/* Bind editor (map-campaign-weave §1) — GM only (the context
+                    menu's Bind… row is the only door). Staged draft: Apply
+                    writes the bindings through the ONE setPois merge and the
+                    autosave PUT carries them. */}
+                <BindModalMount
+                    campaignName={campaignName}
+                    poi={bindPoi}
+                    onClose={closeBind}
+                    onApply={handleApplyBinding}
+                />
+                {/* Outdoor loot door (story-campaign-commands WS3) — mounts only
+                    while a POI's Chest contents door is open (the mount gates
+                    internally so HexMap's render stays branch-free). */}
+                <LootDoorMount
+                    campaignName={campaignName}
+                    poi={lootPoi}
+                    onClose={handleCloseLoot}
+                    onApplyLoot={handleApplyPoiLoot}
+                />
+            </div>
+            </HexMapStage>
+            {/* Phase-4 play-time lane (plan 3d-gameplay.md): the travel
+                console + its two interrupt dialogs + the story popover + the
+                mint confirm mount OUTSIDE the 2D/3D swap (the TravelToast
+                law) — a trip in flight keeps its full face while the
+                diorama dwells: stepping/pace/event-pause without leaving 3D,
+                and the 3D POI pick's popover with its Start-Encounter mint
+                tier. Every face is null-gated when idle, so the 2D DOM
+                renders the same pixels as before (the popover's svg-space
+                projection converts into root-space via anchorBaseRef; the 3D
+                pick anchors at its clamped click point via anchorPoint). */}
             <div className="no-print">
                 <TravelPanel
                     travelMode={travelMgmt.travelMode}
@@ -1693,8 +1772,9 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     proposedBy={travelMgmt.proposedBy}
                     paceInfo={travelMgmt.paceInfo}
                     // One committed state (improve JT 2026-11-11 parity): the
-                    // panel mounts on the SAME boolean the toolbar button's
-                    // pressed face reads.
+                    // panel mounts on the SAME boolean the 2D toolbar button's
+                    // AND the 3D toolbar's Travel toggle read (the committed
+                    // face — travelPanelOpen).
                     isTravelActive={travelPanelOpen}
                     pendingEvent={travelMgmt.pendingEvent}
                     terrain={terrain}
@@ -1766,27 +1846,48 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     onResolve={handleChallengeResolve}
                 />
 
-                {/* Bind editor (map-campaign-weave §1) — GM only (the context
-                    menu's Bind… row is the only door). Staged draft: Apply
-                    writes the bindings through the ONE setPois merge and the
-                    autosave PUT carries them. */}
-                <BindModalMount
-                    campaignName={campaignName}
-                    poi={bindPoi}
-                    onClose={closeBind}
-                    onApply={handleApplyBinding}
+                {/* The party-marker Start Encounter door's mint confirm — the
+                    arena-mint tier of the unified confirm family (same chrome,
+                    same "Yes, Start" CTA). The gate lives INSIDE the hoisted
+                    component (the PlacedEncounterConfirms precedent), so this
+                    render stays branch-free: Cancel is inert, confirm mints the
+                    arena + writes the one audit row (useMintEncounterConfirm).
+                    It mounts here because the story popover's Start door (a
+                    play-time face) stages it — on either surface. */}
+                <MintEncounterConfirm
+                    pending={pendingMint}
+                    onCancel={cancelMint}
+                    onConfirm={confirmMint}
                 />
-                {/* Outdoor loot door (story-campaign-commands WS3) — mounts only
-                    while a POI's Chest contents door is open (the mount gates
-                    internally so HexMap's render stays branch-free). */}
-                <LootDoorMount
-                    campaignName={campaignName}
-                    poi={lootPoi}
-                    onClose={handleCloseLoot}
-                    onApplyLoot={handleApplyPoiLoot}
+
+                <POIPopover
+                    poi={popoverPoi}
+                    story={popoverStory}
+                    view={popoverView}
+                    svgRef={svgRef}
+                    // Phase-4 anchor lane: anchorBaseRef converts the 2D
+                    // svg-space projection into root-space (the card's
+                    // offsetParent); anchorPoint (set only by a 3D POI pick,
+                    // reset by every open) wins while it is present.
+                    anchorBaseRef={hexMapRootRef}
+                    anchorPoint={poiPickAnchor}
+                    isLocalhost={isLocalhost}
+                    onOpenSettlements={onOpenSettlements}
+                    onOpenDungeons={onOpenDungeons}
+                    enterable={popoverEnterable}
+                    onEnter={() => handlePoiEnter(popoverPoi)}
+                    // The popover's Encounter-section Start door
+                    // (encounter-map-bindings Phase 2): the raw saved
+                    // name stages the shared confirm tier, and arming
+                    // retires the popover (the one-modal-surface law the
+                    // settlement lane ships).
+                    onStartEncounter={(encounterName) => {
+                        placedActions.requestStartByName(encounterName);
+                        closePopover();
+                    }}
+                    onClose={closePopover}
                 />
             </div>
-            </HexMapStage>
             {/* Arrival/refusal toasts ride the always-mounted lane (outside the
                 2D/3D swap) so a trip completing while the GM watches the
                 diorama still lands. */}

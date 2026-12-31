@@ -2,12 +2,14 @@ import { CELL_SIZE, HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
 import { knownFloorStyle } from '../../../config/floorStyles.js';
 import { knownWallStyle } from '../../../config/wallStyles.js';
 import { getAssetUrl } from './map3dAssets.js';
-import { createOverlayGroup } from './map3dSpellOverlays.js';
+import { createOverlayGroup, ghostOverlayColor } from './map3dSpellOverlays.js';
 import { computeEffectiveWalls } from '../../../services/maps/effectiveWalls.js';
 import { buildCavernLoops } from '../../../services/maps/cavernContours.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
 import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
 import { drawMonogramDisc, monogramRingHex } from '../../../services/maps/tokenMonogram.js';
+import { ndcFromClient, floorHit, cellFromWorld, squareFrameMesh, gridLatticeGeometry } from '../../../services/maps/scenePicking.js';
+import { rulerLabel } from '../../../services/maps/rulerMath.js';
 import { isItemVisible, isCreatureToken, isPlayerVisible } from './map3dVisibility.js';
 // P1-11: the shared prop kit — minted encounter maps place species (spruce/
 // pine/oak/maple/willow/boulderA/boulderB) rendered procedurally here; the
@@ -37,6 +39,23 @@ const COLORS = { wall: 0x696969, player: 0x4a90d9, playerStroke: 0x2c5f8a, npc: 
 const LAST_KNOWN = { body: 0x9a9a9a, ring: 0x7a7a7a };
 // Token-label sizing (see _makeLabel for the snug-canvas + cap laws).
 const LABEL = { canvasH: 128, fontPx: 64, minFontPx: 24, padX: 40, maxCanvasW: 1024, worldH: 14 };
+// Grid intensity lane (plan 3d-gameplay Phase 1) + owner design ruling
+// 2026-12-31: a lattice that fights the authored floor at REST costs more than
+// it gives, so the resting level defaults to the low whisper face — and while
+// a MOVE ACTION is in flight (token selected) the grid lifts to the prominent
+// 'strong' face via setGridEmphasis, restoring the resting level when the move
+// commits or cancels. The counting problem is answered at rest by the hover
+// frame + coord chip + footprints + ruler; the lattice answers it during moves.
+export const GRID_LEVELS = ['off', 'normal', 'strong'];
+export const nextGridIntensity = (level) => GRID_LEVELS[(GRID_LEVELS.indexOf(level) + 1) % GRID_LEVELS.length];
+// The explicit-ON face (owner 2026-12-31, second ruling): when the player
+// clicks the Grid button the lattice must be MUCH more prominent — thicker AND
+// brighter — because opting in is always reversible, so it no longer conflicts
+// with the floor. Thickness comes from real geometry (gridLatticeGeometry);
+// the move-mode emphasis face is one step brighter still.
+const GRID_STRONG_COLOR = 0xcfe2f2;
+const GRID_EMPHASIS_COLOR = 0xeaf6ff;
+const GRID_LATTICE_WIDTH_CELLS = 0.05;
 // CONDITIONAL LIFT (owner ruling 2026-11-20): a memory cell is by definition
 // recorded at a VISIBLE cell, so most ghosts sit over open floor and belong at
 // ground level (the live-token y-base) on their anchor cell — a constant float
@@ -191,6 +210,32 @@ export class Map3DScene {
         this._sharedTextures = new Set();
         this._flameTex = null;
         this._wallTex = null;
+        // Phase-1 gameplay readability lanes (plan 3d-gameplay.md): grid
+        // intensity, edge coordinate labels, hover cell highlight, ruler.
+        this.gridIntensity = 'normal';
+        this._gridEmphasis = false;
+        this.coordsMode = false;
+        this._gridHelper = null;
+        this._gridLattice = null;
+        this._hoverMesh = null;
+        this._hoverCellKey = null;
+        this._coordGroup = null;
+        this.rulerGroup = null;
+        this._rulerStart = null;
+        this._rulerEnd = null;
+        this._onHover = null;
+        this._onPick = null;
+        this._pointerDownAt = null;
+        // Phase-2 move lane: the live player-token registry (diff-by-id patch
+        // lane) and the move-mode selection lane (ring + reachable preview).
+        this._tokenGroups = new Map();
+        this.selectionGroup = null;
+        this._selection = null;
+        // Phase-3 wand lane: the placement-cursor volume (ghost-tinted preview
+        // that follows the hover cell / aims between the two angle clicks).
+        // Deduped on a serialized key — the hover lane fires per pointermove.
+        this.previewGroup = null;
+        this._previewKey = null;
     }
 
     cellX(gx) {
@@ -240,6 +285,36 @@ export class Map3DScene {
         // the keyboard tilt lane too).
         controls.maxPolarAngle = Math.PI * 0.495;
         this.controls = controls;
+
+        // Ruler lane lives OUTSIDE mapGroup (the overlayGroup precedent) so a
+        // scene rebuild never erases a measurement in flight.
+        this.rulerGroup = new THREE.Group();
+        scene.add(this.rulerGroup);
+
+        // Selection lane (Phase 2) rides the same outside-mapGroup law: the
+        // ring + reachable preview survive a structural rebuild, and a rebuild
+        // re-arms them from the component's selection state.
+        this.selectionGroup = new THREE.Group();
+        scene.add(this.selectionGroup);
+
+        // Wand placement-cursor lane (Phase 3): outside mapGroup like the
+        // ruler/selection lanes, so a structural rebuild never erases a cursor
+        // mid-aim (clearMap clears it — the board it pointed at just moved).
+        scene.add((this.previewGroup = new THREE.Group()));
+
+        // Pointer pick lane (plan 3d-gameplay Phase 1): hover highlight +
+        // click-to-act. OrbitControls keeps left-drag pan / right-drag orbit;
+        // a pointerup within a 6px threshold of its pointerdown is a CLICK,
+        // anything farther is a camera gesture and never acts.
+        const dom = renderer.domElement;
+        dom.addEventListener('pointermove', (e) => this._handlePointerMove(e));
+        dom.addEventListener('pointerdown', (e) => { this._pointerDownAt = { x: e.clientX, y: e.clientY }; });
+        dom.addEventListener('pointerup', (e) => this._handlePointerUp(e));
+        dom.addEventListener('pointerleave', () => {
+            this._pointerDownAt = null;
+            this._setHoverCell(null);
+            if (this._onHover) this._onHover(null);
+        });
 
         // Room mood (item 13 + P1-03): torch-lit dungeon, not evenly-lit pit.
         // The old 0.45+0.55+1.15 fill stack out-shone the torches; the fill is
@@ -323,6 +398,246 @@ export class Map3DScene {
     // loop's controls.update() then damps it like any mouse gesture.
     stepCamera(input) {
         return applyCameraStep(this.controls, this.camera, input);
+    }
+
+    // ---- Phase-1 gameplay readability lanes (plan 3d-gameplay.md) ----------
+
+    /** Install the hover/click callbacks (Map3D.jsx owns mode routing). */
+    setPickHandlers({ onHover, onPick }) {
+        this._onHover = onHover;
+        this._onPick = onPick;
+    }
+
+    _pickCellFromEvent(e) {
+        if (!this.camera || !this.renderer || !this.gridSize) return null;
+        const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
+        const hit = floorHit(this.THREE, this.camera, ndc, 0);
+        return cellFromWorld(hit, CELL_SIZE, this.half, this.gridSize);
+    }
+
+    _handlePointerMove(e) {
+        if (this._pointerDownAt) return; // camera drag in progress — hover holds
+        const cell = this._pickCellFromEvent(e);
+        this._setHoverCell(cell);
+        if (this._onHover) this._onHover(cell, e.clientX, e.clientY);
+    }
+
+    _setHoverCell(cell) {
+        const key = cell ? `${cell.gridX},${cell.gridY}` : null;
+        if (key === this._hoverCellKey) return;
+        this._hoverCellKey = key;
+        const mesh = this._hoverMesh;
+        if (!mesh) return;
+        if (!cell) {
+            mesh.visible = false;
+            return;
+        }
+        mesh.visible = true;
+        mesh.position.set(this.cellX(cell.gridX), 0.6, this.cellZ(cell.gridY));
+    }
+
+    _handlePointerUp(e) {
+        const down = this._pointerDownAt;
+        this._pointerDownAt = null;
+        if (!down) return;
+        const dx = e.clientX - down.x;
+        const dy = e.clientY - down.y;
+        if (dx * dx + dy * dy > 36) return; // orbit/pan drag — not a click
+        if (this._onPick) this._onPick(this._pickCellFromEvent(e), e);
+    }
+
+    /** Grid line intensity: 'off' | 'normal' | 'strong' (GRID_LEVELS). */
+    setGridIntensity(level) {
+        if (!GRID_LEVELS.includes(level)) {
+            console.error(`[Map3D] Unknown grid intensity: ${level}`);
+            return;
+        }
+        this.gridIntensity = level;
+        this._applyGridIntensity();
+    }
+
+    /**
+     * Move-mode grid emphasis (owner design 2026-12-31): while a move action
+     * is in flight the lattice lifts to the strong face regardless of the
+     * resting intensity; clearing restores the resting level. A patch lane —
+     * never a rebuild.
+     */
+    setGridEmphasis(active) {
+        this._gridEmphasis = Boolean(active);
+        this._applyGridIntensity();
+    }
+
+    _applyGridIntensity() {
+        const grid = this._gridHelper;
+        const lattice = this._gridLattice;
+        if (!grid || !lattice) return;
+        // Move-mode emphasis forces the thick face regardless of the resting
+        // level; otherwise the resting level decides: 'off' hides both,
+        // 'normal' is the as-built 1px whisper (GridHelper untouched), 'strong'
+        // is the thick bright lattice (the Grid button's promise).
+        const latticeOn = this._gridEmphasis || this.gridIntensity === 'strong';
+        grid.visible = !latticeOn && this.gridIntensity !== 'off';
+        lattice.visible = latticeOn;
+        if (latticeOn) {
+            lattice.material.color.set(this._gridEmphasis ? GRID_EMPHASIS_COLOR : GRID_STRONG_COLOR);
+            lattice.material.opacity = this._gridEmphasis ? 1 : 0.95;
+        }
+    }
+
+    /** Edge coordinate labels — the 2D Coords toggle's 3D twin. */
+    setCoordsMode(on) {
+        this.coordsMode = Boolean(on);
+        if (!this.mapGroup || !this.gridSize) return; // buildMap re-applies
+        if (this.coordsMode) this._buildCoordLabels();
+        else this._removeCoordLabels();
+    }
+
+    _removeCoordLabels() {
+        if (!this._coordGroup) return;
+        this._disposeObject(this._coordGroup);
+        this.mapGroup.remove(this._coordGroup);
+        this._coordGroup = null;
+    }
+
+    _buildCoordLabels() {
+        this._removeCoordLabels();
+        const group = new this.THREE.Group();
+        const edge = CELL_SIZE / 2 + 14;
+        for (let col = 0; col < this.gridSize; col++) {
+            const sprite = this._makeCoordSprite(String(col));
+            if (!sprite) continue;
+            sprite.position.set(this.cellX(col), 2, -this.half - edge);
+            group.add(sprite);
+        }
+        for (let row = 0; row < this.gridSize; row++) {
+            const sprite = this._makeCoordSprite(String(row));
+            if (!sprite) continue;
+            sprite.position.set(-this.half - edge, 2, this.cellZ(row));
+            group.add(sprite);
+        }
+        this._coordGroup = group;
+        this.mapGroup.add(group);
+    }
+
+    /**
+     * Compact digit sprite for the edge coordinates. Returns null with a loud
+     * error when the host has no 2D canvas (the headless-suite honest face) —
+     * never a silent blank label.
+     */
+    _makeCoordSprite(text) {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            console.error('[Map3D] No 2D canvas context for coordinate label');
+            return null;
+        }
+        ctx.font = 'bold 40px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(text, 32, 32);
+        ctx.fillStyle = '#dfe6f0';
+        ctx.fillText(text, 32, 32);
+        const tex = new THREE.CanvasTexture(canvas);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        sprite.scale.set(16, 16, 1);
+        sprite.renderOrder = 998;
+        sprite.userData.census = { kind: 'coordLabel' };
+        return sprite;
+    }
+
+    /**
+     * A cell-sized SQUARE FRAME on the floor (hover highlight + token
+     * footprint): the shared squareFrameMesh primitive — real geometry width,
+     * because WebGL ignores linewidth and a 1px line vanished at grazing orbit
+     * angles and play zoom (live-caught 2026-12-31).
+     */
+    _makeCellFrame(color, opacity, inset, frameWidth) {
+        const mesh = squareFrameMesh(this.THREE, CELL_SIZE / 2 - inset, frameWidth, color, opacity);
+        mesh.rotation.x = -Math.PI / 2;
+        return mesh;
+    }
+
+    /** Ruler patch lane: rebuild the measure line/points/label in place. */
+    setRuler({ start, end }) {
+        this._rulerStart = start || null;
+        this._rulerEnd = end || null;
+        this._rebuildRuler();
+    }
+
+    _rebuildRuler() {
+        if (!this.rulerGroup) return;
+        for (const child of [...this.rulerGroup.children]) {
+            this._disposeObject(child);
+            this.rulerGroup.remove(child);
+        }
+        const start = this._rulerStart;
+        const end = this._rulerEnd;
+        if (!start || !this.gridSize) return;
+        const THREE = this.THREE;
+        const at = (cell) => new THREE.Vector3(this.cellX(cell.gridX), 1.5, this.cellZ(cell.gridY));
+        const a = at(start);
+        if (end) {
+            const b = at(end);
+            const line = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([a, b]),
+                new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false }));
+            line.renderOrder = 1003;
+            line.userData.census = { kind: 'rulerLine' };
+            this.rulerGroup.add(line);
+            const label = this._makeRulerLabel(rulerLabel(start, end), a.clone().add(b).multiplyScalar(0.5));
+            if (label) this.rulerGroup.add(label);
+        }
+        for (const p of end ? [a, at(end)] : [a]) {
+            const dot = new THREE.Mesh(
+                new THREE.SphereGeometry(4, 12, 12),
+                new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false }));
+            dot.position.copy(p);
+            dot.renderOrder = 1003;
+            dot.userData.census = { kind: 'rulerPoint' };
+            this.rulerGroup.add(dot);
+        }
+    }
+
+    _makeRulerLabel(text, position) {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        canvas.height = 96;
+        const ctx0 = canvas.getContext('2d');
+        if (!ctx0) {
+            console.error('[Map3D] No 2D canvas context for ruler label');
+            return null;
+        }
+        // Snug canvas (the _makeLabel law): the sprite is sized to the BOARD
+        // (12% of span), so a fixed 512px canvas spent most of it on margin
+        // and the glyphs read tiny at play zoom (owner report 2026-12-31).
+        ctx0.font = 'bold 44px -apple-system, sans-serif';
+        canvas.width = Math.ceil(ctx0.measureText(text).width) + 48;
+        const ctx = canvas.getContext('2d'); // width assignment resets state
+        ctx.font = 'bold 44px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(text, canvas.width / 2, 48);
+        ctx.fillStyle = '#ffe9b0';
+        ctx.fillText(text, canvas.width / 2, 48);
+        const tex = new THREE.CanvasTexture(canvas);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        // Board-proportional legibility (owner report 2026-12-31: a fixed
+        // 64×12 sprite read tiny at play zoom): width = 12% of the board
+        // span, height from the snug canvas aspect, lift clears the line.
+        const w = this.gridSize * CELL_SIZE * 0.12;
+        const h = w * (canvas.height / canvas.width);
+        sprite.scale.set(w, h, 1);
+        sprite.position.copy(position).add(new THREE.Vector3(0, h * 1.1, 0));
+        sprite.renderOrder = 1004;
+        sprite.userData.census = { kind: 'rulerLabel' };
+        return sprite;
     }
 
     // Frames the default overview once per grid size. Repeat builds for the
@@ -609,6 +924,18 @@ export class Map3DScene {
         this.mapGroup = new this.THREE.Group();
         this.scene.add(this.mapGroup);
         this.wallMat = null;
+        // Phase-1 lane refs die with the old mapGroup's children.
+        this._gridHelper = null;
+        this._gridLattice = null;
+        this._hoverMesh = null;
+        this._hoverCellKey = null;
+        this._coordGroup = null;
+        // The token registry dies with its groups (a rebuild re-diffs from
+        // empty; the component's updateTokens effect re-seeds them).
+        this._tokenGroups.clear();
+        // The wand cursor dies with the board it pointed at (a rebuild
+        // repositions the floor; the component's next hover re-feeds it).
+        this._clearOverlayPreview();
     }
 
     // Resolves `true` ONLY when this generation fully populated the scene.
@@ -621,8 +948,8 @@ export class Map3DScene {
         if (!this.renderer) return false;
         const gen = ++this.buildGen;
         const {
-            gridSize, walls, items, players, fog, isLocalhost,
-            npcImages, playerAvatars, bgFill, floorStyle, wallStyle, lastKnown,
+            gridSize, walls, items, fog, isLocalhost,
+            npcImages, bgFill, floorStyle, wallStyle, lastKnown,
         } = data;
         this.gridSize = gridSize;
         this.half = (gridSize * CELL_SIZE) / 2;
@@ -646,13 +973,69 @@ export class Map3DScene {
         this._buildWalls(effectiveWalls, fog, isLocalhost, wallStyle);
         await this._buildPlacedItems(items, fog, isLocalhost, gen);
         if (gen !== this.buildGen || this.disposed) return false;
-        this._buildPlayers(players, fog, isLocalhost, playerAvatars, gen);
         this._buildNpcs(items, fog, isLocalhost, npcImages, gen);
         this._buildLastKnownTokens(items, fog, isLocalhost, lastKnown);
         this._buildPointLights(items, fog, isLocalhost);
         this._buildFog(fog, isLocalhost);
+        // Coords labels ride the build lane (they scale with gridSize); the
+        // toggle state is component-held and re-applied here after every
+        // rebuild (clearMap disposed the old group).
+        if (this.coordsMode) this._buildCoordLabels();
         this._frameCamera(gridSize);
         return true;
+    }
+
+    // Census traversal helpers (extracted out of getCensus's inline visit to
+    // keep it under the complexity ratchet): one bucket rule per method, the
+    // recursion lives in ONE place.
+    // A fog-culled token is not live-visible: skip its WHOLE subtree (token +
+    // footprint + monogram) so the players bucket keeps its live-visible law
+    // now that the patch lane keeps the group alive and flips .visible instead
+    // of removing it.
+    _visitCensus(census, obj) {
+        const tag = obj.userData.census;
+        if (tag && tag.kind === 'players' && obj.visible === false) return;
+        if (tag) this._countTagged(census, obj, tag);
+        // _makeAvatar discs are token CHILDREN (added async once the texture
+        // resolves), so a top-level pass can never see them — recurse into
+        // every branch (the graph is small; this stays a traversal, never a
+        // parallel bookkeeping mirror).
+        for (const child of obj.children) this._visitCensus(census, child);
+    }
+
+    _countTagged(census, obj, tag) {
+        if (tag.kind === 'item') {
+            census.items[tag.type] = (census.items[tag.type] || 0) + 1;
+            return;
+        }
+        if (tag.kind === 'avatar') {
+            // Art-presence lane (backlog 2026-11-11 IE): read the live
+            // material, not a build-time flag — a disc counts as textured
+            // only when its map carries a resolved image.
+            census.avatars += 1;
+            const map = obj.material && obj.material.map;
+            if (map && map.image) census.textured += 1;
+            return;
+        }
+        if (tag.kind === 'lastKnown') {
+            this._countLastKnown(census, obj, tag);
+            return;
+        }
+        census[tag.kind] += tag.count ?? (obj.isInstancedMesh ? obj.count : 1);
+    }
+
+    _countLastKnown(census, obj, tag) {
+        // Last-seen ghost lane: count + a live-material dim proof, mirroring
+        // the avatar/textured split (reads the scene, never a build-time flag)
+        // so a future ride can prove the muted face without pixels. The cell
+        // memory (pin-law proof without pixels) reads off the live tag.
+        census.lastKnown += 1;
+        census.lastKnownCells.push(tag.cell);
+        const meshes = obj.children.filter((o) => o.isMesh && o.material);
+        if (meshes.length && meshes.every((o) => o.material.transparent
+            && o.material.opacity === HIDDEN_MARKER_OPACITY)) {
+            census.lastKnownDimmed += 1;
+        }
     }
 
     // Dev-only automation handle (backlog 2026-11-10 HD): a machine-readable
@@ -685,47 +1068,28 @@ export class Map3DScene {
             torchLights: 0,
             fogCells: 0,
             overlays: 0,
+            // Phase-1 readability lanes (plan 3d-gameplay.md): hover highlight,
+            // edge coordinate digits, per-token cell footprints, ruler lane.
+            // Unknown kinds NaN this object, so every tagged kind gets a seed.
+            hoverCell: 0,
+            coordLabel: 0,
+            tokenFootprint: 0,
+            gridLattice: 0,
+            selectionRing: 0,
+            reachableCell: 0,
+            rulerLine: 0,
+            rulerPoint: 0,
+            rulerLabel: 0,
+            // Phase-3 wand lane: the ghost placement cursor (0 at rest).
+            overlayPreview: 0,
             items: {},
         };
-        const visit = (obj) => {
-            const tag = obj.userData.census;
-            if (tag) {
-                if (tag.kind === 'item') {
-                    census.items[tag.type] = (census.items[tag.type] || 0) + 1;
-                } else if (tag.kind === 'avatar') {
-                    // Art-presence lane (backlog 2026-11-11 IE): read the live
-                    // material, not a build-time flag — a disc counts as
-                    // textured only when its map carries a resolved image.
-                    census.avatars += 1;
-                    const map = obj.material && obj.material.map;
-                    if (map && map.image) census.textured += 1;
-                } else if (tag.kind === 'lastKnown') {
-                    // Last-seen ghost lane: count + a live-material dim proof,
-                    // mirroring the avatar/textured split (reads the scene,
-                    // never a build-time flag) so a future ride can prove the
-                    // muted face without pixels.
-                    census.lastKnown += 1;
-                    // Which cell the memory sits on (pin-law proof without
-                    // pixels) — read off the live object's tag, mirroring how
-                    // the items bucket is derived.
-                    census.lastKnownCells.push(tag.cell);
-                    const meshes = obj.children.filter((o) => o.isMesh && o.material);
-                    if (meshes.length && meshes.every((o) => o.material.transparent
-                        && o.material.opacity === HIDDEN_MARKER_OPACITY)) {
-                        census.lastKnownDimmed += 1;
-                    }
-                } else {
-                    census[tag.kind] += tag.count ?? (obj.isInstancedMesh ? obj.count : 1);
-                }
-            }
-            // _makeAvatar discs are token CHILDREN (added async once the
-            // texture resolves), so a top-level pass can never see them —
-            // recurse into every branch (the graph is small; this stays a
-            // traversal, never a parallel bookkeeping mirror).
-            for (const child of obj.children) visit(child);
-        };
+        const visit = (obj) => this._visitCensus(census, obj);
         if (this.mapGroup) this.mapGroup.children.forEach(visit);
         if (this.overlayGroup) this.overlayGroup.children.forEach(visit);
+        if (this.rulerGroup) this.rulerGroup.children.forEach(visit);
+        if (this.selectionGroup) this.selectionGroup.children.forEach(visit);
+        if (this.previewGroup) this.previewGroup.children.forEach(visit);
         return census;
     }
 
@@ -745,6 +1109,47 @@ export class Map3DScene {
                 group.userData.census = { kind: 'overlays' };
                 this.overlayGroup.add(group);
             }
+        }
+    }
+
+    // Wand placement cursor (plan 3d-gameplay Phase 3): preview =
+    // { shape, params, cell, angle } | null. The ghost tint rides the row's
+    // own hue at a readable alpha (the committed 0.07 fill is invisible as a
+    // hover cursor). DEDUPED on a serialized value key — the component's hover
+    // lane fires per pointermove, so only a real cell/angle/param change may
+    // rebuild the volume. Elevation flows through params.heightFt, so the
+    // cursor floats live while the Elevation field is typed.
+    setOverlayPreview(preview) {
+        if (!this.renderer || !this.previewGroup || this.gridSize === undefined) return;
+        const key = preview
+            ? JSON.stringify([preview.shape, preview.params, preview.cell, preview.angle])
+            : null;
+        if (key === this._previewKey) return;
+        this._clearOverlayPreview();
+        this._previewKey = key;
+        if (!preview) return;
+        const row = {
+            ...preview.params,
+            shape: preview.shape,
+            angle: preview.angle,
+            color: ghostOverlayColor(preview.params.color),
+        };
+        const group = createOverlayGroup(this.THREE, row, this.cellX(preview.cell.gridX), this.cellZ(preview.cell.gridY));
+        if (group) {
+            group.userData.census = { kind: 'overlayPreview' };
+            this.previewGroup.add(group);
+        }
+    }
+
+    // Dispose the cursor volume and reset the dedup key (clearMap calls this so
+    // a structural rebuild never leaves a cursor pointing at a board that just
+    // moved; the component's next hover re-feeds it).
+    _clearOverlayPreview() {
+        this._previewKey = null;
+        if (!this.previewGroup) return;
+        for (const child of [...this.previewGroup.children]) {
+            this.previewGroup.remove(child);
+            this._disposeObject(child);
         }
     }
 
@@ -834,6 +1239,29 @@ export class Map3DScene {
         grid.position.y = 0.4;
         grid.userData.census = { kind: 'grid' };
         this.mapGroup.add(grid);
+        this._gridHelper = grid;
+        this._applyGridIntensity();
+        // The explicit-ON lattice face: merged thick quads (WebGL ignores
+        // linewidth), hidden unless the Grid button or move-mode emphasis
+        // asks for it. The 1px GridHelper above keeps the whisper face only.
+        this._gridLattice = new THREE.Mesh(
+            gridLatticeGeometry(THREE, size, gridSize, CELL_SIZE * GRID_LATTICE_WIDTH_CELLS),
+            new THREE.MeshBasicMaterial({
+                color: GRID_STRONG_COLOR, transparent: true, opacity: 0.95,
+                side: THREE.DoubleSide, depthWrite: false,
+            }));
+        this._gridLattice.rotation.x = -Math.PI / 2;
+        this._gridLattice.position.set(-this.half, 0.45, this.half);
+        this._gridLattice.visible = false;
+        this._gridLattice.userData.census = { kind: 'gridLattice' };
+        this.mapGroup.add(this._gridLattice);
+        // Hover cell highlight (Phase 1): the cell frame that tracks the
+        // pointer across the floor — the "which square am I on" answer while
+        // orbiting, not just top-down.
+        this._hoverMesh = this._makeCellFrame(0x7fd4ff, 0.85, 1, 4);
+        this._hoverMesh.visible = false;
+        this._hoverMesh.userData.census = { kind: 'hoverCell' };
+        this.mapGroup.add(this._hoverMesh);
     }
 
     // Mirrors GridAndWalls.jsx: fogged wall cells are hidden from players.
@@ -1162,6 +1590,14 @@ export class Map3DScene {
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.5;
         g.add(ring);
+        // Phase-1 cell anchor: a square footprint ON the cell boundary (inset
+        // 0 — inside the boundary the base puck's radius-20 circle would hide
+        // it) so the occupied cell reads at ANY orbit angle — the billboard
+        // portrait can lean (parallax), the footprint cannot.
+        const footprint = this._makeCellFrame(GRID_STRONG_COLOR, 0.8, 0, 3);
+        footprint.position.y = 0.6;
+        footprint.userData.census = { kind: 'tokenFootprint' };
+        g.add(footprint);
         // P1-07: monogram fallback face standing over the base — a token never
         // rides as a bare cylinder; arriving art swaps it via _attachAvatarSprite.
         const monogram = this._makeMonogram(name, stroke);
@@ -1201,21 +1637,103 @@ export class Map3DScene {
         token.add(this._makeAvatar(tex));
     }
 
-    _buildPlayers(players, fog, isLocalhost, playerAvatars, gen) {
-        for (const p of players) {
-            if (!isPlayerVisible(p, fog, isLocalhost)) continue;
-            const token = this._makeToken(p.name, COLORS.player, COLORS.playerStroke);
-            token.userData.census = { kind: 'players' };
-            token.position.set(this.cellX(p.gridX), 0, this.cellZ(p.gridY));
-            this.mapGroup.add(token);
-            const url = playerAvatars ? playerAvatars[p.id] : null;
-            if (url) {
-                this._loadTexture(url).then((tex) => {
-                    if (!tex || gen !== this.buildGen || this.disposed) return;
-                    this._attachAvatarSprite(token, tex);
-                });
+    /**
+     * Player-token PATCH lane (the settlement updateTokens precedent, plan
+     * 3d-gameplay Phase 2): diff by id — existing groups MOVE in place (a
+     * click-to-move must never tear down the board: Map3D's build effect
+     * dropped its `players` dep precisely so a committed move patches here
+     * instead of rebuilding), new ids build, removed ids dispose. Visibility
+     * re-runs the fog law on every tick, and getCensus skips an invisible
+     * token's whole subtree so the players bucket keeps its live-visible law.
+     */
+    updateTokens({ players, playerAvatars, fog, isLocalhost }) {
+        if (!this.mapGroup) return;
+        const live = new Set();
+        for (const p of players || []) {
+            live.add(p.id);
+            let token = this._tokenGroups.get(p.id);
+            if (!token) {
+                token = this._makeToken(p.name, COLORS.player, COLORS.playerStroke);
+                token.userData.census = { kind: 'players' };
+                token.userData.playerId = p.id;
+                this.mapGroup.add(token);
+                this._tokenGroups.set(p.id, token);
+                const url = playerAvatars ? playerAvatars[p.id] : null;
+                if (url) {
+                    this._loadTexture(url).then((tex) => {
+                        if (!tex || this.disposed) return;
+                        // Supersession guard: the group must STILL be the live
+                        // token for this id (a removal disposes and unmaps it).
+                        if (this._tokenGroups.get(p.id) !== token) return;
+                        this._attachAvatarSprite(token, tex);
+                    });
+                }
             }
+            token.position.set(this.cellX(p.gridX), 0, this.cellZ(p.gridY));
+            token.visible = isPlayerVisible(p, fog || new Set(), isLocalhost);
         }
+        for (const [id, token] of [...this._tokenGroups]) {
+            if (live.has(id)) continue;
+            this._disposeObject(token);
+            this.mapGroup.remove(token);
+            this._tokenGroups.delete(id);
+        }
+    }
+
+    /**
+     * Move-mode selection (Phase 2): a gold ring on the token's cell + the
+     * walkable-region preview quads; the grid emphasis lifts WITH it (owner
+     * ruling 2026-12-31 — the lattice is the reading instrument while a move
+     * is in flight) and drops when the selection clears.
+     */
+    selectToken({ playerId, cell, reachable, budgetReachable }) {
+        this._selection = { playerId, cell, reachable, budgetReachable };
+        this._rebuildSelection();
+        this.setGridEmphasis(true);
+    }
+
+    clearSelection() {
+        if (!this._selection) return;
+        this._selection = null;
+        this._rebuildSelection();
+        this.setGridEmphasis(false);
+    }
+
+    _rebuildSelection() {
+        if (!this.selectionGroup) return;
+        for (const child of [...this.selectionGroup.children]) {
+            this._disposeObject(child);
+            this.selectionGroup.remove(child);
+        }
+        const sel = this._selection;
+        if (!sel || !this.gridSize) return;
+        const THREE = this.THREE;
+        const ring = this._makeCellFrame(0xffd166, 0.95, 1, 4);
+        ring.position.set(this.cellX(sel.cell.gridX), 0.7, this.cellZ(sel.cell.gridY));
+        ring.userData.census = { kind: 'selectionRing' };
+        this.selectionGroup.add(ring);
+        // The preview region: walkable cells ∩ the budget-pinned region when
+        // enforcement is on (the same intersection the drag ghost uses).
+        let region = sel.reachable ? Array.from(sel.reachable) : [];
+        if (sel.budgetReachable) region = region.filter((key) => sel.budgetReachable.has(key));
+        if (!region.length) return;
+        const h = CELL_SIZE / 2 - 2;
+        const pos = [];
+        for (const key of region) {
+            const [gx, gy] = key.split(',').map(Number);
+            const cx = this.cellX(gx);
+            const cz = this.cellZ(gy);
+            pos.push(
+                cx - h, 0.5, cz - h, cx + h, 0.5, cz - h, cx + h, 0.5, cz + h,
+                cx - h, 0.5, cz - h, cx + h, 0.5, cz + h, cx - h, 0.5, cz + h);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        const preview = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+            color: 0x7fd4ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false,
+        }));
+        preview.userData.census = { kind: 'reachableCell', count: region.length };
+        this.selectionGroup.add(preview);
     }
 
     _buildNpcs(items, fog, isLocalhost, npcImages, gen) {
@@ -1380,6 +1898,21 @@ export class Map3DScene {
                 this._disposeObject(this.overlayGroup);
                 this.scene.remove(this.overlayGroup);
                 this.overlayGroup = null;
+            }
+            if (this.rulerGroup) {
+                this._disposeObject(this.rulerGroup);
+                this.scene.remove(this.rulerGroup);
+                this.rulerGroup = null;
+            }
+            if (this.selectionGroup) {
+                this._disposeObject(this.selectionGroup);
+                this.scene.remove(this.selectionGroup);
+                this.selectionGroup = null;
+            }
+            if (this.previewGroup) {
+                this._disposeObject(this.previewGroup);
+                this.scene.remove(this.previewGroup);
+                this.previewGroup = null;
             }
             this.renderer.dispose();
             this.renderer.domElement.remove();

@@ -48,9 +48,9 @@ const getHook = ({ rulerMode = false, grid = { gridX: 5.3, gridY: 7.8 }, screenP
 describe('useSpellHandlers', () => {
   describe('pointer down: instant placement (no draft)', () => {
     it.each([
-      [OverlayShape.SPHERE, {}, { shape: 'sphere', startGridX: 5, startGridY: 7, angle: 0, radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, color: DEFAULT_COLOR }],
-      [OverlayShape.CYLINDER, {}, { shape: 'cylinder', startGridX: 5, startGridY: 7, angle: 0, radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, color: DEFAULT_COLOR }],
-      [OverlayShape.SPHERE, { radiusFt: 30, color: 'rgba(0,100,255,0.5)' }, { shape: 'sphere', startGridX: 5, startGridY: 7, angle: 0, radiusFt: 30, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, color: 'rgba(0,100,255,0.5)' }],
+      [OverlayShape.SPHERE, {}, { shape: 'sphere', startGridX: 5, startGridY: 7, angle: 0, radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, heightFt: 0, color: DEFAULT_COLOR }],
+      [OverlayShape.CYLINDER, {}, { shape: 'cylinder', startGridX: 5, startGridY: 7, angle: 0, radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, heightFt: 0, color: DEFAULT_COLOR }],
+      [OverlayShape.SPHERE, { radiusFt: 30, color: 'rgba(0,100,255,0.5)' }, { shape: 'sphere', startGridX: 5, startGridY: 7, angle: 0, radiusFt: 30, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, heightFt: 0, color: 'rgba(0,100,255,0.5)' }],
     ])('%s click on empty grid writes one overlay from shapeParams, no draft', (shape, params, expected) => {
       const { result, mocks } = getHook({ shapeParams: params });
       act(() => {
@@ -99,7 +99,7 @@ describe('useSpellHandlers', () => {
       const { id, angle, ...overlay } = mocks.addOverlay.mock.calls[0][0];
       expect(id).toEqual(expect.any(String));
       expect(angle).toBeCloseTo(303.69, 2);
-      expect(overlay).toEqual({ shape: 'cone', startGridX: 5, startGridY: 7, coneAngle: 90, distanceFt: 30, radiusFt: 0, widthFt: 0, sizeFt: 0, color: DEFAULT_COLOR });
+      expect(overlay).toEqual({ shape: 'cone', startGridX: 5, startGridY: 7, coneAngle: 90, distanceFt: 30, radiusFt: 0, widthFt: 0, sizeFt: 0, heightFt: 0, color: DEFAULT_COLOR });
       expect(result.current.spellDraft).toBeNull();
     });
 
@@ -252,7 +252,7 @@ describe('useSpellHandlers', () => {
       });
       expect(moveEvent.preventDefault).toHaveBeenCalled();
       expect(mocks.updateOverlay).toHaveBeenCalledTimes(1);
-      expect(mocks.updateOverlay.mock.calls[0][0]).toEqual({ id: sphere.id, shape: 'sphere', startGridX: 7, startGridY: 2, angle: 0, radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, color: DEFAULT_COLOR });
+      expect(mocks.updateOverlay.mock.calls[0][0]).toEqual({ id: sphere.id, shape: 'sphere', startGridX: 7, startGridY: 2, angle: 0, radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, heightFt: 0, color: DEFAULT_COLOR });
       expect(mocks.updateOverlayImmediate).not.toHaveBeenCalled();
 
       mocks.getGridFromEvent.mockReturnValue({ gridX: 9.4, gridY: 4.9 });

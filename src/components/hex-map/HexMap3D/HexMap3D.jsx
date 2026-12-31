@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Hex3DScene } from './hex3dScene.js';
 import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
+import useRuler from '../../map/hooks/useRuler.js';
 import './HexMap3D.css';
 
 // Read-only 3D diorama for outdoor hex maps — the outdoor twin of
@@ -16,6 +17,18 @@ function HexMap3D({
     partyPosition,
     weather,
     isLocalhost,
+    // Phase-4 play-time lane (plan 3d-gameplay.md): the travel console's
+    // committed-face toggle + the pick routing handlers (POI pick reports the
+    // raw hit; HexMap owns the bound/enterable routing — ONE interpretation
+    // shared with the 2D POILayer law).
+    travelActive = false,
+    onToggleTravel,
+    onPoiPick,
+    onBoardPick,
+    // The R12 step-cost decision face's entries (HexMap's stepCostBadgeEntries
+    // — the SAME seam the 2D badges read; the scene dedupes on a serialized
+    // key so travel ticks never rebuild sprites).
+    stepCostEntries = [],
     onExit,
 }) {
     const containerRef = useRef(null);
@@ -27,6 +40,16 @@ function HexMap3D({
     const [initError, setInitError] = useState(null);
     const [showLabels, setShowLabels] = useState(true);
     const [showWeather, setShowWeather] = useState(true);
+    // Phase-1 readability lanes (plan 3d-gameplay.md). Owner design
+    // 2026-12-31: the hex lattice RESTS at the whisper face (default OFF —
+    // the diorama's own tint/contours carry the read); the move/travel
+    // emphasis face (scene setHexEmphasis) has no trigger yet — its lane
+    // ships in the scene with pins and wires here when a move/travel action
+    // exists to drive it (indoor Map3D.jsx shipped setGridEmphasis the same
+    // way).
+    const [hexOutline, setHexOutline] = useState(false);
+    const [hoverTip, setHoverTip] = useState(null);
+    const { rulerMode, setRulerMode, rulerStart, rulerEnd, handleRulerPointerDown } = useRuler();
 
     useEffect(() => {
         let scene = null;
@@ -108,6 +131,82 @@ function HexMap3D({
         scene.setWeather(weather || null);
     }, [ready, weather]);
 
+    // Phase-4 step-cost decision face (owner ruling R12): the chips ride a
+    // scene patch lane — the entries seam is HexMap's (travelPanelOpen-gated,
+    // hook-owned economics + BELIEVED-ring law); the scene dedupes identical
+    // feeds, so a travel tick never rebuilds the sprites.
+    useEffect(() => {
+        sceneRef.current?.setStepCosts(stepCostEntries);
+    }, [ready, stepCostEntries]);
+
+    // Phase-1 readability lanes are scene PATCH lanes (never a rebuild): the
+    // opt-in hex lattice + the ruler measurement.
+    useEffect(() => {
+        sceneRef.current?.setHexOutline(hexOutline);
+    }, [ready, hexOutline]);
+
+    useEffect(() => {
+        // The shared useRuler state machine stores {gridX, gridY}; the hex
+        // scene reads {col, row} — translated at this ONE seam (the scene
+        // stays hex-native, the hook stays shared with the indoor board).
+        const toHex = (cell) => (cell ? { col: cell.gridX, row: cell.gridY } : null);
+        sceneRef.current?.setRuler({ start: toHex(rulerStart), end: toHex(rulerEnd) });
+    }, [ready, rulerStart, rulerEnd]);
+
+    // Pointer pick lane: hover feeds the coordinate chip; clicks feed the
+    // shared useRuler state machine with raycast hexes standing in for SVG
+    // coords — ONE reading of ruler semantics on both surfaces. The state
+    // machine reads gridX/gridY; the hex pick's {col,row} rides it under that
+    // vocabulary, translated at this ONE seam. Phase-4 routing order: a POI
+    // hit reports UP first (the 2D law — a POI's hit area beats the board
+    // lane underneath; HexMap owns the bound/enterable routing), then the
+    // armed ruler, then the board lane (popover retirement + travel step).
+    useEffect(() => {
+        const scene = sceneRef.current;
+        if (!ready || !scene) return;
+        scene.setPickHandlers({
+            onHover: (hex, clientX, clientY, poiId) => {
+                const rect = containerRef.current?.getBoundingClientRect();
+                if (!rect) {
+                    setHoverTip(null);
+                    return;
+                }
+                // A POI under the pointer names the landmark (the live row
+                // resolves from the pois prop — the scene holds the id only).
+                const poi = poiId ? (pois || []).find((p) => p.id === poiId) : null;
+                if (poi) {
+                    setHoverTip({ poi, x: clientX - rect.left, y: clientY - rect.top });
+                    return;
+                }
+                if (!hex) {
+                    setHoverTip(null);
+                    return;
+                }
+                setHoverTip({ hex, x: clientX - rect.left, y: clientY - rect.top });
+            },
+            onPick: (hex, e, poiHit) => {
+                // Routing order (the indoor ruler-first law, Phase 3): the
+                // armed ruler owns every click while it is armed — its
+                // two-click flow must never be broken by a POI intercepting
+                // the aim click. Then the POI object (HexMap owns the
+                // bound/enterable routing), then the board lane (popover
+                // retirement + the travel step when the tool is armed).
+                if (rulerMode && hex) {
+                    handleRulerPointerDown(
+                        { preventDefault() {}, pointerId: 0 },
+                        { rulerMode, rulerStart, rulerEnd, getGridFromEvent: () => ({ gridX: hex.col, gridY: hex.row }), svgRef: { current: null } }
+                    );
+                    return;
+                }
+                if (poiHit && onPoiPick) {
+                    onPoiPick({ poiId: poiHit.poiId, clientX: e.clientX, clientY: e.clientY });
+                    return;
+                }
+                if (onBoardPick) onBoardPick(hex, e);
+            },
+        });
+    }, [ready, rulerMode, rulerStart, rulerEnd, handleRulerPointerDown, onPoiPick, onBoardPick, pois]);
+
     // Dev-only automation handle (backlog 2026-11-10 HD): exposes the scene's
     // LIVE census (Hex3DScene.getCensus traverses the scene graph on every
     // read, so patch-lane writes show through with no remount). Behind
@@ -180,6 +279,38 @@ function HexMap3D({
                     <button onClick={handleTopDown} title="Top-down view" aria-label="Top-down view">
                         <i className="fa-solid fa-arrow-down"></i> Top-down
                     </button>
+                    {/* Phase-1 readability toolbar (plan 3d-gameplay.md):
+                        opt-in hex lattice + two-hex ruler. */}
+                    <button
+                        onClick={() => setHexOutline((prev) => !prev)}
+                        title="Show hex grid outlines — the lattice hex-step travel and range counts in"
+                        aria-label="Hex grid"
+                        aria-pressed={hexOutline}
+                    >
+                        <i className="fa-solid fa-draw-polygon"></i> Hex grid
+                    </button>
+                    <button
+                        onClick={() => setRulerMode((prev) => !prev)}
+                        title="Measure distance — click two hexes on the board"
+                        aria-label="Ruler"
+                        aria-pressed={rulerMode}
+                    >
+                        <i className="fa-solid fa-ruler"></i> Ruler
+                    </button>
+                    {/* Phase-4 travel console embed (plan 3d-gameplay.md): the
+                        SAME committed-face toggle the 2D toolbar owns —
+                        .active/aria-pressed read travelActive (the ONE boolean
+                        the TravelPanel mount reads) and the press rides
+                        useTravelToolSync's identical arm/adopt/cancel law. */}
+                    <button
+                        onClick={onToggleTravel}
+                        className={travelActive ? 'active' : ''}
+                        aria-pressed={travelActive}
+                        title="Travel mode — plan and execute overland travel"
+                        aria-label="Travel mode — plan and execute overland travel"
+                    >
+                        <i className="fa-solid fa-route"></i> Travel
+                    </button>
                     <label className="hex3d-toggle">
                         <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> Labels
                     </label>
@@ -192,11 +323,29 @@ function HexMap3D({
                 eats canvas pointer events (indoor .map3d-hint idiom). */}
             <div className="hex3d-hint no-print">
                 <i className="fa-solid fa-circle-info"></i>
-                <span>Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down</span>
+                <span>Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down · Ruler: click two hexes · Travel: click a hex to step · Click a POI for its story or to enter</span>
             </div>
             <div className="hex3d-viewport" ref={containerRef}>
                 {initError && <div className="hex3d-error">{initError}</div>}
                 {!initError && !ready && <div className="hex3d-loading">Loading 3D map…</div>}
+                {/* Hover chip (Phase 1 + Phase-4 POI lane): follows the pointer
+                    over the board and names the hex under it — or the LANDMARK
+                    when a POI model/label is under it (the discoverability cue
+                    for the click-to-enter/story lane). Position is the one
+                    dynamic value (cursor-follow); everything else lives in
+                    HexMap3D.css. */}
+                {hoverTip && (
+                    <div className="hex3d-cell-chip" style={{ left: hoverTip.x, top: hoverTip.y }}>
+                        {hoverTip.poi ? (hoverTip.poi.label || hoverTip.poi.type) : `(${hoverTip.hex.col},${hoverTip.hex.row})`}
+                    </div>
+                )}
+                {/* Ruler armed feedback (owner report 2026-12-31): without a
+                    visible armed state the first measure click reads as dead. */}
+                {rulerMode && (
+                    <div className="hex3d-ruler-armed no-print">
+                        <i className="fa-solid fa-ruler"></i> Ruler armed — click two hexes to measure · a third click restarts
+                    </div>
+                )}
             </div>
         </div>
     );

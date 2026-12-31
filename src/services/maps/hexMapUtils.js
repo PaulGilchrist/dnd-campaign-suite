@@ -15,6 +15,12 @@
  * No React dependencies, no side effects, no DOM access.
  */
 
+// The canonical outdoor hex size — every outdoor surface (2D layers, the 3D
+// diorama) renders the board 1:1 at HEX_SIZE, so the board-aware picking
+// inverse below bakes it in instead of threading a size parameter (the
+// hexViewMath.js precedent; outdoorConfig imports nothing — no cycle).
+import { HEX_SIZE } from '../../config/outdoorConfig.js';
+
 /**
  * Returns a "col,row" string for use as object keys (offset coordinates).
  * @param {number} col
@@ -161,6 +167,47 @@ export function pixelToHexSnapped(x, y, size) {
   const frac = pixelToAxial(x, y, size);
   const rounded = hexRound(frac.q, frac.r);
   return axialToOffset(rounded.q, rounded.r);
+}
+
+/**
+ * Board-aware nearest-hex picking inverse — the 3D diorama's pointer-pick
+ * lane reads world points through here (hex3dScene.js _pickHexFromEvent).
+ *
+ * THE LAW (pinned): the nearest hex CENTER to (x, y), scanned over the
+ * cols×rows board — O(n) is fine: boards top out at ~19,500 hexes and
+ * pointer events are human-rate. BOUNDS: the board's pixel rectangle
+ * (getHexGridPixelDimensions) is "over the board" — a point inside it always
+ * answers its nearest center (a chamfered-corner point inside the rectangle
+ * but outside every hexagon still resolves to an edge hex; the rectangle is
+ * the board's bounds law). FORGIVENESS: a point up to HALF A HEX
+ * (HEX_SIZE / 2) beyond the rectangle still clamps to that nearest center —
+ * the 3D board sits on a table and a near-miss at the rim should read as the
+ * edge hex, not vanish. Beyond the band: null — an honest absence, never a
+ * clamp-to-edge lie (the scenePicking.js cellFromWorld law).
+ *
+ * Distinct from pixelToHexSnapped: this inverse is BOARD-aware (bounds +
+ * clamp band) and rides the canonical HEX_SIZE; the snapped inverse is
+ * size-parameterised and lattice-infinite.
+ */
+export function pixelToHex(x, y, hexCols, hexRows) {
+  const dims = getHexGridPixelDimensions(hexCols, hexRows, HEX_SIZE);
+  const band = HEX_SIZE / 2;
+  const inBand = x >= dims.offsetX - band
+    && x <= dims.offsetX + dims.width + band
+    && y >= dims.offsetY - band
+    && y <= dims.offsetY + dims.height + band;
+  if (!inBand) return null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const { col, row } of getAllHexes(hexCols, hexRows)) {
+    const c = hexToPixel(col, row, HEX_SIZE);
+    const d = (c.x - x) ** 2 + (c.y - y) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = { col, row };
+    }
+  }
+  return best;
 }
 
 /**

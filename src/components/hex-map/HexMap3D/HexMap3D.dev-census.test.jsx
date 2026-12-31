@@ -33,6 +33,13 @@ vi.mock('./hex3dScene.js', () => ({
         updateParty() {}
         updateTravelPath() {}
         setWeather() {}
+        // Phase-1 readability lanes (plan 3d-gameplay.md) — the component's
+        // patch effects dispatch these once ready; census CONTENT is owned by
+        // ./hex3dScene.census.test.js, so no-ops here.
+        setHexOutline() {}
+        setRuler() {}
+        setStepCosts() {}
+        setPickHandlers() {}
         topDown() {}
         dispose() {}
         getCensus() {

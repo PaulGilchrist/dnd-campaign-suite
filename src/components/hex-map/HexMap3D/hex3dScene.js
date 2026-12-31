@@ -9,12 +9,14 @@ import { DEFAULT_TERRAIN, HEX_SIZE, TERRAIN_TYPES } from '../../../config/outdoo
 import { HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
 import {
     hexToPixel, hexKey, offsetNeighbors, hexCornerOffset, getAllHexes, decomposeHexChain,
-    getHexGridPixelDimensions, isValidHexKey, windingWaypoints,
+    getHexGridPixelDimensions, isValidHexKey, windingWaypoints, pixelToHex, offsetDistance,
 } from '../../../services/maps/hexMapUtils.js';
 import { tintedTerrainRgb } from '../../../services/maps/hexColors.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
 import { poiModelHref } from '../../../services/maps/poiSprites.js';
 import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
+import { ndcFromClient, floorHit } from '../../../services/maps/scenePicking.js';
+import { formatMoveCost } from '../../../services/campaign/travelService.js';
 
 // World units are the SVG pixel space 1:1 (hexToPixel output), centred on the
 // grid middle. The Y axis carries the ELEVATION TOPOGRAPHY — the thing the
@@ -434,6 +436,21 @@ const POOL_Y_UNDER_WATER = -1.5;
 const WATER_LIFT = 0.5;
 const PARTY_COLOR = 0xE8C34A;
 const PARTY_RING = 0xFFD700;
+// Phase-1 readability palette (plan 3d-gameplay.md): the hover frame rides
+// the indoor hover color (one family across surfaces); the lattice's opt-in
+// face is the indoor STRONG family — clicking "Hex grid" IS an explicit ask,
+// so it gets the readable light-blue lattice (owner 2026-12-31: explicit ON
+// must be prominent; the whisper rests only where nothing was asked for) and
+// lifts to the emphasis ice while a move/travel action is in flight (the hex
+// twin of the indoor setGridEmphasis lane). RULER_COLOR matches the indoor.
+const HOVER_FRAME_COLOR = 0x7fd4ff;
+const HEX_OUTLINE_REST_COLOR = 0x9db4c9;
+const HEX_OUTLINE_REST_OPACITY = 0.8;
+const HEX_OUTLINE_EMPHASIS_COLOR = 0xeaf6ff;
+const HEX_OUTLINE_LIFT = 0.5;
+const HOVER_HEX_LIFT = 0.5;
+const RULER_LIFT = 2;
+const RULER_COLOR = 0xffd166;
 
 // Blender GLB cache shared across scenes (geometries are immutable per type;
 // each placement clones the root and copies materials so per-instance dimming
@@ -468,6 +485,16 @@ const LABEL_SPAN_RATIO = 0.015;
 
 export function labelHeightForSpan(span) {
     return span * LABEL_SPAN_RATIO;
+}
+
+// The ruler's human label — the hex twin of rulerMath.rulerLabel: outdoor
+// distance counts HEX STEPS between the two hexes (offsetDistance, the
+// offset→axial→cube law), NOT feet — the indoor 5ft/cell law is an
+// indoor-board law and does not transfer. Exported pure so the byte string
+// is unit-pinnable without a renderer.
+export function hexRulerLabel(start, end) {
+    const steps = offsetDistance(start, end);
+    return `${steps} hex${steps === 1 ? '' : 'es'}`;
 }
 
 // Canvas + sprite geometry for a measured text width (px from ctx.measureText).
@@ -614,6 +641,34 @@ export class Hex3DScene {
         this._relief = null;
         this._riverHexes = 0;
         this._tintScratch = null;
+        // Phase-1 gameplay readability lanes (plan 3d-gameplay.md): opt-in hex
+        // lattice + move/travel emphasis, hover hex highlight, party cell
+        // footprint, ruler. Owner ruling 2026-12-31: at rest the lattice stays
+        // a whisper (default OFF — the diorama's own tint/contours carry the
+        // read); a move/travel action in flight lifts it via setHexEmphasis
+        // (the trigger wires in a later phase — the lane + pins land now).
+        this._hexOutlineOn = false;
+        this._hexEmphasis = false;
+        this._hexOutlineLines = null;
+        this._hoverMesh = null;
+        this._hoverHexKey = null;
+        this.rulerGroup = null;
+        this._rulerStart = null;
+        this._rulerEnd = null;
+        this._onHover = null;
+        this._onPick = null;
+        this._pointerDownAt = null;
+        // Phase-4 POI pick lane (plan 3d-gameplay.md): the built POI groups —
+        // the raycast targets for click-to-enter / click-for-story over the
+        // diorama. Reset by every buildMap clear, collected by _buildPois.
+        this._poiGroups = [];
+        this._poiRaycaster = null;
+        // Phase-4 step-cost decision face (owner ruling R12): the chips live
+        // in their OWN group (the rulerGroup precedent — a scene rebuild never
+        // erases a live decision face) + the dedupe key of the last fed
+        // entries (travel ticks re-feed identical bytes and must not rebuild).
+        this.stepCostGroup = null;
+        this._stepCostKey = null;
     }
 
     // ---- coordinates -----------------------------------------------------------
@@ -689,6 +744,31 @@ export class Hex3DScene {
         scene.add(this.partyGroup);
         this.weatherGroup = new THREE.Group();
         scene.add(this.weatherGroup);
+        // Ruler + party-footprint + step-cost lanes live OUTSIDE mapGroup (the
+        // indoor rulerGroup/overlayGroup precedent): a scene rebuild never
+        // erases a measurement in flight, the bobbing party marker's float
+        // never lifts the footprint anchor off its terrace, and the R12 cost
+        // chips never vanish under a mid-trip rebuild.
+        this.rulerGroup = new THREE.Group();
+        scene.add(this.rulerGroup);
+        this.footprintGroup = new THREE.Group();
+        scene.add(this.footprintGroup);
+        this.stepCostGroup = new THREE.Group();
+        scene.add(this.stepCostGroup);
+
+        // Pointer pick lane (plan 3d-gameplay Phase 1): hover highlight +
+        // click-to-act. OrbitControls keeps left-drag pan / right-drag orbit;
+        // a pointerup within a 6px threshold of its pointerdown is a CLICK,
+        // anything farther is a camera gesture and never acts.
+        const dom = renderer.domElement;
+        dom.addEventListener('pointermove', (e) => this._handlePointerMove(e));
+        dom.addEventListener('pointerdown', (e) => { this._pointerDownAt = { x: e.clientX, y: e.clientY }; });
+        dom.addEventListener('pointerup', (e) => this._handlePointerUp(e));
+        dom.addEventListener('pointerleave', () => {
+            this._pointerDownAt = null;
+            this._setHoverHex(null);
+            if (this._onHover) this._onHover(null);
+        });
 
         this._resizeObserver = new ResizeObserver(() => this._onResize());
         this._resizeObserver.observe(this.container);
@@ -776,6 +856,388 @@ export class Hex3DScene {
     // loop's controls.update() then damps it like any mouse gesture.
     stepCamera(input) {
         return applyCameraStep(this.controls, this.camera, input);
+    }
+
+    // ---- Phase-1 gameplay readability lanes (plan 3d-gameplay.md) ----------
+
+    /** Install the hover/click callbacks (HexMap3D.jsx owns mode routing). */
+    setPickHandlers({ onHover, onPick }) {
+        this._onHover = onHover;
+        this._onPick = onPick;
+    }
+
+    // Floor picking on the hex board: raycast the y=0 plane — the board's
+    // LATTICE plane; elevation is presentation, the lattice address is what a
+    // pick means — then invert through the scene's centring offset (_world is
+    // the forward transform) into the board-aware nearest hex.
+    _pickHexFromEvent(e) {
+        if (!this.camera || !this.renderer || !this._hexCols) return null;
+        const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
+        const hit = floorHit(this.THREE, this.camera, ndc, 0);
+        if (!hit) return null;
+        return pixelToHex(hit.x + this._centerX, hit.z + this._centerY, this._hexCols, this._hexRows);
+    }
+
+    // Phase-4 POI pick (plan 3d-gameplay.md): raycast the built POI groups —
+    // the landmark models AND their floating labels are one hit target (a
+    // label click is a POI click). Returns { poiId } for the nearest hit or
+    // null; the COMPONENT resolves the live row from its own pois prop and
+    // routes bound/enterable (the scene keeps the id ONLY — a row held here
+    // would go stale between SSE edits and the next rebuild). Hidden-POI
+    // culling is unchanged: LAN clients never build hidden rows
+    // (_buildPois skips them), so they can never be hit.
+    _pickPoiFromEvent(e) {
+        if (!this.camera || !this.renderer || this._poiGroups.length === 0) return null;
+        if (!this._poiRaycaster) this._poiRaycaster = new this.THREE.Raycaster();
+        const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
+        this._poiRaycaster.setFromCamera(ndc, this.camera);
+        const hits = this._poiRaycaster.intersectObjects(this._poiGroups, true);
+        if (hits.length === 0) return null;
+        let obj = hits[0].object;
+        while (obj && !obj.userData.poiId) obj = obj.parent;
+        return obj ? { poiId: obj.userData.poiId } : null;
+    }
+
+    _handlePointerMove(e) {
+        if (this._pointerDownAt) return; // camera drag in progress — hover holds
+        const hex = this._pickHexFromEvent(e);
+        this._setHoverHex(hex);
+        // Phase-4: a POI under the pointer rides the hover feed too — the
+        // chip names the landmark (the component resolves the label) instead
+        // of the bare hex address.
+        const poiHit = this._pickPoiFromEvent(e);
+        if (this._onHover) this._onHover(hex, e.clientX, e.clientY, poiHit ? poiHit.poiId : null);
+    }
+
+    _handlePointerUp(e) {
+        const down = this._pointerDownAt;
+        this._pointerDownAt = null;
+        if (!down) return;
+        const dx = e.clientX - down.x;
+        const dy = e.clientY - down.y;
+        if (dx * dx + dy * dy > 36) return; // orbit/pan drag — not a click
+        if (this._onPick) this._onPick(this._pickHexFromEvent(e), e, this._pickPoiFromEvent(e));
+    }
+
+    _setHoverHex(hex) {
+        const key = hex ? hexKey(hex.col, hex.row) : null;
+        if (key === this._hoverHexKey) return;
+        this._hoverHexKey = key;
+        const mesh = this._hoverMesh;
+        if (!mesh) return;
+        if (!hex) {
+            mesh.visible = false;
+            return;
+        }
+        mesh.visible = true;
+        const { x, z } = this._world(hex.col, hex.row);
+        mesh.position.set(x, this._surface(hex.col, hex.row) + HOVER_HEX_LIFT, z);
+    }
+
+    /**
+     * A flat hexagonal RING frame — the hover highlight / party footprint
+     * primitive: a Shape with a hexagonal hole (hexCornerOffset ring points),
+     * real geometry width, because WebGL ignores linewidth and a 1px line
+     * vanished at grazing orbit angles (the indoor squareFrameMesh law).
+     * depthTest off + renderOrder 1001: terraced relief occludes a
+     * depth-tested frame at valley hovers — the frame is a UI affordance (the
+     * ruler lane's law), and the coord chip names the hex regardless. Lies on
+     * the XY plane; the caller rotates/positions. frameWidth < outerRadius.
+     */
+    _hexFrameMesh(outerRadius, frameWidth, color, opacity) {
+        const THREE = this.THREE;
+        const inner = outerRadius - frameWidth;
+        const ringPoints = (radius) => {
+            const pts = [];
+            for (let i = 0; i < 6; i++) pts.push(hexCornerOffset(i, radius));
+            return pts;
+        };
+        const shape = new THREE.Shape();
+        ringPoints(outerRadius).forEach((p, i) => (i === 0 ? shape.moveTo(p.x, p.y) : shape.lineTo(p.x, p.y)));
+        shape.closePath();
+        const hole = new THREE.Path();
+        ringPoints(inner).forEach((p, i) => (i === 0 ? hole.moveTo(p.x, p.y) : hole.lineTo(p.x, p.y)));
+        hole.closePath();
+        shape.holes.push(hole);
+        const mesh = new THREE.Mesh(
+            new THREE.ShapeGeometry(shape),
+            new THREE.MeshBasicMaterial({
+                color, transparent: true, opacity,
+                side: THREE.DoubleSide, depthWrite: false, depthTest: false,
+            }));
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.renderOrder = 1001;
+        return mesh;
+    }
+
+    // Hover hex highlight (Phase 1): the hexagonal RING frame that tracks the
+    // pointer across the board — the "which hex am I on" answer while
+    // orbiting, riding the terraced surface.
+    _buildHoverHex() {
+        this._hoverMesh = this._hexFrameMesh(HEX_SIZE - 1, 4, HOVER_FRAME_COLOR, 0.85);
+        this._hoverMesh.visible = false;
+        this._hoverMesh.userData.census = { kind: 'hoverHex' };
+        this.mapGroup.add(this._hoverMesh);
+    }
+
+    setHexOutline(on) {
+        this._hexOutlineOn = Boolean(on);
+        this._applyHexOutline();
+    }
+
+    /**
+     * Move/travel-mode emphasis (owner ruling 2026-12-31, the hex twin of the
+     * indoor setGridEmphasis): while a move/travel action is in flight the
+     * lattice FORCES ON and brightens; clearing restores the resting toggle
+     * state. The trigger (selection on / commit-off) wires in a later phase —
+     * the lane + pins land now.
+     */
+    setHexEmphasis(active) {
+        this._hexEmphasis = Boolean(active);
+        this._applyHexOutline();
+    }
+
+    _applyHexOutline() {
+        const show = this._hexOutlineOn || this._hexEmphasis;
+        // Build-on-demand: the lattice drapes on the relief gather, so it
+        // exists only post-build; a toggle that arrives pre-build is a state
+        // record buildMap re-applies — never a silent no-build.
+        if (show && !this._hexOutlineLines && this._relief) this._buildHexOutline();
+        const lines = this._hexOutlineLines;
+        if (!lines) return;
+        lines.visible = show;
+        const mat = lines.material;
+        if (this._hexEmphasis) {
+            mat.color.set(HEX_OUTLINE_EMPHASIS_COLOR);
+            mat.opacity = 1;
+        } else {
+            mat.color.set(HEX_OUTLINE_REST_COLOR);
+            mat.opacity = HEX_OUTLINE_REST_OPACITY;
+        }
+    }
+
+    // The opt-in lattice (plan 3d-gameplay Phase 1 item 5): ONE merged
+    // LineSegments over every hex boundary edge, deduplicated at shared
+    // corners. 1px lines are acceptable HERE — an opt-in overlay the player
+    // asked for, not the primary reading instrument (the hover frame + chip +
+    // footprint + ruler carry the read at rest; the indoor law against 1px
+    // lines governs THOSE). Vertex Y drapes on the relief mesh's OWN corner
+    // elevations (aggregateCorner over the corner samples — byte-identical to
+    // the mesh's corner vertices), so the lattice follows the contour
+    // terraces instead of slicing through them.
+    _buildHexOutline() {
+        const THREE = this.THREE;
+        const pos = [];
+        const seen = new Set();
+        for (const c of this._relief.centers.values()) {
+            const corners = [];
+            for (let i = 0; i < 6; i++) {
+                const off = hexCornerOffset(i, HEX_SIZE);
+                const k = _ckey(c.x + off.x, c.z + off.y);
+                corners.push({ k, x: c.x + off.x - this._centerX, z: c.z + off.y - this._centerY });
+            }
+            for (let i = 0; i < 6; i++) {
+                const a = corners[i];
+                const b = corners[(i + 1) % 6];
+                const ek = a.k < b.k ? `${a.k}|${b.k}` : `${b.k}|${a.k}`;
+                if (seen.has(ek)) continue; // shared edge — drawn once
+                seen.add(ek);
+                const ya = this._cornerElevation(a.k);
+                const yb = this._cornerElevation(b.k);
+                if (ya === null || yb === null) continue; // logged inside
+                pos.push(a.x, ya + HEX_OUTLINE_LIFT, a.z, b.x, yb + HEX_OUTLINE_LIFT, b.z);
+            }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+            color: HEX_OUTLINE_REST_COLOR,
+            transparent: true,
+            opacity: HEX_OUTLINE_REST_OPACITY,
+            depthWrite: false,
+        }));
+        lines.visible = false;
+        lines.userData.census = { kind: 'hexOutline' };
+        this._hexOutlineLines = lines;
+        this.mapGroup.add(lines);
+    }
+
+    // A relief corner's mesh height — the SAME aggregateCorner + quantize
+    // recipe _buildRelief feeds the mesh's corner vertices. A corner the
+    // relief never saw is a data error: loud refusal, never a zero-height
+    // invitation to sink the lattice.
+    _cornerElevation(cornerKey) {
+        const samples = this._relief.corners.get(cornerKey);
+        if (!samples) {
+            console.error(`[hex3dScene] outline corner "${cornerKey}" missing from the relief gather — lattice edge skipped`);
+            return null;
+        }
+        return quantizeElevation(aggregateCorner(samples).e);
+    }
+
+    /**
+     * Ruler patch lane: rebuild the measure line/points/label in place.
+     * Outdoor distance is HEX STEPS (offsetDistance), not feet — the
+     * rulerMath 5ft/cell law is an indoor-board law and does not transfer.
+     */
+    setRuler({ start, end }) {
+        this._rulerStart = start || null;
+        this._rulerEnd = end || null;
+        this._rebuildRuler();
+    }
+
+    _rebuildRuler() {
+        if (!this.rulerGroup) return;
+        for (const child of [...this.rulerGroup.children]) {
+            this._disposeObject(child);
+            this.rulerGroup.remove(child);
+        }
+        const start = this._rulerStart;
+        if (!start) return;
+        const THREE = this.THREE;
+        const at = (hex) => {
+            const { x, z } = this._world(hex.col, hex.row);
+            return new THREE.Vector3(x, this._surface(hex.col, hex.row) + RULER_LIFT, z);
+        };
+        const a = at(start);
+        const end = this._rulerEnd;
+        if (end) {
+            const b = at(end);
+            const line = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([a, b]),
+                new THREE.LineBasicMaterial({ color: RULER_COLOR, depthTest: false }));
+            line.renderOrder = 1003;
+            line.userData.census = { kind: 'rulerLine' };
+            this.rulerGroup.add(line);
+            const label = this._makeRulerLabel(hexRulerLabel(start, end), a.clone().add(b).multiplyScalar(0.5));
+            if (label) this.rulerGroup.add(label);
+        }
+        for (const p of end ? [a, at(end)] : [a]) {
+            const dot = new THREE.Mesh(
+                // Board-scaled: a fixed radius-4 sphere is sub-pixel on a
+                // 500-hex board (the ruler read as "clicks do nothing" —
+                // owner report 2026-12-31). HEX_SIZE-proportioned keeps the
+                // dot visible at fit zoom on every outdoor board.
+                new THREE.SphereGeometry(HEX_SIZE * 0.22, 12, 12),
+                new THREE.MeshBasicMaterial({ color: RULER_COLOR, depthTest: false }));
+            dot.position.copy(p);
+            dot.renderOrder = 1003;
+            dot.userData.census = { kind: 'rulerPoint' };
+            this.rulerGroup.add(dot);
+        }
+    }
+
+    /**
+     * Phase-4 step-cost decision face (owner ruling R12 — the 3D twin of
+     * HexStepCostBadges, owner report 2026-12-31: "in 3d travel mode you do
+     * not see the difficulty value on the adjacent hexes"): one chip per
+     * adjacent hex while travel mode is active, gold within the day's
+     * remaining budget / red over it — the players declare the next hex, so
+     * every option's price is visible before anyone commits. The hook owns
+     * the economics AND the BELIEVED-ring law (stepCostEntries); this lane
+     * only draws. DEDUPED on a serialized key (the setOverlayPreview law):
+     * travel ticks re-feed identical bytes and must never rebuild sprites.
+     */
+    setStepCosts(entries) {
+        if (!this.stepCostGroup) return;
+        const list = Array.isArray(entries) ? entries : [];
+        const key = list.map((e) => `${e.hex.col},${e.hex.row}:${e.cost}:${e.exceeds ? 1 : 0}`).join('|');
+        if (key === this._stepCostKey) return;
+        this._stepCostKey = key;
+        this._clearGroup(this.stepCostGroup);
+        for (const entry of list) {
+            const chip = this._makeStepCostChip(formatMoveCost(entry.cost), entry.exceeds);
+            if (!chip) continue;
+            const { x, z } = this._world(entry.hex.col, entry.hex.row);
+            chip.position.set(x, this._surface(entry.hex.col, entry.hex.row) + chip.scale.y * 0.8, z);
+            chip.userData.census = { kind: 'stepCostChip' };
+            this.stepCostGroup.add(chip);
+        }
+    }
+
+    // The R12 chip's 3D face: a round badge with the formatted step cost at
+    // the centre — the 2D HexStepCostBadges circle+text in ONE canvas (the
+    // snug-canvas law), board-proportional (the ruler/POI label law: screen-
+    // constant at the default framing) and colored byte-for-byte from the 2D
+    // face (gold ring / cream text within budget; red ring / pink text over).
+    // Honest refusal when the host has no 2D canvas — never a silent blank.
+    _makeStepCostChip(text, exceeds) {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        const size = LABEL_CANVAS_HEIGHT;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+            console.error('[hex3dScene] step-cost chip refused — no 2D canvas context on the host');
+            return null;
+        }
+        const cx = size / 2;
+        const r = size / 2 - 8;
+        ctx.beginPath();
+        ctx.arc(cx, cx, r, 0, Math.PI * 2);
+        ctx.fillStyle = exceeds ? 'rgba(120, 30, 30, 0.85)' : 'rgba(40, 40, 40, 0.85)';
+        ctx.fill();
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = exceeds ? '#E05555' : '#FFD700';
+        ctx.stroke();
+        ctx.font = LABEL_FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(text, cx, cx);
+        ctx.fillStyle = exceeds ? '#FFD9D9' : '#FFF3C4';
+        ctx.fillText(text, cx, cx);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.anisotropy = 4;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        const h = this._labelWorldH * 1.6;
+        sprite.scale.set(h, h, 1);
+        sprite.renderOrder = 1002;
+        return sprite;
+    }
+
+    // The ruler's label sprite (indoor _makeRulerLabel's twin): honest refusal
+    // when the host has no 2D canvas — never a silent blank label.
+    _makeRulerLabel(text, position) {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        canvas.height = 96;
+        const ctx0 = canvas.getContext('2d');
+        if (!ctx0) {
+            console.error('[hex3dScene] No 2D canvas context for ruler label');
+            return null;
+        }
+        // Snug canvas (the _makeLabel law): the sprite is sized to the BOARD
+        // (12% of span), so a fixed 512px canvas spent most of it on margin
+        // and the glyphs read tiny at play zoom (owner report 2026-12-31).
+        ctx0.font = 'bold 44px -apple-system, sans-serif';
+        canvas.width = Math.ceil(ctx0.measureText(text).width) + 48;
+        const ctx = canvas.getContext('2d'); // width assignment resets state
+        ctx.font = 'bold 44px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(text, canvas.width / 2, 48);
+        ctx.fillStyle = '#ffe9b0';
+        ctx.fillText(text, canvas.width / 2, 48);
+        const tex = new THREE.CanvasTexture(canvas);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        // Board-proportional legibility (owner report 2026-12-31: the fixed
+        // 64×12 sprite read tiny at play zoom on a 500-hex board): width =
+        // 12% of the board span, height from the snug canvas aspect.
+        // Pre-build headless harnesses derive the span from the board dims.
+        const span = this._mapSpan
+            || (this._hexCols ? this._hexCols * HEX_SIZE * Math.sqrt(3) : 0);
+        const w = span * 0.12;
+        const h = w * (canvas.height / canvas.width);
+        sprite.scale.set(w, h, 1);
+        sprite.position.copy(position).add(new THREE.Vector3(0, h * 1.1, 0));
+        sprite.renderOrder = 1004;
+        sprite.userData.census = { kind: 'rulerLabel' };
+        return sprite;
     }
 
     _frameCamera(mapKey) {
@@ -917,15 +1379,28 @@ export class Hex3DScene {
 
         this._clearGroup(this.mapGroup);
         this._terrainMesh = null;
+        // Phase-1 lanes die with the clear: the hover frame + lattice are
+        // rebuilt for the NEW relief (and the stale hover key must not
+        // suppress the fresh mesh's first show).
+        this._hoverMesh = null;
+        this._hoverHexKey = null;
+        this._hexOutlineLines = null;
+        // Phase-4 pick lane: the POI groups die with the clear (stale ids
+        // would raycast against a board that no longer exists).
+        this._poiGroups = [];
         this._buildBackdrop();
         this._buildRelief();
         this._buildSkirt();
         this._buildWater();
         this._buildDecorations();
+        this._buildHoverHex();
         this._buildRivers(rivers);
         this._buildRoads(roads);
         await this._buildPois(pois, isLocalhost, gen);
         if (gen !== this.buildGen || this.disposed) return false;
+        // Re-apply the lattice state against the NEW relief (a toggle set
+        // pre-build materializes here — never a silent no-build).
+        this._applyHexOutline();
         this._frameCamera(`${hexCols}x${hexRows}`);
         return true;
     }
@@ -954,6 +1429,18 @@ export class Hex3DScene {
             // ("clear", "storm"); otherwise the visual bucket (icon-derived
             // rain/snow/fog or null) — see setWeather.
             weather: this._weatherCondition || this._weatherKind,
+            // Phase-1 readability lanes (plan 3d-gameplay.md): hover hex
+            // highlight, opt-in lattice, party cell footprint, ruler lane.
+            // Unknown kinds NaN this object, so every tagged kind gets a seed.
+            hoverHex: 0,
+            hexOutline: 0,
+            partyFootprint: 0,
+            rulerLine: 0,
+            rulerPoint: 0,
+            rulerLabel: 0,
+            // Phase-4 step-cost decision face (R12): one chip per adjacent
+            // hex while travel is active.
+            stepCostChip: 0,
         };
         const visit = (obj) => {
             const tag = obj.userData.census;
@@ -965,6 +1452,9 @@ export class Hex3DScene {
             }
         };
         if (this.mapGroup) this.mapGroup.children.forEach(visit);
+        if (this.footprintGroup) this.footprintGroup.children.forEach(visit);
+        if (this.rulerGroup) this.rulerGroup.children.forEach(visit);
+        if (this.stepCostGroup) this.stepCostGroup.children.forEach(visit);
         return census;
     }
 
@@ -1565,6 +2055,11 @@ export class Hex3DScene {
             if (!isLocalhost && poi.visible === false) continue;
             const { group, label } = this._buildPoiPlaceholder(poi, isLocalhost);
             group.userData.census = { kind: 'poi', type: poi.type };
+            // Phase-4 pick lane: the id is the ONLY row data the scene keeps
+            // (the component resolves the live row — a scene-held row would
+            // go stale between SSE edits and the next rebuild).
+            group.userData.poiId = poi.id;
+            this._poiGroups.push(group);
             this.mapGroup.add(group);
             if (poiModelHref(poi.type)) {
                 placed.push({ type: poi.type, group, label, dimmed: isLocalhost && poi.visible === false });
@@ -1690,6 +2185,7 @@ export class Hex3DScene {
     updateParty(partyPosition) {
         if (!this.renderer) return;
         this._clearGroup(this.partyGroup);
+        this._clearGroup(this.footprintGroup);
         if (!partyPosition) return;
         const THREE = this.THREE;
         const g = this.partyGroup;
@@ -1716,6 +2212,14 @@ export class Hex3DScene {
         const label = this._makeLabel('Party');
         label.position.set(x, y + 30, z);
         g.add(label);
+        // Phase-1 cell anchor (plan 3d-gameplay item 2): a hexagonal ring
+        // frame ON the party's hex — the cell anchor that survives orbit
+        // angles. Lives in footprintGroup, OUTSIDE the bobbing partyGroup, so
+        // the marker's float never lifts the anchor off its terrace.
+        const footprint = this._hexFrameMesh(HEX_SIZE - 2, 3.5, PARTY_RING, 0.8);
+        footprint.position.set(x, y + 0.5, z);
+        footprint.userData.census = { kind: 'partyFootprint' };
+        this.footprintGroup.add(footprint);
     }
 
     setWeather(weather) {
@@ -1778,7 +2282,7 @@ export class Hex3DScene {
         this._resizeObserver?.disconnect();
         this._resizeObserver = null;
         if (this.renderer) {
-            for (const g of [this.mapGroup, this.partyGroup, this.weatherGroup]) {
+            for (const g of [this.mapGroup, this.partyGroup, this.weatherGroup, this.footprintGroup, this.rulerGroup]) {
                 if (!g) continue;
                 this._clearGroup(g);
                 this.scene.remove(g);
@@ -1786,6 +2290,8 @@ export class Hex3DScene {
             this.mapGroup = null;
             this.partyGroup = null;
             this.weatherGroup = null;
+            this.footprintGroup = null;
+            this.rulerGroup = null;
             // P1-09: the relief-kit textures are owned by this scene instance.
             for (const t of Object.values(this._reliefKit || {})) {
                 if (t && typeof t.dispose === 'function') t.dispose();

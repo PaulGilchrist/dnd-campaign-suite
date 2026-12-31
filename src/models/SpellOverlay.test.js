@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 // Pure, deterministic geometry contract for SpellOverlay.js: stable shape
 // defaults and hit-test math. Needs no churn as the app changes; only
 // revisit if the overlay model itself changes shape behaviour.
-import { toGrid, createOverlay, hitTestOverlay, svgOrigin, OverlayShape, DEFAULTS, OVERLAY_FILL_ALPHA } from './SpellOverlay.js';
+import { toGrid, createOverlay, hitTestOverlay, svgOrigin, OverlayShape, DEFAULTS, OVERLAY_FILL_ALPHA, angleFromDelta, ROTATABLE_SHAPES, isValidOverlay, isParamInBounds } from './SpellOverlay.js';
 
 // Grid geometry: CELL = 40px per 5ft grid unit, hit-testing is done in
 // screen pixels. Helpers below express positions in feet so each test
@@ -35,22 +35,86 @@ describe('OverlayShape', () => {
 describe('DEFAULTS', () => {
   it('has correct default values per shape', () => {
     expect(DEFAULTS.sphere).toEqual({
-      radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0,
+      radiusFt: 20, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 0, heightFt: 0,
       color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
     });
     expect(DEFAULTS.cylinder).toEqual(DEFAULTS.sphere);
     expect(DEFAULTS.cube).toEqual({
-      radiusFt: 0, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 15,
+      radiusFt: 0, coneAngle: 0, widthFt: 0, distanceFt: 0, sizeFt: 15, heightFt: 0,
       color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
     });
     expect(DEFAULTS.cone).toEqual({
-      radiusFt: 0, coneAngle: 53, widthFt: 0, distanceFt: 60, sizeFt: 0,
+      radiusFt: 0, coneAngle: 53, widthFt: 0, distanceFt: 60, sizeFt: 0, heightFt: 0,
       color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
     });
     expect(DEFAULTS.line).toEqual({
-      radiusFt: 0, coneAngle: 0, widthFt: 5, distanceFt: 60, sizeFt: 0,
+      radiusFt: 0, coneAngle: 0, widthFt: 5, distanceFt: 60, sizeFt: 0, heightFt: 0,
       color: `rgba(255,80,60,${OVERLAY_FILL_ALPHA})`,
     });
+  });
+});
+
+// ── angleFromDelta / ROTATABLE_SHAPES (Phase-3 shared laws) ─────────
+
+describe('angleFromDelta', () => {
+  it('maps deltas to clockwise degrees from +X (east), y-down — the 2D convention', () => {
+    expect(angleFromDelta(1, 0)).toBe(0);      // east
+    expect(angleFromDelta(0, 1)).toBe(90);     // south (y-down)
+    expect(angleFromDelta(-1, 0)).toBe(180);   // west
+    expect(angleFromDelta(0, -1)).toBe(270);   // north
+  });
+
+  it('wraps negative angles into [0, 360)', () => {
+    expect(angleFromDelta(1, -1)).toBe(315);   // north-east, never -45
+    expect(angleFromDelta(-1, -1)).toBe(225);
+    expect(angleFromDelta(0, 0)).toBe(0);      // degenerate origin → east
+  });
+});
+
+describe('ROTATABLE_SHAPES', () => {
+  it('is exactly the heading-settable shapes (cone, line, cube)', () => {
+    expect([...ROTATABLE_SHAPES].sort()).toEqual(['cone', 'cube', 'line']);
+    expect(ROTATABLE_SHAPES).not.toContain(OverlayShape.SPHERE);
+    expect(ROTATABLE_SHAPES).not.toContain(OverlayShape.CYLINDER);
+  });
+});
+
+// ── elevation law (owner ruling 2026-12-31) ─────────────────────────
+
+describe('heightFt validation', () => {
+  const validRow = (overrides = {}) => ({
+    id: 'x1', shape: OverlayShape.SPHERE, startGridX: 1, startGridY: 2,
+    radiusFt: 20, heightFt: 0, color: 'rgba(255,80,60,0.07)', mapName: 'm',
+    ...overrides,
+  });
+
+  it('isValidOverlay admits floor (0) and airborne (positive) elevations', () => {
+    expect(isValidOverlay(validRow({ heightFt: 0 }))).toBe(true);
+    expect(isValidOverlay(validRow({ heightFt: 20 }))).toBe(true);
+  });
+
+  it('isValidOverlay rejects negative, missing, NaN, and non-numeric elevations', () => {
+    expect(isValidOverlay(validRow({ heightFt: -5 }))).toBe(false);
+    expect(isValidOverlay(validRow({ heightFt: undefined }))).toBe(false);
+    expect(isValidOverlay(validRow({ heightFt: NaN }))).toBe(false);
+    expect(isValidOverlay(validRow({ heightFt: 'tall' }))).toBe(false);
+    const missing = validRow();
+    delete missing.heightFt;
+    expect(isValidOverlay(missing)).toBe(false);
+  });
+
+  it('isParamInBounds floors heightFt at 0 and rejects every non-finite value', () => {
+    expect(isParamInBounds('heightFt', 0)).toBe(true);
+    expect(isParamInBounds('heightFt', 500)).toBe(true);
+    expect(isParamInBounds('heightFt', -1)).toBe(false);
+    expect(isParamInBounds('heightFt', NaN)).toBe(false);
+    expect(isParamInBounds('heightFt', undefined)).toBe(false);
+  });
+
+  it('createOverlay stamps heightFt: 0 on every shape (the floor default)', () => {
+    for (const shape of Object.keys(DEFAULTS)) {
+      expect(createOverlay(shape, 0, 0).heightFt).toBe(0);
+    }
   });
 });
 

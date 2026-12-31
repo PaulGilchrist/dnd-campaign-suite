@@ -19,7 +19,7 @@ const headlessScene = () => {
     scene.THREE = THREE;
     scene.renderer = {}; // init-complete marker for the guards
     scene.scene = new THREE.Scene();
-    for (const lane of ['mapGroup', 'partyGroup', 'weatherGroup']) {
+    for (const lane of ['mapGroup', 'partyGroup', 'weatherGroup', 'footprintGroup', 'rulerGroup', 'stepCostGroup']) {
         scene[lane] = new THREE.Group();
         scene.scene.add(scene[lane]);
     }
@@ -80,6 +80,17 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             pois: { tower: 1, camp: 1, 'void-gate': 1 }, // counts per placement
             party: 0,
             weather: null,
+            // Phase-1 readability lanes (plan 3d-gameplay.md): the hover mesh
+            // is built with the board (hidden at rest); the opt-in lattice,
+            // party footprint and ruler lane are absent on a plain build.
+            hoverHex: 1,
+            hexOutline: 0,
+            partyFootprint: 0,
+            rulerLine: 0,
+            rulerPoint: 0,
+            rulerLabel: 0,
+            // Phase-4 step-cost decision face (R12): absent on a plain build.
+            stepCostChip: 0,
         });
     });
 
@@ -157,6 +168,9 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             rivers: 0, riverHexes: 0, roads: 0, pois: {},
             party: 0,
             weather: null,
+            hoverHex: 0, hexOutline: 0, partyFootprint: 0,
+            rulerLine: 0, rulerPoint: 0, rulerLabel: 0,
+            stepCostChip: 0,
         });
     });
 });

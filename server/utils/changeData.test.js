@@ -450,6 +450,7 @@ describe('changeData - spell overlay persistence', () => {
                 widthFt: 0,
                 distanceFt: 0,
                 sizeFt: 0,
+                heightFt: 0,
                 color: 'rgba(255,80,60,0.07)',
                 mapName: 'boot-map',
             }];

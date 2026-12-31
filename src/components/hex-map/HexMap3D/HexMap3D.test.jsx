@@ -12,8 +12,9 @@ import HexMap3D from './HexMap3D.jsx';
 // camera-hint placement, the a11y tier, scene lifecycle (loading/error,
 // late-init release, dispose-once), the exact structural → buildMap payload,
 // the patch lanes (party/weather/toggles) that must NEVER reach
-// buildMap (the indoor camera-reset bug class), and the ready-gated camera
-// controls.
+// buildMap (the indoor camera-reset bug class), the ready-gated camera
+// controls, and the Phase-1 readability toolbar (hex lattice toggle, two-hex
+// ruler, hover chip, pick routing — the outdoor twin of Map3D.test.jsx).
 // hex3dScene.js is mocked with a full call-arg census surface; three.js is
 // never loaded in this file.
 
@@ -25,6 +26,14 @@ const topDownMock = vi.fn();
 const stepCameraMock = vi.fn();
 const disposeMock = vi.fn();
 const initMock = vi.fn();
+const setHexOutlineMock = vi.fn();
+const setRulerMock = vi.fn();
+const setStepCostsMock = vi.fn();
+// Phase-1 pick lane capture (plan 3d-gameplay.md): the component installs
+// {onHover, onPick}; tests read pickLane.handlers LIVE on every drive — the
+// setPickHandlers effect re-installs on ruler-state changes, so a
+// destructured closure would go stale.
+const pickLane = vi.hoisted(() => ({ handlers: null }));
 const constructedContainers = [];
 
 // Keyboard lane harness (indoor Map3D.test twin): mocked useHeldKeys captures
@@ -60,6 +69,18 @@ vi.mock('./hex3dScene.js', () => ({
         }
         setWeather(weather) {
             setWeatherMock(weather);
+        }
+        setHexOutline(on) {
+            setHexOutlineMock(on);
+        }
+        setRuler(state) {
+            setRulerMock(state);
+        }
+        setStepCosts(entries) {
+            setStepCostsMock(entries);
+        }
+        setPickHandlers(handlers) {
+            pickLane.handlers = handlers;
         }
         stepCamera(input) {
             stepCameraMock(input);
@@ -107,6 +128,7 @@ describe('HexMap3D', () => {
         vi.clearAllMocks();
         initMock.mockResolvedValue(undefined);
         buildMapMock.mockResolvedValue(true);
+        pickLane.handlers = null;
         constructedContainers.length = 0;
     });
 
@@ -135,7 +157,10 @@ describe('HexMap3D', () => {
         const renderCounts = (overrides = {}) => {
             cleanup();
             render(<HexMap3D {...hex3dProps(overrides)} />);
-            return screen.getByText(/hex(es)? ·/).textContent;
+            // Class-scoped: the camera-hint chip legitimately mentions hexes
+            // too (Phase-4 travel/POI clauses), so a bare text regex would
+            // match both faces.
+            return document.querySelector('.hex3d-counts').textContent;
         };
 
         const hiddenPoi = { id: 'p0', type: 'town', col: 0, row: 0, visible: false, label: 'Secret' };
@@ -219,7 +244,7 @@ describe('HexMap3D', () => {
         const { container } = renderHex3D();
         const hint = container.querySelector('.hex3d-hint');
         expect(hint).toBeTruthy();
-        expect(hint.textContent).toBe('Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down');
+        expect(hint.textContent).toBe('Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down · Ruler: click two hexes · Travel: click a hex to step · Click a POI for its story or to enter');
         // Sibling of the viewport, never inside it — the hint must not sit
         // over the canvas and eat pointer events (indoor .map3d-hint idiom).
         expect(hint.closest('.hex3d-viewport')).toBeNull();
@@ -386,5 +411,174 @@ describe('HexMap3D', () => {
         disposeMock.mockClear();
         unmount();
         expect(disposeMock).toHaveBeenCalledTimes(1);
+    });
+
+    // Phase-1 readability toolbar (plan 3d-gameplay.md) — the outdoor twin of
+    // the Map3D.test.jsx pins: lattice toggle dispatch, ruler arming + pick
+    // routing, hover chip.
+    it('dispatches the Hex grid toggle as exact scene state, never a rebuild', async () => {
+        renderHex3D();
+        await act(async () => {});
+        expect(setHexOutlineMock).toHaveBeenCalledWith(false); // resting OFF
+        setHexOutlineMock.mockClear();
+        buildMapMock.mockClear();
+
+        const btn = screen.getByRole('button', { name: 'Hex grid' });
+        expect(btn).toHaveAttribute('aria-pressed', 'false');
+        expect(btn).toHaveAttribute('aria-label', 'Hex grid');
+        fireEvent.click(btn);
+        expect(setHexOutlineMock).toHaveBeenLastCalledWith(true);
+        expect(btn).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(btn);
+        expect(setHexOutlineMock).toHaveBeenLastCalledWith(false);
+        expect(btn).toHaveAttribute('aria-pressed', 'false');
+        expect(buildMapMock).not.toHaveBeenCalled();
+    });
+
+    it('installs the pick lane and routes raycast clicks through the ruler state machine in hex vocabulary', async () => {
+        renderHex3D();
+        await act(async () => {});
+        expect(pickLane.handlers).not.toBeNull();
+        // The ruler dispatches the initial null state on mount.
+        expect(setRulerMock).toHaveBeenCalledWith({ start: null, end: null });
+
+        // Hover names the hex under the pointer in the viewport chip — the
+        // dynamic left/top are the one inline axis; the look is CSS.
+        act(() => pickLane.handlers.onHover({ col: 3, row: 4 }, 100, 60));
+        const chip = screen.getByText('(3,4)').closest('.hex3d-cell-chip');
+        expect(chip).toBeTruthy();
+        expect(chip.style.left).toBe('100px');
+        expect(chip.style.top).toBe('60px');
+        act(() => pickLane.handlers.onHover(null));
+        expect(screen.queryByText('(3,4)')).toBeNull();
+
+        // Unarmed ruler: a click acts on nothing.
+        act(() => pickLane.handlers.onPick({ col: 1, row: 1 }));
+        expect(setRulerMock).toHaveBeenCalledTimes(1); // only the initial null state
+
+        fireEvent.click(screen.getByRole('button', { name: 'Ruler' }));
+        await act(async () => {});
+        setRulerMock.mockClear();
+
+        // READ pickLane.handlers LIVE on every drive — arming the ruler
+        // re-installs the pick handlers with a fresh closure; a destructured
+        // stale closure would keep seeing rulerMode=false.
+        act(() => pickLane.handlers.onPick({ col: 2, row: 2 }));
+        expect(setRulerMock).toHaveBeenCalledWith({ start: { col: 2, row: 2 }, end: null });
+        act(() => pickLane.handlers.onPick({ col: 5, row: 6 }));
+        expect(setRulerMock).toHaveBeenLastCalledWith({ start: { col: 2, row: 2 }, end: { col: 5, row: 6 } });
+        // Third click restarts the measure (the shared state machine's law).
+        act(() => pickLane.handlers.onPick({ col: 8, row: 8 }));
+        expect(setRulerMock).toHaveBeenLastCalledWith({ start: { col: 8, row: 8 }, end: null });
+        // Disarm clears the measure (useRuler's rulerMode-off reset).
+        fireEvent.click(screen.getByRole('button', { name: 'Ruler' }));
+        expect(setRulerMock).toHaveBeenLastCalledWith({ start: null, end: null });
+    });
+});
+describe('HexMap3D armed-ruler feedback chip (owner report 2026-12-31)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        initMock.mockResolvedValue(undefined);
+        buildMapMock.mockResolvedValue(true);
+        pickLane.handlers = null;
+        constructedContainers.length = 0;
+    });
+
+    it('shows while the measure lane is armed and clears on disarm', async () => {
+        renderHex3D();
+        await act(async () => {});
+        expect(document.querySelector('.hex3d-ruler-armed')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Ruler' }));
+        expect(document.querySelector('.hex3d-ruler-armed').textContent).toContain('click two hexes');
+        fireEvent.click(screen.getByRole('button', { name: 'Ruler' }));
+        expect(document.querySelector('.hex3d-ruler-armed')).toBeNull();
+    });
+});
+
+describe('HexMap3D Phase-4 play-time lane (plan 3d-gameplay.md)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        initMock.mockResolvedValue(undefined);
+        buildMapMock.mockResolvedValue(true);
+        pickLane.handlers = null;
+        constructedContainers.length = 0;
+    });
+
+    const travelBtn = () => screen.getByRole('button', { name: 'Travel mode — plan and execute overland travel' });
+
+    it('the Travel toggle mirrors the 2D committed-face law: the pressed face reads travelActive, the click rides onToggleTravel', async () => {
+        const onToggleTravel = vi.fn();
+        renderHex3D({ travelActive: false, onToggleTravel });
+        await act(async () => {});
+        expect(travelBtn()).toHaveAttribute('aria-pressed', 'false');
+        expect(travelBtn()).not.toHaveClass('active');
+        fireEvent.click(travelBtn());
+        expect(onToggleTravel).toHaveBeenCalledTimes(1);
+
+        cleanup();
+        renderHex3D({ travelActive: true, onToggleTravel });
+        await act(async () => {});
+        expect(travelBtn()).toHaveAttribute('aria-pressed', 'true');
+        expect(travelBtn()).toHaveClass('active');
+    });
+
+    it('a POI pick reports the raw hit up (id + client point) — the host owns the bound/enterable routing', async () => {
+        const onPoiPick = vi.fn();
+        renderHex3D({ onPoiPick, onBoardPick: vi.fn() });
+        await act(async () => {});
+        act(() => pickLane.handlers.onPick({ col: 2, row: 2 }, { clientX: 120, clientY: 80 }, { poiId: 'p1' }));
+        expect(onPoiPick).toHaveBeenCalledWith({ poiId: 'p1', clientX: 120, clientY: 80 });
+    });
+
+    it('the armed ruler owns every click while armed — a POI under the pointer never breaks the two-click flow', async () => {
+        const onPoiPick = vi.fn();
+        renderHex3D({ onPoiPick });
+        await act(async () => {});
+        fireEvent.click(screen.getByRole('button', { name: 'Ruler' }));
+        await act(async () => {});
+        // READ LIVE — arming re-installed the handlers with the ruler closure.
+        act(() => pickLane.handlers.onPick({ col: 2, row: 2 }, { clientX: 1, clientY: 1 }, { poiId: 'p1' }));
+        expect(onPoiPick).not.toHaveBeenCalled();
+        expect(setRulerMock).toHaveBeenLastCalledWith({ start: { col: 2, row: 2 }, end: null });
+    });
+
+    it('an empty-board click reports the board pick (popover retirement + the travel step live in the host)', async () => {
+        const onBoardPick = vi.fn();
+        renderHex3D({ onBoardPick });
+        await act(async () => {});
+        act(() => pickLane.handlers.onPick({ col: 4, row: 5 }, { clientX: 9, clientY: 9 }, null));
+        expect(onBoardPick).toHaveBeenCalledWith({ col: 4, row: 5 }, { clientX: 9, clientY: 9 });
+    });
+
+    it('hovering a POI names the landmark in the chip; the hex address returns off the model', async () => {
+        renderHex3D();
+        await act(async () => {});
+        // The fixture's POI is { id: 'p1', label: 'Metropolis' }.
+        act(() => pickLane.handlers.onHover({ col: 2, row: 2 }, 100, 60, 'p1'));
+        const chip = screen.getByText('Metropolis').closest('.hex3d-cell-chip');
+        expect(chip).toBeTruthy();
+        expect(chip.style.left).toBe('100px');
+        act(() => pickLane.handlers.onHover({ col: 2, row: 2 }, 100, 60, null));
+        expect(screen.getByText('(2,2)')).toBeInTheDocument();
+        act(() => pickLane.handlers.onHover(null));
+        expect(document.querySelector('.hex3d-cell-chip')).toBeNull();
+    });
+
+    it('an unknown poiId on hover falls back to the hex address (honest absence, never a crash)', async () => {
+        renderHex3D();
+        await act(async () => {});
+        act(() => pickLane.handlers.onHover({ col: 3, row: 4 }, 40, 50, 'ghost-id'));
+        expect(screen.getByText('(3,4)')).toBeInTheDocument();
+    });
+
+    it('the R12 step-cost entries ride a scene patch lane — never the build payload', async () => {
+        const stepCostEntries = [{ hex: { col: 3, row: 3 }, cost: 1.5, exceeds: false }];
+        renderHex3D({ stepCostEntries });
+        await act(async () => {});
+        expect(setStepCostsMock).toHaveBeenCalledWith(stepCostEntries);
+        // A rebuild would re-frame the camera (the indoor bug class): the
+        // entries must never ride buildMap.
+        const buildPayload = buildMapMock.mock.calls.at(-1)[0];
+        expect(buildPayload).not.toHaveProperty('stepCostEntries');
     });
 });

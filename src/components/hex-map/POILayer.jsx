@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import './POILayer.css';
 import { HEX_SIZE, POI_MINOR_LABEL_ZOOM } from '../../config/outdoorConfig';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
-import { hexToPixel, offsetDistance } from '../../services/maps/hexMapUtils';
+import { hexToPixel } from '../../services/maps/hexMapUtils';
 import { poiSpriteHref } from '../../services/maps/poiSprites';
 import { poiTierScale } from '../../services/maps/poiTiers';
+import { poiEnterable } from '../../services/maps/poiEnterable';
 
 // Label law (map-visual-polish Phase 1, screen-floor extension 2026-12-10):
 // POI names keep a CONSTANT screen size across the normal zoom band (user
@@ -112,18 +113,10 @@ function POILayer({ pois, onPoiPointerDown, onPoiContextMenu, poiDragging, poiHo
         return () => { if (observer) observer.disconnect(); };
     }, [boardWidth, boardHeight]);
 
-    const isAdjacentToParty = (poi) => {
-        if (!partyPosition) return false;
-        const dist = offsetDistance(partyPosition, { col: poi.col, row: poi.row });
-        return dist === 1;
-    };
-
-    const isEnterable = (poi) => {
-        if (poi.visible === false) return false;
-        if (!poi.linkedMap) return false;
-        if (!validLinkedMaps || !validLinkedMaps.has(poi.linkedMap)) return false;
-        return isAdjacentToParty(poi);
-    };
+    // The Enter affordance's ONE predicate (services/maps/poiEnterable.js —
+    // shared with usePoiWeave's popover button and the 3D POI pick routing,
+    // so the golden ring, the popover, and the diorama click can never drift).
+    const isEnterable = (poi) => poiEnterable(poi, validLinkedMaps, partyPosition);
 
     // Story-bound POIs (map-campaign-weave §2): the row carries ≥1 binding
     // field, so a click opens the read-only popover instead of the dead-drag /
