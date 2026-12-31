@@ -7,12 +7,14 @@ import { formatTimestamp, formatEntryTypeLabel, getEntryText } from './log-utils
 // AiAuditEntry instead (family unification 2026-11-22).
 export function GenericEntry({ entry }) {
   const typeLabel = formatEntryTypeLabel(String(entry.type ?? 'unknown'));
-  // Prefer the canonical readable text (getEntryText resolves the stamped-
-  // `message` roll/hp_change rows and the join `description` rows through one
-  // documented precedence); fall back to a JSON excerpt so even a bare
-  // payload renders its content.
-  const text = getEntryText(entry)
-    ?? JSON.stringify(Object.fromEntries(Object.entries(entry).filter(([key]) => key !== 'id')));
+  // The canonical readable text (getEntryText resolves the stamped-`message`
+  // roll/hp_change rows, the join `description` rows, and the session family's
+  // `text` rows through one documented precedence). A row with NO readable
+  // text at all renders an honest human sentence — NEVER a JSON excerpt: the
+  // owner's log law (2027-01-01) is human English in every casing, and a raw
+  // payload dump is code, not prose. The row itself stays visible (header +
+  // this line), so nothing stored is invisible.
+  const text = getEntryText(entry) ?? 'No readable description stored for this entry.';
   return (
     <div className="log-entry log-generic">
       <div className="log-entry-header">

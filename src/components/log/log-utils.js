@@ -351,7 +351,7 @@ function summarizeResidualPayload(entry) {
 export function getEntryText(entry) {
   if (!entry || typeof entry !== 'object') return null;
   return asText(entry.message) ?? asText(entry.description)
-    ?? asText(entry.noteText) ?? asText(entry.summary);
+    ?? asText(entry.noteText) ?? asText(entry.summary) ?? asText(entry.text);
 }
 
 // Shared guard: formatAiAuditLine prefers verbatim text over describer prose,

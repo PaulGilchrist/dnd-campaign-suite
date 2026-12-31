@@ -8,7 +8,9 @@
 // accessor/label functions themselves — getEntryText precedence, formatEntryTypeLabel,
 // formatTimestamp bytes — live in log-utils.test.js. This lane pins ONLY the
 // component-level wiring and leaf bytes: label/text/time/icon of a generic row,
-// the JSON-excerpt fallback (id excluded), summary-via-accessor resolution, and
+// the honest no-readable-text sentence (owner log law 2027-01-01: human English
+// in every casing — a raw JSON excerpt is code, never prose), the session-family
+// `text` field resolution, summary-via-accessor resolution, and
 // the type-less → 'Unknown' label. Gameplay-lane enforcement_denied rows live in
 // LogEnforcementDenied.test.jsx; the ai_* family in LogAiAudit.test.jsx.
 
@@ -36,13 +38,30 @@ describe('Log generic fallback entries', () => {
     expect(q('.log-generic .log-character').textContent).toBe('');
   });
 
-  it('falls back to a JSON excerpt (id excluded) for a bare payload with no text field', () => {
+  it('renders the honest no-readable-text sentence for a bare payload — never a JSON excerpt', () => {
+    // Owner log law 2027-01-01: human English in every casing. The old JSON-
+    // excerpt fallback painted a raw code blob onto the human face (the
+    // session-played incident); a row with no readable text now says so in
+    // plain words while staying visible.
     setup(Log, [
       { id: 'g3', type: 'weird', foo: 'bar', timestamp: 1700000000000 },
     ]);
     const text = q('.log-generic-text').textContent;
-    expect(text).toContain('"foo":"bar"');
+    expect(text).toBe('No readable description stored for this entry.');
+    expect(text).not.toContain('{');
+    expect(text).not.toContain('foo');
     expect(text).not.toContain('g3');
+  });
+
+  it('resolves the session family text field (the session-played incident row)', () => {
+    // session-played rows canonically carry their human line in `text`
+    // (chronicleService.js); the generic row must read it through the same
+    // accessor instead of dumping the payload.
+    setup(Log, [
+      { id: 'g5', type: 'session-played', text: 'Session “QA Loose Threads” marked as played', timestamp: 1700000000000 },
+    ]);
+    expect(q('.log-generic-text').textContent).toBe('Session “QA Loose Threads” marked as played');
+    expect(q('.log-generic-text').textContent).not.toContain('{');
   });
 
   it('resolves summary-only rows through the canonical getEntryText accessor', () => {

@@ -625,6 +625,31 @@ removed from the toolbelt's hideable set and always renders.
     element finds ZERO snake_case and zero camelCase identifiers (the only
     camel-shaped text left is the player-named character 'FeyRanger').
 
+  **P4-02c — the raw-JSON log row (owner report 2027-01-01, same law).**
+  The owner reported a log row rendering as `{"type":"session-played",…}`.
+  Two defects, one family:
+  - THE ACCESSOR GAP: `getEntryText` read message/description/noteText/summary
+    but NOT `text` — while two producer families carry their human line in
+    `text`: the session-played milestone rows (Sessions.jsx / chronicleService
+    documents `text` as THE field) and the info-lane attack-block rows
+    (attackBlockers.js). The old documented precedence deliberately kept `text`
+    out ("the info-lane text field stays out of the chain") — that prior
+    decision is what painted the blob; the owner's log law supersedes it. The
+    chain now ends `… summary → text` (every canonical field still wins).
+  - THE JSON-EXCERPT FALLBACK: LogGenericEntry's `?? JSON.stringify(entry)`
+    fallback dumped a raw code blob onto the human face whenever the accessor
+    returned null — a direct violation of the law. Replaced with the honest
+    human sentence "No readable description stored for this entry." The row
+    itself stays visible (header + type label + this line), so nothing stored
+    is invisible; the JSON dump is gone app-wide.
+  - Pins migrated with the fix (no-legacy policy): the LogGeneric JSON-excerpt
+    pin became the honest-sentence pin + a session-played `text` resolution
+    pin; log-utils gained the trailing-slot precedence pin (both text-carrying
+    families + canonical-fields-still-win). 2 new pins; 38,848/38,848 + lint 0.
+  - Live (GM log): the reported row now reads "Session Played / 07:15:21 AM /
+    Session "QA Loose Threads" marked as played"; a scan of every rendered log
+    row finds ZERO `{"` blobs.
+
 ## Phase 5 — Learnability
 
 - [x] **P5-01** In-context rules-as-written "why" lines on rolls/saves with citation → in-app

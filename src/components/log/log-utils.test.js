@@ -4,7 +4,7 @@
 // (AND-semantics facets + rollType sub-facet contract), getEntrySearchText
 // (recursive string harvest, ids/non-strings skipped; scoped AI-audit
 // one-liner fold), getEntryText (canonical message → description → noteText →
-// summary accessor), getRollTypeOptions, formatEntryTypeLabel.
+// summary → text accessor), getRollTypeOptions, formatEntryTypeLabel.
 //
 // Coverage deliberately lives elsewhere: the filter UI wiring + render window
 // (LogFilters.test.jsx), the compose-lane author census (LogToolbar.test.jsx),
@@ -160,7 +160,12 @@ describe('getEntryText (canonical entry-text accessor)', () => {
   // Backlog 2026-11-20 AAA: human text is split by producing lane — chip-commit
   // roll/hp_change rows stamp `message`, join initiative/automation rows carry
   // `description`. ONE documented precedence: message → description → noteText →
-  // summary; the info-lane `text` field stays out of the chain.
+  // summary → text. The trailing `text` slot (owner log law 2027-01-01) exists
+  // because two producer families carry their human line THERE: the info-lane
+  // attack-block rows (attackBlockers.js) and the session-played milestone rows
+  // (Sessions.jsx / chronicleService.js). Keeping `text` out of the chain — the
+  // old documented precedence — painted a raw JSON excerpt onto the human face
+  // for every row in both families (the session-played incident); the law wins.
   it('resolves the first present canonical field, in precedence order', () => {
     expect(getEntryText({ message: 'm', description: 'd', noteText: 'n', summary: 's' })).toBe('m');
     expect(getEntryText({ description: 'd', noteText: 'n', summary: 's' })).toBe('d');
@@ -168,6 +173,17 @@ describe('getEntryText (canonical entry-text accessor)', () => {
     expect(getEntryText({ summary: 's', text: 'lane-local' })).toBe('s');
     // Producer-lane reality: the stamped message wins even beside a description.
     expect(getEntryText({ type: 'roll', message: 'Goblin attacks: MISS', description: 'join-row text' })).toBe('Goblin attacks: MISS');
+  });
+
+  it('resolves the trailing text slot for the text-carrying families', () => {
+    // session-played milestone rows + info-lane attack-block rows carry their
+    // human line in `text` and nothing else.
+    expect(getEntryText({ type: 'session-played', text: 'Session “QA Loose Threads” marked as played' }))
+      .toBe('Session “QA Loose Threads” marked as played');
+    expect(getEntryText({ type: 'info', text: 'Forcecage blocked the attack.' })).toBe('Forcecage blocked the attack.');
+    // Every canonical field still beats `text`.
+    expect(getEntryText({ message: 'm', text: 't' })).toBe('m');
+    expect(getEntryText({ description: 'd', text: 't' })).toBe('d');
   });
 
   it('returns null when no canonical field carries text, or the entry is nullish', () => {
