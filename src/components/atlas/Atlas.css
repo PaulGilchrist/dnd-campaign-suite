@@ -1,0 +1,170 @@
+/* Story Atlas (visual-enhancement plan P3-01) — the GM relationship view.
+   All rules scoped to .atlas-view; shared tiers ride the kit (.ct-container /
+   .campaign-tool). Theme-agnostic: every colour is a token. The chip is the
+   navigation atom — a card-surface pill with the app's hover-rail language. */
+.atlas-view.ct-container {
+    padding: 20px 32px 20px 20px;
+    max-width: 1000px;
+}
+
+/* --- Header row --- */
+.atlas-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+/* The back door to the GM hub — the Atlas is reached ONLY through the GM
+   Screen's door (owner ruling 2026-12-31), so the hub is the honest way
+   back. Sits left of the title, quiet until hovered. */
+.atlas-toolbar .atlas-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.atlas-toolbar h2 {
+    margin: 0;
+    color: var(--color-header);
+    font-size: 1.4em;
+}
+
+.atlas-toolbar h2 i {
+    margin-right: 8px;
+    color: var(--color-primary);
+}
+
+.atlas-subtitle {
+    color: var(--color-text-muted);
+    font-size: 0.9em;
+}
+
+/* --- Sections --- */
+.atlas-section {
+    margin-bottom: 24px;
+}
+
+.atlas-section-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 10px 0;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--color-section-heading);
+    font-size: 1.1em;
+}
+
+.atlas-section-header i {
+    color: var(--color-primary);
+}
+
+.atlas-empty {
+    color: var(--color-text-muted);
+    font-style: italic;
+    padding: 4px 0;
+}
+
+.atlas-error {
+    color: var(--color-error-light);
+    padding: 4px 0;
+}
+
+.atlas-loading {
+    color: var(--color-text-muted);
+    padding: 4px 0;
+}
+
+/* --- Rows: one bound entity per line, chips to its right --- */
+.atlas-bind-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.atlas-bind-row:last-child {
+    border-bottom: none;
+}
+
+.atlas-bind-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 160px;
+    font-weight: 600;
+}
+
+.atlas-bind-label > i {
+    color: var(--color-text-muted);
+}
+
+/* --- The chip: the clickable navigation atom --- */
+.atlas-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.atlas-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background-color: var(--background-color-card);
+    color: var(--color-text);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.85em;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.atlas-chip:hover {
+    border-color: var(--color-header);
+    background-color: var(--background-color-card-hover);
+}
+
+.atlas-chip i {
+    color: var(--color-primary);
+    font-size: 0.9em;
+}
+
+/* Room content chip — NOT navigation (rooms are edited in the Dungeons
+   planner): dashed border + muted ink reads "content, not a door". */
+.atlas-room-chip {
+    display: inline-flex;
+    align-items: center;
+    border: 1px dashed var(--border-color);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.85em;
+    color: var(--color-text-muted);
+    cursor: default;
+}
+
+/* --- Map groups (the fold's per-map containers) --- */
+.atlas-map-group {
+    margin-bottom: 14px;
+}
+
+.atlas-map-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--color-header);
+    margin-bottom: 4px;
+}
+
+.atlas-session-status {
+    font-size: 0.75em;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+}

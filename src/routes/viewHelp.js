@@ -26,4 +26,5 @@ export const VIEW_HELP = {
   gmScreen: 'The GM’s at-a-glance panel for a running game: party AC, saves, skills and passives in one lookup table, an In-Play summary of conditions and combat, and a conditions/actions quick reference. Pure read-only — it never writes to the game.',
   music: 'Table ambience: five moods with auto-play, transport controls, and custom categories. The DJ role is delegable to a player, and every change syncs to all screens.',
   campaignRepair: 'Campaign admin: rename, snapshots and rollback, scoped clears, typed delete — plus the optional Enforcement & Referee console and the local AI settings. Everything here is confirmed and logged.',
+  atlas: 'The Story Atlas: every story bind in the campaign in one navigable view — settlements, dungeons, encounters, quests, NPCs, factions and session links, with the map story-bindings that weave them together. Click any name to jump to its editor. Reached from the GM Screen.',
 };

@@ -52,6 +52,7 @@ import Factions from './components/factions/Factions.jsx';
 import PartyInventory from './components/party-inventory/PartyInventory.jsx';
 import Log from './components/log/Log.jsx';
 import Chronicle from './components/chronicle/Chronicle.jsx';
+import Atlas from './components/atlas/Atlas.jsx';
 import GMScreen from './components/gm-screen/GMScreen.jsx';
 import MusicPlayer from './components/music/MusicPlayer.jsx';
 import { NarrationProvider } from './components/narration/NarrationProvider.jsx';
@@ -892,6 +893,11 @@ function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme
     campaignLog: <Log campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
     // Chronicle (backlog Item 2): pure-read story page over the same log lane.
     chronicle: <Chronicle campaignName={campaignName} />,
+    // Story Atlas (visual-enhancement plan P3-01): the GM relationship view —
+    // pure read + navigate; onNavigate is the view-level click-through (the
+    // editors have no entity-selection intent lanes; view-level is the honest
+    // v1 door).
+    atlas: <Atlas campaignName={campaignName} onNavigate={setActiveView} />,
     campaignRepair: (
       <CampaignAdmin
         campaignName={campaignName}
@@ -908,6 +914,15 @@ function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme
     ),
   };
   return views[activeView] || null;
+}
+
+// The Story Atlas door handler (P3-01, owner ruling: the GM hub, not the
+// sidebar). Arena campaigns hide campaign-planning surfaces — the handler
+// drops there exactly like the old arenaHidden nav intent, and GMScreen
+// renders no door without one. Lifted to module scope so the branch does not
+// ride App's complexity budget.
+function atlasDoorHandler(campaignType, setActiveView) {
+  return campaignType === 'arena' ? undefined : () => setActiveView('atlas');
 }
 
 function App() {
@@ -1519,7 +1534,17 @@ function App() {
         {/* GM Screen: pure-read lookup over computedCharacters + the runtime
             store (no writes, no mutation affordances). Sidebar entry is
             localhostOnly — same gate as the other GM views. */}
-        {activeView === 'gmScreen' && <GMScreen characters={computedCharacters} campaignName={campaignName} />}
+        {/* The Atlas door (P3-01, owner ruling: the GM hub, not the sidebar).
+            Arena campaigns hide campaign-planning surfaces — the door drops
+            there exactly like the old arenaHidden nav intent (the component
+            renders no door without a handler). */}
+        {activeView === 'gmScreen' && (
+          <GMScreen
+            characters={computedCharacters}
+            campaignName={campaignName}
+            onOpenAtlas={atlasDoorHandler(campaignType, setActiveView)}
+          />
+        )}
         {activeView === 'mapsManager' && (
           <MapsAreaView
             campaignName={campaignName}

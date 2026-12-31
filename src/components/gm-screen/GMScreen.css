@@ -18,14 +18,49 @@
     min-width: 0;
 }
 
+.gm-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
 .gm-toolbar h2 {
-    margin: 0 0 16px 0;
+    margin: 0;
     color: var(--color-header);
     font-size: 1.4em;
 }
 
 .gm-toolbar h2 i {
     margin-right: 8px;
+    color: var(--color-primary);
+}
+
+/* The Story Atlas door (P3-01) — the hub's relationship view sits BEHIND this
+   button (owner ruling 2026-12-31: the sidebar was getting crowded; a rarely
+   accessed surface does not earn a nav slot). Right-aligned like the other
+   toolbar verbs; card surface + hover rail, token ink throughout. */
+.gm-atlas-door {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background-color: var(--background-color-card);
+    color: var(--color-text);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 0.95em;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.gm-atlas-door:hover {
+    border-color: var(--color-header);
+    background-color: var(--background-color-card-hover);
+}
+
+.gm-atlas-door i {
     color: var(--color-primary);
 }
 

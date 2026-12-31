@@ -132,6 +132,13 @@ export const VIEWS = {
     component: 'GMScreen',
     description: 'GM screen — party AC/saves/skills/passives lookup, in-play summary, conditions/actions quick reference'
   },
+  ATLAS: {
+    name: 'atlas',
+    stateVar: 'activeView',
+    type: 'string',
+    component: 'Atlas',
+    description: 'Story Atlas — every story bind in the campaign in one navigable view; reached as a door from the GM Screen, not a nav slot'
+  },
   MUSIC: {
     name: 'music',
     stateVar: 'activeView',
@@ -189,8 +196,12 @@ export const VIEWS = {
 
 /**
  * All sidebar views — mutually exclusive via single activeView variable.
+ * The Story Atlas (P3-01) rides this list — it is an activeView-exclusive
+ * view with a sidebar indicator + help copy — but NOT a nav slot: owner
+ * ruling 2026-12-31, it is reached as a door from the GM Screen (the sidebar
+ * was getting crowded), so it never enters NAV_ITEMS.
  */
-export const SIDEBAR_VIEWS = ['charSheet', 'initiative', 'mapsManager', 'encounter', 'factions', 'notes', 'quests', 'questBoard', 'npcs', 'sessions', 'settlements', 'dungeons', 'partyInventory', 'campaignBuilder', 'campaignLog', 'chronicle', 'gmScreen', 'music', 'campaignRepair'];
+export const SIDEBAR_VIEWS = ['charSheet', 'initiative', 'mapsManager', 'encounter', 'factions', 'notes', 'quests', 'questBoard', 'npcs', 'sessions', 'settlements', 'dungeons', 'partyInventory', 'campaignBuilder', 'campaignLog', 'chronicle', 'gmScreen', 'music', 'campaignRepair', 'atlas'];
 
 /**
  * Neutral app name — matches index.html's static <title> so the

@@ -16,6 +16,7 @@
  */
 
 export const VIEW_LABELS = {
+    atlas: { label: 'Atlas', icon: 'fa-circle-nodes' },
     charSheet: { label: 'Character', icon: 'fa-user' },
     chronicle: { label: 'Chronicle', icon: 'fa-book-open' },
     dungeons: { label: 'Dungeons', icon: 'fa-dungeon' },
@@ -53,6 +54,10 @@ export const NAV_ITEMS = [
     // VISIBLE by every toolbelt preset: the payoff view belongs at the table
     // whether or not battle maps run, and its export/print face is exactly
     // what a paper-night table wants to keep.
+    // Story Atlas (visual-enhancement plan P3-01) is NOT a nav item — owner
+    // ruling 2026-12-31: the sidebar was getting crowded; the Atlas is reached
+    // as a door from the GM Screen (the GM hub). VIEW_LABELS still names it so
+    // the sidebar's active-view indicator reads "Atlas" while it is open.
     { view: 'chronicle', onClick: 'onChronicleClick', arenaHidden: true },
     { view: 'campaignBuilder', onClick: 'onCampaignBuilderClick', localhostOnly: true, arenaHidden: true },
     // Dungeons (dungeons-lane plan Phase 1): the GM-only dungeon ledger — a

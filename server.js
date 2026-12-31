@@ -7,6 +7,9 @@ import path from 'path';
 import { readFile, keepAlive, saveFile } from './server/utils/changeData.js';
 import sseRoutes from './server/routes/sse.js';
 import mapsRoutes from './server/routes/maps.js';
+// Story Atlas map-bind fold (visual-enhancement plan P3-01) — mounted right
+// after mapsRoutes in the app.use block below.
+import campaignsAtlas from './server/routes/campaigns-atlas.js';
 import encountersRoutes from './server/routes/encounters.js';
 import notesRoutes from './server/routes/notes.js';
 import npcsRoutes from './server/routes/npcs.js';
@@ -261,6 +264,11 @@ app.use(createServerConfigRouter(CAMPAIGN_LOCK));
 
 // Map routes (must be before wildcard :campaign route)
 app.use(mapsRoutes);
+
+// Story Atlas map-bind fold (visual-enhancement plan P3-01) — a GM-only read
+// over the map documents mapsRoutes just served. Mounted here, before every
+// wildcard :campaign route, per the route-order law.
+app.use(campaignsAtlas);
 
 // Encounter routes
 app.use(encountersRoutes);

@@ -18,7 +18,7 @@ import GMScreenInPlay from './GMScreenInPlay.jsx';
 import GMScreenQuickRef from './GMScreenQuickRef.jsx';
 import './GMScreen.css';
 
-export default function GMScreen({ characters, campaignName }) {
+export default function GMScreen({ characters, campaignName, onOpenAtlas }) {
     // Views receive the enriched roster; rows without computedStats have no
     // trustworthy AC/saves to show, so they stay out of the lookup table.
     const party = useMemo(
@@ -57,6 +57,23 @@ export default function GMScreen({ characters, campaignName }) {
         <div className="campaign-tool gm-screen-view">
             <div className="gm-toolbar">
                 <h2><i className="fa-solid fa-eye"></i> GM Screen</h2>
+                {/* The Story Atlas door (visual-enhancement plan P3-01, owner
+                    ruling 2026-12-31): the Atlas is the GM hub's relationship
+                    view — reached FROM here, not from the sidebar (the sidebar
+                    was getting crowded; a rarely-used surface does not earn a
+                    nav slot). The host owns the door: it renders only when a
+                    handler is wired (arena campaigns drop it — the App gates
+                    the handler, the old arenaHidden nav intent preserved). */}
+                {onOpenAtlas && (
+                    <button
+                        type="button"
+                        className="gm-atlas-door"
+                        onClick={onOpenAtlas}
+                        title="Open the Story Atlas — every story bind in the campaign, in one navigable view"
+                    >
+                        <i className="fa-solid fa-circle-nodes" aria-hidden="true"></i> Atlas
+                    </button>
+                )}
             </div>
             <GMScreenPartyTable party={party} campaignName={campaignName} campaignEffects={campaignEffects} />
             <GMScreenInPlay party={party} campaignName={campaignName} campaignEffects={campaignEffects} spellZones={spellZones} />

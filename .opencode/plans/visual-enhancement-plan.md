@@ -288,12 +288,73 @@ signed-off batch. Check the box only after owner sign-off AND commit.
 
 ## Phase 3 — Story Atlas & continuity (extends what exists; invents nothing new)
 
-- [ ] **P3-01** GM Atlas view aggregating the EXISTING bind graph: POI right-click binds,
+- [x] **P3-01** GM Atlas view aggregating the EXISTING bind graph: POI right-click binds,
   encounter↔dungeon/room/quest links, dungeon ledger, session links — one navigable relationship
   view with click-through to editors.
+  **Implemented + verified 2026-12-31; owner direction mid-build (2 messages):**
+  (1) access path — owner rejected a sidebar nav item ("the sidebar was getting
+  crowded"); chose the **GM-hub door**: the Atlas is reached FROM the GM Screen
+  (a toolbar button), with a back door to the hub. VIEW_LABELS still names it so
+  the sidebar active-indicator reads "Atlas" while open; it is NOT in NAV_ITEMS
+  (no toolbelt slot — it is not a sidebar destination). Arena campaigns drop the
+  door (App gates the handler, preserving the old arenaHidden intent).
+  (2) THREE pieces, every lane keeping its ONE read path:
+  • SERVER FOLD — `GET /api/campaigns/:campaign/map-bindings` (new
+    `server/routes/campaigns-atlas.js`, GM-gated via isLocalHost BEFORE any fs
+    read): the ONLY bind surface with no board lane — the story-binding rows
+    INSIDE the map documents (hex `pois` + settlement `buildings`, the same six
+    binding keys). Returns only maps carrying ≥1 bound row; presence-strict
+    projection; the row-bound test is an EXACT mirror of the client's
+    `hasAnyBinding` (truthy law — an empty list is unbound, so the fold set and
+    the buildPoiStory-resolvable set are identical by construction). One corrupt
+    map doc is logged loudly + skipped (P2-05 precedent), never blanks the graph.
+  • CLIENT VIEW — `src/components/atlas/Atlas.jsx`: composes the fold + the SIX
+    board lanes via the EXISTING `usePoiStoryData` + resolves the fold rows
+    through the EXISTING `buildPoiStory` (the map-popover resolver — dangling ids
+    resolve to nothing, the chip is honestly omitted, never a ghost). Sections:
+    Places (settlements + stamped maps), Story binds on maps (the fold, per map
+    group — POI ids repeat across maps, so groups stay separate), Encounters &
+    links (the encounters list-row projection's dungeonId/questIds/roomId),
+    Dungeon ledger (rooms as CONTENT chips + linked maps/encounters as doors),
+    Sessions (link chips; note ids resolve through the notes lane). Every chip is
+    a click-through door to its owning view (view-level — the editors have no
+    entity-selection intent lanes; that is the honest v1 door). Fail-soft per leg;
+    a failing fold leg shows an honest error face while the lane sections render.
+    Liveness: lane frames route through the ONE shared SSE client to
+    `usePoiStoryData.handleLaneFrame` (QuestBoard precedent); maps-list /
+    sessions-list frames refetch the fold + extras.
+  • GM-HUB DOOR — GMScreen gains an optional `onOpenAtlas` handler → toolbar
+    button; the Atlas gains a back door to the hub. (Owner: "Like a GM hub.")
+  Pins: 5 server fold tests (GM gate before fs, presence-strict projection for
+  pois+buildings, empty-list unbound, omit-zero, loud-skip corrupt, drafts ride
+  for GM) + 8 Atlas view tests + 2 GM-hub door tests. Gates: lint 0; full suite
+  pending at commit. Live: fold returns the real test-campaign binds (POI
+  Showcase → Thornhold → Ironhaven/The Lost Artifact/Marta Copperkettle/Iron
+  Consortium); GM Screen → Atlas door → view rides.
 - [ ] **P3-02** Sessions "loose threads" digest: open quests, unseen NPCs, faction drift,
   carried-over hooks; flows into the planner checklist and post-play recap.
 - [ ] **P3-03** Chronicle name cross-links (entity names become navigation).
+
+## Owner-directed sidebar slimming (2026-12-31)
+
+**STANDING LAW (owner, 2026-12-31, verbatim: "never allow hiding the admin
+button from the GM").** The toolbelt controls `hiddenViews`, and Admin
+(`campaignRepair`) is one of its checkboxes. Because the toolbelt opener is
+being moved INTO Admin (below), Admin must stay permanently present — otherwise
+a GM who hides Admin could lock themselves out of the toolbelt (the exact
+dead-end the current code's "opener is never hideable" comment guards against).
+The law extends that guarantee from the opener to Admin itself: Admin is
+removed from the toolbelt's hideable set and always renders.
+
+- [ ] **P3-04** Toolbelt → Admin (owner idea; owner ruling 2026-12-31: "do it
+   now, after P3-01"). Move the sidebar toolbelt opener OUT of the sidebar
+   footer and INTO the Admin component as a button; make Admin non-hideable
+   (standing law above). The sidebar footer shrinks to the single Admin button
+   — a rarely-used control stops claiming permanent sidebar real estate. The
+   ToolbeltSettings dialog content is unchanged (hiddenViews checkboxes +
+   journey choices); only the opener moves, and Admin loses its toolbelt
+   checkbox. Rides with P3-01's GM-hub door as the same sidebar-slimming
+   thread.
 
 ## Phase 4 — Findability
 

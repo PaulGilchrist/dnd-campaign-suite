@@ -51,6 +51,29 @@ export const loadMaps = async (campaignName) => {
   }
 };
 
+// Story Atlas map-bind fold (visual-enhancement plan P3-01) — the GM-only
+// read over the story-binding rows INSIDE the map documents (hex `pois` +
+// settlement `buildings`). The ONLY Atlas input without an existing lane
+// loader; everything else (the six board lanes, encounter links, session
+// links, map stamps) composes from the services the Atlas already uses.
+// Same fail-loud idiom as loadMaps — the one console line lives here.
+export const loadMapBindings = async (campaignName) => {
+  try {
+    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/map-bindings`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      const { error } = await response.json();
+      throw new Error(error || 'Failed to load map bindings');
+    }
+    return await response.json();
+  } catch (error) {
+    console.error('Error loading map bindings:', error);
+    throw error;
+  }
+};
+
 export const createMap = async (campaignName, mapName, options = {}) => {
    const url = `/api/campaigns/${encodeURIComponent(campaignName)}/maps`;
    const response = await fetch(url, {
