@@ -386,7 +386,52 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   the 3→4 drift row after remount; met-toggle removes Marta from unseen;
   recap prompt shows "Still loose: 1 open quest · 2 unseen NPCs". Sandbox
   artifacts restored to HEAD (sessions/npcs/factions/log clean).
-- [ ] **P3-03** Chronicle name cross-links (entity names become navigation).
+- [x] **P3-03** Chronicle name cross-links (entity names become navigation).
+  **Implemented + verified 2027-01-01, extended twice by owner challenge.**
+  v1 linked the STRUCTURED seams; the owner asked "won't the chronicle usually
+  hold many more things?" — correct: a real Chronicle is PROSE-heavy, so the
+  batch grew prose name-linking, then "most anything can be in the chronicle
+  like a quest, npc, settlement, dungeon, faction, etc." added the DUNGEONS
+  lane, and "if a player is looking at the chronicle… GM only" ratified the
+  GM gating the design already had.
+  • STRUCTURED doors — encounter beats (`encounterName` → Encounter Builder),
+    session section headers (→ Sessions planner; "Campaign-span" stays plain),
+    recap subjects (→ Sessions planner).
+  • PROSE doors — `services/ui/chronicleEntityLinks.js`: the lane names of
+    every named story lane with a destination view (quests, npcs, factions,
+    settlements, dungeons, encounters, maps, sessions) are matched in the
+    narrative markdown and wrapped in fragment links the view intercepts on
+    click. HONEST-MATCH LAW: exact, case-sensitive, word-boundary mentions; a
+    name owned by TWO lanes links NOTHING (plain ink beats a coin-flip door);
+    code spans and existing links/images are protected bytes; longest name
+    wins at a position (single-pass alternation — a shorter name can never
+    match inside an earlier replacement); a failed lane leg contributes no
+    names; every occurrence links. The export/paper face is UNTOUCHED (the
+    transform is view-side markdown only; printed names stay plain ink via
+    the Chronicle.css print rule). Fragment separator is '/' — '|' gets
+    percent-encoded by the URL serializer (%7C) and broke prefix matching
+    on getAttribute('href'); '/' survives verbatim.
+  • GM GATING by the handler (owner-ratified): every destination view and
+    nearly every lane GET is GM-only, so App passes `onNavigate` only on
+    localhost; a player client loads NO lanes (no 403 console noise), renders
+    NO links, and sees the Chronicle exactly as before P3-03. NameLink and the
+    prose transform both degrade to plain text without a handler — never a
+    dead door.
+  VIEW-LEVEL doors throughout (the Atlas v1 door law — the editors have no
+  entity-selection intent lanes). Monsters / loot items / travel events have
+  no destination view and stay plain; notes (id-keyed, derived label),
+  characters (per-selected-character surface), and inventory items (loot-scale
+  nouns) are deliberate exclusions with reasons in the module header.
+  Pins: 12 unit (chronicleEntityLinks.test.js — map/ambiguity/failed-leg,
+  boundaries/case/code-spans/protected links/longest-wins/regex-escaping,
+  href parse) + 7 cross-link faces (Chronicle.cross-links.test.jsx — structured
+  doors, monsters plain, no-handler degradation, prose door + click, ambiguity
+  plain-ink, player-face zero-fetches-zero-links); the owned Chronicle.test.jsx
+  text pins survive untouched (names stay text). Gates: lint 0;
+  38,746/38,746. Live (test-campaign, GM): a narrative mention of Marta
+  Copperkettle / The Lost Artifact / Undermountain renders three doors; the
+  dungeon door lands on the Dungeons view. Live (LAN-IP player face):
+  0 prose links, 0 door buttons, zero entity-lane fetches.
 
 ## Owner-directed sidebar slimming (2026-12-31)
 

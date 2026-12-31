@@ -892,7 +892,11 @@ function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme
     partyInventory: <PartyInventory campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
     campaignLog: <Log campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
     // Chronicle (backlog Item 2): pure-read story page over the same log lane.
-    chronicle: <Chronicle campaignName={campaignName} />,
+    // P3-03: entity names in the story are navigation — view-level doors (the
+    // editors have no entity-selection intent lanes; the Atlas v1 door law).
+    // GM-gated by the handler: every destination view and nearly every lane
+    // GET is GM-only, so a player client gets plain names and no lane fetches.
+    chronicle: <Chronicle campaignName={campaignName} onNavigate={isLocalhost ? setActiveView : null} />,
     // Story Atlas (visual-enhancement plan P3-01): the GM relationship view —
     // pure read + navigate; onNavigate is the view-level click-through (the
     // editors have no entity-selection intent lanes; view-level is the honest

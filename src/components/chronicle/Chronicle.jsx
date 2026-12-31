@@ -1,7 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { saveAs } from 'file-saver';
 import useLog from '../../hooks/runtime/useLog.js';
 import { renderMarkdown } from '../../services/ui/sanitize.js';
+import {
+    loadEntityLaneRows,
+    buildEntityLinkMap,
+    linkEntityNames,
+    parseEntityLinkHref,
+} from '../../services/ui/chronicleEntityLinks.js';
 import {
   composeChronicle,
   chronicleToMarkdown,
@@ -14,18 +20,61 @@ import './Chronicle.css';
 
 // The ONE markdown sink for prose beats — the same marked+DOMPurify renderer
 // the Log narrative rows use (services/ui/sanitize.js), never a second one.
-function ProseBeat({ beat }) {
-  const html = renderMarkdown(beat.markdown);
+// P3-03: lane-name mentions in the prose are wrapped in fragment links BEFORE
+// the sink (chronicleEntityLinks), and clicks on those fragments are
+// intercepted here — preventDefault + the view-level door. Anything else in
+// the prose (real external links the author wrote) keeps its own behavior.
+function ProseBeat({ beat, onNavigate, entityLinkMap }) {
+  const markdown = entityLinkMap
+    ? linkEntityNames(beat.markdown, entityLinkMap)
+    : beat.markdown;
+  const html = renderMarkdown(markdown);
+
+  const handleProseClick = (event) => {
+    const anchor = event.target.closest('a');
+    if (!anchor) return;
+    const parsed = parseEntityLinkHref(anchor.getAttribute('href'));
+    if (!parsed || !onNavigate) return;
+    event.preventDefault();
+    onNavigate(parsed.view);
+  };
+
   return (
-    <article className={`chronicle-beat chronicle-prose${beat.isRecap ? ' chronicle-recap' : ''}`}>
+    <article
+      className={`chronicle-beat chronicle-prose${beat.isRecap ? ' chronicle-recap' : ''}`}
+      onClick={handleProseClick}
+    >
       {beat.isRecap && (
         <div className="chronicle-recap-title">
-          <i className="fas fa-scroll"></i> Session Recap{beat.recapSession ? ` — ${beat.recapSession}` : ''}
+          <i className="fas fa-scroll"></i> Session Recap
+          {beat.recapSession && (
+            <> — <NameLink view="sessions" onNavigate={onNavigate}>{beat.recapSession}</NameLink></>
+          )}
         </div>
       )}
       {beat.speaker && <div className="chronicle-speaker">{beat.speaker}</div>}
       <div className="chronicle-prose-text" dangerouslySetInnerHTML={{ __html: html }} />
     </article>
+  );
+}
+
+// P3-03 name cross-link: an entity name in the story becomes navigation. The
+// door is VIEW-LEVEL (the editors have no entity-selection intent lanes — the
+// Atlas v1 door law): the name opens the view that owns the entity. Without a
+// handler it degrades to plain ink (never a dead button). PRINT law: the
+// exported/printed face carries the name as plain text — the chrome is
+// screen-only (Chronicle.css print rule).
+function NameLink({ view, onNavigate, children }) {
+  if (!onNavigate) return <span className="chronicle-name-plain">{children}</span>;
+  return (
+    <button
+      type="button"
+      className="chronicle-name-link"
+      onClick={() => onNavigate(view)}
+      title={`Open ${view === 'encounter' ? 'the Encounter Builder' : 'the Sessions planner'}`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -51,7 +100,7 @@ function MilestoneBeat({ beat }) {
   );
 }
 
-function EncounterBeat({ beat }) {
+function EncounterBeat({ beat, onNavigate }) {
   return (
     <LineBeat
       icon={beat.action === 'started' ? 'fa-skull' : 'fa-trophy'}
@@ -59,7 +108,7 @@ function EncounterBeat({ beat }) {
       cls={`chronicle-encounter chronicle-encounter-${beat.action}`}
       timestamp={beat.timestamp}
     >
-      {beat.encounterName}
+      <NameLink view="encounter" onNavigate={onNavigate}>{beat.encounterName}</NameLink>
       {beat.action === 'started' && beat.monsters.length > 0 && ` — ${beat.monsters.join(', ')}`}
       {beat.action === 'completed' && beat.xpPerChar > 0 && xpPhrase(beat.xpPerChar)}
     </LineBeat>
@@ -117,10 +166,10 @@ const BEAT_COMPONENTS = {
   travel: TravelBeat,
 };
 
-function ChronicleBeat({ beat }) {
+function ChronicleBeat({ beat, onNavigate, entityLinkMap }) {
   const BeatComponent = BEAT_COMPONENTS[beat.kind];
   if (!BeatComponent) return null;
-  return <BeatComponent beat={beat} />;
+  return <BeatComponent beat={beat} onNavigate={onNavigate} entityLinkMap={entityLinkMap} />;
 }
 
 /**
@@ -129,9 +178,31 @@ function ChronicleBeat({ beat }) {
  * grouped by session, forward in time, with a Markdown export and a print
  * face. Pure shared-table read: no authoring affordances, no AI dependency.
  */
-export default function Chronicle({ campaignName }) {
+export default function Chronicle({ campaignName, onNavigate = null }) {
   const { logEntries, initialized } = useLog(campaignName);
   const chronicle = useMemo(() => composeChronicle(logEntries), [logEntries]);
+
+  // P3-03 prose name cross-links: the lane rows the name map is built from.
+  // null until the batch settles — prose then renders unlinked for that tick
+  // (the story never waits on the links). Fail-soft per leg lives inside
+  // loadEntityLaneRows: a dead lane contributes no names, never wrong ones.
+  // GM-gated by the HANDLER: every destination view (quests/NPCs/factions/
+  // sessions/…) is a GM-only surface and nearly every lane GET refuses
+  // non-localhost readers — a player client loads NOTHING (no 403 console
+  // noise, no dead doors) and sees the Chronicle exactly as before P3-03.
+  const [laneRows, setLaneRows] = useState(null);
+  useEffect(() => {
+    if (!campaignName || !onNavigate) return;
+    let cancelled = false;
+    loadEntityLaneRows(campaignName).then((rows) => {
+      if (!cancelled) setLaneRows(rows);
+    });
+    return () => { cancelled = true; };
+  }, [campaignName, onNavigate]);
+  const entityLinkMap = useMemo(
+    () => (laneRows ? buildEntityLinkMap(laneRows) : null),
+    [laneRows],
+  );
 
   const handleExport = () => {
     const markdown = chronicleToMarkdown(campaignName, chronicle);
@@ -166,11 +237,13 @@ export default function Chronicle({ campaignName }) {
         <section key={section.name === null ? UNSESSIONED_TITLE : section.name} className="chronicle-session">
           <h3 className="chronicle-session-header">
             <i className={`fas ${section.name === null ? 'fa-book-open' : 'fa-calendar-check'}`}></i>
-            {section.name === null ? UNSESSIONED_TITLE : section.name}
+            {section.name === null
+              ? UNSESSIONED_TITLE
+              : <NameLink view="sessions" onNavigate={onNavigate}>{section.name}</NameLink>}
             <span className="chronicle-session-date">{formatChronicleDate(section.startTimestamp)}</span>
           </h3>
           <div className="chronicle-section-beats">
-            {section.beats.map(beat => <ChronicleBeat key={beat.id} beat={beat} />)}
+            {section.beats.map(beat => <ChronicleBeat key={beat.id} beat={beat} onNavigate={onNavigate} entityLinkMap={entityLinkMap} />)}
           </div>
         </section>
       ))}

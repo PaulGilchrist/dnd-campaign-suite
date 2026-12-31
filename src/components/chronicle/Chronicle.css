@@ -225,6 +225,30 @@
     line-height: 1.45;
 }
 
+/* --- P3-03 name cross-links: an entity name in the story is a quiet chip on
+       screen (the app's hover-rail language); on paper it is plain ink — the
+       printed face must not gain button chrome (print law). --- */
+.chronicle-name-link {
+    display: inline;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    border-bottom: 1px dashed var(--border-color);
+    transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.chronicle-name-link:hover {
+    color: var(--color-primary);
+    border-bottom-color: var(--color-primary);
+}
+
+.chronicle-name-plain {
+    color: inherit;
+}
+
 /* --- Print face: a light reading page whatever the on-screen theme
        (F7 lesson: print media gets its own light face; token overrides in
        this scope, no !important) --- */
@@ -265,6 +289,12 @@
 
     .chronicle-session-header {
         break-after: avoid;
+    }
+
+    /* P3-03: the printed face carries names as plain ink — no chip chrome. */
+    .chronicle-name-link {
+        border-bottom: none;
+        cursor: auto;
     }
 
     /* Gold accents stay legible on paper. */
