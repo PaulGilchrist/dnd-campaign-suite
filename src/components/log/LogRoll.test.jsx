@@ -79,7 +79,7 @@ describe('Log > RollEntry', () => {
       '(3 selected)', '(15 discarded)',
       '(17 selected)', '(9 discarded)',
     ]);
-    expect(textsOf('.log-mode-badge')).toEqual(['DISADVANTAGE', 'ADVANTAGE']);
+    expect(textsOf('.log-mode-badge')).toEqual(['Disadvantage', 'Advantage']);
   });
 
   it('shows NAT 20 and FUMBLE badges with entry-level classes', () => {
@@ -170,7 +170,7 @@ describe('Log > RollEntry', () => {
     expect(document.querySelectorAll('.log-save-info')[1]).toHaveTextContent('DEX save DC 15');
     // newest-first: 'sinm' renders first — exact bytes, no trailing space/nbsp (#886 census)
     expect(q('.log-save-info').textContent).toBe('INT save DC 12');
-    expect(screen.getByText('DISADVANTAGE')).toBeInTheDocument();
+    expect(screen.getByText('Disadvantage')).toBeInTheDocument();
   });
 
   it('renders save outcome bytes: saveResult, dice, and null suppression', () => {
@@ -328,10 +328,10 @@ describe('Log > RollEntry', () => {
     expect(badges).toHaveLength(2);
     expect(badges[1]).toHaveTextContent('vs charmed (DC 15): SUCCESS');
     expect(badges[1]).toHaveClass('log-condition-success');
-    expect(screen.getByText('ADVANTAGE (Bard, Paladin)')).toBeInTheDocument();
+    expect(screen.getByText('Advantage (Bard, Paladin)')).toBeInTheDocument();
     expect(badges[0]).toHaveTextContent('vs frightened (DC 10): FAILURE');
     expect(badges[0]).toHaveClass('log-condition-failure');
-    expect(screen.getByText('DISADVANTAGE')).toBeInTheDocument();
+    expect(screen.getByText('Disadvantage')).toBeInTheDocument();
   });
 
   describe('icon mapping (one row per distinct icon + default)', () => {

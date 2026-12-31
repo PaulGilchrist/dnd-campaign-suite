@@ -87,7 +87,7 @@ describe('TvRollPanel', () => {
 
         // Newest first: the adv roll is leftmost, then fumble, then crit.
         expect(slots[0]).toHaveTextContent('AdvAntage');
-        expect(slots[0]).toHaveTextContent('ADVANTAGE');
+        expect(slots[0]).toHaveTextContent('Advantage');
         // Dice faces where sensible: both d20 faces with the kept one selected.
         expect(slots[0]).toHaveTextContent('(19 selected)');
         expect(slots[0]).toHaveTextContent('(8 discarded)');

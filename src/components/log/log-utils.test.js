@@ -189,4 +189,15 @@ describe('formatEntryTypeLabel', () => {
     expect(formatEntryTypeLabel('note')).toBe('Note');
     expect(formatEntryTypeLabel('unknown')).toBe('Unknown');
   });
+
+  // Owner law 2027-01-01: log text is human English in ANY casing — camelCase
+  // and PascalCase humps split into words, never glued identifiers.
+  it('splits camelCase and PascalCase humps into words (owner law: no code identifiers)', () => {
+    expect(formatEntryTypeLabel('partyJoinedInitiative')).toBe('Party Joined Initiative');
+    expect(formatEntryTypeLabel('ManualTakeover')).toBe('Manual Takeover');
+    expect(formatEntryTypeLabel('parseHPAmount')).toBe('Parse HP Amount');
+    expect(formatEntryTypeLabel('party_joined_initiative')).toBe('Party Joined Initiative');
+    // The initialism correction still applies after hump splitting.
+    expect(formatEntryTypeLabel('aiAuditRow')).toBe('AI Audit Row');
+  });
 });

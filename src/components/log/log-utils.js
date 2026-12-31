@@ -135,13 +135,19 @@ export function buildAuthorOptions({ isLocalhost, characterNames, creatureNames 
 // Whole-word initialisms corrected by formatEntryTypeLabel.
 const LABEL_INITIALISMS = { gm: 'GM', ai: 'AI' };
 
-// Shared log type/rollType → display label (generic rows + filter facets).
-// Splits hyphen/underscore-bearing types into words with per-word
-// capitalization, correcting known initialisms:
+// Shared log type/rollType/automationType → display label (generic rows +
+// filter facets + the automation row's title). Splits hyphen/underscore-bearing
+// types into words with per-word capitalization, correcting known initialisms:
 // 'gm-note' -> 'GM Note', 'ai_designer' -> 'AI Designer',
-// 'death_save' -> 'Death Save', 'note' -> 'Note'
+// 'death_save' -> 'Death Save', 'note' -> 'Note'.
+// OWNER LAW 2027-01-01: log text is human English — no code identifiers, in
+// ANY casing. camelCase/PascalCase humps are split into words BEFORE the
+// separator split, so 'partyJoinedInitiative' reads 'Party Joined Initiative',
+// never as a glued identifier.
 export function formatEntryTypeLabel(type) {
   return String(type)
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .split(/[-_\s]+/)
     .filter(Boolean)
     .map(word => LABEL_INITIALISMS[word.toLowerCase()]
