@@ -751,6 +751,9 @@ export class Map3DScene {
         if (!unique.length) return;
         const mat = new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.92 });
         this._applyWallTexture(mat);
+        // P1-06b: stronger per-pixel relief — the photo diffuse alone reads
+        // painted at board zoom; the normal map carries the gravel.
+        if (mat.normalMap) mat.normalScale.set(1.5, 1.5);
         this.wallMat = mat;
         if (knownWallStyle(wallStyle) === 'cavern') {
             this._buildCavernWalls(unique, mat);
@@ -856,7 +859,30 @@ export class Map3DScene {
             // cell — invisible from every angle, shadows hide it.
             geo.rotateX(Math.PI / 2);
             geo.translate(0, WALL_H + 0.5, 0);
-            const mesh = new THREE.Mesh(geo, mat);
+            // P1-06: [cap, side] material pair — ExtrudeGeometry puts the caps
+            // in group 0 and ALL side faces in group 1 (boundary rim AND the
+            // hole walls around every room). Pass 2 (owner): the sides are rock
+            // IN SHADOW, not void — clone the rock material and darken its color
+            // so every side face keeps rock hue; the boundary rim still recedes
+            // as a plinth because it catches no torch light.
+            // Pass 3 (owner: "black, not rock"): albedo multipliers can't help —
+            // side faces are VERTICAL under the signed-off dim fill, so they
+            // only ever catch ambient + half-hemisphere and crush to black at
+            // any albedo. A small emissive floor in the rock hue acts as constant
+            // bounce light: vertical faces read rock-in-shadow while torch pools
+            // and the sunlit caps still carry the contrast.
+            // The emissive HUE rides COLORS.wall (the rock base) — mat.color is
+            // white here because the rock PHOTO carries the tint; multiplying it
+            // would emit white (pass 4 mistake).
+            // 0.18 (pass 6): a constant emissive floor flattens the diffuse
+            // photo's contrast ratio — at 0.35 the side faces read as smooth
+            // painted grey. 0.18 keeps rock-in-shadow hue while letting the
+            // texture's own light/dark grain show through.
+            const sideMat = mat.clone();
+            sideMat.emissive = new THREE.Color(COLORS.wall).multiplyScalar(0.18);
+            sideMat.emissiveIntensity = 1;
+            if (sideMat.normalMap) sideMat.normalScale.set(1.5, 1.5);
+            const mesh = new THREE.Mesh(geo, [mat, sideMat]);
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             mesh.userData.census = bi === 0

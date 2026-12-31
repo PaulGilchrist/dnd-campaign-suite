@@ -82,8 +82,14 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   Signed off 2026-12-30. Shared `services/maps/labelPlate.js` plate law on all three surfaces.
   POI zoom-scaling DEFERRED to P1-10 by owner-visible scope note (model sizes are a placement
   semantics decision; P1-10 authors the models). Party-marker legibility via shared plate.
-- [ ] **P1-06 Indoor boundary treatment.** Replace the giant solid slab rim with a cutaway /
-  darkened edge so the board reads as a table, not a cake.
+- [x] **P1-06 Indoor boundary treatment** (+ **P1-06b** rough-rock refinement, owner ask
+  mid-review). Signed off 2026-12-30, committed as ONE commit (6b refines 6's emissive/normal
+  values — they revert as a unit). Cavern extrusion takes a `[cap, side]` material pair:
+  caps keep the sunlit PolyHaven rock photo; sides keep rock hue with a 0.18 emissive bounce
+  floor (vertical faces read rock-in-shadow, not black, under the signed-off dim fill) +
+  normalScale 1.5 gravel relief. Iteration history: black plinth (owner: "not rock color") →
+  albedo multipliers (ineffective — vertical faces only catch fill) → white emissive bug
+  (mat.color is white; photo carries tint) → rock-hue emissive final.
 - [ ] **P1-07 Token presentation.** Portrait discs with allegiance rings and a designed
   fallback replacing bare cylinders (indoor 3D + settlement 3D tokens).
 - [ ] **P1-08 Wall & floor material kit.** Proper masonry/rock/cavern wall textures + floor tiles
