@@ -1103,5 +1103,28 @@ describe('useTravelManagement', () => {
         environments: ['grassland', 'desert'],
       }));
     });
+
+    it('maps water hexes to the underwater/coastal environments, never the grassland fallback', () => {
+      // Underwater-encounters plan Phase 0: a water-hex combat event must
+      // suggest aquatic foes (monsters.json `underwater`/`coastal`), not the
+      // ['grassland'] default the lookup fell through to before this row.
+      shouldTriggerEvent.mockReturnValue(true);
+      pickTravelEvent.mockReturnValue({ instance: { type: 'combat', title: 'Reef Ambush', description: 'Fins circle the hull.' }, reskinned: false });
+      generateEncounterSuggestions.mockReturnValue([{
+        monsters: [{ index: 'giant-squid', name: 'Giant Squid', qty: 1 }],
+        difficultyLabel: 'Medium',
+        totalXP: 200,
+      }]);
+      const { result } = renderHook(() => useTravelManagement({
+        ...baseArgs,
+        terrain: { '1,0': 'water', '2,0': 'plains' },
+        monsters: [{ name: 'Giant Squid' }],
+      }));
+      stepIntoEvent(result);
+
+      expect(generateEncounterSuggestions).toHaveBeenCalledWith(expect.objectContaining({
+        environments: ['underwater', 'coastal'],
+      }));
+    });
   });
 });

@@ -53,6 +53,12 @@ const TERRAIN_TO_ENVIRONMENT = {
   swamp: ['swamp'],
   tundra: ['arctic'],
   beach: ['coastal'],
+  // Water hexes suggest aquatic foes (underwater-ecosystem monsters — giant
+  // squid, sahuagin, dragon turtle — plus coastal raiders). Without this row
+  // the lookup fell through to the ['grassland'] default and a squid fight
+  // suggested wolves; monsters.json already carries the `underwater`
+  // environment, so this is pure wiring (underwater-encounters plan Phase 0).
+  water: ['underwater', 'coastal'],
 };
 
 const lazyDailyBudget = () => getDailyHexBudget('normal');
