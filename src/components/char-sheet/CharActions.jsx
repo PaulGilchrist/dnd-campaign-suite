@@ -52,6 +52,7 @@ import { applyMasteryEffect } from '../../services/automation/handlers/combat/we
 import { normalizeAutoDamage } from './useAttackDamageResolution.js';
 
 import './CharActions.css'
+import SectionGuide from './SectionGuide.jsx';
 
 function resolveActionSpellRow(spell, playerStats) {
     const damageType = typeof spell.damage === 'string' ? '' : (spell.damage?.damage_type || '');
@@ -704,7 +705,7 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
              * DO NOT put reaction or bonus action spell handlers here.
              */}
             <div>
-                <div className='sectionHeader'>Actions</div>
+                <SectionGuide section="actions" />
                 {renderCannotActLabel(cannotAct, cannotActReason)}
                 <div className={`attacks ${showMastery ? 'mastery-enabled' : ''}`}>
                     <div className='left'><b>Name</b></div>

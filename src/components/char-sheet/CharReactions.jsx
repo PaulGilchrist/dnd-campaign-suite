@@ -49,6 +49,7 @@ import { applyAttackFeatureContext } from './CharActions.attackFeatureContext.js
 import { resolveSpellDamageAtLevel, isAutoHitSpell, isHealOnlySpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js'
 import { signFormatter } from '../../services/ui/formatUtils.js';
 import './CharActions.css'
+import SectionGuide from './SectionGuide.jsx';
 
 const REACTION_MODAL_KEYS = {
     arcaneWardRestore: 'arcaneWardRestoreModal',
@@ -1526,7 +1527,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
              *
              * DO NOT put action or bonus action spell handlers here.
              */}
-            <div className='sectionHeader'>Reactions</div>
+            <SectionGuide section="reactions" />
             {selectedSpell && (
                 <Popup onClickOrKeyDown={() => { setSelectedSpell(null); setIsReactiveSpellFlow(false); }} showCloseButton={false}>
                     <SpellDetailPopup

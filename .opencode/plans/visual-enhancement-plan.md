@@ -690,9 +690,34 @@ removed from the toolbelt's hideable set and always renders.
     14 PCs. Save/concentration doors verified by their harness pins (the same
     RollWhyNotes component live-proved on the attack surface).
 
-- [ ] **P5-02** Player "on your turn" guide (actions/bonus/reactions summary).
-  Sketch: the sheet already renders the action columns; the guide surfaces WHAT
-  a player may do on their turn, player-facing (no GM-only doors).
+- [x] **P5-02** Player "on your turn" guide (actions/bonus/reactions summary).
+
+  **Implemented + verified 2027-01-01 — owner REVISED the placement mid-batch.**
+  First build put a quiet expandable guide at the top of the sheet; the owner
+  rejected it ("most players already know the basics … makes them scroll more
+  to see the more important parts") and chose the subtle shape: click a sheet
+  section heading (Actions / Bonus Actions / Reactions) and a popup explains
+  that section AND how the three relate. The top-of-sheet draft was deleted
+  uncommitted (five untracked draft files, owner-superseded before sign-off).
+  - `src/services/rules/turnSections.js` — pure registry keyed by section:
+    each section carries a what-it-is line AND a "How it relates" line (the
+    owner's ask), each cited to a book section title verified to exist in BOTH
+    rulesets ("Your Turn", "Bonus Actions", "Reactions") — never a page number.
+  - `SectionGuide` (char-sheet/) — the sheet's own `.sectionHeader` markup,
+    now clickable (heading OR a quiet question-mark cue button = the keyboard
+    path), opening the shared Popup with the section's notes. The Popup
+    carries the modal-family dismissal law (Escape / backdrop / ×) for free.
+    Local open state only — display UI.
+  - Mounted by swapping the three heading divs (CharActions / CharBonusActions
+    / CharReactions) — the stats stay above the fold; the guide lives behind
+    the heading the player is already looking at.
+  - Pins: 4 registry (three sections, what-it-is + relation lines, both-books
+    citation set, human-English law) + 5 component (heading bytes + cue
+    button, popup opens from heading AND cue, citations, Escape dismissal).
+    Gates: lint 0; 38,857/38,857; no-timers guard OK.
+  - Live (sheet): the old top-of-sheet guide is gone (stats first); the
+    Actions cue opens "Actions — how this section fits your turn" with the two
+    cited lines; Escape closes (screenshot p502b-section-popup.png).
 
 - [ ] **P5-03** Empty-state upgrades (Sessions, Quests, Maps, campaign select).
   Sketch: honest empty faces with the next action named (the P3-02 "No loose

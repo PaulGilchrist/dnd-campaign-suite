@@ -47,6 +47,7 @@ import { handleBond as handleWarBondBind, inventoryWeaponNames } from '../../ser
 import { FLEET_STEP_GRANT_KEY, FLEET_STEP_ROW_NAME, isFleetStepEligible, consumeFleetStep } from '../../services/rules/features/fleetStepService.js';
 import { loadWeapons } from './modals/weapon-kind-mastery-cache.js';
 import './CharActions.css'
+import SectionGuide from './SectionGuide.jsx';
 
 // PP127 carrier source (owner ruling 2026-12-19 [2] — hub-side fold): the
 // canonical buildCtx shape on the CharBonusActions lane's inputs — the
@@ -1215,7 +1216,7 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
              *
              * DO NOT put action or reaction spell handlers here.
              */}
-              <div className='sectionHeader'>Bonus Actions</div>
+              <SectionGuide section="bonusActions" />
                 <BonusAttacksSection
                     displayedBonusAttacks={displayedBonusAttacks}
                     bonusActionSpells={bonusActionSpells}

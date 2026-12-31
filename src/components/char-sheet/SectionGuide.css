@@ -1,0 +1,44 @@
+/* P5-02 (owner revision) — the section-heading turn notes. The cue is quiet
+   muted ink beside the heading; the popup body rides the shared .popup-modal
+   chrome, so only the text lines + citations are scoped here. */
+
+.section-guide-header {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.section-guide-cue {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: var(--color-text-muted);
+    font-size: 0.8em;
+    line-height: 1;
+}
+
+.section-guide-cue:hover {
+    color: var(--color-text-secondary);
+}
+
+.section-guide-body h3 {
+    margin: 0 0 10px 0;
+}
+
+.section-guide-line {
+    margin: 0 0 8px 0;
+    line-height: 1.5;
+    font-size: 0.9rem;
+}
+
+.section-guide-line:last-child {
+    margin-bottom: 0;
+}
+
+.section-guide-citation {
+    color: var(--color-text-muted);
+    font-style: italic;
+    white-space: nowrap;
+}
