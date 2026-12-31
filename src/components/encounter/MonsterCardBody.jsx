@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 import { sanitizeHtml } from '../../services/ui/sanitize.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
 import { computeConditionEffects } from '../../services/combat/conditions/conditionEffects.js';
@@ -7,13 +7,14 @@ import { EFFECT_DESCRIPTIONS } from '../../services/combat/conditions/effectDesc
 import { MonsterAction } from './MonsterAction.jsx';
 import { legendaryHeaderAction, legendaryUsesRemaining, legendaryCheckRow, legendaryCheckBonus } from '../../services/encounters/monsterLegendaryUses.js';
 import { isLairRowClickable, lairRowAffordance } from '../../services/encounters/monsterLairActions.js';
-import { hasEntries, hasSenseEntries, saveAbilityAbbr, parseInitiativeBonus, formatSenses, legendarySpellCastMaster } from './MonsterCardHelpers.js';
+import { hasEntries, hasSenseEntries, saveAbilityAbbr, parseInitiativeBonus, formatSenses, legendarySpellCastMaster, findMonsterSpell } from './MonsterCardHelpers.js';
 import { useSpellNameIndex } from '../../hooks/ui/useSpellNameIndex.js';
 import { useMonsterPendingOa } from './useMonsterPendingOa.js';
 import { useMonsterAvatarZoom } from './useMonsterAvatarZoom.js';
 import TargetSelect from '../initiative/TargetSelect.jsx';
 import AvatarImage from '../common/AvatarImage.jsx';
 import AvatarModal from '../common/AvatarModal.jsx';
+import ReferenceCardOverlay from '../common/ReferenceCardOverlay.jsx';
 
 // MA-1883: legendary child render-stamp (mirrors the MA-0051 checkBonus
 // stamp at the same seam) — a child delegating to a live Spellcasting master
@@ -40,6 +41,47 @@ function buildTargetArm({ onTargetChange, creatures, creature, isLocalhost, isPl
   return <TargetSelect creature={creature} isLocalhost={isLocalhost} isPlayerSummoned={isPlayerSummoned} allCreatures={creatures} overlays={[]} onTargetChange={onTargetChange} />;
 }
 
+// P4-01c review-door overlay (module-level so the body memo's branch budget
+// stays at the ceiling): the reference card + the Cast Spell / Close footer.
+function ReviewSpellOverlay({ entry, onPop }) {
+  if (!entry) return null;
+  return (
+    <ReferenceCardOverlay
+      entry={{ kind: 'spell', row: entry.row }}
+      onPop={onPop}
+      footerActions={<ReviewSpellFooter entry={entry} onPop={onPop} />}
+    />
+  );
+}
+
+// P4-01c review-door footer (owner 2027-01-01): Cast Spell rides the chip's
+// OWN cast closure (the legendary delegate included), disabled under the same
+// gate that keeps the chip unclickable; Close pops the overlay and the modal
+// underneath keeps working. Module-level so the body memo's branch budget
+// stays at the ceiling (the file's own sibling-helper pattern).
+function ReviewSpellFooter({ entry, onPop }) {
+  return (
+    <>
+      <button
+        type="button"
+        className="ct-btn ct-btn-primary"
+        disabled={entry.disabled}
+        title={entry.disabled
+          ? 'The attacker cannot act — the cast lane refuses honestly.'
+          : `Cast ${entry.spellName} through the monster's cast lane`}
+        onClick={() => {
+          const { cast } = entry;
+          onPop();
+          cast();
+        }}
+      >
+        <i className="fa-solid fa-hurricane" aria-hidden="true" /> Cast Spell
+      </button>
+      <button type="button" className="ct-btn" onClick={onPop}>Close</button>
+    </>
+  );
+}
+
 export function MonsterCardBody({ monster, monsterName, onClose, creatureTempHp, shieldOfFaithBonus, handleInitiative, handleAbilityCheck, handleSaveThrow, handleSkillCheck, attackerCannotAct, attackerActionBlocked = attackerCannotAct, spatialGatePending = false, handleAttack, handleDamage, handleSaveRoll, handleSpellCast, handleAllyModalOpen, currentAllies, monsterTargetEffects, inspiringMoveNoOA, remarkableNoOA, speedyOpportunityDisadvantage, speedyDifficultTerrainIgnore, getAttackerCreature, campaignName, monsterSpellUses = {}, monsterReactionUses = {}, monsterLegendaryUses = {}, handleGatedReaction, handleLegendaryRow, handleLairRow, handleZoneAuraRow, handleSummonRow, handleSelfBuffRow, handleGrantReactionRow, handleShapeShiftRow, handleZonePickerRow, handleAdvisoryRow, monsterRecharge = {}, creatures = null, onTargetChange, isLocalhost, isPlayerSummoned, imageUrl, onPrintCard = null }) {
 
   // MA-1014: spells.json name index for the spell_save_dc-only utility-row
@@ -55,6 +97,26 @@ export function MonsterCardBody({ monster, monsterName, onClose, creatureTempHp,
   // Header avatar lane (improvement 2026-11-16): click-to-zoom like the
   // character sheet — row/host image resolution + zoom flag live in the hook.
   const { avatarImageUrl, showZoom, openZoom, closeZoom } = useMonsterAvatarZoom(monsterName, creatures, imageUrl);
+  // P4-01c review door (owner 2027-01-01): the spell-card overlay the book
+  // icon on a spell chip opens — the GM reads the spell BEFORE casting
+  // without leaving the attack picker, and the card's Cast Spell button
+  // rides the chip's OWN cast lane (closure carried by the door). null =
+  // closed; the overlay stacks over the modal via the portal chrome.
+  const [reviewEntry, setReviewEntry] = useState(null);
+  // Resolve the spell row through the ONE lookup (5e roster, then 2024) and
+  // open the reference card. A name that resolves in neither roster is a data
+  // gap: loud console line, no overlay — the GM reads what the books author,
+  // never a fabricated card. Defined OUTSIDE the content memo (it closes over
+  // nothing but the stable setter and its arguments) so the memo's branch
+  // budget stays at the ceiling.
+  const handleReviewSpell = useCallback(async (spellName, castFn, clickable) => {
+    const row = await findMonsterSpell(spellName);
+    if (!row) {
+      console.error(`[MonsterCardBody] Review door: "${spellName}" (chip on ${monsterName}) resolves in neither spells.json roster — nothing to read.`);
+      return;
+    }
+    setReviewEntry({ row, spellName, cast: castFn, disabled: !clickable });
+  }, [monsterName]);
   const content = useMemo(() => {
     if (!monster) return null;
 
@@ -121,9 +183,9 @@ export function MonsterCardBody({ monster, monsterName, onClose, creatureTempHp,
           <MonsterCardDefenses monster={monster} monsterName={monsterName} campaignName={campaignName} handleSaveThrow={handleSaveThrow} handleSkillCheck={handleSkillCheck} />
           {actionSections.map(s => (
             s.key === 'legendary_actions' && legendaryHeader ? (
-              <MonsterActionSection key={s.key} title={s.title} actions={s.actions.slice(1).map(a => stampLegendaryChildRow(monster, a))} attackerCannotAct={s.blocked} spatialGatePending={spatialGatePending} handleAttack={handleAttack} handleDamage={handleDamage} handleSaveRoll={handleSaveRoll} handleSpellCast={handleSpellCast} spellUsesUsed={monsterSpellUses} reactionUsesUsed={monsterReactionUses} onGatedReaction={handleGatedReaction} legendaryGate={handleLegendaryRow} rechargeState={monsterRecharge} handleZoneAuraRow={handleZoneAuraRow} handleSummonRow={handleSummonRow} handleSelfBuffRow={handleSelfBuffRow} handleGrantReactionRow={handleGrantReactionRow} handleShapeShiftRow={handleShapeShiftRow} handleZonePickerRow={handleZonePickerRow} handleAdvisoryRow={handleAdvisoryRow} spellNameIndex={spellNameIndex} headerRow={<MonsterLegendaryHeaderRow header={legendaryHeader} remaining={legendaryRemaining} />} sectionRow={s.sectionRow} />
+              <MonsterActionSection key={s.key} title={s.title} actions={s.actions.slice(1).map(a => stampLegendaryChildRow(monster, a))} attackerCannotAct={s.blocked} spatialGatePending={spatialGatePending} handleAttack={handleAttack} handleDamage={handleDamage} handleSaveRoll={handleSaveRoll} handleSpellCast={handleSpellCast} spellUsesUsed={monsterSpellUses} reactionUsesUsed={monsterReactionUses} onGatedReaction={handleGatedReaction} legendaryGate={handleLegendaryRow} rechargeState={monsterRecharge} handleZoneAuraRow={handleZoneAuraRow} handleSummonRow={handleSummonRow} handleSelfBuffRow={handleSelfBuffRow} handleGrantReactionRow={handleGrantReactionRow} handleShapeShiftRow={handleShapeShiftRow} handleZonePickerRow={handleZonePickerRow} handleAdvisoryRow={handleAdvisoryRow} spellNameIndex={spellNameIndex} onReviewSpell={handleReviewSpell} headerRow={<MonsterLegendaryHeaderRow header={legendaryHeader} remaining={legendaryRemaining} />} sectionRow={s.sectionRow} />
             ) : (
-              <MonsterActionSection key={s.key} title={s.title} actions={s.actions} attackerCannotAct={s.blocked} spatialGatePending={spatialGatePending} handleAttack={handleAttack} handleDamage={handleDamage} handleSaveRoll={handleSaveRoll} handleSpellCast={handleSpellCast} spellUsesUsed={monsterSpellUses} reactionUsesUsed={monsterReactionUses} onGatedReaction={handleGatedReaction} rechargeState={monsterRecharge} handleZoneAuraRow={handleZoneAuraRow} handleSummonRow={handleSummonRow} handleSelfBuffRow={handleSelfBuffRow} handleGrantReactionRow={handleGrantReactionRow} handleShapeShiftRow={handleShapeShiftRow} handleZonePickerRow={handleZonePickerRow} handleAdvisoryRow={handleAdvisoryRow} spellNameIndex={spellNameIndex} sectionRow={s.sectionRow} />
+              <MonsterActionSection key={s.key} title={s.title} actions={s.actions} attackerCannotAct={s.blocked} spatialGatePending={spatialGatePending} handleAttack={handleAttack} handleDamage={handleDamage} handleSaveRoll={handleSaveRoll} handleSpellCast={handleSpellCast} spellUsesUsed={monsterSpellUses} reactionUsesUsed={monsterReactionUses} onGatedReaction={handleGatedReaction} rechargeState={monsterRecharge} handleZoneAuraRow={handleZoneAuraRow} handleSummonRow={handleSummonRow} handleSelfBuffRow={handleSelfBuffRow} handleGrantReactionRow={handleGrantReactionRow} handleShapeShiftRow={handleShapeShiftRow} handleZonePickerRow={handleZonePickerRow} handleAdvisoryRow={handleAdvisoryRow} spellNameIndex={spellNameIndex} onReviewSpell={handleReviewSpell} sectionRow={s.sectionRow} />
             )
           ))}
           {lairActions && (
@@ -143,9 +205,14 @@ export function MonsterCardBody({ monster, monsterName, onClose, creatureTempHp,
           </button>
         </div>
         <MonsterAvatarZoom open={showZoom} name={monsterName} src={avatarImageUrl} campaignName={campaignName} onClose={closeZoom} />
+        {/* P4-01c: the review door's spell card — Cast Spell rides the chip's
+            OWN cast closure (the legendary delegate included), disabled under
+            the same gate that keeps the chip unclickable; Close (or ×, Esc,
+            backdrop) pops the overlay and the modal underneath keeps working. */}
+        <ReviewSpellOverlay entry={reviewEntry} onPop={() => setReviewEntry(null)} />
       </div>
     );
-  }, [monster, onClose, creatureTempHp, shieldOfFaithBonus, handleInitiative, handleAbilityCheck, handleSaveThrow, handleSkillCheck, attackerCannotAct, attackerActionBlocked, spatialGatePending, handleAttack, handleDamage, handleSaveRoll, handleSpellCast, handleAllyModalOpen, currentAllies, monsterTargetEffects, inspiringMoveNoOA, remarkableNoOA, speedyOpportunityDisadvantage, speedyDifficultTerrainIgnore, getAttackerCreature, campaignName, monsterName, monsterSpellUses, monsterReactionUses, monsterLegendaryUses, monsterRecharge, spellNameIndex, handleGatedReaction, handleLegendaryRow, handleLairRow, handleZoneAuraRow, handleSummonRow, handleSelfBuffRow, handleGrantReactionRow, handleShapeShiftRow, handleZonePickerRow, handleAdvisoryRow, pendingOaMover, pendingOaHasMelee, onResolveOpportunityAttack, onTargetChange, creatures, isLocalhost, isPlayerSummoned, avatarImageUrl, showZoom, openZoom, closeZoom, onPrintCard]);
+  }, [monster, onClose, creatureTempHp, shieldOfFaithBonus, handleInitiative, handleAbilityCheck, handleSaveThrow, handleSkillCheck, attackerCannotAct, attackerActionBlocked, spatialGatePending, handleAttack, handleDamage, handleSaveRoll, handleSpellCast, handleAllyModalOpen, currentAllies, monsterTargetEffects, inspiringMoveNoOA, remarkableNoOA, speedyOpportunityDisadvantage, speedyDifficultTerrainIgnore, getAttackerCreature, campaignName, monsterName, monsterSpellUses, monsterReactionUses, monsterLegendaryUses, monsterRecharge, spellNameIndex, handleGatedReaction, handleLegendaryRow, handleLairRow, handleZoneAuraRow, handleSummonRow, handleSelfBuffRow, handleGrantReactionRow, handleShapeShiftRow, handleZonePickerRow, handleAdvisoryRow, pendingOaMover, pendingOaHasMelee, onResolveOpportunityAttack, onTargetChange, creatures, isLocalhost, isPlayerSummoned, avatarImageUrl, showZoom, openZoom, closeZoom, onPrintCard, reviewEntry, handleReviewSpell]);
 
   return content;
 }
@@ -332,7 +399,7 @@ function MonsterCardAbilities({ monster, handleAbilityCheck, drainedAbilities = 
   );
 }
 
-function MonsterActionSection({ title, actions, attackerCannotAct, spatialGatePending = false, handleAttack, handleDamage, handleSaveRoll, handleSpellCast, spellUsesUsed, reactionUsesUsed, onGatedReaction, legendaryGate, headerRow, sectionRow, rechargeState = {}, handleZoneAuraRow, handleSummonRow, handleSelfBuffRow, handleGrantReactionRow, handleShapeShiftRow, handleZonePickerRow, handleAdvisoryRow, spellNameIndex = null }) {
+function MonsterActionSection({ title, actions, attackerCannotAct, spatialGatePending = false, handleAttack, handleDamage, handleSaveRoll, handleSpellCast, spellUsesUsed, reactionUsesUsed, onGatedReaction, legendaryGate, headerRow, sectionRow, rechargeState = {}, handleZoneAuraRow, handleSummonRow, handleSelfBuffRow, handleGrantReactionRow, handleShapeShiftRow, handleZonePickerRow, handleAdvisoryRow, spellNameIndex = null, onReviewSpell = null }) {
   const atk = legendaryGate ? (name, bonus, action) => legendaryGate(action) : handleAttack;
   const dmg = legendaryGate ? (_name, _formula, _type, action) => legendaryGate(action) : handleDamage;
   const save = legendaryGate ? (action) => legendaryGate(action) : handleSaveRoll;
@@ -345,7 +412,7 @@ function MonsterActionSection({ title, actions, attackerCannotAct, spatialGatePe
         {headerRow}
         {sectionRow}
         {actions.map((a, i) => (
-          <MonsterAction key={i} action={a} index={i} attackerCannotAct={attackerCannotAct} spatialGatePending={spatialGatePending} onAttack={atk} onDamage={dmg} onSaveRoll={save} onSpellCast={cast} spellUsesUsed={spellUsesUsed} reactionUsesUsed={reactionUsesUsed} onGatedReaction={onGatedReaction} legendaryGate={legendaryGate} rechargeState={rechargeState} onZoneAuraRow={handleZoneAuraRow} onSummonRow={handleSummonRow} onSelfBuffRow={handleSelfBuffRow} onGrantReactionRow={handleGrantReactionRow} onShapeShiftRow={handleShapeShiftRow} onZonePickerRow={handleZonePickerRow} onAdvisoryRow={handleAdvisoryRow} spellNameIndex={spellNameIndex} />
+          <MonsterAction key={i} action={a} index={i} attackerCannotAct={attackerCannotAct} spatialGatePending={spatialGatePending} onAttack={atk} onDamage={dmg} onSaveRoll={save} onSpellCast={cast} spellUsesUsed={spellUsesUsed} reactionUsesUsed={reactionUsesUsed} onGatedReaction={onGatedReaction} legendaryGate={legendaryGate} rechargeState={rechargeState} onZoneAuraRow={handleZoneAuraRow} onSummonRow={handleSummonRow} onSelfBuffRow={handleSelfBuffRow} onGrantReactionRow={handleGrantReactionRow} onShapeShiftRow={handleShapeShiftRow} onZonePickerRow={handleZonePickerRow} onAdvisoryRow={handleAdvisoryRow} spellNameIndex={spellNameIndex} onReviewSpell={onReviewSpell} />
         ))}
       </div>
     </>

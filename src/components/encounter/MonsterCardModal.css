@@ -447,6 +447,30 @@
   background: #7f8c8d;
 }
 
+/* P4-01c review door (owner 2027-01-01): the small book icon at the END of a
+   spell chip — the one click that opens the read-only spell card (Cast Spell /
+   Close live on the card). The chip body still CASTS; the icon button stops
+   propagation so the two presses stay separate. */
+.mc-spell-review {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 0 4px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.8em;
+  opacity: 0.75;
+}
+
+.mc-spell-review:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.18);
+}
+
 .mc-legendary-header-row {
   font-style: italic;
 }

@@ -141,35 +141,3 @@
     margin-top: 4px;
     font-style: normal;
 }
-
-/* --- Reference-card overlay (portal chrome) ---
-   The ct-modal kit styles apply through the .ct-container wrapper (the
-   HandoutPreview pattern); these rules only size the modal and frame the
-   paper sheet behind it. */
-.palette-card-portal {
-    /* The portal wrapper exists solely so the kit-tier ct-modal selectors
-       resolve — it must never paint or position anything itself. */
-    background: none;
-    border: none;
-    padding: 0;
-    max-width: none;
-}
-
-.palette-card-overlay {
-    z-index: 1100;
-}
-
-.palette-card-modal {
-    max-width: min(640px, calc(100vw - 32px));
-}
-
-/* The paper sheet keeps its own light-face tokens (.handout-page owns them);
-   the modal body is the desk behind it. */
-.palette-card-modal .ct-modal-body {
-    overflow-y: auto;
-}
-
-.palette-monster-sheet {
-    display: flex;
-    justify-content: center;
-}

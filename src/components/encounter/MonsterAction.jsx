@@ -110,7 +110,7 @@ function chipUsesFor(spellName, spellUses, spellUsesUsed, rowUsesGate) {
   return { usesMax, remaining: Math.max(0, usesMax - used) };
 }
 
-function SpellCastLinks({ action, spellUsesUsed, attackerCannotAct, onSpellCast, spellNames = null, rechargeOut = false, rowUsesGate = null }) {
+function SpellCastLinks({ action, spellUsesUsed, attackerCannotAct, onSpellCast, spellNames = null, rechargeOut = false, rowUsesGate = null, onReviewSpell = null }) {
   const names = spellNames ?? extractSpellNamesFromSpellcasting(action.description);
   if (names.length === 0) return null;
   const spellUses = extractSpellcastingSpellUses(action.description);
@@ -132,6 +132,24 @@ function SpellCastLinks({ action, spellUsesUsed, attackerCannotAct, onSpellCast,
             tabIndex={0}
           >
             <i className="fa-solid fa-hurricane" /> {spellName}{remaining != null && <em> ({usesMax}/Day · {remaining} left)</em>}
+            {/* P4-01c review door (owner 2027-01-01): the GM reads a spell
+                BEFORE casting without leaving the attack picker — the chip
+                body still CASTS; this icon opens the read-only SpellCard on
+                top (Cast Spell / Close live on the card). stopPropagation
+                keeps the two presses separate; the door carries the row's
+                OWN cast closure, so the card's Cast button rides the exact
+                lane this chip would have (including the legendary delegate). */}
+            {onReviewSpell && (
+              <button
+                type="button"
+                className="mc-spell-review"
+                title={`Read ${spellName} before casting`}
+                aria-label={`Read ${spellName}`}
+                onClick={(e) => { e.stopPropagation(); onReviewSpell(spellName, () => onSpellCast(action, spellName), clickable); }}
+              >
+                <i className="fa-solid fa-book-open" aria-hidden="true" />
+              </button>
+            )}
           </span>
         );
       })}
@@ -188,7 +206,7 @@ function ActionSaveRoll({ action, attackerCannotAct, onSaveRoll, spellUsesUsed, 
 // cast the NAMED spell through handleSpellCast — real DC, spells.json
 // payload, charge tracking (MA-1853 inherit-BEFORE-collapse precedent;
 // MA-1488 sole-press mandate). Byte-inert on every unstamped row.
-function LegendarySpellCastLinks({ action, attackerCannotAct, legendaryGate, spellUsesUsed }) {
+function LegendarySpellCastLinks({ action, attackerCannotAct, legendaryGate, spellUsesUsed, onReviewSpell = null }) {
   const spellRow = action?.legendarySpellRow;
   if (!legendaryGate || !spellRow) return null;
   return (
@@ -197,6 +215,7 @@ function LegendarySpellCastLinks({ action, attackerCannotAct, legendaryGate, spe
       spellUsesUsed={spellUsesUsed}
       attackerCannotAct={attackerCannotAct}
       onSpellCast={(_spellRow, spellName) => legendaryGate(action, spellName)}
+      onReviewSpell={onReviewSpell}
     />
   );
 }
@@ -434,9 +453,9 @@ function spellListNamesForSaveRow(action) {
   return extractSpellNamesFromSpellcasting(action.description);
 }
 
-function SpellOrSaveLinks({ action, isSpellcastingRow, utilityNames, spellListNames, attackerCannotAct, onSpellCast, onSaveRoll, spellUsesUsed, rechargeOut }) {
+function SpellOrSaveLinks({ action, isSpellcastingRow, utilityNames, spellListNames, attackerCannotAct, onSpellCast, onSaveRoll, spellUsesUsed, rechargeOut, onReviewSpell = null }) {
   if (isSpellcastingRow) {
-    return <SpellCastLinks action={action} spellUsesUsed={spellUsesUsed} attackerCannotAct={attackerCannotAct} onSpellCast={onSpellCast} />;
+    return <SpellCastLinks action={action} spellUsesUsed={spellUsesUsed} attackerCannotAct={attackerCannotAct} onSpellCast={onSpellCast} onReviewSpell={onReviewSpell} />;
   }
   if (utilityNames.length > 0) {
     // MA-1014: chip "Wall of Ice" routes the modal's recharge-gated
@@ -449,7 +468,7 @@ function SpellOrSaveLinks({ action, isSpellcastingRow, utilityNames, spellListNa
     // class via the MA-0020 gate; exhausted chips stay clickable and the
     // resolver refuses honestly (MA-0633 byte-shape).
     const rowUsesGate = monsterAbilitySaveUsesGate(action, spellUsesUsed);
-    return <SpellCastLinks action={action} spellUsesUsed={spellUsesUsed} attackerCannotAct={attackerCannotAct} onSpellCast={onSpellCast} spellNames={utilityNames} rechargeOut={rechargeOut} rowUsesGate={rowUsesGate} />;
+    return <SpellCastLinks action={action} spellUsesUsed={spellUsesUsed} attackerCannotAct={attackerCannotAct} onSpellCast={onSpellCast} spellNames={utilityNames} rechargeOut={rechargeOut} rowUsesGate={rowUsesGate} onReviewSpell={onReviewSpell} />;
   }
   // MA-1488 sole-press mandate: a gated reaction row's GatedReactionSlot is
   // the ONLY press surface — the generic save shell adjudicates vs a bare
@@ -466,7 +485,7 @@ function SpellOrSaveLinks({ action, isSpellcastingRow, utilityNames, spellListNa
     // byte-identical single-shell output.
     return (
       <>
-        <SpellCastLinks action={action} spellUsesUsed={spellUsesUsed} attackerCannotAct={attackerCannotAct} onSpellCast={onSpellCast} spellNames={spellListNames} />
+        <SpellCastLinks action={action} spellUsesUsed={spellUsesUsed} attackerCannotAct={attackerCannotAct} onSpellCast={onSpellCast} spellNames={spellListNames} onReviewSpell={onReviewSpell} />
         <ActionSaveRoll action={action} attackerCannotAct={attackerCannotAct} onSaveRoll={onSaveRoll} spellUsesUsed={spellUsesUsed} rechargeOut={rechargeOut} />
       </>
     );
@@ -491,8 +510,16 @@ function gatedSpellNamesFor(action, legendaryGate, spellNameIndex) {
   return { utilityNames: utilitySpellNamesFor(action, spellNameIndex), spellListNames: spellListNamesForSaveRow(action) };
 }
 
-export function MonsterAction({ action, index, attackerCannotAct, spatialGatePending = false, onAttack, onDamage, onSaveRoll, onSpellCast, spellUsesUsed = {}, reactionUsesUsed, onGatedReaction, legendaryGate, rechargeState = {}, onZoneAuraRow, onSummonRow, onSelfBuffRow, onGrantReactionRow, onShapeShiftRow, onZonePickerRow, onAdvisoryRow, spellNameIndex = null }) {
+// The incapacitated gate around the attack chip, hoisted to hold the §45
+// complexity ceiling on MonsterAction (the file's own sibling-helper pattern —
+// every row byte-identical).
+function AttackChipGate({ action, attackerCannotAct, onAttack, rechargeOut, spatialGatePending }) {
   const actionHasAttack = action.attack_bonus != null;
+  if (!actionHasAttack || attackerCannotAct) return null;
+  return <AttackChip action={action} onAttack={onAttack} rechargeOut={rechargeOut} spatialGatePending={spatialGatePending} />;
+}
+
+export function MonsterAction({ action, index, attackerCannotAct, spatialGatePending = false, onAttack, onDamage, onSaveRoll, onSpellCast, spellUsesUsed = {}, reactionUsesUsed, onGatedReaction, legendaryGate, rechargeState = {}, onZoneAuraRow, onSummonRow, onSelfBuffRow, onGrantReactionRow, onShapeShiftRow, onZonePickerRow, onAdvisoryRow, spellNameIndex = null, onReviewSpell = null }) {
   // MA-0031: recharge rows track spend/recharge state in the monsterRecharge
   // runtime map; a spent row reads "(Recharge 6 — unavailable)" and refuses.
   const rechargeOut = rechargeSpent(monsterRechargeGate(action, rechargeState));
@@ -511,7 +538,7 @@ export function MonsterAction({ action, index, attackerCannotAct, spatialGatePen
     <div key={index} className={`mc-action ${attackerCannotAct ? 'mc-action-disabled' : ''}`}>
       <strong>{action.name}.</strong>{' '}
       <LegendarySpendLink action={action} attackerCannotAct={attackerCannotAct} legendaryGate={legendaryGate} />
-      <LegendarySpellCastLinks action={action} attackerCannotAct={attackerCannotAct} legendaryGate={legendaryGate} spellUsesUsed={spellUsesUsed} />
+      <LegendarySpellCastLinks action={action} attackerCannotAct={attackerCannotAct} legendaryGate={legendaryGate} spellUsesUsed={spellUsesUsed} onReviewSpell={onReviewSpell} />
       <ZoneAuraLink action={action} spellUsesUsed={spellUsesUsed} attackerCannotAct={attackerCannotAct} onZoneAuraRow={onZoneAuraRow} />
       <ZonePickerLink action={action} attackerCannotAct={attackerCannotAct} onZonePickerRow={onZonePickerRow} />
       <SummonLink action={action} spellUsesUsed={spellUsesUsed} attackerCannotAct={attackerCannotAct} onSummonRow={onSummonRow} rechargeOut={rechargeOut} />
@@ -520,11 +547,9 @@ export function MonsterAction({ action, index, attackerCannotAct, spatialGatePen
       <ShapeShiftLink action={action} attackerCannotAct={attackerCannotAct} onShapeShiftRow={onShapeShiftRow} />
       <AdvisoryLink action={action} attackerCannotAct={attackerCannotAct} onAdvisoryRow={onAdvisoryRow} legendaryGate={legendaryGate} />
       {attackerCannotAct && <span className="mc-incapacitated-label">(Incapacitated)</span>}
-      {actionHasAttack && !attackerCannotAct && (
-        <AttackChip action={action} onAttack={onAttack} rechargeOut={rechargeOut} spatialGatePending={spatialGatePending} />
-      )}
+      <AttackChipGate action={action} attackerCannotAct={attackerCannotAct} onAttack={onAttack} rechargeOut={rechargeOut} spatialGatePending={spatialGatePending} />
       <ActionDamageLinks action={action} actionDamageFormula={actionDamageFormula} actionDamageTypeLabel={actionDamageTypeLabel} onDamage={onDamage} />
-      <SpellOrSaveLinks action={action} isSpellcastingRow={isSpellcastingRow} utilityNames={utilityNames} spellListNames={spellListNames} attackerCannotAct={attackerCannotAct} onSpellCast={onSpellCast} onSaveRoll={onSaveRoll} spellUsesUsed={spellUsesUsed} rechargeOut={rechargeOut} />
+      <SpellOrSaveLinks action={action} isSpellcastingRow={isSpellcastingRow} utilityNames={utilityNames} spellListNames={spellListNames} attackerCannotAct={attackerCannotAct} onSpellCast={onSpellCast} onSaveRoll={onSaveRoll} spellUsesUsed={spellUsesUsed} rechargeOut={rechargeOut} onReviewSpell={onReviewSpell} />
       <span dangerouslySetInnerHTML={{ __html: sanitizeHtml(action.description) }} />
       <GatedReactionSlot action={action} attackerCannotAct={attackerCannotAct} reactionUsesUsed={reactionUsesUsed} onGatedReaction={onGatedReaction} />
       {usageText && <em> ({usageText})</em>}

@@ -1,0 +1,42 @@
+/* ReferenceCardOverlay (P4-01, shared since P4-01c) — the read-only
+   reference-card chrome. Host-neutral names: the command palette AND the
+   combat MonsterCard modal mount it. The ct-modal kit styles apply through
+   the .ct-container wrapper (the HandoutPreview pattern); these rules only
+   size the modal and frame the paper sheet behind it. */
+
+.reference-card-portal {
+    /* The portal wrapper exists solely so the kit-tier ct-modal selectors
+       resolve — it must never paint or position anything itself. */
+    background: none;
+    border: none;
+    padding: 0;
+    max-width: none;
+}
+
+.reference-card-overlay {
+    z-index: 1100;
+}
+
+.reference-card-modal {
+    max-width: min(640px, calc(100vw - 32px));
+}
+
+/* The paper sheet keeps its own light-face tokens (.handout-page owns them);
+   the modal body is the desk behind it. */
+.reference-card-modal .ct-modal-body {
+    overflow-y: auto;
+}
+
+.reference-card-sheet {
+    display: flex;
+    justify-content: center;
+}
+
+/* Host-composed footer actions (the combat modal's Cast Spell / Close row). */
+.reference-card-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border-color);
+}

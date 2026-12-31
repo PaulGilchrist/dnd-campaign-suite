@@ -20,6 +20,7 @@ import { resolveMonsterSpellReflectionRow } from '../../services/encounters/mons
 import { resolveMonsterBurstOfIngenuityRow } from '../../services/encounters/monsterBurstOfIngenuity.js';
 import { legendaryDelegateAction } from '../../services/encounters/monsterLegendaryUses.js';
 import { isAtWillUsesLimit } from '../../services/encounters/monsterAbilityUses.js';
+import { loadSpells } from '../../services/ui/dataLoader.js';
 
 export function hasEntries(obj) {
   return obj && Object.keys(obj).length > 0;
@@ -478,6 +479,20 @@ export function extractSpellNamesFromSpellcasting(description) {
     if (!names.includes(name)) names.push(name);
   }
   return names;
+}
+
+// P4-01c: the ONE monster-spell lookup — 5e roster first, 2024 second, null
+// when neither authors the name. Exported so the modal's cast lane and the
+// combat card's per-spell REVIEW door (the GM reads a spell before casting
+// without leaving the attack picker) resolve the SAME row: one source, no
+// divergent lookups. dataLoader caches + dedupes in-flight fetches, so the
+// review press costs no network after the first cast lane touch.
+export async function findMonsterSpell(spellName) {
+  const fiveESpells = await loadSpells('5e');
+  const found = fiveESpells.find(s => s.name === spellName);
+  if (found) return found;
+  const spells2024 = await loadSpells('2024');
+  return spells2024.find(s => s.name === spellName) || null;
 }
 
 // MA-1014: spell_save_dc-only zone/utility row fingerprint (Ice Devil

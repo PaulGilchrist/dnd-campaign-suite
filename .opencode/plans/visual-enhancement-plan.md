@@ -534,7 +534,37 @@ removed from the toolbelt's hideable set and always renders.
     campaign-SELECT screen carries the orientation line under its heading —
     the door is the orientation moment. 3 pins (HelpDrawer hint + guide
     drift guard + select-screen hint); live-proved all three faces.
-- [ ] **P4-02** Cross-link names wherever they appear (log rows, tracker, sheets) into the
+  **P4-01b — spell-card merge (owner delegation 2027-01-01).** The owner flagged the
+  character sheet's cast popup as "kind of a spell card itself" and delegated the
+  keep-or-merge call. DECISION: MERGE — the popup embeds the shared `SpellCard` as
+  its reference body (name/badges/meta/description/higher-levels/classes render
+  ONCE, app-wide) and keeps its cast section (slots-remaining row, upcast selector,
+  pact notice, metamagic, cast button) beside it: casting is what a reference card
+  must never carry. Display-only `overrides` prop carries the popup's character-state
+  quirks (CLA-322 Bonus Action, CLA-252 spectral school) — never the row. The card
+  gained the two reference rows the casting surface was missing (casting ability,
+  area) and the casting popup gained materials + higher-levels info casters need.
+  Dead code deleted (SpellMeta, spellDescriptionHtml, .spell-detail-meta CSS).
+  Pins: 3 new SpellCard merge pins + 11 popup pins re-pointed at the card markup
+  (rendering/spellBreaker/ritualCast); 38,796/38,796 + lint 0 at the merge gate.
+
+  **P4-01c — combat-card spell review door (owner 2027-01-01).** The GM asked whether
+  a spell can be REVIEWED before casting while the MonsterCardModal is open; after
+  the cost measurement (~100 chip-cast press sites) the owner chose the HYBRID card
+  hub: a book icon at the end of each spell chip is the one click that opens the
+  shared spell card (ReferenceCardOverlay, extracted from the palette into
+  common/ — host-neutral classes) with a host-composed footer: **Cast Spell** (rides
+  the chip's OWN cast closure — the legendary delegate included — disabled under the
+  gate that keeps the chip unclickable) + **Close**. The chip body keeps casting
+  directly (fast path + every existing pin byte-intact). findMonsterSpell moved to
+  MonsterCardHelpers (ONE lookup for cast lane + review door); a name resolving in
+  neither roster logs loudly and opens nothing. Gates: lint 0; 38,804/38,804;
+  no-timers guard OK. Live: spawned an Archmage via Quick Monster Spawn (TV mode
+  exited first — the GM toolbar hides there), 14 chips / 14 doors, door → card with
+  Cast Spell/Close footer, Close pops with the modal underneath alive; QA spawns
+  removed (HP-guard confirm accepted), board restored to the 14 PCs.
+
+- [x] **P4-02** Cross-link names wherever they appear (log rows, tracker, sheets) into the
   palette/editors.
 
   - **RESUMPTION BRIEF (owner chose PAUSE-for-compact before Phase 4, 2027-01-01;

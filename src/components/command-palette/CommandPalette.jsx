@@ -29,20 +29,12 @@
 // UI — no game timers, no writes, no SSE subscription (opens fetch fresh;
 // the planner precedent).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import MonsterStatCard from '../handouts/MonsterStatCard.jsx';
-import SpellCard from '../common/SpellCard.jsx';
+import ReferenceCardOverlay from '../common/ReferenceCardOverlay.jsx';
 import {
     buildPaletteSources,
     loadPaletteData,
     searchPalette,
 } from '../../services/ui/commandPalette.js';
-// The paper sheet's tokens + card styles ride WITH the card they style —
-// imported explicitly so the overlay never depends on which handout screen
-// the bundler happened to load (Vite dedupes against HandoutPreview's own
-// imports).
-import '../handouts/HandoutPreview.css';
-import '../handouts/HandoutCards.css';
 import './CommandPalette.css';
 
 // The ruleset resolution mirrors spellNameNormalization.js's precedent:
@@ -51,83 +43,6 @@ import './CommandPalette.css';
 // be a dual-shape reading). No active character → the '5e' default.
 function resolveRuleset(activeCharacter) {
     return activeCharacter?.rules === '2024' ? '2024' : '5e';
-}
-
-// The reference-card overlay chrome: the HandoutPreview portal pattern
-// (".ct-container wrapper so the kit-tier ct-modal styles apply from ANY
-// host") with the paper sheet inside for monsters. Escape is document
-// CAPTURE + stopPropagation — the house law for overlays that can stack
-// (HandoutPreview): the keystroke answers ONLY the topmost card.
-function ReferenceCardOverlay({ entry, spellByName, onPop, onOpenSpell }) {
-    useEffect(() => {
-        const handleKey = (e) => {
-            if (e.key !== 'Escape') return;
-            e.stopPropagation();
-            onPop();
-        };
-        document.addEventListener('keydown', handleKey, true);
-        return () => document.removeEventListener('keydown', handleKey, true);
-    }, [onPop]);
-
-    // The monster card → spell card chain (owner 2027-01-01): delegation over
-    // the paper sheet's rendered prose. <em> spans are the 5e data's own
-    // spell-name encoding inside a Spellcasting description; only an <em>
-    // whose trimmed text matches a loaded spell name (case-insensitive) is a
-    // door — other emphasis stays plain ink (the P3-03 honest-match law).
-    const handleMonsterCardClick = (event) => {
-        const em = event.target.closest('em');
-        if (!em) return;
-        const name = em.textContent.trim().toLowerCase();
-        if (!name) return;
-        const spell = spellByName.get(name);
-        if (!spell) return;
-        onOpenSpell(spell);
-    };
-
-    const isMonster = entry.kind === 'monster';
-    const title = entry.row.name;
-
-    return createPortal(
-        <div className="ct-container palette-card-portal">
-            <div
-                className="ct-modal-overlay palette-card-overlay"
-                onClick={onPop}
-            >
-                <div
-                    className="ct-modal palette-card-modal"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label={`${isMonster ? 'Monster' : 'Spell'} reference: ${title}`}
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    <div className="ct-modal-header">
-                        <h3>
-                            <i className={`fa-solid ${isMonster ? 'fa-paw' : 'fa-hat-wizard'}`} aria-hidden="true" />
-                            {' '}{isMonster ? 'Monster' : 'Spell'} — {title}
-                        </h3>
-                        <button className="ct-modal-close" onClick={onPop} aria-label="Close" title="Close (Esc)">
-                            <i className="fa-solid fa-xmark" aria-hidden="true" />
-                        </button>
-                    </div>
-                    <div className="ct-modal-body">
-                        {isMonster ? (
-                            // The paper sheet wrapper (.handout-page) owns the
-                            // light-face tokens the card classes read — the
-                            // card renders exactly as it prints, untouched.
-                            <div className="palette-monster-sheet" onClick={handleMonsterCardClick}>
-                                <article className="handout-page">
-                                    <MonsterStatCard monster={entry.row} />
-                                </article>
-                            </div>
-                        ) : (
-                            <SpellCard spell={entry.row} />
-                        )}
-                    </div>
-                </div>
-            </div>
-        </div>,
-        document.body,
-    );
 }
 
 function CommandPalette({
