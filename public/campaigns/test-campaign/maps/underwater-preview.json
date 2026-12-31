@@ -1,0 +1,157 @@
+{
+  "type": "indoor",
+  "gridSize": 30,
+  "walls": [],
+  "placedItems": [
+    {
+      "id": "kelp-5-5",
+      "type": "kelp",
+      "name": "Kelp",
+      "gridX": 5,
+      "gridY": 5,
+      "visible": true
+    },
+    {
+      "id": "kelp-9-13",
+      "type": "kelp",
+      "name": "Kelp",
+      "gridX": 9,
+      "gridY": 13,
+      "visible": true
+    },
+    {
+      "id": "kelp-20-7",
+      "type": "kelp",
+      "name": "Kelp",
+      "gridX": 20,
+      "gridY": 7,
+      "visible": true
+    },
+    {
+      "id": "kelp-6-22",
+      "type": "kelp",
+      "name": "Kelp",
+      "gridX": 6,
+      "gridY": 22,
+      "visible": true
+    },
+    {
+      "id": "kelp-24-17",
+      "type": "kelp",
+      "name": "Kelp",
+      "gridX": 24,
+      "gridY": 17,
+      "visible": true
+    },
+    {
+      "id": "kelp-15-24",
+      "type": "kelp",
+      "name": "Kelp",
+      "gridX": 15,
+      "gridY": 24,
+      "visible": true
+    },
+    {
+      "id": "coral-11-6",
+      "type": "coral",
+      "name": "Coral",
+      "gridX": 11,
+      "gridY": 6,
+      "visible": true
+    },
+    {
+      "id": "coral-18-14",
+      "type": "coral",
+      "name": "Coral",
+      "gridX": 18,
+      "gridY": 14,
+      "visible": true
+    },
+    {
+      "id": "coral-4-16",
+      "type": "coral",
+      "name": "Coral",
+      "gridX": 4,
+      "gridY": 16,
+      "visible": true
+    },
+    {
+      "id": "coral-22-10",
+      "type": "coral",
+      "name": "Coral",
+      "gridX": 22,
+      "gridY": 10,
+      "visible": true
+    },
+    {
+      "id": "seaStack-14-4",
+      "type": "seaStack",
+      "name": "Sea Stack",
+      "gridX": 14,
+      "gridY": 4,
+      "visible": true
+    },
+    {
+      "id": "seaStack-23-22",
+      "type": "seaStack",
+      "name": "Sea Stack",
+      "gridX": 23,
+      "gridY": 22,
+      "visible": true
+    },
+    {
+      "id": "seaStack-8-9",
+      "type": "seaStack",
+      "name": "Sea Stack",
+      "gridX": 8,
+      "gridY": 9,
+      "visible": true
+    },
+    {
+      "id": "wreck-16-18",
+      "type": "wreck",
+      "name": "Shipwreck",
+      "gridX": 16,
+      "gridY": 18,
+      "visible": true
+    },
+    {
+      "id": "debris-10-10",
+      "type": "debris",
+      "name": "Seabed Debris",
+      "gridX": 10,
+      "gridY": 10,
+      "visible": true
+    },
+    {
+      "id": "debris-13-20",
+      "type": "debris",
+      "name": "Seabed Debris",
+      "gridX": 13,
+      "gridY": 20,
+      "visible": true
+    },
+    {
+      "id": "debris-19-12",
+      "type": "debris",
+      "name": "Seabed Debris",
+      "gridX": 19,
+      "gridY": 12,
+      "visible": true
+    }
+  ],
+  "players": [],
+  "fog": [],
+  "parentTerrain": "water",
+  "parentHex": {
+    "col": 10,
+    "row": 12
+  },
+  "bgFill": "#1E4A6E",
+  "displayName": "Underwater Preview",
+  "name": "underwater-preview",
+  "revealed": [],
+  "zoom": 1,
+  "panX": 144.57830810546875,
+  "panY": 72.28915405273438
+}
