@@ -1574,5 +1574,189 @@
     "weight": 8,
     "title": "Net Menders",
     "description": "Three women mend nets on the strand to a braid-song older than any church. They hand the party a needle for a turn, and the song loses track midway through, to everyone's delight."
+  },
+  {
+    "id": "water-combat-sahagin-raid",
+    "terrain": "water",
+    "type": "combat",
+    "weight": 15,
+    "title": "Sahagin Raid",
+    "description": "Sea devils breach the surface around the party, harpoons ready — they hunt anything that floats."
+  },
+  {
+    "id": "water-combat-something-beneath",
+    "terrain": "water",
+    "type": "combat",
+    "weight": 10,
+    "title": "Something Beneath",
+    "description": "A vast shadow rises from the deep, tentacles unspooling across the water. The sea itself attacks."
+  },
+  {
+    "id": "water-discovery-half-buried-wreck",
+    "terrain": "water",
+    "type": "discovery",
+    "weight": 12,
+    "title": "Half-Buried Wreck",
+    "description": "A splintered hull rides the swell, half-swallowed by sand. Its hold is dark, and something glints inside."
+  },
+  {
+    "id": "water-discovery-coral-garden",
+    "terrain": "water",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Coral Garden",
+    "description": "A bloom of coral shelves the seabed in red and gold. Fish move through it like living stained glass."
+  },
+  {
+    "id": "water-discovery-drowned-shrine",
+    "terrain": "water",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Drowned Shrine",
+    "description": "A sunken shrine of sea-worn stone stands in the shallows, offerings still resting on its altar."
+  },
+  {
+    "id": "water-discovery-flotsam-field",
+    "terrain": "water",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Flotsam Field",
+    "description": "Spars, crates and a shattered oar ride the current past the party — the cargo of something that did not survive."
+  },
+  {
+    "id": "water-discovery-kelp-cathedral",
+    "terrain": "water",
+    "type": "discovery",
+    "weight": 10,
+    "title": "Kelp Cathedral",
+    "description": "Towerings fronds sway in the current, a drowned forest breathing beneath the surface."
+  },
+  {
+    "id": "water-discovery-tide-pool",
+    "terrain": "water",
+    "type": "discovery",
+    "weight": 8,
+    "title": "The Tide Pool",
+    "description": "At low water a pool traps what the sea kept: a helm, a mirror, a crown of kelp."
+  },
+  {
+    "id": "water-discovery-reef-pass",
+    "terrain": "water",
+    "type": "discovery",
+    "weight": 8,
+    "title": "Reef Pass",
+    "description": "A channel threads the reef, marked by bones. The safe way through, if the party reads the markers."
+  },
+  {
+    "id": "water-discovery-air-pocket",
+    "terrain": "water",
+    "type": "discovery",
+    "weight": 8,
+    "title": "The Air Pocket",
+    "description": "A dome of trapped air hangs beneath an upturned hull — a breath of sky in the deep."
+  },
+  {
+    "id": "water-hazard-riptide",
+    "terrain": "water",
+    "type": "hazard",
+    "weight": 12,
+    "title": "Riptide",
+    "description": "The current seizes the party and drags them seaward, churning white over the reef."
+  },
+  {
+    "id": "water-hazard-sudden-shallows",
+    "terrain": "water",
+    "type": "hazard",
+    "weight": 10,
+    "title": "Sudden Shallows",
+    "description": "The seabed falls away, then rises — a bar the charts never recorded slams up beneath the keel."
+  },
+  {
+    "id": "water-hazard-cold-water",
+    "terrain": "water",
+    "type": "hazard",
+    "weight": 10,
+    "title": "Cold Water",
+    "description": "The cold takes the party's limbs one by one; every stroke costs more than the last."
+  },
+  {
+    "id": "water-npc-lost-sailor",
+    "terrain": "water",
+    "type": "npc",
+    "weight": 12,
+    "title": "The Lost Sailor",
+    "description": "A sailor clings to a spar, half-drowned. They speak of a ship that struck the reef ahead."
+  },
+  {
+    "id": "water-npc-triton-scout",
+    "terrain": "water",
+    "type": "npc",
+    "weight": 10,
+    "title": "Triton Scout",
+    "description": "A triton scouts the shallows, wary of the party but willing to trade news of the depths."
+  },
+  {
+    "id": "water-npc-merfolk-healer",
+    "terrain": "water",
+    "type": "npc",
+    "weight": 8,
+    "title": "Merfolk Healer",
+    "description": "A merfolk tends the injured of her reef, asking passage safe from the netters in return."
+  },
+  {
+    "id": "water-npc-night-fisher",
+    "terrain": "water",
+    "type": "npc",
+    "weight": 8,
+    "title": "The Night Fisher",
+    "description": "A fisher works the shoal alone, lantern swinging. They warn of what follows their catch."
+  },
+  {
+    "id": "water-npc-deserted-sahagin",
+    "terrain": "water",
+    "type": "npc",
+    "weight": 6,
+    "title": "The Deserted",
+    "description": "A sahuagin, cast out by its school, offers secrets of the hunting grounds for safe passage."
+  },
+  {
+    "id": "water-weather-sudden-squall",
+    "terrain": "water",
+    "type": "weatherChange",
+    "weight": 12,
+    "title": "Sudden Squall",
+    "description": "The sky closes and the sea rises to meet it; whitecaps run the length of the water."
+  },
+  {
+    "id": "water-weather-sea-fog",
+    "terrain": "water",
+    "type": "weatherChange",
+    "weight": 10,
+    "title": "Sea Fog",
+    "description": "A fog rolls off the water erasing horizon and marker alike. The party navigates by sound alone."
+  },
+  {
+    "id": "water-navigation-missing-marker",
+    "terrain": "water",
+    "type": "navigation",
+    "weight": 10,
+    "title": "Missing Marker",
+    "description": "The channel marker the advisor promised is not where it should be. The route must be re-read."
+  },
+  {
+    "id": "water-navigation-current-drift",
+    "terrain": "water",
+    "type": "navigation",
+    "weight": 10,
+    "title": "Current Drift",
+    "description": "An unseen current sets the party off their line; hours of careful rowing must be redone."
+  },
+  {
+    "id": "water-navigation-shoal-routing",
+    "terrain": "water",
+    "type": "navigation",
+    "weight": 8,
+    "title": "Shoal Routing",
+    "description": "The direct line crosses a shoal too shallow to pass; a longer, safer route must be chosen."
   }
 ]

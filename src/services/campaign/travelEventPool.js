@@ -84,6 +84,10 @@ const RESKIN_DETAILS = {
     'the tide rewrites the path twice a day, and keeps no copy',
     'the salt has been claiming this crossing since before the chart',
   ],
+  water: [
+    'the swell rolls under the hull like something breathing',
+    'the deep keeps its own arithmetic, and keeps it twice',
+  ],
 };
 
 // FNV-1a re-skin seed (the travelRouteService routeSeed idiom): same

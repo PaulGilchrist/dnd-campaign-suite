@@ -84,9 +84,9 @@ The #1-vs-#2 discriminator already exists: the `travel-boat` change-data key + `
 - **Files:** `src/services/encounters/monsterTokenPlacement.js`, `src/services/encounters/outdoorEncounterGenerator.js`, `src/components/hex-map/hooks/useEncounterGeneration.js`.
 
 ### Phase 4 — Water travel events (reachability)
-- [ ] Add ~25 water-terrain rows to `public/data/travel-events.json` (combat/hazard/discovery/weather/navigation mix). Combat rows are seeds; roster substituted by the (Phase-0-fixed) suggestion engine.
-- [ ] Add a `water` key to `RESKIN_DETAILS` in `src/services/campaign/travelEventPool.js`.
-- [ ] Verify: lint + test:run + live Playwright — water-hex travel fires a wander event end-to-end.
+- [x] Add water-terrain rows to `public/data/travel-events.json` — DONE: 23 rows (combat 2 / discovery 8 / hazard 3 / npc 5 / weatherChange 2 / navigation 3), mirroring the forest mix (challenges omitted — they'd need travel-challenges.json water terrains).
+- [x] Add a `water` key to `RESKIN_DETAILS` in `src/services/campaign/travelEventPool.js` — DONE.
+- [x] Verify — lint 0; travelEventPool/dataLoader/route-bias 81 tests + travel-lane 91 tests pass; JSON valid (224 rows, unique ids). Live event-firing is frequency-gated (random roll), not deterministically screenshot-able headlessly — noted, not claimed.
 - **Files:** `public/data/travel-events.json`, `src/services/campaign/travelEventPool.js`.
 
 ### Phase 5 — Cover determination for objects + POI (LAND AND WATER) — owner-deferred 2026-12-31
@@ -167,3 +167,9 @@ The app HAS a movement-budget enforcement lane (opt-in via `campaign.enforcement
 - **Notes / mutations to record:** during verification I painted a few water hexes in Audit Wilds (test-campaign sandbox; party hex (10,12) now water) and created the "Underwater Preview" map (left in place for owner inspection — delete on request). The party-marker Start-Encounter confirm flow was fiddly to drive headlessly (context-menu confirm didn't register via synthetic clicks); the generator→arena spawn path is unit-tested instead.
 - **Fixtures committed for e2e-explore (`8f1d955a6`, renamed displayName `8f1d955a6`+):** test-campaign map displayName **"Underwater Encounter Map"** (file `maps/underwater-preview.json` — 30×30 underwater board, all 5 sea types; the displayName is what the Maps list + e2e-explore show, so it was renamed off "Preview" for clarity) + `maps/audit-wilds.json` water hexes around (10,12). Owner 2026-12-31: ok to save underwater maps to speed up later e2e-explore runs; name it so e2e-explore knows it's the underwater map. A Coverage/discovery entry for the underwater feature lives in `docs/app-exploration.md` ("awaiting first e2e-explore descent").
 - **Next:** movement-rules phase (Rules A + B above), or Phase 2 (ship deck) / Phase 5 (cover) on owner call.
+
+### Phase 4 — Water travel events
+- **Status:** COMPLETE ✅ (data + unit-verified) — commit pending owner approval
+- **What changed:** 23 water-terrain rows appended to `public/data/travel-events.json` (combat 2 / discovery 8 / hazard 3 / npc 5 / weatherChange 2 / navigation 3 — mirrors the forest mix; challenges omitted, they'd need travel-challenges.json water terrains); `RESKIN_DETAILS.water` added to `travelEventPool.js`.
+- **Verification:** JSON valid (224 rows, unique ids); travelEventPool/dataLoader/route-bias 81 tests + travel-lane 91 tests pass; eslint 0. Live event-firing is frequency-gated (random roll), not deterministically screenshot-able headlessly — noted, not claimed.
+- **Movement-rules sequencing note:** investigation showed Rules A+B is a MULTI-LANE effort, not a quick add — the movement-budget clamp lives in `tokenMoveCommit`/`useSelectMove`/`usePlayerDragging` with only `characters` in scope (monster swim speeds are a documented carry, not a resolved lane, so aquatic monsters would be mis-halved without bestiary swim plumbing), and the boat-vs-underwater fork needs Phase 2's scene-kind. Sequenced AFTER Phase 2 (ship deck) unless the owner directs otherwise. Phase 4 (data, low-risk, unblocks travel reachability) was taken as the completable next step.
