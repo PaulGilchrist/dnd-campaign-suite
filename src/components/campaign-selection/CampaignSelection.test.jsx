@@ -126,10 +126,10 @@ describe('CampaignSelection', () => {
       });
       expect(screen.getByText(/Failed to load campaigns/)).toBeInTheDocument();
       // In-place recovery (2026-11-02 BG): the error lane offers Retry, never
-      // a reload button, and the healthy "No campaigns found" copy must never
-      // masquerade here.
+      // a reload button, and the healthy empty-face copy (P5-03: the honest
+      // face-honest guidance) must never masquerade here.
       expect(screen.queryByRole('button', { name: 'Reload Page' })).not.toBeInTheDocument();
-      expect(screen.queryByText(/No campaigns found/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/No campaigns yet/)).not.toBeInTheDocument();
 
       // A retry that fails again keeps the error and a clickable Retry.
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -180,7 +180,12 @@ describe('CampaignSelection', () => {
     it('shows guidance and keeps New Campaign available when no campaigns exist', async () => {
       await renderCampaigns({ folders: [] });
 
-      expect(screen.getByText(/No campaigns found/)).toBeInTheDocument();
+      // P5-03: the honest empty face names the next action for the face it
+      // speaks to — the GM face points at the create row above it (never the
+      // old dev-speak "create folders under ./public/campaigns").
+      const guidance = screen.getByText(/No campaigns yet/);
+      expect(guidance.textContent).toContain('buttons above');
+      expect(guidance.textContent).not.toMatch(/public\/campaigns/);
       expect(screen.getByRole('button', { name: 'New Campaign' })).toBeInTheDocument();
       expect(screen.queryByText('Campaign1')).not.toBeInTheDocument();
       // Healthy-but-empty is a FINAL answer, not an error: exactly one fetch
@@ -188,6 +193,15 @@ describe('CampaignSelection', () => {
       // the error-lane test above; not re-waited here.)
       expect(getCharacterFolders).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
+
+    it('the visitor empty face names a joinable path, never a create door', async () => {
+      await renderCampaigns({ folders: [], isLocalhost: false });
+
+      const guidance = screen.getByText(/No campaigns yet/);
+      expect(guidance.textContent).toContain('nothing to join');
+      expect(guidance.textContent).toMatch(/Ask your GM/);
+      expect(screen.queryByRole('button', { name: 'New Campaign' })).not.toBeInTheDocument();
     });
   });
 

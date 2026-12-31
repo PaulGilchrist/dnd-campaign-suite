@@ -719,18 +719,40 @@ removed from the toolbelt's hideable set and always renders.
     Actions cue opens "Actions — how this section fits your turn" with the two
     cited lines; Escape closes (screenshot p502b-section-popup.png).
 
-- [ ] **P5-03** Empty-state upgrades (Sessions, Quests, Maps, campaign select).
-  Sketch: honest empty faces with the next action named (the P3-02 "No loose
-  threads" idiom is the in-plan precedent).
+- [x] **P5-03** Empty-state upgrades (Sessions, Quests, Maps, campaign select).
+
+  **Implemented + verified 2027-01-01 — surveyed first, upgraded only the
+  weak faces (the P4-02 honest-survey precedent).**
+  - SURVEY: Sessions + Quests ALREADY carry the compliant face (shared
+    `.ct-empty-state` tier, icon, warm sentence naming the visible toolbar
+    button — "No sessions yet. Click 'New Session'…") — recorded, nothing
+    fabricated. The two weak faces were upgraded:
+  - CAMPAIGN SELECT: the old copy told people to "create folders under
+    ./public/campaigns" — dev-speak that is not an action anyone can take from
+    the screen. Replaced with face-honest guidance: the GM face points at the
+    create row above it ("Use the buttons above to create your first one — the
+    seeded presets sit beside 'New Campaign'"); the visitor face names a
+    joinable path ("nothing to join here — ask your GM … or wait for a link").
+    `CampaignListArea` now takes `isLocalhost`; tier-matched scoped column CSS
+    (icon over copy — the view root is not a `.ct-container`, so the global
+    empty tier cannot reach it).
+  - MAPS: the vague "Create one to get started" div upgraded to the same
+    tier-matched column with icon + copy naming the create form that sits
+    directly above it by its field label ("Use the 'New map name' field above").
+  - Pins migrated with the change (no-legacy): the campaign-select empty pins
+    (GM face + the error-lane negative) moved to the new copy, plus a NEW
+    visitor-face pin (joinable path, no create door); the three Maps empty
+    pins moved to the new copy. 1 new pin + 2 migrated faces; gates: lint 0;
+    38,858/38,858; no-timers guard OK.
+  - Live: HONEST NOTE — both upgraded faces are unreachable without destructive
+    operations (zero campaigns = a fresh server; zero maps = deleting the whole
+    sandbox map library), so they are verified by their component pins (both
+    faces, both `isLocalhost` variants) rather than a live ride.
       No game timers; adjudication prompts wait indefinitely; single GM machine
       (no multi-tab GM-edit races to fix). Log text law (P4-02b): human English,
       no code identifiers, any casing. The plan file is the durable record —
       DELETE only when ALL batches complete (then confirm e2e rows landed).
 
-- [ ] **P5-01** In-context rules-as-written "why" lines on rolls/saves with citation → in-app
-  drawer or companion site.
-- [ ] **P5-02** Player "on your turn" guide (actions/bonus/reactions summary).
-- [ ] **P5-03** Empty-state upgrades (Sessions, Quests, Maps, campaign select).
 
 ## Out of scope
 

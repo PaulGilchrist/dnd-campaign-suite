@@ -75,7 +75,7 @@ function CampaignCardMeta({ summary }) {
     );
 }
 
-function CampaignListArea({ foldersError, onRetry, campaigns, campaignTypes, summaries, selecting, onSelect }) {
+function CampaignListArea({ foldersError, onRetry, campaigns, campaignTypes, summaries, selecting, onSelect, isLocalhost }) {
   if (foldersError) {
     return (
       <div className="campaign-load-error" role="alert">
@@ -85,10 +85,20 @@ function CampaignListArea({ foldersError, onRetry, campaigns, campaignTypes, sum
     );
   }
   if (campaigns.length === 0) {
+    // P5-03 (visual-enhancement plan, owner scope 2027-01-01): the honest
+    // empty face names the NEXT ACTION for the face it speaks to — the old
+    // copy told people to create folders under ./public/campaigns (dev-speak
+    // that is not an action a GM or a player can take from this screen). The
+    // create row above renders only for the GM, so the guidance splits by it.
     return (
-      <p className="no-campaigns">
-        No campaigns found. Please create folders under ./public/campaigns to get started.
-      </p>
+      <div className="no-campaigns" role="status">
+        <i className="fa-solid fa-dungeon" aria-hidden="true"></i>
+        <span>
+          {isLocalhost
+            ? 'No campaigns yet. Use the buttons above to create your first one — the seeded presets sit beside “New Campaign”.'
+            : 'No campaigns yet — there is nothing to join here. Ask your GM to create one, or wait for them to share a link.'}
+        </span>
+      </div>
     );
   }
   return (
@@ -509,6 +519,7 @@ function CampaignSelection({ onCampaignSelect, autoSelectCampaign, isLocalhost =
             summaries={summaries}
             selecting={loading}
             onSelect={handleCampaignSelect}
+            isLocalhost={isLocalhost}
           />
        
          {isLocalhost && showNewCampaignModal && (

@@ -116,6 +116,18 @@
     text-align: center;
     color: var(--color-text-secondary);
     font-size: 15px;
+    /* P5-03: tier-matched column (the view root is not a .ct-container, so the
+       global .ct-empty-state tier cannot reach here; this scoped face matches
+       it — icon over honest copy naming the create form above). */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.maps-manager-empty .fa-map {
+    font-size: 1.6rem;
+    opacity: 0.7;
 }
 
 /* Map list */

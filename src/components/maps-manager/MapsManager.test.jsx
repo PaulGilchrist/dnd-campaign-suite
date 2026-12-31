@@ -178,7 +178,7 @@ describe('MapsManager', () => {
             // premature empty-state flash.
             expect(screen.getByText('Loading maps...')).toBeInTheDocument();
             expect(screen.queryAllByRole('listitem')).toHaveLength(0);
-            expect(screen.queryByText('No maps yet. Create one to get started.')).not.toBeInTheDocument();
+            expect(screen.queryByText('No maps yet. Use the “New map name” field above to create the first one.')).not.toBeInTheDocument();
 
             await act(async () => {
                 resolveMaps({
@@ -191,13 +191,13 @@ describe('MapsManager', () => {
 
             expect(screen.getAllByRole('listitem')).toHaveLength(2);
             expect(screen.queryByText('Loading maps...')).not.toBeInTheDocument();
-            expect(screen.queryByText('No maps yet. Create one to get started.')).not.toBeInTheDocument();
+            expect(screen.queryByText('No maps yet. Use the “New map name” field above to create the first one.')).not.toBeInTheDocument();
         });
 
         it('shows the empty state when no maps exist', async () => {
             render(<MapsManager {...props} />);
             await waitFor(() => {
-                expect(screen.getByText('No maps yet. Create one to get started.')).toBeInTheDocument();
+                expect(screen.getByText('No maps yet. Use the “New map name” field above to create the first one.')).toBeInTheDocument();
             });
         });
 

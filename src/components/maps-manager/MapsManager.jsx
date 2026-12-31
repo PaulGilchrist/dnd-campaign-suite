@@ -863,7 +863,16 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
             {loading && <div className="maps-manager-loading">Loading maps...</div>}
 
             {!loading && maps.length === 0 && (
-                <div className="maps-manager-empty">No maps yet. Create one to get started.</div>
+                // P5-03 (visual-enhancement plan): the honest empty face names
+                // the next action — the create form sits directly ABOVE this
+                // face, so the copy points at it by its field label instead of
+                // the old vague "Create one to get started". Tier-matched
+                // column styling (the view root is not a .ct-container, so the
+                // global empty tier cannot reach here; scoped CSS matches it).
+                <div className="maps-manager-empty" role="status">
+                    <i className="fa-solid fa-map" aria-hidden="true"></i>
+                    <span>No maps yet. Use the “New map name” field above to create the first one.</span>
+                </div>
             )}
 
             {maps.length > 0 && (
