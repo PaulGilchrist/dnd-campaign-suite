@@ -14,6 +14,30 @@
   color: var(--color-header);
 }
 
+/* P4-01 discoverability (owner ruling 2027-01-01): the command palette's
+   keybinding has zero in-campaign chrome by design — the orientation row at
+   the door carries the hint. */
+.campaign-selection-palette-hint {
+  margin: -0.75rem 0 1.25rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.campaign-selection-palette-hint i {
+  margin-right: 6px;
+  color: var(--color-primary);
+}
+
+.campaign-selection-palette-hint kbd {
+  font-family: inherit;
+  font-size: 0.78em;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin: 0 2px;
+}
+
 /* F15 (visual audit 2026-11-25, Item 7): the create verbs share one
    horizontal row (tighter vertical rhythm). */
 .campaign-selection .campaign-create-row {

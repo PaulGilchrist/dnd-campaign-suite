@@ -423,6 +423,10 @@ The turn-admin hotkeys only work on the GM's localhost screen — a player's key
 
 - **Enter** commits inline edits (renames, inline HP/initiative, saves)
 - **Escape** closes modals and cancels renames
+- **Ctrl/⌘ + K** opens the **command palette** — search-and-jump from anywhere:
+  views, characters, NPCs, quests, factions, settlements, dungeons, encounters,
+  maps, sessions, and spells (GM-only: monsters — a player never reads monster
+  details mid-combat). Type a name or a fragment; ↑/↓ + Enter to jump.
 - Any keypress dismisses the avatar viewer; a thrown die is dismissed by clicking it (Escape only clears the dice asset-error chip)
 - **Cmd/Ctrl + Enter** submits a note to the campaign log
 

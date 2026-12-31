@@ -464,10 +464,176 @@ removed from the toolbelt's hideable set and always renders.
 
 ## Phase 4 — Findability
 
-- [ ] **P4-01** Ctrl+K command palette: characters, NPCs, quests, spells, monsters, maps,
+- [x] **P4-01** Ctrl+K command palette: characters, NPCs, quests, spells, monsters, maps,
   sessions, log jump.
+  **Implemented + verified 2027-01-01.** Owner settled the design BEFORE building
+  (charter: semantics = owner short-list), rulings 2027-01-01: (1) IN-APP reference
+  cards — dnd-tools was FORMATTING INSPIRATION only (its /spells?index= and
+  /monsters/search?index= deep links were verified working and our index values match
+  exactly, but the owner keeps lookups in-app; the owner later clarified the mention
+  was "if you wanted any formatting ideas"); (2) OWNER LAW — monster reference cards
+  are GM-ONLY (a player looking up monster details mid-combat would read the
+  monster's strengths/weaknesses), spell cards ride for EVERYONE (players need
+  spells to choose attacks); (3) OWNER LAW — the monster card chains INTO the spell
+  card: clicking an <em> spell name on the paper card opens the SpellCard on top
+  (a stack — Escape peels back); (4) the character-sheet click-a-spell lane adopts
+  the same SpellCard next (FOLLOW-ON batch — the casting popup is the riskiest
+  surface in the app, ~30 pinned files, and gets its own revertible commit).
+  - PURE SERVICE — `src/services/ui/commandPalette.js`: source building
+    (views from the canonical NAV_ITEMS registry with the sidebar's own
+    visibility law — localhostOnly + arenaHidden; characters; entity lanes via
+    the P3-03 ENTITY_LINK_VIEWS map + loadEntityLaneRows narrowed by client;
+    monsters GM-only; spells everyone) + search (prefix > substring > sublabel,
+    alphabetical ties; group cap 8 + total cap 64 with an honest "keep typing"
+    note; the empty-query digest is the UNCAPPED go-to set — views +
+    characters, never a roster slice) + loadPaletteData (fail-soft per leg;
+    the player client fires ONLY the maps GET — never the GM-only 403s;
+    monsters load ONLY for a GM, enforced at the fetch boundary). The spell
+    roster is ONE canonical ruleset (the active character's `rules`, default
+    '5e' — the 320 overlapping 5e/2024 indices carry different text; merging
+    would be a dual-shape reading).
+  - COMPONENT — `src/components/command-palette/CommandPalette.jsx`:
+    SELF-CONTAINED (owns its open state + the global Ctrl/Cmd+K keybind) so App
+    mounts it once with existing props and gains ZERO new statements in its
+    component body (App is AT the max-statements ceiling). Activation lanes:
+    view/entity → setActiveView (the Atlas-door precedent; view-level doors,
+    P4-02 extends into editors); character → handleCharacterClick (select +
+    sheet); monster/spell → the reference-card overlay. Keyboard: arrows +
+    Enter + Esc, input focused on open / focus restored on close (the app
+    modal law), aria listbox/option + activedescendant, hover-to-select.
+    Reference cards: monsters reuse the EXISTING read-only MonsterStatCard
+    inside the HandoutPreview portal chrome (the paper sheet wrapper owns the
+    light-face tokens — the card renders exactly as it prints, UNTOUCHED);
+    spells get the NEW shared `common/SpellCard.jsx` (dnd-tools-inspired:
+    name + Cantrip/Nth-level badge + school + concentration/ritual chips;
+    casting time / range / components (+material) / duration; the description
+    through the ONE HTML sink — sanitizeHtml, the SpellDetailPopup idiom;
+    higher-level paragraphs; classes footer; honest em-dashes). The monster →
+    spell chain is the P3-03 delegation pattern over the rendered prose: an
+    <em> whose trimmed text matches a loaded spell name (case-insensitive) is
+    a door; any other emphasis stays plain ink — never a dead door.
+  - Pins: 20 service + 11 SpellCard + 13 component = 44. Gates: lint 0;
+    38,790/38,790. Live (GM): Ctrl+K digest (Views + Characters), "Lost
+    Artifact" → Enter → Quests; Archmage paper card (REAL row — its real
+    <em> spell list rendered through the markdown sink); <em>Lightning
+    Bolt</em> → SpellCard "3rd-level / Evocation / Sorcerer, Wizard"; Escape
+    peels back to the monster, Escape again closes. Live (LAN-IP player):
+    digest has NO GM views, "Goblin" → honest no-matches, "Fireball" → spell
+    hits open the SpellCard; the palette's player load is maps + spells only.
+  - NOT in v1 (recorded): hiddenViews (toolbelt) is IGNORED by the palette —
+    it is a findability tool and hidden views still work; the <em> chain is
+    mouse-only (keyboard users search the spell directly); arena campaigns
+    drop arenaHidden views exactly like the sidebar.
+  - DISCOVERABILITY (owner challenge "How will user know that ctrl+k exists?"
+    → owner ruling 2027-01-01: guide + Help + select-screen, NO in-campaign
+    chrome — the sidebar-slimming law holds): (1) docs/users-guide.md §19
+    "Keyboard shortcuts / Everywhere" gains the Ctrl/⌘+K bullet (the Help
+    drawer imports the guide raw, so it is searchable from the "?" button —
+    drift-guarded by a pin); (2) HelpDrawer carries a STANDING hint box at
+    the top ("Press Ctrl+K (or ⌘K) anytime to search and jump…"); (3) the
+    campaign-SELECT screen carries the orientation line under its heading —
+    the door is the orientation moment. 3 pins (HelpDrawer hint + guide
+    drift guard + select-screen hint); live-proved all three faces.
 - [ ] **P4-02** Cross-link names wherever they appear (log rows, tracker, sheets) into the
   palette/editors.
+
+  - **RESUMPTION BRIEF (owner chose PAUSE-for-compact before Phase 4, 2027-01-01;
+    resume here at P4-01).** Tree clean at `255a0d222` (P3-03). Dev server UP
+    (`npm run dev` > /tmp/dnd-dev8.log, background shell) — **Express has NO watch
+    mode: restart it after any `server/` edit** or routes 404/stale. Phases 1–3
+    COMPLETE and signed (P1-01…P2-06, P3-01/02/03/04); P2-07 SKIPPED by owner.
+    - *P4-01 goal:* Ctrl+K (Cmd+K on Mac) command palette — search-and-jump to
+      characters, NPCs, quests, spells, monsters, maps, sessions, log — from
+      anywhere. Overlay component (HelpDrawer / ToolbeltDialogHost precedent), NOT
+      a view and NOT a sidebar item (owner sidebar-slimming law: the palette exists
+      partly so the sidebar stays lean).
+    - *Survey targets (reuse, don't invent):* nav registries
+      `src/services/ui/sidebarNav.js` (NAV_ITEMS/VIEW_LABELS/TOOLBELT_VIEWS),
+      `src/routes/config.js` (VIEWS/SIDEBAR_VIEWS), `src/routes/viewHelp.js`;
+      entity lanes with load services: quests/npcs/factions/settlements/dungeons/
+      encounters/maps/sessions/notes/inventory services under
+      `src/services/campaign|npcs|maps|encounters/`; characters = App's characters
+      list (a character hit must SELECT the character — the onCharacterClick intent
+      lane exists in App — then open charSheet); log = useLog/logService (a log hit
+      = campaignLog view-level for v1); monsters/spells from the data lanes
+      (`src/services/ui/dataLoader.js` getDataPath — 5e vs 2024).
+    - *Open design calls to settle at start (charter: semantics = owner short-list
+      if unresolvable):* monsters/spells have NO dedicated view — investigate
+      whether a read-only card/modal viewer already exists (MonsterCardModal is
+      initiative-context); if none, PROPOSE to owner (skip in v1 vs. open a card
+      modal) before building. Keyboard idiom: arrows + Enter + Esc; no game timers
+      (palette is pure UI — the no-timers law is untouched). Search sources cached
+      per campaign, invalidated on the ONE shared SSE lane's list frames
+      (sseClient law — never a new EventSource).
+    - **DESIGN SETTLED 2027-01-01 (owner rulings — build to this):**
+      (1) Survey result: MonsterCardModal is combat-coupled (initiative slot +
+      targeting); MonsterStatCard (handouts/) is a read-only paper card straight
+      off the monsters.json row; spells have NO card component at all. Owner chose
+      IN-APP reference cards (dnd-tools = formatting inspiration only — its
+      deep links /spells?index= and /monsters/search?index= were verified working
+      and our index values match, but the owner keeps lookups in-app).
+      (2) OWNER LAW: monster reference cards are GM-ONLY — players must NEVER
+      look up monster details during combat (gives away strengths/weaknesses);
+      spell cards are available to EVERYONE (players need spells to choose
+      attacks). The palette gates sources by client: monsters + all GM-owned
+      entity lanes (quests/npcs/factions/settlements/dungeons/encounters/sessions)
+      GM-only; maps ride for everyone (mapsManager is player-visible + the lane
+      GET is player-readable — P3-03 player-face probe proved it); characters +
+      spells + player-visible views ride for everyone.
+      (3) OWNER LAW: monster card → spell card chain — the monster reference
+      overlay wraps MonsterStatCard in a click-delegation wrapper (the P3-03
+      Chronicle pattern): <em> spans whose text matches a loaded spell name
+      (case-insensitive exact) become doors to the SpellCard. MonsterStatCard
+      stays UNTOUCHED (print-safe); the combat MonsterCardModal stays as-is
+      (there, clicking a spell CASTS it — that is its job).
+      (4) SpellCard = shared presentational card (common/SpellCard.jsx),
+      dnd-tools-inspired formatting: name + level badge (Cantrip / Nth-level) +
+      school + ritual/concentration chips; casting time / range / components
+      (+material) / duration; sanitized description (the ONE sink — sanitizeHtml,
+      the SpellDetailPopup idiom); higher-level paragraphs; classes footer;
+      honest dashes for missing fields. Spell ruleset = the ACTIVE character's
+      `rules` field, defaulting '5e' — ONE canonical source per search (the 320
+      overlapping 5e/2024 indices carry different text; merging would violate
+      one-shape law). Character-sheet integration (SpellDetailPopup's description
+      block → the full card) is a FOLLOW-ON batch — the casting popup is the
+      riskiest surface in the app (~30 pinned test files) and gets its own
+      individually-revertible commit.
+      (5) Component shape: CommandPalette is SELF-CONTAINED (its own open state
+      + Ctrl/Cmd+K window listener) — App mounts it once with existing props
+      (campaignName, characters, activeCharacter, isLocalhost from campaignMgmt,
+      campaignType from useCampaignMeta, onNavigate=setActiveView,
+      onCharacterSelect=handleCharacterClick); ZERO new statements in the App
+      component body (App is AT the max-statements ceiling — the helpOpen
+      multi-declarator comment is the evidence). Views source = NAV_ITEMS +
+      VIEW_LABELS filtered by localhostOnly (player) + arenaHidden (arena);
+      help/external openers skipped; atlas stays behind its GM-hub door (not in
+      NAV_ITEMS by the P3-01 ruling). Activation: view → setActiveView (atlas-door
+      precedent); character → handleCharacterClick (select + sheet); entity →
+      owning view (view-level doors, P3-03 law; P4-02 extends into editors);
+      monster/spell → reference-card overlay (Escape/backdrop/× zero-state
+      dismissal, HandoutPreview house law). Keyboard: arrows + Enter + Esc,
+      input focused on open, focus restored on close (app modal law), aria
+      listbox/option + activedescendant. hiddenViews (toolbelt) is IGNORED by
+      the palette — it is a findability tool and hidden views still work; noted
+      for the record. Lane loading on open, fail-soft per leg (a dead leg
+      contributes no hits, never wrong ones); monsters/spells ride dataLoader
+      (cached + in-flight dedup). NO SSE subscription — opens fetch fresh
+      (the planner precedent); the sseClient law (never a new EventSource) is
+      untouched.
+    - *P4-02 after P4-01:* name cross-links in log rows / tracker / sheets route
+      INTO the palette/editors — the P3-03 Chronicle prose-link module
+      (`src/services/ui/chronicleEntityLinks.js`) is the precedent shape (exact
+      one-lane names, honest degradation) but the destination is now the palette /
+      entity editors, so re-survey rather than copy.
+    - *Workflow (standing):* owner sign-off before ANY commit; `test-campaign` is the
+      ONLY editable campaign (Frostfall / Testing G* are production — never
+      select/write); gates = targeted tests → `npm run lint` (0) → `npm run test:run`
+      → Playwright live verify (GM face; player face over LAN IP where the lane is
+      GM-gated) → present for sign-off → commit → append an e2e-explore coverage row
+      in docs/app-exploration.md + mark the plan row. No game timers; adjudication
+      prompts wait indefinitely; single GM machine (no multi-tab GM-edit races to
+      fix). The plan file is the durable record — DELETE only when ALL batches
+      complete (then confirm e2e rows landed).
 
 ## Phase 5 — Learnability
 

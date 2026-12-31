@@ -45,6 +45,32 @@
   margin: 0;
 }
 
+/* P4-01 discoverability (owner ruling 2027-01-01): the command palette's
+   keybinding, standing at the top of the app's learnability surface. */
+.help-drawer-palette-hint {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.help-drawer-palette-hint i {
+  color: var(--color-primary);
+}
+
+.help-drawer-palette-hint kbd {
+  font-family: inherit;
+  font-size: 0.9em;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
 .help-drawer-close {
   background: none;
   border: none;

@@ -64,12 +64,17 @@ const LANE_LOADERS = [
  * Load every lane the digest-of-names reads, fail-soft per leg: a rejected
  * leg arrives as null (contributes no names). The services own their one
  * console line per failure; this wrapper logs nothing.
+ *
+ * `lanes` optionally narrows the batch to a subset of lane keys (the command
+ * palette loads only the lanes its client may read — a player client must
+ * never fire the GM-only GETs). Default null = every lane.
  */
-export async function loadEntityLaneRows(campaignName) {
-    const settled = await Promise.allSettled(LANE_LOADERS.map(([, fn]) => fn(campaignName)));
+export async function loadEntityLaneRows(campaignName, lanes = null) {
+    const wanted = lanes ? LANE_LOADERS.filter(([key]) => lanes.includes(key)) : LANE_LOADERS;
+    const settled = await Promise.allSettled(wanted.map(([, fn]) => fn(campaignName)));
     const rows = {};
     settled.forEach((result, i) => {
-        const [key, , responseKey] = LANE_LOADERS[i];
+        const [key, , responseKey] = wanted[i];
         if (result.status !== 'fulfilled') {
             rows[key] = null;
             return;

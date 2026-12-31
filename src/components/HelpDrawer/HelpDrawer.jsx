@@ -88,6 +88,17 @@ function HelpDrawer({ open, onClose, activeView }) {
           </button>
         </div>
 
+        {/* P4-01 discoverability (owner ruling 2027-01-01): the command
+            palette's keybinding, standing at the top of the app's
+            learnability surface. */}
+        <div className="help-drawer-palette-hint">
+          <i className="fa-solid fa-keyboard" aria-hidden="true"></i>
+          <span>
+            Press <kbd>Ctrl</kbd>+<kbd>K</kbd> (or <kbd>⌘K</kbd>) anytime to search and
+            jump — views, characters, NPCs, quests, spells.
+          </span>
+        </div>
+
         {about && (
           <div className="help-drawer-about" role="note" aria-label="About this screen">
             <h4><i className="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> About this screen</h4>

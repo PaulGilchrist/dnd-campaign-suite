@@ -467,6 +467,14 @@ function CampaignSelection({ onCampaignSelect, autoSelectCampaign, isLocalhost =
   return (
        <div className="campaign-selection">
          <h1>Select a Campaign</h1>
+         {/* P4-01 discoverability (owner ruling 2027-01-01): the command
+             palette's keybinding has ZERO in-campaign chrome by design —
+             the orientation moment is HERE, at the door. */}
+         <p className="campaign-selection-palette-hint">
+           <i className="fas fa-keyboard" aria-hidden="true"></i> Inside a campaign, press{' '}
+           <kbd>Ctrl</kbd>+<kbd>K</kbd> (or <kbd>⌘K</kbd>) to search and jump anywhere —
+           views, characters, NPCs, quests, and spells.
+         </p>
          {showSuccessMessage && (
            <div className="success-message">
              <p>✅ Campaign created successfully!</p>

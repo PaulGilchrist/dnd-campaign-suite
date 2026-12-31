@@ -65,6 +65,7 @@ import ErrorBoundary from './components/error-boundary/ErrorBoundary.jsx';
 import FirstSessionChecklist from './components/campaign-starter/FirstSessionChecklist.jsx';
 import PlaytestBanner from './components/playtest/PlaytestBanner.jsx';
 import HelpDrawer from './components/HelpDrawer/HelpDrawer.jsx';
+import CommandPalette from './components/command-palette/CommandPalette.jsx';
 import EmptyCampaignState from './components/campaign-empty-state/EmptyCampaignState.jsx';
 import TvExitButton from './components/common/TvExitButton/TvExitButton.jsx';
 import { getDocumentTitle } from './routes/config.js';
@@ -1642,6 +1643,22 @@ function App() {
         {/* In-app help drawer (Phase 3): opened from the sidebar "?"; overlays
             whatever view is live and closes on backdrop / × / Escape. */}
         <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} activeView={activeView} />
+        {/* Command palette (P4-01): Ctrl/Cmd+K search-and-jump from anywhere.
+            SELF-CONTAINED — it owns its open state and the global keybind, so
+            this mount adds no state or statements to the component body (App
+            is at the max-statements ceiling). Gating law lives in the service
+            (services/ui/commandPalette.js): monsters + GM-owned lanes are
+            GM-only; characters, spells, and player-visible views ride for
+            every client. */}
+        <CommandPalette
+          campaignName={campaignName}
+          characters={characters}
+          activeCharacter={activeCharacter}
+          isLocalhost={isLocalhost}
+          campaignType={campaignType}
+          onNavigate={setActiveView}
+          onCharacterSelect={handleCharacterClick}
+        />
         {/* LEVEL UP celebration (roadmap Item 8): every screen, every client —
             mounted OUTSIDE the view outlet so it survives view navigation,
             exactly like the adjudication prompts. Pure presentation over the

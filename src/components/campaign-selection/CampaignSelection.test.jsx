@@ -166,6 +166,17 @@ describe('CampaignSelection', () => {
       });
     });
 
+    // P4-01 discoverability (owner ruling 2027-01-01): the orientation moment
+    // is the door — the hint line under the heading carries the keybinding.
+    it('shows the command palette orientation hint at the door', async () => {
+      await renderCampaigns();
+
+      const hint = document.querySelector('.campaign-selection-palette-hint');
+      expect(hint).toBeInTheDocument();
+      expect(hint.textContent).toContain('Ctrl');
+      expect(hint.textContent).toContain('search and jump anywhere');
+    });
+
     it('shows guidance and keeps New Campaign available when no campaigns exist', async () => {
       await renderCampaigns({ folders: [] });
 

@@ -1,0 +1,127 @@
+/* SpellCard (P4-01) — the shared read-only spell reference card. Scoped to
+   .spell-card-* so the host (palette overlay, and later the character sheet)
+   never inherits or leaks styles. Theme tokens only — no hardcoded colors,
+   no !important (house law). */
+
+.spell-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    color: var(--color-text);
+}
+
+.spell-card-header {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.spell-card-name {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--color-header);
+}
+
+.spell-card-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.spell-card-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    background: none;
+}
+
+.spell-card-level {
+    color: var(--color-primary);
+    border-color: var(--color-primary);
+}
+
+.spell-card-conc {
+    color: var(--color-warning);
+    border-color: var(--color-warning);
+}
+
+.spell-card-meta {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 16px;
+    border-top: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
+    padding: 8px 0;
+}
+
+.spell-card-meta-row {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.spell-card-meta-row dt {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+}
+
+.spell-card-meta-row dd {
+    margin: 0;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.spell-card-material {
+    color: var(--color-text-muted);
+}
+
+.spell-card-description {
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.spell-card-description p {
+    margin: 0 0 8px;
+}
+
+.spell-card-higher h4 {
+    margin: 0 0 4px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+}
+
+.spell-card-higher p {
+    margin: 0 0 6px;
+    font-size: 0.85rem;
+    line-height: 1.45;
+}
+
+.spell-card-classes {
+    font-size: 0.8rem;
+    color: var(--color-text-muted);
+    border-top: 1px solid var(--border-color);
+    padding-top: 8px;
+}
+
+.spell-card-classes i {
+    margin-right: 4px;
+}
+
+@media (max-width: 480px) {
+    .spell-card-meta {
+        grid-template-columns: 1fr;
+    }
+}

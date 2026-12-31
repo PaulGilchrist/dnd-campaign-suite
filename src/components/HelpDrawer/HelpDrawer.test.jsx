@@ -18,6 +18,25 @@ describe('HelpDrawer', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  // P4-01 discoverability (owner ruling 2027-01-01): the palette's
+  // keybinding has zero in-campaign chrome by design, so the learnability
+  // surface carries the standing hint at the top of the drawer.
+  it('shows the standing command-palette hint at the top of the drawer', () => {
+    const { container } = open();
+    const hint = container.querySelector('.help-drawer-palette-hint');
+    expect(hint).toBeInTheDocument();
+    expect(hint.textContent).toContain('Ctrl');
+    expect(hint.textContent).toContain('search and jump');
+  });
+
+  // Drift guard: the guide (imported raw into the drawer) documents the
+  // palette — the keybinding lives in the "Keyboard shortcuts" section.
+  it('the guide documents the command palette keybinding', async () => {
+    const guide = (await import('../../../docs/users-guide.md?raw')).default;
+    expect(guide).toContain('Ctrl/⌘ + K');
+    expect(guide).toContain('command palette');
+  });
+
   it('shows the per-view About-this-screen summary above the guide', () => {
     open();
     const about = screen.getByRole('note', { name: 'About this screen' });
