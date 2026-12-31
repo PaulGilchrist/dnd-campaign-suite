@@ -420,6 +420,18 @@
     color: var(--color-header);
 }
 
+/* Entity-name doors + author-written markdown links in the narrative prose ride
+   the app-wide link token (--color-link) — the same standard the
+   .markdown-preview sink uses (index.css). The UA default #0000EE is
+   unreadable on the dark card (~1.7:1). */
+.log-narrative-text a {
+    color: var(--color-link);
+}
+
+.log-narrative-text a:hover {
+    color: var(--color-link-hover);
+}
+
 /* Visitor with no roster: compose lane disabled + plain-English why (the
    server mirrors this refusal on note/narrative POSTs). */
 .log-post-disabled-hint {

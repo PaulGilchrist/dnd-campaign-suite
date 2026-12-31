@@ -101,7 +101,7 @@
 }
 
 .quests-list-subtitle a {
-  color: var(--link-color, #1a73e8);
+  color: var(--color-link);
   text-decoration: underline;
 }
 

@@ -101,6 +101,18 @@
     font-style: italic;
 }
 
+/* Prose entity doors + author-written markdown links ride the app-wide link
+   token (--color-link) — the same standard the .markdown-preview sink and the
+   log narrative lanes use. The UA default #0000EE fails contrast on the dark
+   face. Print face: plain ink (see the @media print law below). */
+.chronicle-prose a {
+    color: var(--color-link);
+}
+
+.chronicle-prose a:hover {
+    color: var(--color-link-hover);
+}
+
 /* Recap beats ride the log's gold recap voice, as a titled card. */
 .chronicle-recap {
     padding: 10px 14px;
@@ -295,6 +307,12 @@
     .chronicle-name-link {
         border-bottom: none;
         cursor: auto;
+    }
+
+    /* Prose markdown links print as plain ink too (the same print law) — the
+       screen link token is tuned for the dark face and must not paint paper. */
+    .chronicle-prose a {
+        color: inherit;
     }
 
     /* Gold accents stay legible on paper. */

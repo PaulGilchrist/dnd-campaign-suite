@@ -129,6 +129,21 @@ b {
     font-weight: 600;
 }
 
+/* App-wide markdown-link standard: the shared .markdown-preview sink (Notes,
+   Quests, handouts, QuestBoard, EncounterModal, MapDescription, HelpDrawer,
+   PreviewToggle) rides --color-link — the ONE link token defined per theme
+   above. Without this rule, markdown <a> elements fall back to the UA default
+   (#0000EE), which is unreadable on the dark face (~1.7:1). The raw prose
+   lanes that do NOT use .markdown-preview (.log-narrative-text,
+   .chronicle-prose) carry their own rule next to their text styles. */
+.markdown-preview a {
+    color: var(--color-link);
+}
+
+.markdown-preview a:hover {
+    color: var(--color-link-hover);
+}
+
 body {
     background-color: var(--background-color-main);
     color: var(--color-main);
