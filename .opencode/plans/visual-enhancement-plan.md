@@ -627,6 +627,56 @@ removed from the toolbelt's hideable set and always renders.
 
 ## Phase 5 — Learnability
 
+- [x] **P5-01** In-context rules-as-written "why" lines on rolls/saves with citation → in-app
+
+  **Implemented + verified 2027-01-01.** Owner scope ruling: ATTACKS + SAVES in
+  v1; destination IN-APP (the Phase-4 reference-card law — dnd-tools has no
+  per-rule deep links to cite into). Design: QUIET cited ink under the number
+  it explains — no click affordance (the learnability point is that the rule is
+  VISIBLE where the roll lands, not hidden).
+  - `src/services/rules/rollWhy.js` — the pure registry + builder: one plain-
+    English rules-as-written line per mechanic that ACTUALLY fired on this roll
+    (base mechanic always; advantage/disadvantage and critical conditionally;
+    the crit line is attack-surface-only), each with a book citation (section
+    title only — never a page number, never an invented chapter). Unknown
+    surface = loud console refusal + zero lines (never fabricate).
+  - `RollWhyNotes` (common/) — the shared quiet display: muted small ink,
+    book-open icon, italic citation; renders NOTHING for an absent/unknown
+    surface. Scoped CSS.
+  - Doors (three, one chokepoint per surface family):
+    · ATTACK — `DiceRollResult`'s `AttackWhyNotes` sibling, gated to the d20
+      attack-roll face (type 'd20' + rollType 'attack' — the staged DAMAGE
+      face inherits rollType 'attack' but is type 'damage' and is out of v1
+      scope; the isD20 half of the gate excludes it, pinned). Facts are the
+      DISPLAYED truth: state.mode (the mode-selected face the total reads) and
+      the crit flag CritNotices itself uses (a converted natural 20 IS a crit
+      display). Covers every attack host (sheet popup, GM monster card).
+    · SAVE — `SavePromptModal`'s result panel, carrying the RESULT's own mode.
+    · CONCENTRATION SAVE — `ConcentrationPromptModal`'s result panel (Class C:
+      the identical adjudicated shape extends to the identical instance).
+      Death saves are NOT in the family (no ability modifier — the registry's
+      saving-throw line would be false for them).
+  - Pins: 11 builder + 5 component + 7 attack-door + 4 save-door + 4
+    concentration-door (31). Gates: lint 0; 38,846/38,846; no-timers guard OK.
+  - Live (GM): AasimarTest's Shortsword attack popup shows the base rule under
+    "✓ HIT (23 vs AC 15)"; toggling Advantage adds the two-dice line with its
+    citation (screenshots p501-attack-why.png / p501-attack-advantage.png).
+    QA Goblin spawn removed (HP-guard confirm accepted), board restored to the
+    14 PCs. Save/concentration doors verified by their harness pins (the same
+    RollWhyNotes component live-proved on the attack surface).
+
+- [ ] **P5-02** Player "on your turn" guide (actions/bonus/reactions summary).
+  Sketch: the sheet already renders the action columns; the guide surfaces WHAT
+  a player may do on their turn, player-facing (no GM-only doors).
+
+- [ ] **P5-03** Empty-state upgrades (Sessions, Quests, Maps, campaign select).
+  Sketch: honest empty faces with the next action named (the P3-02 "No loose
+  threads" idiom is the in-plan precedent).
+      No game timers; adjudication prompts wait indefinitely; single GM machine
+      (no multi-tab GM-edit races to fix). Log text law (P4-02b): human English,
+      no code identifiers, any casing. The plan file is the durable record —
+      DELETE only when ALL batches complete (then confirm e2e rows landed).
+
 - [ ] **P5-01** In-context rules-as-written "why" lines on rolls/saves with citation → in-app
   drawer or companion site.
 - [ ] **P5-02** Player "on your turn" guide (actions/bonus/reactions summary).

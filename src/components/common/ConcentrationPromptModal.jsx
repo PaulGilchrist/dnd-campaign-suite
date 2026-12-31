@@ -6,6 +6,7 @@ import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.j
 import { getCombatSummary } from '../../services/encounters/combatData.js';
 import { readCampaignChangeData, filterLiveAdoptedPrompts } from '../../services/campaign/changeDataSnapshot.js';
 import { resolveConcentrationRoll } from './concentrationPromptRoll.js';
+import RollWhyNotes from './RollWhyNotes.jsx';
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { usePreRollSaveBreakdown, getLiveBuffSaveBonusParts } from './savePromptBreakdown.js';
 import PreRollBreakdown from './PreRollBreakdown.jsx';
@@ -63,6 +64,10 @@ function ConcentrationResultPanel({ current }) {
         )}
       </div>
       <p className="cnp-result-breakdown">d20 ({result.roll}) + {result.saveBonus}{result.bonusDetail ? ' ' + result.bonusDetail : ''}</p>
+      {/* P5-01 (owner scope 2027-01-01 — attacks + saves): the same save-family
+          "why" notes as SavePromptModal's result panel (Class C: identical
+          adjudicated shape extends to the identical instance). */}
+      <RollWhyNotes surface="save" mode={result.mode} />
     </div>
   );
 }

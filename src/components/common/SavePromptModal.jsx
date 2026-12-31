@@ -10,6 +10,7 @@ import { computeSaveAdvantage, rollSaveDice, saveRollMode } from '../../services
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
 import { usePreRollSaveBreakdown, getLiveBuffSaveBonusParts, resolveTargetSaveBonus, findTargetCharacter, signedBonus } from './savePromptBreakdown.js';
 import PreRollBreakdown from './PreRollBreakdown.jsx';
+import RollWhyNotes from './RollWhyNotes.jsx';
 import { getRuntimeValue, setRuntimeValue, useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { getPendingSavePrompt } from '../../services/combat/auras/pendingSaveRegistry.js';
 import { addEntry } from '../../services/ui/logService.js';
@@ -669,6 +670,10 @@ function SaveResultPanel({ current, rerollUsedForSave, availability, handlers })
       <p className="sp-result-label">{result.success ? 'SAVE SUCCESS' : 'SAVE FAILURE'}</p>
       <p className="sp-result-total">Total: <strong>{result.total}</strong> vs DC {current.saveDc}</p>
       <p className="sp-result-breakdown">{rollBreakdownText(result)}</p>
+      {/* P5-01 (owner scope 2027-01-01): the SAVE surface's rules-as-written
+          "why" notes under the total — the mechanic that fired (mode included),
+          each line cited. Sits with the number it explains. */}
+      <RollWhyNotes surface="save" mode={result.mode} />
       {showReroll && REROLL_BUTTONS.filter(b => availability[b.key]).map(b => (
         <button key={b.key} className="sp-stroke-btn" onClick={handlers[b.handler]} type="button">
           <i className={`fa-solid ${b.icon}`}></i> {b.label(availability)}

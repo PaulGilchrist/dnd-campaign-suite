@@ -6,6 +6,29 @@ import { DIRECT_DAMAGE_ROLL_NOTE } from '../../hooks/combat/useSimpleDamageRoll.
 import { signFormatter } from '../../services/ui/formatUtils.js';
 import { getClassFeatures } from '../../services/character/classFeatures.js';
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import RollWhyNotes from '../common/RollWhyNotes.jsx';
+
+// P5-01 (owner scope 2027-01-01 — attacks + saves): the ATTACK surface's
+// rules-as-written "why" notes. The gate is the d20 ATTACK-ROLL face itself
+// (type 'd20' + rollType 'attack' — state.isD20 is the component's own
+// truth): the staged DAMAGE face inherits rollType 'attack' from the chain
+// but is type 'damage', and damage is out of v1 scope — it must never carry
+// the note. One chokepoint covers every attack host (the sheet's
+// AttackResultPopup, the GM monster card lane). Facts are the DISPLAYED
+// truth: state.mode is the mode-selected face the total reads, and the crit
+// flag mirrors CritNotices' own condition (a converted natural 20 IS a crit
+// display). Sibling-component idiom so the main function's branch budget is
+// untouched; every other roll face renders nothing.
+function AttackWhyNotes({ props, state }) {
+    if (props.rollType !== 'attack' || !state.isD20) return null;
+    return (
+        <RollWhyNotes
+            surface="attack"
+            mode={state.mode}
+            isCrit={Boolean(props.isCrit || props.isAutoCrit || state.convertedNat20)}
+        />
+    );
+}
 
 function AutoDamageActionButton({ autoDamage, computedHit, onDone }) {
     if (autoDamage.damageTypeChoices?.length > 0) {
@@ -1382,6 +1405,7 @@ function DiceRollResult(props) {
 
             <CritNotices props={props} state={state} />
             <HitMissLine props={props} state={state} acDisplay={acDisplay} hitMissTotal={hitMissTotal} />
+            <AttackWhyNotes props={props} state={state} />
             <AttackOutcomeNotices props={props} state={state} acDisplay={acDisplay} />
 
             <SaveRollNotices props={props} state={state} />
