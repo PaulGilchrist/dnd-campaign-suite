@@ -11,6 +11,10 @@ import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
 import { drawMonogramDisc, monogramRingHex } from '../../../services/maps/tokenMonogram.js';
 import { ndcFromClient, floorHit, cellFromWorld, squareFrameMesh, gridLatticeGeometry } from '../../../services/maps/scenePicking.js';
 import { rulerLabel } from '../../../services/maps/rulerMath.js';
+// Size-aware token footprints (owner request 2026-12-31): the 3D body scales
+// in ALL THREE dimensions with the creature's D&D size — the same derivation
+// the 2D disc, the chip layer and the selection chrome use.
+import { TOKEN_DISC_RADIUS, tokenSpanCells, tokenAnchorOffsetPx } from '../../../services/maps/tokenSize.js';
 import { isItemVisible, isCreatureToken, isPlayerVisible } from './map3dVisibility.js';
 // P1-11: the shared prop kit — minted encounter maps place species (spruce/
 // pine/oak/maple/willow/boulderA/boulderB) rendered procedurally here; the
@@ -555,10 +559,13 @@ export class Map3DScene {
      * A cell-sized SQUARE FRAME on the floor (hover highlight + token
      * footprint): the shared squareFrameMesh primitive — real geometry width,
      * because WebGL ignores linewidth and a 1px line vanished at grazing orbit
-     * angles and play zoom (live-caught 2026-12-31).
+     * angles and play zoom (live-caught 2026-12-31). `spanCells` grows the
+     * frame to a token's sized footprint (owner request 2026-12-31 — a Large
+     * token's frame spans 2×2 cells); the default 1 keeps every cell frame
+     * (hover, selection ring) byte-identical.
      */
-    _makeCellFrame(color, opacity, inset, frameWidth) {
-        const mesh = squareFrameMesh(this.THREE, CELL_SIZE / 2 - inset, frameWidth, color, opacity);
+    _makeCellFrame(color, opacity, inset, frameWidth, spanCells = 1) {
+        const mesh = squareFrameMesh(this.THREE, (CELL_SIZE * spanCells) / 2 - inset, frameWidth, color, opacity);
         mesh.rotation.x = -Math.PI / 2;
         return mesh;
     }
@@ -950,7 +957,7 @@ export class Map3DScene {
         const gen = ++this.buildGen;
         const {
             gridSize, walls, items, fog, isLocalhost,
-            npcImages, bgFill, floorStyle, wallStyle, lastKnown,
+            npcImages, bgFill, floorStyle, wallStyle, lastKnown, monsters,
         } = data;
         this.gridSize = gridSize;
         this.half = (gridSize * CELL_SIZE) / 2;
@@ -974,8 +981,8 @@ export class Map3DScene {
         this._buildWalls(effectiveWalls, fog, isLocalhost, wallStyle);
         await this._buildPlacedItems(items, fog, isLocalhost, gen);
         if (gen !== this.buildGen || this.disposed) return false;
-        this._buildNpcs(items, fog, isLocalhost, npcImages, gen);
-        this._buildLastKnownTokens(items, fog, isLocalhost, lastKnown);
+        this._buildNpcs({ items, fog, isLocalhost, npcImages, gen, monsters });
+        this._buildLastKnownTokens({ items, fog, isLocalhost, lastKnown, monsters });
         this._buildPointLights(items, fog, isLocalhost);
         this._buildFog(fog, isLocalhost);
         // Coords labels ride the build lane (they scale with gridSize); the
@@ -1576,9 +1583,16 @@ export class Map3DScene {
         });
     }
 
-    _makeToken(name, color, stroke) {
+    // Size-aware token (owner request 2026-12-31): `spanCells` scales the WHOLE
+    // token in all three dimensions with the creature's D&D size (the tokenSize
+    // ladder — Tiny 0.5 … Gargantuan 4 cells per edge). The default 1 keeps
+    // every player token and every 1-cell creature byte-identical.
+    _makeToken(name, color, stroke, spanCells = 1) {
         const THREE = this.THREE;
         const g = new THREE.Group();
+        // The span rides the group so the async avatar-swap lane (_attachAvatarSprite)
+        // scales the arriving portrait without threading a parameter through it.
+        g.userData.spanCells = spanCells;
         // Phase 6 flight (owner ruling 2026-12-31): the token SPLITS in two —
         // the FLOOR lane (ring + cell footprint, the Phase-1 cell anchor that
         // must survive orbit at ANY altitude) stays on the group at y≈0, and
@@ -1592,43 +1606,48 @@ export class Map3DScene {
         // the cylinder is a base puck at HALF height (48 → 24); portrait and
         // label anchors follow the new top.
         const body = new THREE.Mesh(
-            new THREE.CylinderGeometry(20, 20, 24, 24),
+            new THREE.CylinderGeometry(TOKEN_DISC_RADIUS * spanCells, TOKEN_DISC_RADIUS * spanCells, 24 * spanCells, 24),
             new THREE.MeshStandardMaterial({ color, roughness: 0.5, transparent: true, opacity: 0.85 }));
-        body.position.y = 12;
+        body.position.y = 12 * spanCells;
         body.castShadow = true;
         bodyGroup.add(body);
         const ring = new THREE.Mesh(
-            new THREE.RingGeometry(18, 20, 28),
+            new THREE.RingGeometry(TOKEN_DISC_RADIUS * spanCells - 2, TOKEN_DISC_RADIUS * spanCells, 28),
             new THREE.MeshBasicMaterial({ color: stroke, side: THREE.DoubleSide }));
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.5;
         g.add(ring);
         // Phase-1 cell anchor: a square footprint ON the cell boundary (inset
-        // 0 — inside the boundary the base puck's radius-20 circle would hide
-        // it) so the occupied cell reads at ANY orbit angle — the billboard
-        // portrait can lean (parallax), the footprint cannot. Airborne tokens
-        // keep it ON THE FLOOR CELL (the anchor law): the drop-line lane below
-        // connects it to the lifted body.
-        const footprint = this._makeCellFrame(GRID_STRONG_COLOR, 0.8, 0, 3);
+        // 0 — inside the boundary the base puck's circle would hide it) so the
+        // occupied cells read at ANY orbit angle — the billboard portrait can
+        // lean (parallax), the footprint cannot. A sized token's footprint
+        // spans its whole cell block (spanCells²); a 1-cell token keeps the
+        // single-cell frame byte-identical. Airborne tokens keep it ON THE
+        // FLOOR CELL (the anchor law): the drop-line lane below connects it to
+        // the lifted body.
+        const footprint = this._makeCellFrame(GRID_STRONG_COLOR, 0.8, 0, 3, spanCells);
         footprint.position.y = 0.6;
         footprint.userData.census = { kind: 'tokenFootprint' };
         g.add(footprint);
         // P1-07: monogram fallback face standing over the base — a token never
         // rides as a bare cylinder; arriving art swaps it via _attachAvatarSprite.
-        const monogram = this._makeMonogram(name, stroke);
-        monogram.position.y = 46;
+        const monogram = this._makeMonogram(name, stroke, spanCells);
+        monogram.position.y = 46 * spanCells;
         bodyGroup.add(monogram);
         // Labels are always built; setToggles flips .visible so toggling
-        // never needs a scene rebuild.
+        // never needs a scene rebuild. The label PLATE keeps its owned cap-law
+        // size (a nameplate is chrome, not avatar — the snug-canvas + maxCanvasW
+        // readability law predates sizing); only its LIFT scales with the body.
         const label = this._makeLabel(name);
-        label.position.y = 76;
+        label.position.y = 76 * spanCells;
         bodyGroup.add(label);
         return g;
     }
 
     // P1-07: designed fallback face — initial monogram on a dark disc with the
     // token's stroke ring, so art-less tokens still carry identity at play zoom.
-    _makeMonogram(name, color) {
+    // `spanCells` scales the face with the sized token (default 1 — byte-identical).
+    _makeMonogram(name, color, spanCells = 1) {
         const THREE = this.THREE;
         const canvas = document.createElement('canvas');
         canvas.width = 128;
@@ -1639,7 +1658,7 @@ export class Map3DScene {
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-        sprite.scale.set(44, 44, 1);
+        sprite.scale.set(44 * spanCells, 44 * spanCells, 1);
         sprite.userData.isTokenMonogram = true;
         sprite.userData.census = { kind: 'tokenMonogram' };
         return sprite;
@@ -1648,11 +1667,13 @@ export class Map3DScene {
     // P1-07: art swap — the monogram fallback leaves, the portrait sprite arrives.
     // (Phase 6: the monogram rides the token's bodyGroup — the lane _applyTokenAltitude
     // lifts — so the swap searches there; the arriving portrait inherits the lift.)
+    // The portrait scales with the token's span (stamped on the group by
+    // _makeToken — every token group carries it, no default read).
     _attachAvatarSprite(token, tex) {
         const body = token.children.find((c) => c.userData.isTokenBody);
         const mono = (body || token).children.find((c) => c.userData.isTokenMonogram);
         if (mono) mono.parent.remove(mono);
-        (body || token).add(this._makeAvatar(tex));
+        (body || token).add(this._makeAvatar(tex, token.userData.spanCells));
     }
 
     // Phase 6 flight (owner ruling 2026-12-31): the altitude drop-line — a
@@ -1800,7 +1821,11 @@ export class Map3DScene {
         this.selectionGroup.add(preview);
     }
 
-    _buildNpcs(items, fog, isLocalhost, npcImages, gen) {
+    // Context-object signature (max-params): the creature-token build lane.
+    // `monsters` (the campaign bestiary, possibly undefined on a
+    // bestiary-less build) feeds the size-aware footprint rule — a miss or an
+    // empty bestiary answers the documented 1-cell default.
+    _buildNpcs({ items, fog, isLocalhost, npcImages, gen, monsters }) {
         for (const item of items || []) {
             if (!isCreatureToken(item)) continue;
             if (!isItemVisible(item, fog, isLocalhost)) continue;
@@ -1817,11 +1842,17 @@ export class Map3DScene {
             // npc-only filter never hydrates; no in-app writer — hand-
             // authored/external map JSON only, documented + intentional) is
             // the fallback; neither → plain disc.
+            const span = tokenSpanCells(item, monsters);
             const token = this._makeToken(item.name || 'NPC',
                 isMonster ? COLORS.monster : COLORS.npc,
-                isMonster ? COLORS.monsterStroke : COLORS.npcStroke);
+                isMonster ? COLORS.monsterStroke : COLORS.npcStroke,
+                span);
             token.userData.census = { kind: isMonster ? 'monsters' : 'npcs' };
-            token.position.set(this.cellX(item.gridX), 0, this.cellZ(item.gridY));
+            // The sized footprint box anchors AT the cell extending right/down
+            // (the 2D wide-prop idiom) — the group centre rides the same anchor
+            // offset the 2D disc does (world units == 2D px).
+            const off = tokenAnchorOffsetPx(span);
+            token.position.set(this.cellX(item.gridX) + off, 0, this.cellZ(item.gridY) + off);
             if (isLocalhost && item.visible === false) this._setDimmed(token);
             this.mapGroup.add(token);
             const url = (npcImages && npcImages[item.name]) || item.imageUrl || null;
@@ -1849,7 +1880,7 @@ export class Map3DScene {
     // skipped here so the truth mesh is never shadowed or doubled. Named
     // lastKnown throughout — "ghost" already means unregistered-prop fallback
     // meshes in this file (census `fallback`).
-    _buildLastKnownTokens(items, fog, isLocalhost, lastKnown) {
+    _buildLastKnownTokens({ items, fog, isLocalhost, lastKnown, monsters }) {
         if (!lastKnown) return;
         for (const item of items || []) {
             if (!isCreatureToken(item) || !lastKnown.has(item.id)) continue;
@@ -1860,17 +1891,22 @@ export class Map3DScene {
             // 2D twin applies (PlacedItems.jsx creatureGroupChrome) —
             // placedItemLabel base + " — last seen here" suffix, including the
             // nameless-token face (`NPC (x,y)` disambiguation).
+            // The memory token carries the creature's SIZE (owner request
+            // 2026-12-31) — a remembered Gargantuan still reads Gargantuan.
+            const span = tokenSpanCells(item, monsters);
             const token = this._makeToken(
                 `${placedItemLabel(item)} — last seen here`,
-                LAST_KNOWN.body, LAST_KNOWN.ring);
+                LAST_KNOWN.body, LAST_KNOWN.ring,
+                span);
             token.userData.census = { kind: 'lastKnown', cell: cellKey };
             // CONDITIONAL LIFT (see LAST_KNOWN_LIFT): grounded on the memory
             // cell while it stays out of the visitor's fog set (same y-base
             // the live tokens use); lifted above the fog roof only once the
             // cell has re-fogged, where a ground mesh would be buried.
-            token.position.set(this.cellX(cell.gridX),
+            const off = tokenAnchorOffsetPx(span);
+            token.position.set(this.cellX(cell.gridX) + off,
                 fog.has(cellKey) ? LAST_KNOWN_LIFT : 0,
-                this.cellZ(cell.gridY));
+                this.cellZ(cell.gridY) + off);
             this._setDimmed(token);
             this.mapGroup.add(token);
         }
@@ -1937,11 +1973,13 @@ export class Map3DScene {
     // Circular portrait disc that sits on top of a token cylinder.
     // P1-07: portrait rides as a BILLBOARD sprite standing over the base — the
     // old flat top-cap disc was edge-on (invisible) at every play angle.
-    _makeAvatar(texture) {
+    // `spanCells` scales the portrait with the sized token (owner request
+    // 2026-12-31; the default 1 keeps player portraits byte-identical).
+    _makeAvatar(texture, spanCells = 1) {
         const THREE = this.THREE;
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
-        sprite.scale.set(44, 44, 1);
-        sprite.position.y = 46;
+        sprite.scale.set(44 * spanCells, 44 * spanCells, 1);
+        sprite.position.y = 46 * spanCells;
         sprite.userData.census = { kind: 'avatar' };
         return sprite;
     }

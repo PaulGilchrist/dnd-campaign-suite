@@ -89,10 +89,13 @@ describe('Map3DScene._buildNpcs creature-token art precedence (name map > inline
     // the art.
     it('textures creature tokens from item.imageUrl on a name-map miss (npc and monster flavours)', async () => {
         const scene = builtScene();
-        scene._buildNpcs([
-            { id: 'n1', type: 'npc', name: 'Custom Vendor', gridX: 6, gridY: 2, visible: true, imageUrl: '/images/vendor.png' },
-            { id: 'm1', type: 'monster', name: 'Mossback Troll', gridX: 5, gridY: 1, visible: true, imageUrl: '/campaigns/test-campaign/troll.jpg' },
-        ], new Set(), true, { SomeNpc: 'npc.png' }, scene.buildGen);
+        scene._buildNpcs({
+            items: [
+                { id: 'n1', type: 'npc', name: 'Custom Vendor', gridX: 6, gridY: 2, visible: true, imageUrl: '/images/vendor.png' },
+                { id: 'm1', type: 'monster', name: 'Mossback Troll', gridX: 5, gridY: 1, visible: true, imageUrl: '/campaigns/test-campaign/troll.jpg' },
+            ],
+            fog: new Set(), isLocalhost: true, npcImages: { SomeNpc: 'npc.png' }, gen: scene.buildGen,
+        });
         await new Promise((resolve) => setTimeout(resolve, 0));
 
         const npcDiscs = avatarDiscs(tokenAt(scene, 'npcs', 6, 2));
@@ -112,9 +115,12 @@ describe('Map3DScene._buildNpcs creature-token art precedence (name map > inline
     // URL: exactly ONE disc, carrying the bestiary art — not one per lane.
     it('name-map texture beats a conflicting inline imageUrl', async () => {
         const scene = builtScene();
-        scene._buildNpcs([
-            { id: 'n1', type: 'npc', name: 'Orc', gridX: 5, gridY: 1, visible: true, imageUrl: '/inline-wrong.jpg' },
-        ], new Set(), true, { Orc: 'dnd-tools/images/orc.jpg' }, scene.buildGen);
+        scene._buildNpcs({
+            items: [
+                { id: 'n1', type: 'npc', name: 'Orc', gridX: 5, gridY: 1, visible: true, imageUrl: '/inline-wrong.jpg' },
+            ],
+            fog: new Set(), isLocalhost: true, npcImages: { Orc: 'dnd-tools/images/orc.jpg' }, gen: scene.buildGen,
+        });
         await new Promise((resolve) => setTimeout(resolve, 0));
 
         const discs = avatarDiscs(tokenAt(scene, 'npcs', 5, 1));
@@ -126,10 +132,13 @@ describe('Map3DScene._buildNpcs creature-token art precedence (name map > inline
     // their semantics (token counted, no art).
     it('renders plain tokens when neither the name map nor an inline URL is present', async () => {
         const scene = builtScene();
-        scene._buildNpcs([
-            { id: 'n1', type: 'npc', name: 'Nobody', gridX: 5, gridY: 1, visible: true },
-            { id: 'm1', type: 'monster', name: 'Nowhere', gridX: 5, gridY: 2, visible: true },
-        ], new Set(), true, { Goblin: 'dnd-tools/images/goblin.jpg' }, scene.buildGen);
+        scene._buildNpcs({
+            items: [
+                { id: 'n1', type: 'npc', name: 'Nobody', gridX: 5, gridY: 1, visible: true },
+                { id: 'm1', type: 'monster', name: 'Nowhere', gridX: 5, gridY: 2, visible: true },
+            ],
+            fog: new Set(), isLocalhost: true, npcImages: { Goblin: 'dnd-tools/images/goblin.jpg' }, gen: scene.buildGen,
+        });
         await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(avatarDiscs(tokenAt(scene, 'npcs', 5, 1))).toHaveLength(0);
@@ -145,9 +154,12 @@ describe('Map3DScene._buildNpcs creature-token art precedence (name map > inline
     // null exit adds no disc (no half-textured ghost), token still counts.
     it('adds no avatar disc when the inline URL fails to load', async () => {
         const scene = builtScene();
-        scene._buildNpcs([
-            { id: 'n1', type: 'npc', name: 'Broken Art', gridX: 7, gridY: 3, visible: true, imageUrl: '/missing/art.png' },
-        ], new Set(), true, null, scene.buildGen);
+        scene._buildNpcs({
+            items: [
+                { id: 'n1', type: 'npc', name: 'Broken Art', gridX: 7, gridY: 3, visible: true, imageUrl: '/missing/art.png' },
+            ],
+            fog: new Set(), isLocalhost: true, npcImages: null, gen: scene.buildGen,
+        });
         await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(avatarDiscs(tokenAt(scene, 'npcs', 7, 3))).toHaveLength(0);

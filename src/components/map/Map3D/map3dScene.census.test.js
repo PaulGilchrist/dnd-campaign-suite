@@ -72,10 +72,13 @@ const buildAllLanes = async (scene) => {
         fog: new Set(),
         isLocalhost: true,
     });
-    scene._buildNpcs([
-        { id: 'n1', type: 'npc', name: 'Orc', gridX: 5, gridY: 1, visible: true },
-        { id: 'm1', type: 'monster', name: 'Goblin', gridX: 5, gridY: 2, visible: true },
-    ], new Set(), true, null, scene.buildGen);
+    scene._buildNpcs({
+        items: [
+            { id: 'n1', type: 'npc', name: 'Orc', gridX: 5, gridY: 1, visible: true },
+            { id: 'm1', type: 'monster', name: 'Goblin', gridX: 5, gridY: 2, visible: true },
+        ],
+        fog: new Set(), isLocalhost: true, npcImages: null, gen: scene.buildGen,
+    });
     scene._buildPointLights([{ id: 't1', type: 'torch', gridX: 0, gridY: 3, visible: true }], new Set(), true);
     scene._buildFog(new Set(['8,8', '8,9', '9,8', '9,9']), true);
 };

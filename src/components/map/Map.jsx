@@ -966,6 +966,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     isLocalhost={isLocalhost}
                     fog={fog}
                     npcImages={npcImages}
+                    // Size-aware 3D footprints (owner request 2026-12-31): the
+                    // scene's token builders scale the body in all three
+                    // dimensions from the same bestiary the 2D lanes read.
+                    monsters={monstersLoaded}
                     overlays={overlays}
                     // Overlay manage lane (backlog 2026-12-06 BI): the 3D card
                     // removes/clears through the SAME hook handlers the 2D
@@ -1202,6 +1206,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     itemDragging={itemDragging}
                     handleItemPointerDown={handleItemPointerDownTracked}
                     tokenOffsets={tokenStackOffsets.items}
+                    // Size-aware creature footprints (owner request 2026-12-31):
+                    // the SAME bestiary load the View Stats lane uses — the token
+                    // disc scales with the creature's D&D size.
+                    monsters={monstersLoaded}
                     // Computed at Map level so the memory survives the 3D
                     // flip (see useLastKnownPositions call above); null on
                     // the GM lane and while the toggle is OFF.
@@ -1225,6 +1233,9 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     gridCenterY={gridCenterY}
                     playerOffsets={tokenStackOffsets.players}
                     itemOffsets={tokenStackOffsets.items}
+                    // Size-aware rows (owner request 2026-12-31): the ring +
+                    // chip row hug the sized disc — same bestiary as the disc.
+                    monsters={monstersLoaded}
                 />
 
                 {/* Indoor POIs (labelled points of interest, same lane the
@@ -1261,17 +1272,19 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     selectedWalls={selectedWalls}
                     selectedItems={selectedItems}
                     placedItems={placedItems}
+                    monsters={monstersLoaded}
                 />
 
                 <SelectedWalls selectedWalls={selectedWalls} />
 
-                <SelectedItemHighlights selectedItems={selectedItems} placedItems={placedItems} />
+                <SelectedItemHighlights selectedItems={selectedItems} placedItems={placedItems} monsters={monstersLoaded} />
 
                 <MovePreview
                     moveOffset={moveOffset}
                     selectedWalls={selectedWalls}
                     selectedItems={selectedItems}
                     placedItems={placedItems}
+                    monsters={monstersLoaded}
                 />
 
                 <ItemContextMenu

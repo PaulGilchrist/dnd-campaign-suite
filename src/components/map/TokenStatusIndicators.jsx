@@ -26,9 +26,12 @@ const CHIP_SPACING = 18;
  * under any later-drawn token disc — the cell-below neighbour occluded the
  * whole row (backlog RG 2026-11-19). The layer feeds this component its own
  * token's cell centre plus the SAME stacking transform (`stack`) a buried
- * token rides, so a row stays glued to the art it belongs to.
+ * token rides, so a row stays glued to the art it belongs to. The centre
+ * already carries the token's size-aware anchor offset (tokenSize.js), and
+ * `spanCells` scales the ring + chip row with the sized disc — span 1 keeps
+ * the historic geometry byte-identical.
  */
-function TokenStatusIndicators({ campaignName, creatureName, cx, cy, stack }) {
+function TokenStatusIndicators({ campaignName, creatureName, cx, cy, stack, spanCells = 1 }) {
     const activeConditions = useRuntimeValue(creatureName, 'activeConditions', campaignName);
     const targetEffects = useRuntimeValue('campaign', 'targetEffects', campaignName);
     const indicators = useMemo(
@@ -49,8 +52,10 @@ function TokenStatusIndicators({ campaignName, creatureName, cx, cy, stack }) {
             tooltip: `${hidden.length} more: ${hidden.map(i => i.label).join(', ')}`,
         }]
         : visible;
-    // Chips ride just below the token disc, centered on the token column.
-    const chipY = cy + CELL_SIZE / 2 + CHIP_RADIUS;
+    // Chips ride just below the token disc, centered on the token column —
+    // both the disc edge and the ring scale with the sized footprint
+    // (spanCells; span 1 → the historic cy + 20 + 8 / r 24 geometry).
+    const chipY = cy + (CELL_SIZE / 2) * spanCells + CHIP_RADIUS;
     const firstChipX = cx - ((chips.length - 1) * CHIP_SPACING) / 2;
 
     return (
@@ -69,7 +74,7 @@ function TokenStatusIndicators({ campaignName, creatureName, cx, cy, stack }) {
                 data-testid="token-condition-ring"
                 cx={cx}
                 cy={cy}
-                r={TOKEN_CONDITION_RING_RADIUS}
+                r={TOKEN_CONDITION_RING_RADIUS * spanCells}
                 pointerEvents="none"
             />
             {chips.map((chip, i) => (

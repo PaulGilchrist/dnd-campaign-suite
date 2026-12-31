@@ -10,7 +10,7 @@ import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
 import useRuler from '../hooks/useRuler.js';
 import './Map3D.css';
 
-function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onTokenMove, spellMode, setSpellMode, selectedShape, setSelectedShape, shapeParams, setShapeParams, onPlaceOverlay, onAltitudeStep, onExit }) {
+function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onTokenMove, spellMode, setSpellMode, selectedShape, setSelectedShape, shapeParams, setShapeParams, onPlaceOverlay, onAltitudeStep, onExit, monsters }) {
     const containerRef = useRef(null);
     const sceneRef = useRef(null);
     const [ready, setReady] = useState(false);
@@ -215,6 +215,10 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             // lastKnown so it never entangles with the fallback-prop "ghost"
             // vocabulary in map3dScene.js.
             lastKnown: ghostCells || null,
+            // Size-aware creature footprints (owner request 2026-12-31): the
+            // campaign bestiary the scene's token builders resolve spans from
+            // (the same monstersLoaded the 2D lanes read).
+            monsters,
         })
             // buildMap resolves `true` only when THIS generation fully
             // populated the scene; superseded/disposed builds resolve `false`
@@ -228,7 +232,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                 setBuildGen((g) => g + 1);
             })
             .catch((e) => console.error('[Map3D] 3D scene build failed:', e));
-    }, [ready, gridSize, walls, placedItems, fog, isLocalhost, npcImages, bgFill, floorStyle, wallStyle, ghostCells]);
+    }, [ready, gridSize, walls, placedItems, fog, isLocalhost, npcImages, bgFill, floorStyle, wallStyle, ghostCells, monsters]);
 
     // Token patch lane (Phase 2): player moves DIFF in place (settlement's
     // updateTokens precedent). Gated on `built` — clearMap owns the graph

@@ -66,8 +66,8 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         // Live monster sits fogged at (8,2); this client last saw it at (2,2).
         const lastKnown = new Map([['m1', { gridX: 2, gridY: 2 }]]);
         await scene._buildPlacedItems([monster()], new Set(['8,2']), false, scene.buildGen);
-        scene._buildNpcs([monster()], new Set(['8,2']), false, null, scene.buildGen);
-        scene._buildLastKnownTokens([monster()], new Set(['8,2']), false, lastKnown);
+        scene._buildNpcs({ items: [monster()], fog: new Set(['8,2']), isLocalhost: false, npcImages: null, gen: scene.buildGen });
+        scene._buildLastKnownTokens({ items: [monster()], fog: new Set(['8,2']), isLocalhost: false, lastKnown });
 
         const census = scene.getCensus();
         expect(census.monsters).toBe(0); // fog-cull law unchanged (no live leak)
@@ -95,7 +95,7 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
 
     it('GM lane (lastKnown null) paints NOTHING — truth meshes only, as today', () => {
         const scene = builtScene();
-        scene._buildLastKnownTokens([monster()], new Set(['8,2']), true, null);
+        scene._buildLastKnownTokens({ items: [monster()], fog: new Set(['8,2']), isLocalhost: true, lastKnown: null });
         expect(scene.mapGroup.children).toHaveLength(0);
         expect(scene.getCensus().lastKnown).toBe(0);
     });
@@ -103,9 +103,11 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
     it('cull law: a never-sighted creature (no memory) and non-creature items render NOTHING', () => {
         const scene = builtScene();
         // Empty memory (never revealed) + an out-of-contract prop entry.
-        scene._buildLastKnownTokens(
-            [monster(), { id: 'b1', type: 'barrel', gridX: 8, gridY: 2, visible: true }],
-            new Set(['8,2']), false, new Map([['b1', { gridX: 1, gridY: 1 }]]));
+        scene._buildLastKnownTokens({
+            items: [monster(), { id: 'b1', type: 'barrel', gridX: 8, gridY: 2, visible: true }],
+            fog: new Set(['8,2']), isLocalhost: false,
+            lastKnown: new Map([['b1', { gridX: 1, gridY: 1 }]]),
+        });
         expect(scene.getCensus()).toEqual(expect.objectContaining({ lastKnown: 0, lastKnownDimmed: 0 }));
         expect(scene.mapGroup.children).toHaveLength(0);
     });
@@ -114,8 +116,8 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         const scene = builtScene();
         // Stale memory present, but the token now stands on a revealed cell.
         const lastKnown = new Map([['m1', { gridX: 2, gridY: 2 }]]);
-        scene._buildNpcs([monster()], new Set(), false, null, scene.buildGen);
-        scene._buildLastKnownTokens([monster()], new Set(), false, lastKnown);
+        scene._buildNpcs({ items: [monster()], fog: new Set(), isLocalhost: false, npcImages: null, gen: scene.buildGen });
+        scene._buildLastKnownTokens({ items: [monster()], fog: new Set(), isLocalhost: false, lastKnown });
 
         const census = scene.getCensus();
         expect(census.monsters).toBe(1); // the live mesh renders as normal
@@ -134,17 +136,17 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         const scene = builtScene();
         const lastKnown = new Map([['m1', { gridX: 2, gridY: 2 }]]);
         // Face 1: memory cell revealed → grounded at the live-token y-base.
-        scene._buildLastKnownTokens([monster()], new Set(['8,2']), false, lastKnown);
+        scene._buildLastKnownTokens({ items: [monster()], fog: new Set(['8,2']), isLocalhost: false, lastKnown });
         expect(ghostIn(scene).position.y).toBe(0);
         // Rebuild with the cell re-fogged (fog is a build input) → lifted
         // above the fog roof, never buried; same memory-cell pin law.
         scene.clearMap();
-        scene._buildLastKnownTokens([monster()], new Set(['8,2', '2,2']), false, lastKnown);
+        scene._buildLastKnownTokens({ items: [monster()], fog: new Set(['8,2', '2,2']), isLocalhost: false, lastKnown });
         expect(ghostIn(scene).position.y).toBe(FOG_TOP + 16); // LAST_KNOWN_LIFT
         expect(scene.getCensus().lastKnownCells).toEqual(['2,2']);
         // Re-reveal rebuild → grounded again, no stale lift persists.
         scene.clearMap();
-        scene._buildLastKnownTokens([monster()], new Set(['8,2']), false, lastKnown);
+        scene._buildLastKnownTokens({ items: [monster()], fog: new Set(['8,2']), isLocalhost: false, lastKnown });
         expect(ghostIn(scene).position.y).toBe(0);
         expect(scene.getCensus().lastKnown).toBe(1); // exactly one ghost on the board
     });
@@ -164,8 +166,10 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
 
     it('ghost label wording: "<Name> — last seen here" (same suffix law as the 2D twin)', () => {
         const scene = builtScene();
-        scene._buildLastKnownTokens([monster()], new Set(['8,2']), false,
-            new Map([['m1', { gridX: 2, gridY: 2 }]]));
+        scene._buildLastKnownTokens({
+            items: [monster()], fog: new Set(['8,2']), isLocalhost: false,
+            lastKnown: new Map([['m1', { gridX: 2, gridY: 2 }]]),
+        });
         expect(ghostLabel(scene).userData.labelText).toBe('Goblin — last seen here');
     });
 
@@ -178,9 +182,11 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
     // mocks the paint calls); mock law: measureText = 40px/char.
     it('snug-canvas sizing: long labels widen the sprite instead of clipping; short ones keep the px→world ratio', () => {
         const scene = builtScene();
-        scene._buildNpcs([monster()], new Set(), false, null, scene.buildGen);
-        scene._buildLastKnownTokens([monster()], new Set(['8,2']), false,
-            new Map([['m1', { gridX: 2, gridY: 2 }]]));
+        scene._buildNpcs({ items: [monster()], fog: new Set(), isLocalhost: false, npcImages: null, gen: scene.buildGen });
+        scene._buildLastKnownTokens({
+            items: [monster()], fog: new Set(['8,2']), isLocalhost: false,
+            lastKnown: new Map([['m1', { gridX: 2, gridY: 2 }]]),
+        });
         // Migrated with Phase 6 flight: the live label rides the monster
         // token's bodyGroup (the lift lane) — descend one level.
         const liveToken = scene.mapGroup.children.find((o) => o.userData.census?.kind === 'monsters');
@@ -204,8 +210,11 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         // Unnamed monster row (no name → type base + cell disambiguation,
         // byte-identical to the 2D title for the same row); 29 chars → 1200px
         // exceeds the cap, so the sprite width pins at 1024.
-        scene._buildLastKnownTokens([{ id: 'm1', type: 'monster', gridX: 8, gridY: 2, visible: true }],
-            new Set(['8,2']), false, new Map([['m1', { gridX: 2, gridY: 2 }]]));
+        scene._buildLastKnownTokens({
+            items: [{ id: 'm1', type: 'monster', gridX: 8, gridY: 2, visible: true }],
+            fog: new Set(['8,2']), isLocalhost: false,
+            lastKnown: new Map([['m1', { gridX: 2, gridY: 2 }]]),
+        });
         const ghost = ghostLabel(scene);
         expect(ghost.userData.labelText).toBe('monster (8,2) — last seen here');
         expect(ghost.scale.x).toBeCloseTo(14 * 1024 / 128);
@@ -224,15 +233,17 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
 
     it('live token labels stay bare (no suffix) and the Labels toggle keeps hiding ghost labels too', () => {
         const scene = builtScene();
-        scene._buildNpcs([monster()], new Set(), false, null, scene.buildGen);
+        scene._buildNpcs({ items: [monster()], fog: new Set(), isLocalhost: false, npcImages: null, gen: scene.buildGen });
         scene.updateTokens({
             players: [{ id: 'p1', name: 'War_Cleric', gridX: 1, gridY: 1 }],
             playerAvatars: null,
             fog: new Set(),
             isLocalhost: false,
         });
-        scene._buildLastKnownTokens([monster()], new Set(['8,2']), false,
-            new Map([['m1', { gridX: 2, gridY: 2 }]]));
+        scene._buildLastKnownTokens({
+            items: [monster()], fog: new Set(['8,2']), isLocalhost: false,
+            lastKnown: new Map([['m1', { gridX: 2, gridY: 2 }]]),
+        });
 
         const labels = [];
         scene.mapGroup.traverse((o) => { if (o.userData.isTokenLabel) labels.push(o); });

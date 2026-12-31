@@ -1,6 +1,11 @@
 
 import { CELL_SIZE, HIDDEN_MARKER_OPACITY } from '../../config/mapConfig';
 import { itemSpriteHref } from '../../services/maps/itemSprites';
+// Size-aware creature footprints (owner request 2026-12-31): the token's disc
+// scales with the creature's D&D size (Tiny 0.5 cells … Gargantuan 4), resolved
+// from the bestiary by name — ONE derivation shared with the 3D scene, the chip
+// layer and the selection chrome (services/maps/tokenSize.js).
+import { TOKEN_DISC_RADIUS, tokenSpanCells, tokenAnchorOffsetPx } from '../../services/maps/tokenSize';
 // P1-11: shared-kit prop species ride their family's renderer + sprite in 2D
 // (the full species face lives in 3D — see itemSprites.js / map3dScene.js).
 import { PROP_SPECIES, isPropSpecies } from '../../services/maps/propGeometry';
@@ -56,13 +61,16 @@ const creatureGroupChrome = (ghost, item, stack) => ({
 // in the token's top-right corner marks a creature row stamped fromEncounter,
 // so the GM sees at a glance what is staged for a map-side Start. Players never
 // render it (the isLocalhost gate); pointer-transparent so it never steals a
-// token press. Hoisted to its own helper to keep renderCreature under its
-// complexity cap — the board is SVG, so this is a circle+glyph (the token's own
-// idiom), not a Font Awesome <i>.
-function armedBadge(item, isLocalhost, cx, cy) {
+// token press. The caller passes the token's SIZED top-right corner (the 1-cell
+// token's is centre +14/-14 — the disc radius × 0.7, byte-identical); the pip
+// disc itself stays a fixed readable size at every token scale. Hoisted to its
+// own helper to keep renderCreature under its complexity cap — the board is
+// SVG, so this is a circle+glyph (the token's own idiom), not a Font Awesome
+// <i>.
+function armedBadge(item, isLocalhost, cornerX, cornerY) {
     if (!isLocalhost || !isEncounterArmed(item)) return null;
     return (
-        <g className="encounter-armed-badge" transform={`translate(${cx + 14}, ${cy - 14})`}>
+        <g className="encounter-armed-badge" transform={`translate(${cornerX}, ${cornerY})`}>
             <circle className="encounter-armed-badge-disc" r="7" />
             <text className="encounter-armed-badge-glyph">☠</text>
         </g>
@@ -81,6 +89,10 @@ function PlacedItems({
     itemDragging,
     handleItemPointerDown,
     tokenOffsets,
+    // Size-aware footprints (owner request 2026-12-31): the campaign bestiary
+    // (Map.jsx's monstersLoaded — already loaded for the View Stats lane). The
+    // default [] keeps a bestiary-less render on the documented 1-cell default.
+    monsters = [],
     // Last-known-position mode (roadmap Item 7): the ghost lookup for this
     // pass, computed by the PARENT (Map.jsx hoisted useLastKnownPositions so
     // the per-client memory survives a 2D↔3D view flip — see Map.jsx). null
@@ -300,8 +312,17 @@ function PlacedItems({
         const ghost = creatureGhostCell(ghostCells, item);
         if (!isVisible(item) && !ghost) return null;
         const cell = ghost || item;
-        const cx = gridCenterX(cell.gridX);
-        const cy = gridCenterY(cell.gridY);
+        // Size-aware footprint (owner request 2026-12-31): the disc scales with
+        // the creature's D&D size (Tiny 0.5 … Gargantuan 4 cells per edge, the
+        // tokenSize ladder). The footprint box anchors AT the token's cell
+        // extending right/down (the wide-prop idiom), so the centre rides the
+        // anchor offset — span 1 keeps the historic cell-centre geometry
+        // byte-identical (r 20, image 36, name at cy+16, badge +14/-14).
+        const span = tokenSpanCells(item, monsters);
+        const r = TOKEN_DISC_RADIUS * span;
+        const artEdge = SPRITE * span;
+        const cx = gridCenterX(cell.gridX) + tokenAnchorOffsetPx(span);
+        const cy = gridCenterY(cell.gridY) + tokenAnchorOffsetPx(span);
         const npcOpacity = itemOpacity(item);
         // Art precedence (deferred plan D): a per-token explicit upload wins —
         // the GM chose THAT art for THIS token — then the name-keyed portrait
@@ -318,6 +339,10 @@ function PlacedItems({
         const stack = ghost ? null : tokenStackTransform(tokenOffsets, item.id);
         const stacked = isStackedToken(tokenOffsets, item.id);
         const chrome = creatureGroupChrome(ghost, item, stack);
+        // The name label is chrome, not avatar: it rides the disc's lower edge
+        // (1-cell → cy+16, unchanged); a Tiny disc's label falls just below the
+        // disc so it never buries the art. The font stays the CSS 14px.
+        const nameY = cy + Math.max(r * 0.8, TOKEN_DISC_RADIUS * 0.8);
 
         return (
             <g key={item.id}
@@ -326,17 +351,17 @@ function PlacedItems({
                 transform={stack}>
                 <defs>
                     <clipPath id={`npc-clip-${item.id}`}>
-                        <circle cx={cx} cy={cy} r={20} />
+                        <circle cx={cx} cy={cy} r={r} />
                     </clipPath>
                 </defs>
-                <circle cx={cx} cy={cy} r={20} className={isMonster ? 'npc-circle monster-circle' : 'npc-circle'} style={{ opacity: npcOpacity }} />
+                <circle cx={cx} cy={cy} r={r} className={isMonster ? 'npc-circle monster-circle' : 'npc-circle'} style={{ opacity: npcOpacity }} />
                 {npcImage ? (
                     <image
                         xlinkHref={npcImage}
-                        x={cx - 18}
-                        y={cy - 18}
-                        width={36}
-                        height={36}
+                        x={cx - artEdge / 2}
+                        y={cy - artEdge / 2}
+                        width={artEdge}
+                        height={artEdge}
                         preserveAspectRatio="xMidYMid slice"
                         clipPath={`url(#npc-clip-${item.id})`}
                         className="creature-image"
@@ -349,7 +374,7 @@ function PlacedItems({
                         textAnchor="middle"
                         dominantBaseline="central"
                         fill="#fff"
-                        fontSize="16"
+                        fontSize={TOKEN_DISC_RADIUS * 0.8 * span}
                         fontWeight="bold"
                         className="npc-initial"
                         style={{ opacity: npcOpacity }}
@@ -359,7 +384,7 @@ function PlacedItems({
                 )}
                 <text
                     x={cx}
-                    y={cy + 16}
+                    y={nameY}
                     textAnchor="middle"
                     dominantBaseline="central"
                     fontSize="18"
@@ -371,32 +396,32 @@ function PlacedItems({
                 </text>
                 {/* GM-only armed pip (ruling 8) — painted over the token art so
                     the staged-encounter mark reads on every face. */}
-                {armedBadge(item, isLocalhost, cx, cy)}
+                {armedBadge(item, isLocalhost, cx + r * 0.7, cy - r * 0.7)}
                 {/* Status chips (live tokens only, ghosts excluded) paint in
                     the hoisted TokenStatusLayer above every token disc —
                     RG 2026-11-19 occlusion fix; this lane keeps no chip DOM. */}
-                {isHidden(item) && hiddenRing(cx, cy, 48, 48, true)}
+                {isHidden(item) && hiddenRing(cx, cy, (r + 4) * 2, (r + 4) * 2, true)}
                 {isLocalhost && (
                     <>
                         {/* Stacked-cell tokens (top AND buried) swap the
-                            40×40 cell rect for a circle matching the token art
-                            itself (the barrel circle-hit precedent): a
-                            shifted/oversized transparent rect would invisibly
+                            cell-sized grab rect for a circle matching the
+                            token art itself (the barrel circle-hit precedent):
+                            a shifted/oversized transparent rect would invisibly
                             steal presses from pixels where another token is
                             what the user sees. Circle hit = painted hit, so
                             paint order alone decides the grab — the visually
                             topmost token under the pointer always wins. */}
                         {stacked ? (
-                            <circle cx={cx} cy={cy} r={RADIUS} fill="transparent"
+                            <circle cx={cx} cy={cy} r={r} fill="transparent"
                                 className="placed-hit-area placed-items-grab"
                                 onPointerDown={onDown(item)}
                                 onContextMenu={onContext(item)} />
                         ) : (
                             <rect
-                                x={cx - RADIUS}
-                                y={cy - RADIUS}
-                                width={RADIUS * 2}
-                                height={RADIUS * 2}
+                                x={cx - r}
+                                y={cy - r}
+                                width={r * 2}
+                                height={r * 2}
                                 fill="transparent"
                                 className="placed-hit-area placed-items-grab"
                                 onPointerDown={onDown(item)}
@@ -404,7 +429,7 @@ function PlacedItems({
                             />
                         )}
                         {isDragging(item) && (
-                            <circle cx={cx} cy={cy} r={RADIUS + 4} fill="none" className="reposition-highlight" />
+                            <circle cx={cx} cy={cy} r={r + 4} fill="none" className="reposition-highlight" />
                         )}
                     </>
                 )}
