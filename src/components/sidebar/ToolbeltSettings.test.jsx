@@ -45,7 +45,9 @@ describe('ToolbeltSettings — the checkbox list', () => {
     expect(checkbox('Music')).not.toBeChecked();
     expect(checkbox('Initiative')).not.toBeChecked();
     expect(checkbox('Log')).toBeChecked();
-    expect(checkbox('Admin')).toBeChecked();
+    // Admin is NEVER hideable (owner standing law 2026-12-31) — it has no
+    // checkbox in the hideable set at all.
+    expect(screen.queryByLabelText(/^Admin$/)).not.toBeInTheDocument();
   });
 
   it('un-ticking a view saves the grown hidden set once the debounce lands, with plain-English success copy', async () => {

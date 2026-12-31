@@ -857,7 +857,7 @@ function handleChecklistNavigate(view, intent, target, setActiveView) {
   setActiveView(view);
 }
 
-function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme, toggleTheme, onRenameCampaign, onDeleteCampaign, setActiveView, restoredSnapshot, hiddenViews, onOpenSettlementMap, onCreateSettlementMap, onOpenDungeonMap, onCreateDungeonMap }) {
+function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme, toggleTheme, onRenameCampaign, onDeleteCampaign, setActiveView, restoredSnapshot, hiddenViews, onSaveHiddenViews, onOpenSettlementMap, onCreateSettlementMap, onOpenDungeonMap, onCreateDungeonMap }) {
   const views = {
     encounter: <EncounterBuilder characters={characters} campaignName={campaignName} isLocalhost={isLocalhost} onJoinEncounter={() => setActiveView('initiative')} />,
     notes: <Notes campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
@@ -909,6 +909,7 @@ function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme
         restoredSnapshot={restoredSnapshot}
         isLocalhost={isLocalhost}
         hiddenViews={hiddenViews}
+        onSaveHiddenViews={onSaveHiddenViews}
         onNavigate={(view) => setActiveView(view)}
       />
     ),
@@ -1455,7 +1456,6 @@ function App() {
           activeView={activeView}
           campaignType={campaignType}
           hiddenViews={hiddenViews}
-          onSaveHiddenViews={saveHiddenViews}
           onHelpClick={() => setHelpOpen(true)}
            />
         {/* Combat narration host (owner decision 2026-12-07): the audio lane
@@ -1593,6 +1593,7 @@ function App() {
           setActiveView={setActiveView}
           restoredSnapshot={restoredSnapshot}
           hiddenViews={hiddenViews}
+          onSaveHiddenViews={saveHiddenViews}
           onOpenSettlementMap={handleOpenSettlementMap}
           onCreateSettlementMap={handleCreateSettlementMap}
           onOpenDungeonMap={handleOpenDungeonMap}

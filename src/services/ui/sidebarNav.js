@@ -39,9 +39,12 @@ export const VIEW_LABELS = {
 };
 
 // The Admin footer button lives outside NAV_ITEMS (Sidebar renders it in the
-// GM-only footer) but is a sidebar view like any other, so it rides the
-// toolbelt set too.
-const FOOTER_VIEW = 'campaignRepair';
+// GM-only footer). It is NOT in TOOLBELT_VIEWS — owner standing law
+// 2026-12-31: "never allow hiding the admin button from the GM." Since P3-04
+// the toolbelt opener lives INSIDE Admin, so a hideable Admin would be a
+// lockout dead-end; keeping it out of the hideable set (no checkbox, and
+// normalizeHiddenViews drops any legacy 'campaignRepair' from a saved set)
+// makes "never hideable" true at every layer.
 
 export const NAV_ITEMS = [
     // NAV_ITEMS render verbatim — the nav-order test pins alphabetical-by-label,
@@ -96,15 +99,13 @@ export const NAV_ITEMS = [
     { view: 'settlements', onClick: 'onSettlementsClick', localhostOnly: true, arenaHidden: true },
 ];
 
-// Views the toolbelt dialog offers a checkbox for: every sidebar destination
-// (nav items + the Admin footer), alphabetically by label like the nav itself.
-// Help and Rules are openers, not views; the character roster is the sheet
-// lane, not a hideable destination.
-export const TOOLBELT_VIEWS = [
-    ...NAV_ITEMS.filter((item) => item.view).map(({ view }) => view),
-    FOOTER_VIEW,
-]
-    .map((view) => ({ view, label: VIEW_LABELS[view].label }))
+// Views the toolbelt dialog offers a checkbox for: every sidebar nav
+// destination, alphabetically by label like the nav itself. Help and Rules
+// are openers, not views; the character roster is the sheet lane, not a
+// hideable destination; and the Admin footer is NEVER hideable (owner
+// standing law 2026-12-31) so it is absent here too.
+export const TOOLBELT_VIEWS = NAV_ITEMS.filter((item) => item.view)
+    .map(({ view }) => ({ view, label: VIEW_LABELS[view].label }))
     .sort((a, b) => a.label.localeCompare(b.label));
 
 /**

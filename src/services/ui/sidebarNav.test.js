@@ -20,10 +20,12 @@ import {
 } from './sidebarNav.js';
 
 describe('TOOLBELT_VIEWS', () => {
-  it('is exactly the sidebar destinations (every NAV_ITEMS view + the Admin footer), once each, labelled from VIEW_LABELS and alphabetical', () => {
+  it('is exactly the sidebar nav destinations, once each, labelled from VIEW_LABELS and alphabetical — and NEVER includes the Admin footer (owner standing law 2026-12-31: the admin button is not hideable)', () => {
     const views = TOOLBELT_VIEWS.map((v) => v.view);
     const navViews = NAV_ITEMS.filter((i) => i.view).map((i) => i.view);
-    expect([...views].sort()).toEqual([...navViews, 'campaignRepair'].sort());
+    expect([...views].sort()).toEqual([...navViews].sort());
+    // The standing law: Admin is absent from the hideable set entirely.
+    expect(views).not.toContain('campaignRepair');
     for (const { view, label } of TOOLBELT_VIEWS) {
       expect(label).toBe(VIEW_LABELS[view].label);
     }

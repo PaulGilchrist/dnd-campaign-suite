@@ -11,7 +11,7 @@
 // by Sidebar.test.jsx's render table; dialog internals (checkboxes, presets,
 // debounce, kit close lanes) by ToolbeltSettings.test.jsx; the view/preset
 // data contracts by src/services/ui/sidebarNav.test.js.
-import { render, fireEvent, screen, within } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import Sidebar from './Sidebar.jsx';
 
@@ -91,23 +91,14 @@ describe('Sidebar toolbelt gating', () => {
     expect(container.querySelector('.sidebar-footer')).toBeNull();
   });
 
-  it('the opener is never hideable, and opens the dialog in place seeded from the stored set — saving nothing on open or untouched close', () => {
-    const onSave = vi.fn();
-    // Even with Admin (and Music) hidden, the opener is the GM's only
-    // surviving footer button — hiding must never lock a GM out of the settings.
-    const { container } = render(<Sidebar {...createProps({ onSaveHiddenViews: onSave, hiddenViews: ['campaignRepair', 'music'] })} />);
-    const opener = [...container.querySelectorAll('.sidebar-footer button')];
-    expect(opener.map((b) => b.textContent.trim())).toEqual(['Sidebar']);
-
-    fireEvent.click(opener[0]);
-    expect(document.querySelector('.ct-modal')).toBeInTheDocument();
-    // Sidebar forwards the stored set into the dialog: hidden Music starts unticked.
-    expect(screen.getByLabelText(/^Music$/)).not.toBeChecked();
-    expect(onSave).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(document.querySelector('.ct-modal')).toBeNull();
-    expect(onSave).not.toHaveBeenCalled();
+  it('the footer never carries a toolbelt opener and Admin ALWAYS stands — even when a legacy hidden set names it (owner standing law 2026-12-31: never hide the admin button)', () => {
+    // The opener moved INTO Admin (P3-04); the footer is the single permanent
+    // GM settings door. A legacy hidden set naming campaignRepair must not
+    // remove it — the footer no longer consults hiddenViews at all.
+    const { container } = render(<Sidebar {...createProps({ hiddenViews: ['campaignRepair', 'music'] })} />);
+    const footerButtons = [...container.querySelectorAll('.sidebar-footer button')];
+    expect(footerButtons.map((b) => b.textContent.trim())).toEqual(['Admin']);
+    expect(container.querySelector('.sidebar-footer').textContent).not.toContain('Sidebar');
   });
 
   it('renders no opener when no save lane exists (read-only mount safety)', () => {

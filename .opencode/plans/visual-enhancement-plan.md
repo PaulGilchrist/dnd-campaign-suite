@@ -346,15 +346,23 @@ dead-end the current code's "opener is never hideable" comment guards against).
 The law extends that guarantee from the opener to Admin itself: Admin is
 removed from the toolbelt's hideable set and always renders.
 
-- [ ] **P3-04** Toolbelt → Admin (owner idea; owner ruling 2026-12-31: "do it
-   now, after P3-01"). Move the sidebar toolbelt opener OUT of the sidebar
-   footer and INTO the Admin component as a button; make Admin non-hideable
-   (standing law above). The sidebar footer shrinks to the single Admin button
-   — a rarely-used control stops claiming permanent sidebar real estate. The
-   ToolbeltSettings dialog content is unchanged (hiddenViews checkboxes +
-   journey choices); only the opener moves, and Admin loses its toolbelt
-   checkbox. Rides with P3-01's GM-hub door as the same sidebar-slimming
-   thread.
+- [x] **P3-04** Toolbelt → Admin (owner idea; owner ruling 2026-12-31: "do it
+   now, after P3-01"). **Implemented + verified 2026-12-31.** The sidebar
+   toolbelt opener moved OUT of the sidebar footer and INTO Admin's Appearance
+   section as a "Sidebar Views…" button; the footer is now the single permanent
+   GM settings door (Admin only). Admin is NON-hideable (standing law above):
+   `campaignRepair` is removed from `TOOLBELT_VIEWS` (no checkbox;
+   `normalizeHiddenViews` drops any legacy value), the footer no longer
+   consults `hiddenViews`, and the dialog renders no Admin checkbox. The
+   ToolbeltSettings dialog content is unchanged (checkboxes + presets + journey
+   choices); the journey-choices hook now mounts ONLY while the dialog is open
+   (`ToolbeltDialogHost`), so a closed toolbelt never pays for the meta fetch.
+   Wiring: App → OverlayViews → CampaignAdmin gains `onSaveHiddenViews`;
+   Sidebar drops it. Pins: sidebarNav (Admin absent from hideable set),
+   ToolbeltSettings (no Admin checkbox), Sidebar.toolbelt (footer = Admin only,
+   never hidden), CampaignAdmin.toolbelt (door opens the dialog seeded; closed
+   = no lane). Live: footer `["Admin"]`, door opens the dialog, no Admin
+   checkbox. Gates: lint 0; 38,704/38,704.
 
 ## Phase 4 — Findability
 

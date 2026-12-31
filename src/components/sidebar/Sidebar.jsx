@@ -1,12 +1,10 @@
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import DiceTray from './DiceTray.jsx';
-import { ToolbeltSettings } from './ToolbeltSettings.jsx';
 import { addEntry } from '../../services/ui/logService.js';
 import { CAMPAIGN_TYPE_BADGES } from '../../services/campaign/campaignMetaService.js';
 import { VIEW_LABELS, NAV_ITEMS, getViewLabel } from '../../services/ui/sidebarNav.js';
 import { canCreateCharacter } from '../../services/ui/characterPermissions.js';
 import { useSmallScreen } from '../../hooks/ui/useSmallScreen.js';
-import useJourneyChoices from '../../hooks/management/useJourneyChoices.js';
 import './Sidebar.css';
 
 // The 3D dice stage (three.js + the GLB models) only loads on the first roll,
@@ -172,52 +170,26 @@ function CharacterList({ characters, activeView, activeCharacter, onAddCharacter
 // as a module-level renderer (NavButton/CharacterList precedent) so the
 // toolbelt's conditional rows live HERE and Sidebar stays inside its
 // complexity budget. The dialog open flag is per-client UI state.
-function SidebarFooter({ campaignName, isLocalhost, activeView, hiddenViews = [], onRepairClick, onSaveHiddenViews }) {
-    const [toolbeltOpen, setToolbeltOpen] = useState(false);
-    // Journey-choices gate (travel-route-choices plan): the campaign-meta
-    // toggle rides the same hook HexMap's picker gate reads, so the dialog
-    // and the map lane converge on the same live byte.
-    const { journeyChoices, saveJourneyChoices } = useJourneyChoices(campaignName);
+function SidebarFooter({ isLocalhost, activeView, onRepairClick }) {
+    // The footer is the single permanent GM settings door. Admin is NEVER
+    // hideable (owner standing law 2026-12-31: "never allow hiding the admin
+    // button from the GM") and the toolbelt opener moved INTO Admin (P3-04),
+    // so the footer carries no gear — a rarely-used control stops claiming
+    // permanent sidebar real estate.
     if (!isLocalhost) return null;
     return (
-        <>
-            <div className="sidebar-footer">
-                {/* Admin stays a nav row (honors the toolbelt); the "Sidebar"
-                    gear is the toolbelt opener itself — always present on GM,
-                    never hideable, or a GM could lock themselves out of the
-                    settings. */}
-                {!hiddenViews.includes('campaignRepair') && (
-                    <button
-                        className={activeClass(activeView, 'campaignRepair')}
-                        onClick={onRepairClick}
-                    >
-                        <i className="fa-solid fa-gears"></i> Admin
-                    </button>
-                )}
-                {onSaveHiddenViews && (
-                    <button
-                        className="sidebar-section-header"
-                        onClick={() => setToolbeltOpen(true)}
-                        title="Choose which views appear in the sidebar for this campaign"
-                    >
-                        <i className="fa-solid fa-pen-to-square"></i> Sidebar
-                    </button>
-                )}
-            </div>
-            {toolbeltOpen && (
-                <ToolbeltSettings
-                    hiddenViews={hiddenViews}
-                    onClose={() => setToolbeltOpen(false)}
-                    onSave={onSaveHiddenViews}
-                    journeyChoices={journeyChoices}
-                    onSaveJourneyChoices={saveJourneyChoices}
-                />
-            )}
-        </>
+        <div className="sidebar-footer">
+            <button
+                className={activeClass(activeView, 'campaignRepair')}
+                onClick={onRepairClick}
+            >
+                <i className="fa-solid fa-gears"></i> Admin
+            </button>
+        </div>
     );
 }
 
-function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns, onAddCharacter, onCharacterClick, onInitiativeClick, onEncounterClick, onFactionsClick, onGMScreenClick, onMapsClick, onMusicClick, onNotesClick, onQuestsClick, onQuestBoardClick, onNPCsClick, onSessionsClick, onInventoryClick, onSettlementsClick, onDungeonsClick, onCampaignBuilderClick, onLogClick, onChronicleClick, onRepairClick, onHelpClick, onRenameCampaign: _onRenameCampaign, onDeleteCampaign: _onDeleteCampaign, isLocalhost, activeView, deleteErrorName, onDismissDeleteError, campaignType = 'standard', hiddenViews, onSaveHiddenViews }) {
+function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns, onAddCharacter, onCharacterClick, onInitiativeClick, onEncounterClick, onFactionsClick, onGMScreenClick, onMapsClick, onMusicClick, onNotesClick, onQuestsClick, onQuestBoardClick, onNPCsClick, onSessionsClick, onInventoryClick, onSettlementsClick, onDungeonsClick, onCampaignBuilderClick, onLogClick, onChronicleClick, onRepairClick, onHelpClick, onRenameCampaign: _onRenameCampaign, onDeleteCampaign: _onDeleteCampaign, isLocalhost, activeView, deleteErrorName, onDismissDeleteError, campaignType = 'standard', hiddenViews }) {
     // The die currently on stage (null = no die). The 3D stage rolls the face
     // itself and reports the settled value; there is NO auto-hide — the die
     // stays until the player clicks it (dnd-tools' DiceStage law). Pure
@@ -382,12 +354,9 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
                     />
                 ))}
                 <SidebarFooter
-                    campaignName={campaignName}
                     isLocalhost={isLocalhost}
                     activeView={activeView}
-                    hiddenViews={hiddenViews}
                     onRepairClick={selectAndClose(onRepairClick)}
-                    onSaveHiddenViews={onSaveHiddenViews}
                 />
                 <DiceTray onRoll={handleDiceRoll} />
             </nav>

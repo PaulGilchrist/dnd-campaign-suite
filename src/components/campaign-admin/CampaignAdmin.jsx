@@ -6,6 +6,8 @@ import AiRefereeSection from './AiRefereeSection.jsx';
 import SessionSection from './SessionSection.jsx';
 import { loadStarterSeed } from '../../services/campaign/starterSeedService.js';
 import { regenerateAdventure } from '../../services/campaign/seededCampaign.js';
+import { ToolbeltSettings } from '../sidebar/ToolbeltSettings.jsx';
+import useJourneyChoices from '../../hooks/management/useJourneyChoices.js';
 
 // Keep in sync with UPLOAD_SIZE_LIMIT in server/routes/campaigns-admin.js —
 // the server remains authoritative; this only fronts the rejection.
@@ -138,7 +140,26 @@ function AdminHeader({ campaignName }) {
     );
 }
 
-function AppearanceSection({ theme, toggleTheme }) {
+// The toolbelt dialog host — mounts the journey-choices hook ONLY while the
+// dialog is open, so CampaignAdmin's mount never pays for the campaign-meta
+// fetch when the toolbelt is closed (every CampaignAdmin suite renders it
+// closed). The dialog itself moved out of the sidebar footer (P3-04, owner
+// ruling: a rarely-used control does not earn permanent sidebar real estate).
+function ToolbeltDialogHost({ campaignName, hiddenViews, onSave, onClose }) {
+    const { journeyChoices, saveJourneyChoices } = useJourneyChoices(campaignName);
+    return (
+        <ToolbeltSettings
+            hiddenViews={hiddenViews}
+            onClose={onClose}
+            onSave={onSave}
+            journeyChoices={journeyChoices}
+            onSaveJourneyChoices={saveJourneyChoices}
+        />
+    );
+}
+
+function AppearanceSection({ theme, toggleTheme, campaignName, hiddenViews, onSaveHiddenViews }) {
+    const [toolbeltOpen, setToolbeltOpen] = useState(false);
     return (
         <div className="admin-section">
             <h3>Appearance</h3>
@@ -149,7 +170,29 @@ function AppearanceSection({ theme, toggleTheme }) {
                         Switch to {theme === 'dark' ? 'Light' : 'Dark'} Mode
                     </button>
                 </div>
+                {/* The sidebar-visibility toolbelt lives HERE (P3-04) — it moved
+                    out of the sidebar footer so a rarely-used control stops
+                    claiming permanent sidebar real estate. Admin is the GM
+                    settings home; Admin itself is NEVER hideable (owner
+                    standing law 2026-12-31), so there is no lockout dead-end. */}
+                <div className="admin-action admin-action--full">
+                    <button
+                        className="ct-btn"
+                        onClick={() => setToolbeltOpen(true)}
+                        title="Choose which views appear in the sidebar for this campaign"
+                    >
+                        <i className="fas fa-pen-to-square"></i> Sidebar Views…
+                    </button>
+                </div>
             </div>
+            {toolbeltOpen && (
+                <ToolbeltDialogHost
+                    campaignName={campaignName}
+                    hiddenViews={hiddenViews}
+                    onSave={onSaveHiddenViews}
+                    onClose={() => setToolbeltOpen(false)}
+                />
+            )}
         </div>
     );
 }
@@ -496,7 +539,7 @@ function CensusBody({ census, censusError }) {
     );
 }
 
-function CampaignAdmin({ campaignName, theme, toggleTheme, onRenameCampaign, restoredSnapshot, characters = [], isLocalhost = false, onNavigate, hiddenViews }) {
+function CampaignAdmin({ campaignName, theme, toggleTheme, onRenameCampaign, restoredSnapshot, characters = [], isLocalhost = false, onNavigate, hiddenViews, onSaveHiddenViews }) {
     const [status, setStatus] = useState(null);
     const [renameModal, setRenameModal] = useState(false);
     const [newName, setNewName] = useState('');
@@ -993,7 +1036,13 @@ function CampaignAdmin({ campaignName, theme, toggleTheme, onRenameCampaign, res
                 </div>
             )}
 
-            <AppearanceSection theme={theme} toggleTheme={toggleTheme} />
+            <AppearanceSection
+                theme={theme}
+                toggleTheme={toggleTheme}
+                campaignName={campaignName}
+                hiddenViews={hiddenViews}
+                onSaveHiddenViews={onSaveHiddenViews}
+            />
 
             {/* L5-001: enforcement master switch + sub-flags (default OFF ⇒ L1–4 as-is). */}
             <EnforcementSection campaignName={campaignName} />
