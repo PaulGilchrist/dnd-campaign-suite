@@ -19,7 +19,7 @@ import { isItemVisible, isCreatureToken, isPlayerVisible } from './map3dVisibili
 // P1-11: the shared prop kit — minted encounter maps place species (spruce/
 // pine/oak/maple/willow/boulderA/boulderB) rendered procedurally here; the
 // settlement board shares the same geometry service.
-import { PROP_SPECIES, isPropSpecies, createSpruceGeometry, createPineGeometry, createBroadleafGeometries, createWillowGeometries, createRockGeometry } from '../../../services/maps/propGeometry.js';
+import { PROP_SPECIES, isPropSpecies, isSeaItem, createSpruceGeometry, createPineGeometry, createBroadleafGeometries, createWillowGeometries, createRockGeometry, createSeaItemGeometries } from '../../../services/maps/propGeometry.js';
 // One label law shared with the 2D twin (PlacedItems.jsx imports the same fn):
 // the ghost title base is placedItemLabel(item), so the nameless-token face
 // reads identically on both surfaces.
@@ -1507,6 +1507,10 @@ export class Map3DScene {
             const { trunk, crown } = createWillowGeometries(THREE);
             add(trunk, def.trunk);
             add(crown, def.color);
+        } else if (isSeaItem(type)) {
+            // Underwater-encounters Phase 1: multi-part sea species (each part
+            // carries its own color — coral/wreck are not single-tone).
+            for (const part of createSeaItemGeometries(THREE, type)) add(part.geo, part.color);
         } else {
             // boulderA / boulderB — the two baked rock shapes (settlement seeds).
             add(createRockGeometry(THREE, type === 'boulderA' ? 401 : 457), def.color);

@@ -100,9 +100,20 @@ const BIOME_FEATURES = {
     bgFill: '#D4C080',
   },
   water: {
-    features: [],
-    density: 0,
-    bgFill: '#356090',
+    // Underwater-encounters Phase 1: the seabed scatter. Sea-item species
+    // (propGeometry SEA_ITEM_TYPES) replace the old empty blue grid; weights
+    // favor kelp/debris (common seabed flora and rubble) with the wreck the
+    // rare set-piece. bgFill is the SUBMERGED blue (deeper than the surface
+    // water tone) so a swimming encounter reads as underwater.
+    features: [
+      { type: 'kelp', weight: 30, label: 'Kelp', minDist: 1 },
+      { type: 'coral', weight: 22, label: 'Coral', minDist: 1 },
+      { type: 'debris', weight: 25, label: 'Seabed Debris', minDist: 1 },
+      { type: 'seaStack', weight: 13, label: 'Sea Stack', minDist: 2 },
+      { type: 'wreck', weight: 10, label: 'Shipwreck', minDist: 3 },
+    ],
+    density: 0.025,
+    bgFill: '#1E4A6E',
   },
 };
 

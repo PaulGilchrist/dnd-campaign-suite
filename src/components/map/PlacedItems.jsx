@@ -8,7 +8,7 @@ import { itemSpriteHref } from '../../services/maps/itemSprites';
 import { TOKEN_DISC_RADIUS, tokenSpanCells, tokenAnchorOffsetPx } from '../../services/maps/tokenSize';
 // P1-11: shared-kit prop species ride their family's renderer + sprite in 2D
 // (the full species face lives in 3D — see itemSprites.js / map3dScene.js).
-import { PROP_SPECIES, isPropSpecies } from '../../services/maps/propGeometry';
+import { PROP_SPECIES, isPropSpecies, isSeaItem } from '../../services/maps/propGeometry';
 // One label, one source of truth (ItemDetailsDock.jsx uses the same fn):
 // renamed/AI-Dressed items title as their plain `name`; unnamed props as
 // `type (x,y)` so two same-type markers are distinguishable by a pure DOM
@@ -496,6 +496,13 @@ function PlacedItems({
                 .map(i => renderProp(i, propRenderers.tree))}
             {placedItems.filter(i => PROP_SPECIES[i.type]?.family === 'boulder')
                 .map(i => renderProp(i, propRenderers.boulder))}
+            {/* Underwater-encounters Phase 1: sea-item species (kelp/coral/
+                seaStack/wreck/debris) carry their OWN sprite (family === own
+                id) — they are neither tree/boulder family nor indoor props, so
+                they get their own lane; renderProp's itemSpriteHref resolves
+                the per-type art from PROP_SPECIES.family. */}
+            {placedItems.filter(i => isSeaItem(i.type))
+                .map(i => renderProp(i, {}))}
             {ghosts.map(i => renderProp(i, {})).filter(Boolean)}
         </>
     );

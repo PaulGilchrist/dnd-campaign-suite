@@ -89,11 +89,44 @@ The #1-vs-#2 discriminator already exists: the `travel-boat` change-data key + `
 - [ ] Verify: lint + test:run + live Playwright — water-hex travel fires a wander event end-to-end.
 - **Files:** `public/data/travel-events.json`, `src/services/campaign/travelEventPool.js`.
 
+### Phase 5 — Cover determination for objects + POI (LAND AND WATER) — owner-deferred 2026-12-31
+Owner directive: cover for map objects/POI is a LATER phase and must apply to **land AND water**, not water-only.
+- **Current state (verified 2026-12-31):** `src/services/rules/combat/coverService.js` `computeCover` already resolves cover from placed OBJECTS by type — three-quarter (`altar/table/bed/bookshelf`, +5 AC), half (`barrel/chair/chest/crate/fountain/pillar/statue`, +2 AC), full (walls + closed doors) — along the attacker→target Bresenham line (nearest covered cell wins, `sourceLabel` names the item). Applies to any attacker→target (player or monster). **POI grant NO cover** (separate layer, not in `buildCoverMap`). The 5 new sea items grant NO cover (not in the cover-type sets).
+- **Scope of this phase (general, land + water):**
+  - Extend cover determination to the object types that currently lack it — including the sea items (`seaStack`, `wreck`, `coral`, `kelp`, `debris`) — with sensible tiers, on BOTH land and water encounter maps (the cover map reads `placedItems` regardless of biome, so one tier table serves both).
+  - Decide whether **POI** should grant cover (owner open question — POI are currently cover-free by design) or stay cover-free.
+  - Decide `kelp`: cover tier vs vision-obscurement (kelp blocks sight more than it stops attacks).
+  - Keep the existing furniture tiers + walls/closed-door full cover unchanged (extend, don't rewrite).
+- **Files (expected):** `src/services/rules/combat/coverService.js` (tier sets), possibly a POI-cover path if owner wants it.
+
+---
+
+## Underwater MOVEMENT rules (owner-added 2026-12-31 — book-consistent, per owner)
+
+The owner added two standing rules for underwater encounters, confirmed "consistent with the written rules":
+
+- **Rule A — half speed without a swim speed:** any creature with NO swim speed still moves while underwater, at **1/2 its walking speed**. On a **boat** encounter it uses its **standard walking speed**. The rule applies **only when the creature is in the water** (the underwater-encounter scene), never on land/deck.
+- **Rule B — underwater acts like flying:** underwater movement is 3D (swim up and down), i.e. it behaves like a flying creature's movement rather than ground locomotion.
+
+### Where the rules hook (seams verified in code 2026-12-31)
+
+The app HAS a movement-budget enforcement lane (opt-in via `campaign.enforcement.movementBudget` = "clamp token drags to remaining speed", `src/config/enforcementPresets.js:73`):
+
+- `src/services/combat/turnState.js` — `resolveSpeedFeet(mover, characters)` is the SINGLE speed resolution (explicit `speedFeet`/`speed` → sheet → `DEFAULT_SPEED_FEET`); `remainingMovement(turnState, name, speedFeet)`.
+- `src/services/combat/movementBudget.js` — `clampMovementDrop({ turnState, creatureName, speedFeet, from, to, obstacles, terrain, gridSize })` clamps a drag to the remaining budget; it already receives `obstacles` + `terrain`.
+- Board drag lanes: `usePlayerDragging` / `useSelectMove` read the budget (speed-resolution tests cite them).
+
+**Rule A implementation shape:** at the point the movement budget's `speedFeet` is resolved for a mover (`resolveSpeedFeet` in `turnState.js`, consumed by `useSelectMove.js:57` / `usePlayerDragging` and `clampMovementDrop` in `movementBudget.js`), when the encounter is an UNDERWATER scene AND the mover has no swim speed → `speedFeet = walkFeet / 2`; with a swim speed → the swim speed; on a boat/land scene → full walk. Needs an "underwater vs boat vs land" context at the clamp seam (the encounter's scene-kind / parent terrain) + the mover's swim-speed read (bestiary `speed.swim` / sheet).
+**Rule B implementation shape — REUSE THE FLIGHT ALTITUDE BANDS (owner 2026-12-31: "what we already implemented for flying on maps we can use for swimming just at the reduced speed"):** `src/services/maps/tokenAltitude.js` already models vertical movement — `altitudeFt` on the token row, `getAltitudeFt`/`isAirborne`/`altitudeBand` (ground vs airborne), the 5-ft `stepAltitude` stepper (token menu + 3D), and the per-band occupancy law ("a flyer may occupy the cell above a walker"). Swimming reuses this vertical band/stepper machinery (underwater depth == altitude band, up/down via the stepper) — NOT a new mechanic — with Rule A's reduced speed applied to the movement budget. The one open call: whether an underwater mover lives in the existing `airborne` band or gets its own `submerged` band (occupancy law per band), and whether the 2D board shows depth (badge/stepper) or 3D-only.
+
+**Status:** DESIGN CAPTURED — not yet implemented. To be built as its own phase after the Phase-1 scene lands (or folded in on owner call). Open design question to confirm with owner: how the "underwater" context reaches the clamp seam (scene-kind on the encounter doc vs. reading parent terrain), and whether Rule B is enforced (obstacle bypass) or advisory.
+
 ---
 
 ## Verification & discovery (every phase, per owner)
 
 - Live Playwright verification (2D + 3D), AAA visual bar, consistent with app UI/styles.
+- **Playwright screenshots save to `.playwright-mcp/` (gitignored) — NEVER the repo root (owner law 2026-12-31: screenshots must not commit with the project).**
 - `npm run lint` + `npm run test:run` each phase.
 - **e2e-explore discovery:** record the feature as a Coverage row in `docs/app-exploration.md` (the map the command reads), naming source paths, so the next exploratory run descends it. Do this at the end (after Phase 4) or per-phase as appropriate.
 
@@ -114,5 +147,22 @@ The #1-vs-#2 discriminator already exists: the `travel-boat` change-data key + `
 *(updated after each phase — persist next-phase context here before stopping)*
 
 ### Phase 0
-- **Status:** NOT STARTED
-- (fill in on completion: what changed, test results, screenshot paths, commit hash, next-phase notes)
+- **Status:** COMPLETE ✅
+- **Commit:** `5faf5ff18` — "Underwater encounters Phase 0: water-hex monster matching"
+- **What changed:** `TERRAIN_TO_ENVIRONMENT` in `src/hooks/management/useTravelManagement.js` gains `water: ['underwater', 'coastal']` (with explanatory comment). New test in `useTravelManagement.test.js` pins the water→underwater/coastal seam.
+- **Verification:** 47 travel-management tests pass; `eslint` clean; real-data sanity check — `monsters.json` has 106 aquatic/coastal monsters and the suggestion engine finds in-band candidates at every party level (lvl1: Giant Sea Horse/Brass Dragon Wyrmling; lvl5: Archelon/Kuo-toa Monitor).
+- **No UI screenshot** — backend wiring; effect observable only when a water encounter fires (needs Phase 4). Owner approved standalone commit.
+
+### Phase 1 — UNDERWATER SCENE
+- **Status:** CODE + TESTS + LINT + LIVE 2D/3D VERIFIED ✅ — awaiting owner commit approval
+- **Commit:** (pending owner approval)
+- **What changed:**
+  - `scripts/item-art/sea_items.py` (NEW): Blender-MCP `bpy` batch rendering 5 sea-item sprites (288² RGBA, top-down ortho ~20° tilt, transparent, sRGB→linear colors) to `public/images/items/{kelp,coral,seaStack,wreck,debris}.png`. Run via `execute_blender_code` (Blender 5.2.2 LTS, owner started it).
+  - `src/services/maps/propGeometry.js`: `PROP_SPECIES` gains the 5 sea species (family === own id) + `SEA_ITEM_TYPES`/`isSeaItem` + `createSeaItemGeometries(THREE, type)` procedural 3D factories (multi-part {geo,color}).
+  - `src/components/map/Map3D/map3dScene.js`: `_speciesProto` sea branch (multi-part add).
+  - `src/components/map/PlacedItems.jsx`: sea family lane (own-sprite 2D dispatch).
+  - `src/services/encounters/outdoorEncounterGenerator.js`: `BIOME_FEATURES.water` gains the seabed scatter (kelp/coral/debris/seaStack/wreck weights, density 0.025) + deeper submerged `bgFill #1E4A6E`.
+  - `src/services/encounters/outdoorEncounterGenerator.test.js`: water contract row updated (bgFill + sea allowedTypes); non-vacuity branch simplified (no empty biome remains).
+- **Verification:** 3249/3249 tests pass; `eslint` 0 warnings/0 errors on all changed files; live Playwright in test-campaign: created an "Underwater Preview" map (API) with the 5 sea types + water bgFill → 2D renders deep-blue seabed + sprites; 3D renders procedural sea geometry tinted by bgFill ("17 items"). Screenshots: `phase1-underwater-2d.png`, `phase1-underwater-2d-zoom.png`, `phase1-underwater-3d.png` (in `.playwright-mcp/`, gitignored — owner law: Playwright screenshots never commit). Individual 288² sprites reviewed in-conversation (style-consistent low-poly).
+- **Notes / mutations to record:** during verification I painted a few water hexes in Audit Wilds (test-campaign sandbox; party hex (10,12) now water) and created the "Underwater Preview" map (left in place for owner inspection — delete on request). The party-marker Start-Encounter confirm flow was fiddly to drive headlessly (context-menu confirm didn't register via synthetic clicks); the generator→arena spawn path is unit-tested instead.
+- **Next:** owner commit approval → commit → then the movement-rules phase (Rules A + B above).

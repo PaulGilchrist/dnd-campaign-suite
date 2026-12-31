@@ -102,7 +102,7 @@ describe('generateOutdoorEncounter', () => {
     ['desert', '#C4B080', ['boulderA', 'boulderB', 'bush']],
     ['tundra', '#8CA0A0', ['boulderA', 'boulderB', 'spruce', 'bush']],
     ['beach', '#D4C080', ['boulderA', 'boulderB', 'oak', 'maple', 'bush']],
-    ['water', '#356090', []],
+    ['water', '#1E4A6E', ['kelp', 'coral', 'debris', 'seaStack', 'wreck']],
     // Coercion honesty (#959): unknown/null/'' silently fall back to the plains biome.
     ['underwater', '#7A9B6A', ['oak', 'maple', 'spruce', 'boulderA', 'boulderB', 'bush']],
     [null, '#7A9B6A', ['oak', 'maple', 'spruce', 'boulderA', 'boulderB', 'bush']],
@@ -110,16 +110,13 @@ describe('generateOutdoorEncounter', () => {
   ])('biome %s → bgFill %s and only item types %j', (terrainType, bgFill, allowedTypes) => {
     const result = generateOutdoorEncounter(terrainType, 20, [], 0, 0);
     expect(result.bgFill).toBe(bgFill);
-    // Non-vacuity: water (no features, density 0) must place NOTHING; every other
-    // biome must place at least one item, so the membership loop can never pass
-    // on an empty roster (a density regression zeroing items would fail here).
-    if (allowedTypes.length === 0) {
-      expect(result.placedItems).toHaveLength(0);
-    } else {
-      expect(result.placedItems.length).toBeGreaterThan(0);
-      for (const item of result.placedItems) {
-        expect(allowedTypes).toContain(item.type);
-      }
+    // Non-vacuity: every biome — water included, since Phase 1 gave it a
+    // seabed scatter — places at least one item, so the membership loop can
+    // never pass on an empty roster (a density regression zeroing items would
+    // fail here).
+    expect(result.placedItems.length).toBeGreaterThan(0);
+    for (const item of result.placedItems) {
+      expect(allowedTypes).toContain(item.type);
     }
   });
 
