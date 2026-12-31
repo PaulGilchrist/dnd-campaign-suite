@@ -50,33 +50,63 @@
   font-weight: bold;
 }
 
+/* P2-05: the list is a CARD GRID — auto-fill columns keep one card per
+   campaign at narrow widths and two-up on wide screens (the old centered
+   wrap row left the screen sparse with two campaigns). */
 .campaign-selection .campaign-list {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 1rem;
   justify-content: center;
-  max-width: 800px;
+  max-width: 900px;
 }
 
 /* F15 (Item 7 kit convergence): entering a campaign is the NEUTRAL CARD
    language (card tokens + green hover rail), not a solid-blue button — blue
    is the buff color app-wide. Green primary stays the CREATE verb above.
-   Campaign type rides the chip, not the whole tile face. */
+   Campaign type rides the chip, not the whole tile face. P2-05: the card is
+   a vertical stack — head (icon + name + chip) over the meta line. */
 .campaign-selection .campaign-button {
   background-color: var(--background-color-card);
   color: var(--color-text);
   border: 1px solid var(--border-color);
   border-radius: 8px;
-  padding: 1rem 2rem;
+  padding: 1rem 1.25rem;
   font-size: 1.1rem;
   cursor: pointer;
   transition: background-color 0.3s ease, border-color 0.3s ease, transform 0.2s ease;
   min-width: 200px;
   display: flex;
-  flex-direction: row;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: center;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+/* P2-05 card head: launch icon + name + type chip on one line. */
+.campaign-selection .campaign-card-head {
+  display: flex;
+  align-items: center;
   gap: 0.6rem;
+  min-width: 0;
+}
+
+.campaign-selection .campaign-card-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* P2-05 card meta: the last-played hook + party summary line (server-folded;
+   absent summary = absent row, never fabricated). */
+.campaign-selection .campaign-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
 }
 
 .campaign-selection .campaign-launch-icon {

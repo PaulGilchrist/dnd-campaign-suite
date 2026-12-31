@@ -24,6 +24,7 @@ vi.mock('../../services/campaign/campaignService.js', () => ({
   getCharacterFolders: vi.fn(),
   getCharacterFiles: vi.fn(),
   loadCharacters: vi.fn(),
+  getCampaignSummaries: vi.fn(async () => ({})),
 }));
 
 // Keep the real localDateStamp (the modal default uses it); mock only the

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getCharacterFolders, getCharacterFiles, loadCharacters } from '../../services/campaign/campaignService.js';
+import { getCharacterFolders, getCharacterFiles, loadCharacters, getCampaignSummaries } from '../../services/campaign/campaignService.js';
 import { getCampaignTypes, CAMPAIGN_TYPE_BADGES } from '../../services/campaign/campaignMetaService.js';
 import { createSeededCampaign, seedPrefillName } from '../../services/campaign/seededCampaign.js';
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
@@ -33,8 +33,49 @@ const SEEDED_PRESETS = {
  * outage, NOT the healthy "No campaigns found" empty state — recovers via an
  * in-place Retry refetch without a manual page reload (2026-11-02 BG); the
  * healthy-but-empty guidance; and the campaign rows themselves.
+ *
+ * P2-05: the rows are CARDS — identity (icon + name + type chip), a
+ * last-played hook and a party summary line, both folded server-side into
+ * the list envelope (`summaries`). A campaign whose summary is absent (an
+ * outage, or a server that predates the fold) renders its card WITHOUT the
+ * meta row — never a fabricated one.
  */
-function CampaignListArea({ foldersError, onRetry, campaigns, campaignTypes, selecting, onSelect }) {
+const formatLastPlayed = (ms) => {
+    const days = Math.floor((Date.now() - ms) / 86400000);
+    if (days <= 0) return 'today';
+    if (days === 1) return 'yesterday';
+    if (days < 7) return `${days} days ago`;
+    if (days < 30) {
+        const weeks = Math.floor(days / 7);
+        return `${weeks} week${weeks === 1 ? '' : 's'} ago`;
+    }
+    const months = Math.floor(days / 30);
+    return `${months} month${months === 1 ? '' : 's'} ago`;
+};
+
+const partyLine = (summary) => {
+    const count = summary.characterCount || 0;
+    if (count === 0) return 'No characters yet';
+    const players = `${count} player${count === 1 ? '' : 's'}`;
+    return Number.isFinite(summary.averageLevel)
+        ? `Party level ${summary.averageLevel} · ${players}`
+        : players;
+};
+
+function CampaignCardMeta({ summary }) {
+    if (!summary) return null;
+    const played = summary.lastPlayed !== null
+        ? <span className="campaign-card-last-played">Last played {formatLastPlayed(summary.lastPlayed)}</span>
+        : null;
+    return (
+        <span className="campaign-card-meta">
+            {played}
+            <span className="campaign-card-party">{partyLine(summary)}</span>
+        </span>
+    );
+}
+
+function CampaignListArea({ foldersError, onRetry, campaigns, campaignTypes, summaries, selecting, onSelect }) {
   if (foldersError) {
     return (
       <div className="campaign-load-error" role="alert">
@@ -62,14 +103,18 @@ function CampaignListArea({ foldersError, onRetry, campaigns, campaignTypes, sel
             disabled={selecting}
           >
             {/* F15 (Item 7): tiles carry a launch icon + inline type chip so
-                a row reads as a card, not a blue pill. */}
-            <i className="fa-solid fa-dice-d20 campaign-launch-icon" aria-hidden="true"></i>
-            {campaign}
-            {badge && (
-              <span className={`campaign-type-badge campaign-type-badge--${badge.cls}`}>
-                <i className={badge.icon}></i> {badge.label}
-              </span>
-            )}
+                a row reads as a card, not a blue pill. P2-05: the card head
+                stacks over the meta line (last-played hook + party summary). */}
+            <span className="campaign-card-head">
+              <i className="fa-solid fa-dice-d20 campaign-launch-icon" aria-hidden="true"></i>
+              <span className="campaign-card-name">{campaign}</span>
+              {badge && (
+                <span className={`campaign-type-badge campaign-type-badge--${badge.cls}`}>
+                  <i className={badge.icon}></i> {badge.label}
+                </span>
+              )}
+            </span>
+            <CampaignCardMeta summary={summaries?.[campaign]} />
           </button>
         );
       })}
@@ -95,6 +140,9 @@ function DeleteNotice({ message }) {
 function CampaignSelection({ onCampaignSelect, autoSelectCampaign, isLocalhost = true }) {
   const [campaigns, setCampaigns] = useState([]);
   const [campaignTypes, setCampaignTypes] = useState({});
+  // P2-05: the card meta (last-played hook + party summary) folded server-side
+  // into the list envelope; {} until loaded, per-campaign null on outage.
+  const [summaries, setSummaries] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showNewCampaignModal, setShowNewCampaignModal] = useState(false);
@@ -178,10 +226,14 @@ function CampaignSelection({ onCampaignSelect, autoSelectCampaign, isLocalhost =
   const loadCampaigns = useCallback(async () => {
     setLoading(true);
     try {
-      const folders = await getCharacterFolders();
-      const types = await getCampaignTypes();
+      const [folders, types, sum] = await Promise.all([
+        getCharacterFolders(),
+        getCampaignTypes(),
+        getCampaignSummaries(),
+      ]);
       setCampaigns(folders);
       setCampaignTypes(types);
+      setSummaries(sum);
       setFoldersError(null);
     } catch (_err) {
       // campaignService logs the cause once and rethrows (failure is never
@@ -207,12 +259,14 @@ function CampaignSelection({ onCampaignSelect, autoSelectCampaign, isLocalhost =
   // re-render churn) and no modal/loading state is touched.
   const refreshCampaigns = useCallback(async () => {
     try {
-      const [folders, types] = await Promise.all([
+      const [folders, types, sum] = await Promise.all([
         getCharacterFolders(),
         getCampaignTypes(),
+        getCampaignSummaries(),
       ]);
       setCampaigns(prev => (JSON.stringify(prev) === JSON.stringify(folders) ? prev : folders));
       setCampaignTypes(prev => (JSON.stringify(prev) === JSON.stringify(types) ? prev : types));
+      setSummaries(prev => (JSON.stringify(prev) === JSON.stringify(sum) ? prev : sum));
       // A successful refresh means the API is answering again — retire any
       // stale folder-load error/Retry lane.
       setFoldersError(null);
@@ -444,6 +498,7 @@ function CampaignSelection({ onCampaignSelect, autoSelectCampaign, isLocalhost =
             onRetry={loadCampaigns}
             campaigns={campaigns}
             campaignTypes={campaignTypes}
+            summaries={summaries}
             selecting={loading}
             onSelect={handleCampaignSelect}
           />

@@ -38,6 +38,7 @@ vi.mock('../../services/campaign/campaignService.js', () => ({
   getCharacterFolders: vi.fn(),
   getCharacterFiles: vi.fn(async () => []),
   loadCharacters: vi.fn(async () => []),
+  getCampaignSummaries: vi.fn(async () => ({})),
 }));
 
 // Keep the real CAMPAIGN_TYPE_BADGES (rendered by the rows), mock only the fetch.

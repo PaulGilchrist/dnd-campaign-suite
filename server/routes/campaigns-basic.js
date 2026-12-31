@@ -7,10 +7,60 @@ import { resolveCampaignType } from './campaigns-meta.js';
 
 const router = express.Router();
 
+// P2-05: the per-campaign summary folded into the list envelope — the select
+// screen's card meta. `lastPlayed` = the newest mtime across the campaign's
+// root character JSONs (character saves ARE the play signal — no new write
+// lane); `characterCount` + `averageLevel` = the party hook (owner ruling
+// 2026-12-31: names are internal detail — the join signal is the party's
+// LEVEL and SIZE; averageLevel is the rounded mean of finite levels, null when
+// no character carries one). The roster's shape law applies read-only: a
+// shapeless root JSON is skipped from the summary (never repaired); the roster
+// endpoint keeps its own skip logging. Any fs failure for ONE campaign yields
+// a null summary — a card then shows no meta row and one campaign's outage
+// never blanks the list.
+function campaignSummary(campaign) {
+    const dir = campaignDir(campaign);
+    try {
+        const items = fs.readdirSync(dir, { withFileTypes: true });
+        let lastPlayed = null;
+        let characterCount = 0;
+        let levelSum = 0;
+        let levelCount = 0;
+        for (const item of items) {
+            if (!item.isFile() || !item.name.endsWith('.json')) continue;
+            const filePath = path.join(dir, item.name);
+            let parsed;
+            try {
+                parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+            } catch {
+                continue;
+            }
+            const shaped = !!parsed && typeof parsed === 'object'
+                && typeof parsed.name === 'string' && parsed.name.trim() !== '';
+            if (!shaped) continue;
+            const st = fs.statSync(filePath);
+            if (lastPlayed === null || st.mtimeMs > lastPlayed) lastPlayed = st.mtimeMs;
+            characterCount += 1;
+            if (Number.isFinite(parsed.level)) {
+                levelSum += parsed.level;
+                levelCount += 1;
+            }
+        }
+        return {
+            lastPlayed,
+            characterCount,
+            averageLevel: levelCount > 0 ? Math.round(levelSum / levelCount) : null,
+        };
+    } catch {
+        return null;
+    }
+}
+
 // API endpoint to list character folders. `types` maps each campaign name to
 // its quick-create type ('standard' | 'arena' | 'starter') so the selection
 // screen can badge rows BEFORE opening; resolveCampaignType never throws, so
-// a campaign with no meta file just reads as standard.
+// a campaign with no meta file just reads as standard. `summaries` (P2-05)
+// carries the card meta (last-played hook + party summary) in the same pass.
 router.get('/api/campaigns', asyncHandler((req, res) => {
     const items = fs.readdirSync(campaignsRoot(), { withFileTypes: true });
     const folders = items
@@ -21,7 +71,10 @@ router.get('/api/campaigns', asyncHandler((req, res) => {
     const types = {};
     for (const name of folders) types[name] = resolveCampaignType(name);
 
-    res.json({ folders, types });
+    const summaries = {};
+    for (const name of folders) summaries[name] = campaignSummary(name);
+
+    res.json({ folders, types, summaries });
 }));
 
 // Character-shape guard for roster enumeration (bug-stray-root-json-ghost-

@@ -38,6 +38,24 @@ export const getCharacterFiles = async (campaign) => {
   }
 };
 
+// P2-05: the select screen's card meta (last-played hook + party summary),
+// folded server-side into the SAME list endpoint the folders/types calls ride.
+// A third GET of a local list is the honest price of keeping the existing
+// per-concern accessors unmutated (no hidden module state); the select screen
+// fires all three in parallel. Failures resolve to {} — the cards simply show
+// no meta row (a summary outage must never block selecting a campaign).
+export const getCampaignSummaries = async () => {
+  try {
+    const response = await fetch('/api/campaigns');
+    if (!response.ok) return {};
+    const data = await response.json();
+    return data.summaries || {};
+  } catch (error) {
+    console.error('Error fetching campaign summaries:', error);
+    return {};
+  }
+};
+
 export const loadCharacters = async (campaign, characterFiles) => {
   const encodedCampaign = encodeURIComponent(campaign);
   const urls = characterFiles.map(file => `/api/campaigns/${encodedCampaign}/${encodeURIComponent(file)}`);

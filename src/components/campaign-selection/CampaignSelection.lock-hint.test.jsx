@@ -33,6 +33,7 @@ vi.mock('../../services/campaign/campaignService.js', () => ({
   getCharacterFolders: vi.fn(),
   getCharacterFiles: vi.fn(),
   loadCharacters: vi.fn(),
+  getCampaignSummaries: vi.fn(async () => ({})),
 }));
 vi.mock('../../services/campaign/campaignMetaService.js', () => ({
   getCampaignTypes: vi.fn(async () => ({})),

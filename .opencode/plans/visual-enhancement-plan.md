@@ -228,7 +228,24 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   roads so ribbons/footprints stay on top. Live: 41 sprites on Audit Haven, zero
   console errors, grove avoids roads/buildings. Pins: 4 scatter-service + 2 layer.
   Gates: 38,674/38,674 + lint 0.
-- [ ] **P2-05** Campaign select cards (campaign identity, last-played hook, party summary).
+- [x] **P2-05** Campaign select cards (campaign identity, last-played hook, party summary).
+  Signed off — see record below. Owner ruling mid-batch (2026-12-31): names are
+  internal detail — the card's party line is **Party level X · N players**
+  (rounded mean of finite levels; size-only when no character carries a level;
+  "No characters yet" at zero). THREE pieces:
+  (1) SERVER FOLD — GET /api/campaigns gains `summaries`: per campaign
+  `{ lastPlayed (newest root character-JSON mtime — character saves ARE the play
+  signal, no new write lane), characterCount, averageLevel }`; the roster's shape
+  law applies read-only (shapeless root JSON skipped, never repaired); one
+  campaign's fs outage yields a null summary and never blanks the list.
+  (2) CLIENT CARDS — `.campaign-list` becomes an auto-fill card grid; each card
+  stacks head (icon + name + type chip) over the meta line (relative
+  last-played + party line). Absent summary = absent meta row, never fabricated.
+  (3) ACCESSOR — `getCampaignSummaries` (failure → {}, a summary outage must
+  never block selecting); 13 existing test mocks migrated mechanically.
+  Pins: 4 server fold + 2 client card. Live: real rosters folded (Frostfall
+  level 3 · 7 players … test-campaign level 18 · 13 players). Gates:
+  38,680/38,680 + lint 0.
 - [ ] **P2-06** TV mode portrait + HP-bar redesign (replace gray initial circles; keep spotlight).
 - [ ] **P2-07** Character sheet hierarchy (collapsible sections; feature prose as cards/tooltips).
 
