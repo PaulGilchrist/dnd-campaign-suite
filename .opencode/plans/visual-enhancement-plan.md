@@ -141,8 +141,23 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   be a relief REWORK (per-hex elevation plates with texture-blended borders, abandoning
   vertex-color blending) and deserves its own plan window. The committed smooth diorama +
   P1-09 grain/water stands as the hex terrain's current look.
-- [ ] **P1-10 Settlement ground + prop kit.** Ground texture plus prop scatter (trees/rocks/
-  fences/wells/stalls/bridges). Assets: `public/models/props/`. Depends: P1-02.
+- [x] **P1-10 Settlement ground + prop kit.** Signed off 2026-12-30 (pass 2: rocks de-diced,
+  tree mix + willow, per-instance heights). Grass triple from the committed generator on the
+  ground plane (fire-and-apply); seeded instanced prop lanes (spruce/pine/oak/maple/willow/
+  two rock shapes/bushes) avoiding building footprints + road centerlines; owner ruling:
+  random scatter is enough for now — placement UI deferred. Props procedural (Blender GLB kit
+  under `public/models/props/` remains the future upgrade). Encounter-map reuse of this kit =
+  P1-11 (feature-sized, own batch).
+
+- [ ] **P1-11 Encounter-map visual kit (owner request 2026-12-30, post-/compact).** Minted
+  encounter maps (hex travel → Start Encounter; playtest staging) should wear the new kit:
+  biome ground texture on the encounter floor + the prop species (spruce/pine/oak/maple/willow/
+  two rock shapes/bushes) as obstacles instead of the fixed tree/boulder/bush furniture trio.
+  Approach: lift prop geometry + scatter rules into a shared service
+  (`services/maps/propGeometry.js`); mint pipeline picks species by biome (`parentTerrain`);
+  ground texture per biome (grass first; desert/tundra variants later); 2D editor face per
+  species is an owner ruling inside the batch (rich-3D/simple-2D vs full sprites). Feature-
+  sized: own batch, own sign-off window. Runs AFTER the owner's /compact following P1-10.
 
 ## Phase 2 — Creation-bench clarity (2D; clarity over beauty)
 

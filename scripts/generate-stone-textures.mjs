@@ -236,6 +236,36 @@ const waterRipples = () => {
     return { height };
 };
 
+// ---- P1-10: tileable settlement ground (grass) ------------------------------
+// Two-green fbm with dry patches over a periodic base; gentle undulation so the
+// town board stops reading as one flat olive sheet.
+const settlementGround = () => {
+    const albedo = Buffer.alloc(SIZE * SIZE * 4);
+    const height = new Float32Array(SIZE * SIZE);
+    const lush = { r: 0x4d, g: 0x66, b: 0x3a };
+    const dry = { r: 0x6d, g: 0x75, b: 0x4a };
+    for (let y = 0; y < SIZE; y += 1) {
+        for (let x = 0; x < SIZE; x += 1) {
+            const i = y * SIZE + x;
+            const u = (x / SIZE) * 8;
+            const v = (y / SIZE) * 8;
+            const patch = pfbm(u, v, 71, 8);
+            const grain = pfbm(u * 6, v * 6, 83, 48) * 0.25;
+            const t = Math.min(1, Math.max(0, patch * 1.25 - 0.15 + grain));
+            const r = lush.r + (dry.r - lush.r) * t;
+            const g = lush.g + (dry.g - lush.g) * t;
+            const b = lush.b + (dry.b - lush.b) * t;
+            const shade = 0.86 + grain * 0.5;
+            albedo[i * 4] = Math.round(Math.min(255, r * shade));
+            albedo[i * 4 + 1] = Math.round(Math.min(255, g * shade));
+            albedo[i * 4 + 2] = Math.round(Math.min(255, b * shade));
+            albedo[i * 4 + 3] = 255;
+            height[i] = pfbm(u * 3, v * 3, 97, 24);
+        }
+    }
+    return { albedo, height };
+};
+
 mkdirSync(OUT, { recursive: true });
 const emit = (name, { albedo, height }) => {
     writePng(join(OUT, `${name}_diffuse.png`), albedo);
@@ -256,4 +286,5 @@ const emitRelief = (name, { height }, strength) => {
 };
 emitRelief('detail_grain', detailGrain(), 1.0);
 emitRelief('water_ripples', waterRipples(), 1.6);
+emit('settlement_ground', settlementGround());
 console.log('done — public/models/textures/');
