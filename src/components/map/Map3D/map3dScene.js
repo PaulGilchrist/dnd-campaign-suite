@@ -7,6 +7,7 @@ import { computeEffectiveWalls } from '../../../services/maps/effectiveWalls.js'
 import { buildCavernLoops } from '../../../services/maps/cavernContours.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
 import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
+import { drawMonogramDisc, monogramRingHex } from '../../../services/maps/tokenMonogram.js';
 import { isItemVisible, isCreatureToken, isPlayerVisible } from './map3dVisibility.js';
 // One label law shared with the 2D twin (PlacedItems.jsx imports the same fn):
 // the ghost title base is placedItemLabel(item), so the nameless-token face
@@ -629,6 +630,10 @@ export class Map3DScene {
             avatars: 0,
             textured: 0,
             fallback: 0,
+            // P1-07: monogram fallback faces currently standing (tokens whose
+            // art has not resolved) — the census fallback branch seeds keys
+            // from this literal, an unknown kind would NaN the object.
+            tokenMonogram: 0,
             torchLights: 0,
             fogCells: 0,
             overlays: 0,
@@ -965,10 +970,13 @@ export class Map3DScene {
     _makeToken(name, color, stroke) {
         const THREE = this.THREE;
         const g = new THREE.Group();
+        // P1-07 pass 2 (owner): the billboard portrait carries identity now, so
+        // the cylinder is a base puck at HALF height (48 → 24); portrait and
+        // label anchors follow the new top.
         const body = new THREE.Mesh(
-            new THREE.CylinderGeometry(20, 20, 48, 24),
-            new THREE.MeshStandardMaterial({ color, roughness: 0.5, transparent: true, opacity: 0.5 }));
-        body.position.y = 24;
+            new THREE.CylinderGeometry(20, 20, 24, 24),
+            new THREE.MeshStandardMaterial({ color, roughness: 0.5, transparent: true, opacity: 0.85 }));
+        body.position.y = 12;
         body.castShadow = true;
         g.add(body);
         const ring = new THREE.Mesh(
@@ -977,12 +985,43 @@ export class Map3DScene {
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.5;
         g.add(ring);
+        // P1-07: monogram fallback face standing over the base — a token never
+        // rides as a bare cylinder; arriving art swaps it via _attachAvatarSprite.
+        const monogram = this._makeMonogram(name, stroke);
+        monogram.position.y = 46;
+        g.add(monogram);
         // Labels are always built; setToggles flips .visible so toggling
         // never needs a scene rebuild.
         const label = this._makeLabel(name);
-        label.position.y = 64;
+        label.position.y = 76;
         g.add(label);
         return g;
+    }
+
+    // P1-07: designed fallback face — initial monogram on a dark disc with the
+    // token's stroke ring, so art-less tokens still carry identity at play zoom.
+    _makeMonogram(name, color) {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        // P1-07: shared draw (services/maps/tokenMonogram.js) — tolerant of the
+        // headless suites' partial canvas stubs; real contexts always draw.
+        drawMonogramDisc(canvas.getContext('2d'), (name || '?').charAt(0), monogramRingHex(color));
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+        sprite.scale.set(44, 44, 1);
+        sprite.userData.isTokenMonogram = true;
+        sprite.userData.census = { kind: 'tokenMonogram' };
+        return sprite;
+    }
+
+    // P1-07: art swap — the monogram fallback leaves, the portrait sprite arrives.
+    _attachAvatarSprite(token, tex) {
+        const mono = token.children.find((c) => c.userData.isTokenMonogram);
+        if (mono) token.remove(mono);
+        token.add(this._makeAvatar(tex));
     }
 
     _buildPlayers(players, fog, isLocalhost, playerAvatars, gen) {
@@ -996,7 +1035,7 @@ export class Map3DScene {
             if (url) {
                 this._loadTexture(url).then((tex) => {
                     if (!tex || gen !== this.buildGen || this.disposed) return;
-                    token.add(this._makeAvatar(tex));
+                    this._attachAvatarSprite(token, tex);
                 });
             }
         }
@@ -1030,7 +1069,7 @@ export class Map3DScene {
             if (url) {
                 this._loadTexture(url).then((tex) => {
                     if (!tex || gen !== this.buildGen || this.disposed) return;
-                    token.add(this._makeAvatar(tex));
+                    this._attachAvatarSprite(token, tex);
                 });
             }
         }
@@ -1137,15 +1176,15 @@ export class Map3DScene {
     }
 
     // Circular portrait disc that sits on top of a token cylinder.
+    // P1-07: portrait rides as a BILLBOARD sprite standing over the base — the
+    // old flat top-cap disc was edge-on (invisible) at every play angle.
     _makeAvatar(texture) {
         const THREE = this.THREE;
-        const disc = new THREE.Mesh(
-            new THREE.CircleGeometry(20, 32),
-            new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
-        disc.rotation.x = -Math.PI / 2;
-        disc.position.y = 48.5;
-        disc.userData.census = { kind: 'avatar' };
-        return disc;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
+        sprite.scale.set(44, 44, 1);
+        sprite.position.y = 46;
+        sprite.userData.census = { kind: 'avatar' };
+        return sprite;
     }
 
     dispose() {

@@ -41,6 +41,7 @@ import { settlementModelHref } from '../../../services/maps/settlementSprites.js
 import { CREATURE_ITEM_TYPES, isStackedToken } from '../../../services/maps/tokenStackOffsets.js';
 import { applyCameraStep } from '../../../services/maps/cameraStep.js';
 import { drawLabelPlate } from '../../../services/maps/labelPlate.js';
+import { drawMonogramDisc, monogramRingHex } from '../../../services/maps/tokenMonogram.js';
 // Pure canvas-label layout reused UNCHANGED from the hex diorama (the
 // screen-constant label law — labelHeightForSpan/labelSpriteLayout are
 // exported pure helpers for exactly this cross-scene reuse).
@@ -72,7 +73,9 @@ const ROAD_Y_STEP = 0.005;
 // Token geometry at settlement scale (cell = 1 unit, TOKEN_SCALE 0.6):
 // radius 0.3, cylinder height 0.72 (the indoor 20/48 @ 40px cell × 0.6).
 const TOKEN_RADIUS = (TOKEN_SCALE * 1) / 2;
-const TOKEN_HEIGHT = 0.72;
+// P1-07 pass 2 (owner): half height — the billboard portrait carries identity,
+// the cylinder is a base puck; portrait/label anchors derive from this constant.
+const TOKEN_HEIGHT = 0.36;
 
 // Shared per-type GLB template cache (the POI_MODEL_CACHE idiom): one fetch +
 // parse per registry type, cloned per placement; cache-owned geometry is
@@ -644,20 +647,45 @@ export class Settlement3DScene {
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = 0.005;
         g.add(ring);
+        // P1-07: monogram fallback face standing over the base — a token never
+        // rides as a bare cylinder; arriving art swaps it in _attachAvatar.
+        const monogram = this._makeMonogram(name, palette.stroke, opacity);
+        monogram.position.y = TOKEN_HEIGHT + TOKEN_RADIUS * 1.2;
+        g.add(monogram);
         const label = this._makeLabel(name);
-        label.position.y = TOKEN_HEIGHT + this._labelWorldH * 0.75;
+        label.position.y = TOKEN_HEIGHT + TOKEN_RADIUS * 2.6 + this._labelWorldH * 0.75;
         g.add(label);
         return g;
     }
 
+    // P1-07: designed fallback face — initial monogram on a dark disc with the
+    // token's stroke ring (settlement scale), so art-less tokens carry identity.
+    _makeMonogram(name, color, opacity = 1) {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        // P1-07: shared draw (services/maps/tokenMonogram.js) — tolerant of the
+        // headless suites' partial canvas stubs; real contexts always draw.
+        drawMonogramDisc(canvas.getContext('2d'), (name || '?').charAt(0), monogramRingHex(color));
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity }));
+        sprite.scale.set(TOKEN_RADIUS * 2.4, TOKEN_RADIUS * 2.4, 1);
+        sprite.userData.isTokenMonogram = true;
+        sprite.userData.census = { kind: 'tokenMonogram' };
+        return sprite;
+    }
+
+    // P1-07: portrait rides as a BILLBOARD sprite standing over the base — the
+    // old flat top-cap disc was edge-on (invisible) at every play angle.
     _makeAvatar(texture) {
         const THREE = this.THREE;
-        const disc = new THREE.Mesh(
-            new THREE.CircleGeometry(TOKEN_RADIUS - 0.03, 32),
-            new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
-        disc.rotation.x = -Math.PI / 2;
-        disc.position.y = TOKEN_HEIGHT + 0.01;
-        return disc;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
+        sprite.scale.set(TOKEN_RADIUS * 2.4, TOKEN_RADIUS * 2.4, 1);
+        sprite.position.y = TOKEN_HEIGHT + TOKEN_RADIUS * 1.2;
+        sprite.userData.census = { kind: 'avatar' };
+        return sprite;
     }
 
     _loadTexture(url) {
@@ -680,6 +708,9 @@ export class Settlement3DScene {
     _attachAvatar(token, url, gen) {
         this._loadTexture(url).then((tex) => {
             if (!tex || gen !== this.tokenGen || this.disposed) return;
+            // P1-07: art swap — the monogram fallback leaves, the portrait arrives.
+            const mono = token.children.find((c) => c.userData.isTokenMonogram);
+            if (mono) token.remove(mono);
             token.add(this._makeAvatar(tex));
         });
     }

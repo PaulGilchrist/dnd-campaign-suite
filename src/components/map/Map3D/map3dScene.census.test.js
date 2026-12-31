@@ -111,6 +111,9 @@ describe('Map3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             avatars: 0, // no avatar maps passed → no token-nested discs
             textured: 0,
             fallback: 1, // ghostProp → _fallbackBox lane, bucketed not named
+            // P1-07: 2 players + 1 npc + 1 monster — headless art never
+            // resolves, so all four tokens stand on monogram fallback faces.
+            tokenMonogram: 4,
             torchLights: 1,
             fogCells: 4, // merged fog mesh reports its cell count
             overlays: 0,

@@ -101,7 +101,10 @@ const censusOf = (scene, kind, predicate = () => true) => {
 const visibleLabelCount = (scene) => {
     let n = 0;
     const visit = (o) => {
-        if (o.isSprite && o.visible) n += 1;
+        // P1-07: only LABEL sprites count — token monogram fallback faces are
+        // sprites too, but they are token identity, not labels, and must NOT
+        // flip with the Labels toggle.
+        if (o.isSprite && o.visible && o.userData.isTokenLabel) n += 1;
         for (const c of o.children) visit(c);
     };
     scene.mapGroup.children.forEach(visit);

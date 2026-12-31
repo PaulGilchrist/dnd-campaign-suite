@@ -90,8 +90,16 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   normalScale 1.5 gravel relief. Iteration history: black plinth (owner: "not rock color") →
   albedo multipliers (ineffective — vertical faces only catch fill) → white emissive bug
   (mat.color is white; photo carries tint) → rock-hue emissive final.
-- [ ] **P1-07 Token presentation.** Portrait discs with allegiance rings and a designed
+- [x] **P1-07 Token presentation.** Portrait discs with allegiance rings and a designed
   fallback replacing bare cylinders (indoor 3D + settlement 3D tokens).
+  Signed off 2026-12-30 (two passes, one commit). Pass 1: billboard portrait sprites replace
+  the edge-on flat top-cap disc; monogram fallback faces via shared `tokenMonogram.js` (4 pins);
+  art swap removes monogram; body opacity 0.85; labels lifted; `tokenMonogram` census bucket;
+  fixtures migrated (census expectation, settlement label counter counts only true labels).
+  Pass 2 (owner): cylinder base puck HALVED (indoor 48→24, settlement TOKEN_HEIGHT 0.72→0.36)
+  with anchors following; owner delegated "half or lower, your call" → half kept (sprite bottom
+  sits exactly on base top; 16 would float the portrait and lose the grounded shadow).
+  Settlement live ride NOT captured (sandbox has no party tokens) — shared service unit-tested.
 - [ ] **P1-08 Wall & floor material kit.** Proper masonry/rock/cavern wall textures + floor tiles
   replacing the canvas-blotch noise. Assets: `public/models/textures/`. Depends: P1-02 (shadows
   make textures read).
