@@ -273,7 +273,18 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   (2, player rows), monster-TV-negative (2). Gates: 38,685/38,685 + lint 0.
   Ride: TV mode on test-campaign — 12 ringed discs, big green figures,
   spotlight glow intact, monster numbers absent on the shared screen.
-- [ ] **P2-07** Character sheet hierarchy (collapsible sections; feature prose as cards/tooltips).
+- [x] **P2-07** Character sheet hierarchy (collapsible sections; feature prose as cards/tooltips).
+  **SKIPPED 2026-12-31 per owner ruling ("I don't like this look … rollback and skip 2-07").**
+  Implemented, verified (incl. the owner's print laws: all sections print regardless of fold
+  state, print face stays the compact one-line form), then REVERTED uncommitted in full —
+  SheetSection shell, section wraps, prose cards, and their CSS/tests all removed via
+  `git show HEAD:` restores + file deletes. ONE piece survives as an independent bug fix
+  (still uncommitted, owner to decide): the #38 bare-`//` JSX comment in CharReactions
+  rendered LITERALLY on the sheet (owner-caught) — fixed to a `{/* … */}` comment with a
+  rendering-suite pin. LESSON (durable): the sheet's look is load-bearing for the owner —
+  hierarchy experiments on it need a look-sign-off BEFORE gates/prints, and the print
+  compactness law ("as compact as possible, as today") is a standing constraint on any
+  future sheet-surface change.
 
 ## Phase 3 — Story Atlas & continuity (extends what exists; invents nothing new)
 

@@ -420,9 +420,11 @@ function ReactionModals({ modalState, playerStats, campaignName, mapName, charac
                     </div>
                 </div>
             )}
-            // #38 — the RESUME-family hosts render unconditionally-mounted with
-            // their own key gating (extraction keeps this function under the
-            // complexity ratchet — the rationale lives on the component below).
+            {/* #38 — the RESUME-family hosts render unconditionally-mounted with
+                their own key gating (extraction keeps this function under the
+                complexity ratchet — the rationale lives on the component below).
+                P2-07 fix: this was BARE `//` text inside the fragment, so JSX
+                rendered the comment literally on the sheet — owner-caught. */}
             <ResumeFamilyPauseModals
                 tacticalMasterPending={modalState.tacticalMasterPending}
                 shieldBashModal={modalState.shieldBashModal}

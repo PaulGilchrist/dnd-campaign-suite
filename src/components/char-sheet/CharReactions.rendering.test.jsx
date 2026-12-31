@@ -183,6 +183,14 @@ describe('CharReactions - reaction-row visibility', () => {
         }
     });
 
+    // P2-07: the #38 bare-`//` JSX comment once rendered LITERALLY on the sheet
+    // (owner-caught). JSX comments must live in {/* … */}; this pin kills the
+    // whole leak class for this lane — no comment token in the rendered text.
+    it('renders no bare comment text into the sheet (the #38 bare-// JSX leak)', () => {
+        const { container } = render(<CharReactions {...createProps()} />);
+        expect(container.textContent).not.toContain('//');
+    });
+
     // The OTHER guard leg: spells array populated but the filter yields nothing
     // eligible (real getReactionSpellNames: reaction casting time AND prepared
     // are both required — two falsy filter legs collapse into one empty-set
