@@ -1,4 +1,5 @@
-import { isDistanceInRange } from './rangeCheck.js';
+import { isDistanceInRange } from './rangeCheck.js'
+import { getAltitudeFt } from '../../maps/tokenAltitude.js';
 
 const FEET_PER_CELL = 5
 // Exported: shared melee-vs-ranged discriminator (see formatWeaponRange in ui/formatUtils.js)
@@ -16,7 +17,17 @@ function gridDistance(x1, y1, x2, y2) {
 
 export function getDistanceFeet(pos1, pos2) {
   if (!pos1 || !pos2) return null
-  return toFeet(gridDistance(pos1.gridX, pos1.gridY, pos2.gridX, pos2.gridY))
+  const horizontal = toFeet(gridDistance(pos1.gridX, pos1.gridY, pos2.gridX, pos2.gridY))
+  // Phase 6 flight (owner ruling 2026-12-31, Q4): when both endpoints are
+  // placed, distance gains the Δaltitude leg — hypot(horizontal, Δz). Absent
+  // altitude reads as the ground band via getAltitudeFt, so a grounded pair
+  // is byte-identical to the horizontal reading (Δ 0) and junk altitude also
+  // reads as ground (never a fabricated height). This only refines an
+  // already-measurable distance: every fail-open face of isWithinRange (the
+  // theater-of-the-mind law) is untouched — unplaced/unmeasurable stays IN
+  // RANGE exactly as owner-ruled 2026-12-29.
+  const dz = getAltitudeFt(pos1) - getAltitudeFt(pos2)
+  return Math.sqrt(horizontal * horizontal + dz * dz)
 }
 
 // Bestiary dual notation "80/320 ft." (normal/long). Optional unit suffix —

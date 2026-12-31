@@ -36,7 +36,10 @@ function shapeOverlayCovers({ shape, gridX, gridY, targetPos, rangeFeet, coneAng
     coneAngle: coneAngle || 53,
     widthFt: widthFt || 5,
   });
-  return hitTestOverlay(tempOverlay, targetPos.gridX, targetPos.gridY);
+  // Phase 6 flight (owner ruling Q5): the cover check is an adjudication lane —
+  // the target's altitude rides in, so a flyer above a floor template reads
+  // uncovered exactly as the cast lane reads it.
+  return hitTestOverlay(tempOverlay, targetPos.gridX, targetPos.gridY, targetPos.altitudeFt);
 }
 
 // #171 clone consolidation (fix#227 house pattern, sibling AOEConditionModal.jsx:15-33):

@@ -18,8 +18,41 @@ import { describe, it, expect } from 'vitest';
 import {
     DEFAULT_SPEED_FEET,
     resolveSpeedFeet,
+    resolveFlySpeedFeet,
+    resolveMoveCeilingFeet,
     monsterSpeedToFeet,
 } from './turnState.js';
+
+// Phase 6 flight (owner ruling 2026-12-31): fly speed is LISTED on the
+// movement and the move lane bills the MODE-AWARE ceiling — one feet pool,
+// airborne movers bill fly speed, grounded movers bill walk exactly as before.
+describe('resolveFlySpeedFeet / resolveMoveCeilingFeet — flight ceiling', () => {
+    const sheet = [{ name: 'Aria', flySpeed: 60, computedStats: { speed: 30 } }];
+
+    it('resolveFlySpeedFeet reads the authored character fly speed; junk reads null (the gate refuses, never fabricates)', () => {
+        expect(resolveFlySpeedFeet({ name: 'Aria' }, sheet)).toBe(60);
+        expect(resolveFlySpeedFeet({ name: 'Aria', flySpeed: 45 }, sheet)).toBe(45);
+        expect(resolveFlySpeedFeet({ name: 'Thorin' }, sheet)).toBeNull();
+        // The explicit read COERCES a numeric string exactly as resolveSpeedFeet's
+        // does (same lane, same shape) — junk strings still read null.
+        expect(resolveFlySpeedFeet({ name: 'Aria', flySpeed: '60' }, sheet)).toBe(60);
+        // A junk explicit reads as ABSENT (no override) and falls through to the
+        // authored sheet value — the same precedence law resolveSpeedFeet lives by.
+        expect(resolveFlySpeedFeet({ name: 'Aria', flySpeed: 'fast' }, sheet)).toBe(60);
+        expect(resolveFlySpeedFeet({ name: 'Thorin', flySpeed: 'fast' }, sheet)).toBeNull();
+        expect(resolveFlySpeedFeet(null, sheet)).toBeNull();
+    });
+
+    it('a grounded mover bills walk exactly as before — the ceiling read is mode-aware, not a second pool', () => {
+        expect(resolveMoveCeilingFeet({ name: 'Aria' }, sheet)).toBe(30);
+        expect(resolveMoveCeilingFeet({ name: 'Thorin' }, sheet)).toBe(30);
+    });
+
+    it('an airborne mover bills fly speed; airborne-without-fly reads the documented walk degenerate (gate-unreachable via the app faces)', () => {
+        expect(resolveMoveCeilingFeet({ name: 'Aria', altitudeFt: 20 }, sheet)).toBe(60);
+        expect(resolveMoveCeilingFeet({ name: 'Thorin', altitudeFt: 20 }, sheet)).toBe(30);
+    });
+});
 
 describe('resolveSpeedFeet — movement-budget ceiling resolution', () => {
     const sheet = [{ name: 'EvasiveFighter', computedStats: { speed: 40 } }];

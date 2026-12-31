@@ -44,6 +44,28 @@ function WizardStepRace({ stepNumber, formData, errors, allRacesData, racesData,
           onToggle={() => setExpanded(!expanded)}
         />
       )}
+
+      {/* Phase 6 flight (owner ruling 2026-12-31: fly speed is LISTED on the
+          movement): the authored fly-speed door. The race card above shows the
+          WALK speed the race authors; this input carries the character's own
+          fly speed (feet, blank = ground-only). It rides formData straight into
+          the character JSON on complete (useWizardForm merges characterData, so
+          edit mode re-displays it), and charSummaryCalc seeds the movement
+          accumulator from it — the sheet's Speed line then lists ", fly N ft."
+          with zero display changes. Junk (non-number) never reaches the seed:
+          the input is type=number and the seed reads numbers only. */}
+      <div className="form-group">
+        <label htmlFor="wizard-fly-speed">Fly speed (ft)</label>
+        <input
+          id="wizard-fly-speed"
+          type="number"
+          min="0"
+          step="5"
+          placeholder="Ground-only — leave blank"
+          value={formData.flySpeed ?? ''}
+          onChange={(e) => onInputChange('flySpeed', e.target.value === '' ? null : Number(e.target.value))}
+        />
+      </div>
     </div>
   );
 }

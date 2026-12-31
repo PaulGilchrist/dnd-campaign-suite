@@ -112,3 +112,40 @@
     pointer-events: none;
     z-index: 6;
 }
+
+/* Phase 6 flight (owner ruling 2026-12-31): the selected-token altitude
+   stepper — the 3D twin door of the 2D token-menu rows. INTERACTIVE chrome:
+   unlike the hover/armed chips (pointer-events none) this one owns its
+   pointer events because its two buttons ARE the door. Amber family matches
+   the 2D airborne badge so the two faces read as one concept. */
+.map3d-altitude-chip {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: rgba(24, 24, 32, 0.92);
+    border: 1px solid #f59e0b;
+    color: #fcd34d;
+    font-size: 12px;
+    z-index: 6;
+}
+
+.map3d-altitude-chip button {
+    min-width: 22px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid #8a7a3a;
+    background: #2a2a2a;
+    color: #ffe9b0;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.map3d-altitude-chip button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}

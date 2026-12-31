@@ -57,9 +57,15 @@ describe('Light row label mirrors the creature-side row', () => {
     ])('%s → %s', (_label, player, expected) => {
         const { container } = renderMenu(player);
         expect(screen.getByText(expected)).toBeInTheDocument();
-        // Exact ordered census: Remove row, Light row, close glyph — the row
-        // rides every authoring face regardless of the stored light shape.
-        expect(menuLabels(container)).toEqual(['Remove from Map', expected, '✕']);
+        // Exact ordered census: Remove row, Light row, the Phase-6 altitude
+        // display + the two step rows, close glyph — every row rides the
+        // authoring face regardless of the stored light shape (the fixture
+        // token is ground, so the display reads 0 ft).
+        expect(menuLabels(container)).toEqual([
+            'Remove from Map', expected,
+            'Altitude: 0 ft', 'Altitude +5 ft', 'Altitude −5 ft',
+            '✕',
+        ]);
     });
 });
 

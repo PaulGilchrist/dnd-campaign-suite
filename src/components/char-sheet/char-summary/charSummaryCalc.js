@@ -315,6 +315,20 @@ function deriveAspectSpeeds(aspectOption, totalSpeed, acc, playerStats) {
     return climbSpeed
 }
 
+// Phase 6 flight (owner ruling 2026-12-31): seed the movement accumulator
+// from an AUTHORED character fly speed (the character JSON's `flySpeed`,
+// authored through the edit wizard) — the same precedence shape climb/swim
+// use (authored base + feature overlay): buffs run AFTER and still
+// overlay/override, hover flags untouched. Junk authored values (absent/0/
+// negative/non-number) never fabricate a fly line. Extracted so the movement
+// section keeps its complexity budget.
+function seedAuthoredFlySpeed(acc, playerStats) {
+    const feet = playerStats?.flySpeed;
+    if (typeof feet === 'number' && Number.isFinite(feet) && feet > 0) {
+        acc.flySpeed = feet;
+    }
+}
+
 function computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, speed, totalSpeed, buffSpeedBonus, auraSpeedBonus, wrathOfTheSeaActive, campaignName }) {
     const largeFormActive = Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'large_form')
     const huntersMarkActive = Array.isArray(activeBuffs) && activeBuffs.some(b => b.name === "Hunter's Mark")
@@ -328,6 +342,15 @@ function computeMovementSection({ playerStats, activeBuffs, hasArmorOrShield, sp
         iceWalkActive: false, glisteningFlightHover: false, dragonWingsHover: false,
         starryFormHover: false, tremorsenseActive: false, windWalkHover: false
     }
+    // Phase 6 flight (owner ruling 2026-12-31: fly speed is LISTED on the
+    // movement): an AUTHORED character fly speed (the character JSON's
+    // `flySpeed`, authored through the edit wizard) seeds the accumulator —
+    // the same precedence shape climb/swim use (authored base + feature
+    // overlay). Active buffs run AFTER this line and still overlay/override
+    // (applyBuffEffect sets acc.flySpeed absolutely), and the hover flags
+    // are untouched; the existing ", fly N ft." suffix then lists the authored
+    // value with ZERO display changes.
+    seedAuthoredFlySpeed(acc, playerStats);
     activeBuffs.forEach(buff => applyBuffEffect(buff, acc))
 
     const climbSpeed = deriveAspectSpeeds(aspectOption, totalSpeed, acc, playerStats)

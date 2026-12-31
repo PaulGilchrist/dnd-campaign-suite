@@ -6,6 +6,10 @@ import lodash from 'lodash';
 import { publish, activeMaps, characterChangeData, markDirty, warnIfNewTopLevelKey, spellOverlayData } from '../utils/changeData.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { campaignMapsDir, campaignImagesDir, normalizeMapFile } from '../utils/campaignPaths.js';
+// Phase 6 flight: the token-altitude field law lives in ONE client module the
+// server imports (the spell-overlay validator's src/models precedent) — the
+// write seam refuses exactly what the client's getAltitudeFt reads.
+import { isAltitudeLegal } from '../../src/services/maps/tokenAltitude.js';
 import { addEntry as addLogEntry } from './log.js';
 // Shared with the client hex editor (hex-map/hooks/useMapLoader.js seeds the
 // same centre when a stored document carries no partyPosition) so the create
@@ -1298,6 +1302,36 @@ export function playerTokenCoordsError(mapData) {
   return `Map save rejected: ${listed}${more}.`;
 }
 
+// players[] ALTITUDE-shape guard (Phase 6 flight, owner ruling 2026-12-31):
+// `altitudeFt` is OPTIONAL on stored rows — the clean-start field law (absent
+// reads as the ground band through the client's getAltitudeFt; no row on disk
+// carries it yet) — but a row that CARRIES it must carry legal feet: a real
+// number, finite, ground-or-above. Strings/null/NaN are refused, never
+// coerced. The 5-ft STEP is an input-surface law (token menu + 3D stepper,
+// src/services/maps/tokenAltitude.js); this guard polices the stored SHAPE
+// only. Same register as the coords guard: named plain-English 400, zero
+// writes, one audit row, BOTH write lanes (create + PUT).
+export function playerTokenAltitudeError(mapData) {
+  const players = mapData?.players;
+  if (players === undefined || players === null) return null;
+  if (!Array.isArray(players)) return null; // the coords guard owns the container shape
+  const offenders = players
+    .map((entry, i) => ({ entry, i }))
+    .filter(({ entry }) => entry && typeof entry === 'object' && 'altitudeFt' in entry && !isAltitudeLegal(entry.altitudeFt))
+    .map(({ entry, i }) => `${tokenLabel(entry, i)}: altitudeFt must be a finite number of feet ≥ 0 — got ${rowKind(entry.altitudeFt)}`);
+  if (offenders.length === 0) return null;
+  const listed = offenders.slice(0, 5).join('; ');
+  const more = offenders.length > 5 ? ` (+${offenders.length - 5} more)` : '';
+  return `Map save rejected: ${listed}${more}.`;
+}
+
+// The ONE entry-shape read for both write lanes: coords first, then altitude
+// (the Phase 6 flight field law). Folding keeps the route handlers at their
+// pre-Phase-6 statement/complexity budget — one guard call, one refusal block.
+export function playerTokenEntryError(mapData) {
+  return playerTokenCoordsError(mapData) ?? playerTokenAltitudeError(mapData);
+}
+
 // Create-leg players CONTAINER-shape gate (fixpass#49 Cat-1, 2026-12-15,
 // bug-map-lane-players-shape-hardening): the erasure guard protects a STORED
 // doc and skips create-via-PUT (no stored doc to protect), and BOTH
@@ -1708,7 +1742,7 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   // The refusal stamps its write_rejected audit row through the one shared
   // helper — the run BA seam was PUT-scoped, but the run BF criterion asks
   // every refused whole-doc write, create included, to be audit-visible.
-  const createCoordsError = playerTokenCoordsError(normalizedCreate.mapData);
+  const createCoordsError = playerTokenEntryError(normalizedCreate.mapData);
   if (createCoordsError) {
     console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${createCoordsError}`);
     auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, createCoordsError);
@@ -2564,7 +2598,7 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // normalized doc, where every entry is an object carrying an id, so the
   // refusal always names the offending token. A coordinate-less token would
   // persist verbatim and flood the mounted board with NaN render errors.
-  const coordsError = playerTokenCoordsError(normalizedPlayers.mapData);
+  const coordsError = playerTokenEntryError(normalizedPlayers.mapData);
   if (coordsError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${coordsError}`);
     auditWriteRejected(audit, coordsError);

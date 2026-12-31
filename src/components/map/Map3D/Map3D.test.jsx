@@ -578,3 +578,60 @@ describe('Map3D Phase-3 wand lane (plan 3d-gameplay.md)', () => {
         expect(setOverlayPreviewMock.mock.calls.at(-1)[0]).toBeNull();
     });
 });
+
+describe('Map3D Phase-6 altitude stepper (plan phase6-flight-altitude.md)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        initMock.mockResolvedValue(undefined);
+        pickLane.handlers = null;
+        constructedContainers.length = 0;
+    });
+
+    it('no selection → no chip; a selected token wears the ± stepper naming its altitude', async () => {
+        const onAltitudeStep = vi.fn();
+        renderMap3D({ onAltitudeStep });
+        await act(async () => {});
+        expect(document.querySelector('.map3d-altitude-chip')).toBeNull();
+
+        act(() => pickLane.handlers.onPick({ gridX: 1, gridY: 1 }));
+        const chip = document.querySelector('.map3d-altitude-chip');
+        expect(chip).toBeTruthy();
+        expect(chip.querySelector('.map3d-altitude-label').textContent).toContain('Aria: 0 ft');
+        const [down, up] = chip.querySelectorAll('button');
+        expect(down.getAttribute('aria-label')).toContain('Lower');
+        expect(up.getAttribute('aria-label')).toContain('Raise');
+        // The ground band refuses the dead press; the raise writes +5 through
+        // the SAME Map.jsx seam the 2D menu rows ride (the row object, so the
+        // decision reads the live altitude + fly speed off it).
+        expect(down.disabled).toBe(true);
+        expect(up.disabled).toBe(false);
+        fireEvent.click(up);
+        expect(onAltitudeStep).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), 1);
+        fireEvent.click(down);
+        expect(onAltitudeStep).toHaveBeenCalledTimes(1);
+    });
+
+    it('an airborne row lists its altitude and both doors write (−5 from 20 is a real step)', async () => {
+        const onAltitudeStep = vi.fn();
+        renderMap3D({
+            onAltitudeStep,
+            mapData: createMapData({ players: [{ id: 'p1', name: 'Aria', gridX: 1, gridY: 1, altitudeFt: 20 }] }),
+        });
+        await act(async () => {});
+        act(() => pickLane.handlers.onPick({ gridX: 1, gridY: 1 }));
+        const chip = document.querySelector('.map3d-altitude-chip');
+        expect(chip.querySelector('.map3d-altitude-label').textContent).toContain('Aria: 20 ft');
+        const [down] = chip.querySelectorAll('button');
+        expect(down.disabled).toBe(false);
+        fireEvent.click(down);
+        expect(onAltitudeStep).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), -1);
+    });
+
+    it('a junk altitudeFt reads as the ground band on the chip (getAltitudeFt is the one reader)', async () => {
+        renderMap3D({ onAltitudeStep: vi.fn(), mapData: createMapData({ players: [{ id: 'p1', name: 'Aria', gridX: 1, gridY: 1, altitudeFt: '20' }] }) });
+        await act(async () => {});
+        act(() => pickLane.handlers.onPick({ gridX: 1, gridY: 1 }));
+        const chip = document.querySelector('.map3d-altitude-chip');
+        expect(chip.querySelector('.map3d-altitude-label').textContent).toContain('Aria: 0 ft');
+    });
+});

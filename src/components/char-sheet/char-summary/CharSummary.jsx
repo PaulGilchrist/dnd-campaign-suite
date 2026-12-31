@@ -5,6 +5,8 @@ import './CharSummary.css'
 import { isAuraOfLifeActive } from '../../../services/automation/handlers/buffs/auraOfLifeHandler.js'
 import { isCircleOfPowerActive } from '../../../services/automation/handlers/buffs/circleOfPowerHandler.js'
 import { isDeathWardActive } from '../../../services/automation/handlers/buffs/deathWardHandler.js'
+import { loadMapData } from '../../../services/maps/mapsService.js'
+import { getAltitudeFt } from '../../../services/maps/tokenAltitude.js'
 import CharGold from './CharGold.jsx'
 import TurnEconomyStrip from '../../initiative/TurnEconomyStrip.jsx'
 import CharHitPoints from './CharHitPoints.jsx'
@@ -160,11 +162,11 @@ function speedSuffixText(ctx) {
     return text;
 }
 
-function SpeedSummary({ ctx, conditionEffects, exhaustionLevel }) {
+function SpeedSummary({ ctx, conditionEffects, exhaustionLevel, tokenAltitudeFt, playerName }) {
     const { auraSpeedBonus, auraSpeedSource, totalSpeedWithBuff } = ctx;
     return (
         <>
-            <b>Speed: </b><span className={exhaustionLevel > 0 || conditionEffects?.speedZero ? 'stat--penalized' : ''}>{totalSpeedWithBuff} ft.{speedSuffixText(ctx)}</span> {auraSpeedBonus > 0 && auraSpeedSource && <span className="aura-source" title={`From ${auraSpeedSource}'s Aura of Alacrity`}> (+{auraSpeedBonus})</span>}{conditionEffects?.speedHalved && <span className="stat--penalized" title={conditionEffects.speedHalvedSource ? `Speed halved by ${conditionEffects.speedHalvedSource}` : 'Slow spell penalty'}>{conditionEffects.speedHalvedSource ? ` (Speed halved by ${conditionEffects.speedHalvedSource})` : ' (Speed halved from Slow)'}</span>}<br />
+            <b>Speed: </b><span className={exhaustionLevel > 0 || conditionEffects?.speedZero ? 'stat--penalized' : ''}>{totalSpeedWithBuff} ft.{speedSuffixText(ctx)}</span> {auraSpeedBonus > 0 && auraSpeedSource && <span className="aura-source" title={`From ${auraSpeedSource}'s Aura of Alacrity`}> (+{auraSpeedBonus})</span>}{conditionEffects?.speedHalved && <span className="stat--penalized" title={conditionEffects.speedHalvedSource ? `Speed halved by ${conditionEffects.speedHalvedSource}` : 'Slow spell penalty'}>{conditionEffects.speedHalvedSource ? ` (Speed halved by ${conditionEffects.speedHalvedSource})` : ' (Speed halved from Slow)'}</span>} {tokenAltitudeFt > 0 && <span className="stat--altitude" title={`${playerName} is airborne at ${tokenAltitudeFt} ft on the active map`}>· ↑{tokenAltitudeFt} ft</span>}<br />
         </>
     );
 }
@@ -681,6 +683,33 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
     const { showXpModal, setShowXpModal, xpDelta, setXpDelta, displayXp, isInXpMode, handleXpModalOpen, handleXpSave, handleXpModeToggle } = useXpLane(playerStats, campaignName);
     const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     const [showAvatarModal, setShowAvatarModal] = React.useState(false);
+    // Phase 6 flight (owner ruling 2026-12-31): the sheet lists the character's
+    // CURRENT token altitude beside the Speed line whenever their row on the
+    // active map is airborne. The read is on mount / active-map change (the map
+    // doc is not a runtime bucket, so the sheet does not subscribe to map SSE —
+    // a documented read-lag, the 2D board's badge is the live face). Absent map,
+    // absent row or absent field all read as the ground band via getAltitudeFt —
+    // no chip, no fabrication. A FAILED fetch is loud, never silent.
+    const [tokenAltitudeFt, setTokenAltitudeFt] = React.useState(0);
+    React.useEffect(() => {
+        let cancelled = false;
+        if (!campaignName || !activeMapName) {
+            setTokenAltitudeFt(0);
+            return undefined;
+        }
+        loadMapData(campaignName, activeMapName)
+            .then((doc) => {
+                if (cancelled) return;
+                const row = (doc?.players || []).find((p) => p.name === playerStats.name);
+                setTokenAltitudeFt(row ? getAltitudeFt(row) : 0);
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                console.error('[CharSummary] active-map altitude read failed:', err);
+                setTokenAltitudeFt(0);
+            });
+        return () => { cancelled = true; };
+    }, [campaignName, activeMapName, playerStats.name]);
     // Zoom state is per-sheet: a character switch must never carry an armed (or
     // open) avatar zoom onto the next character's sheet — the component keeps
     // its local state across sidebar switches.
@@ -853,7 +882,7 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
                 <div>
                      <ArmorClassSummary playerStats={playerStats} conditionEffects={conditionEffects} ctx={ctx} showArmorClassFormulaPopup={showArmorClassFormulaPopup} />
                     <CharHitPoints playerStats={playerStats} campaignName={campaignName} isLocalhost={isLocalhost}></CharHitPoints>
-                      <SpeedSummary ctx={ctx} conditionEffects={conditionEffects} exhaustionLevel={exhaustionLevel} />
+                      <SpeedSummary ctx={ctx} conditionEffects={conditionEffects} exhaustionLevel={exhaustionLevel} tokenAltitudeFt={tokenAltitudeFt} playerName={playerStats.name} />
                     <CharGold playerStats={playerStats} campaignName={campaignName}></CharGold>
                 </div>
                 <SummaryProficiencyColumn

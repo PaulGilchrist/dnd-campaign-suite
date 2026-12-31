@@ -82,6 +82,9 @@ import useRuler from './hooks/useRuler';
 import useSpellHandlers from './hooks/useSpellHandlers';
 import useMapDrops from './hooks/useMapDrops';
 import useEncounterTokenActions from './hooks/useEncounterTokenActions.js';
+import { addEntry } from '../../services/ui/logService.js';
+import { chargeMovement } from '../../services/combat/chargeEconomy.js';
+import { resolveAltitudeStep } from '../../services/maps/altitudeCommit.js';
 import { CELL_SIZE, TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_SELECT, TOOL_MARKER } from '../../config/mapConfig';
 import {
     SelectionPreviewRect,
@@ -357,6 +360,41 @@ function EncounterTokenConfirmModals({ actions }) {
 // settlement dock + this pair — encounter-map-bindings cosmetic
 // unification, 2026-12-29).
 export { EncounterTokenConfirmModals };
+
+// Phase 6 flight (owner ruling 2026-12-31): the ONE altitude-step commit both
+// doors ride — the 2D token-menu rows and the 3D selected-token stepper. The
+// decision (fly gate, face-value charge, refusal-never-snap) lives in
+// resolveAltitudeStep (pure + runtime reads); this seam performs the players[]
+// write and the chargeMovement billing so a refusal can never half-write. A
+// refusal is loud where the lane makes noise: a named enforcement_denied row
+// in the move lane's own denial family (source 'altitude-step'); the altitude
+// simply does not move (honest absence on every face — the toast sink is
+// drag-hook-local and drilling it into two menus for a rare refusal is
+// disproportionate, recorded as a known limit). Module scope keeps the Map
+// component inside its statement budget.
+function commitAltitudeStep({ player, direction, campaignName, characters, setMapData }) {
+    const decision = resolveAltitudeStep({ player, direction, campaignName, characters });
+    if (!decision.ok) {
+        addEntry(campaignName, {
+            type: 'enforcement_denied',
+            creature: player.name || player.id,
+            bucket: 'movement',
+            rule: 'movementBudget',
+            source: 'altitude-step',
+            reason: decision.denial.reason,
+        }).catch((e) => console.error('[Map:altitude-log]', e));
+        return;
+    }
+    setMapData((prev) => ({
+        ...prev,
+        players: prev.players.map((c) => (c.id === player.id
+            ? { ...c, altitudeFt: decision.altitudeFt }
+            : c)),
+    }));
+    if (decision.budgetActive && decision.feet > 0) {
+        chargeMovement({ creatureName: player.name || player.id, feet: decision.feet, campaignName });
+    }
+}
 
 function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, mapIsActive, localCharacterName, onViewNewMap, onBack, backMapTarget, onEncounterCreated, onPoiEntered, onOpenSettlements, onOpenDungeons }) {
     const [gridSize, setGridSize] = useState(30);
@@ -937,6 +975,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // wand/params placement lanes stay 2D.
                     onRemoveOverlay={removeOverlay}
                     onClearOverlays={clearOverlays}
+                    // Phase 6 flight: the 3D selected-token altitude stepper
+                    // writes through the SAME hook handler the 2D token-menu
+                    // rows ride (setMapData autosave lane).
+                    onAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, setMapData })}
                     // Hoisted last-known lane (Item 7): the exact ghostCells
                     // value the 2D PlacedItems receives — the 3D ghost face is
                     // the same derived memory, never a second tracker.
@@ -1278,6 +1320,10 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     gridCenterY={gridCenterY}
                     handleRemovePlayer={handleRemovePlayer}
                     handleCyclePlayerLight={handleCyclePlayerLight}
+                    // Phase 6 flight: inline bind of the module-scope commit
+                    // seam (a component-scope const would spend Map's
+                    // statement budget on the bind alone).
+                    handleAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, setMapData })}
                     setSelectedPlayer={setSelectedPlayer}
                     // Token cosmetics (Item 5): the menu gates its sections on
                     // the real origin (authoring rows GM-only; the visitor's

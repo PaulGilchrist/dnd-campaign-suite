@@ -170,10 +170,14 @@ describe('getAffectedCreatures', () => {
       { creature: hero, gridX: 3, gridY: 4 },
       { creature: goblin, gridX: 7, gridY: 8 },
     ]);
+    // Migrated with Phase 6 flight (owner ruling Q5): the hit test now takes
+    // the target's altitude as its fourth argument — these fixtures carry no
+    // altitude, so the ground-band read passes undefined (getAltitudeFt reads
+    // it as the floor inside the real hit test).
     expect(hitTestOverlay.mock.calls).toEqual([
-      [overlay, 3, 4],
-      [overlay, 5, 6],
-      [overlay, 7, 8],
+      [overlay, 3, 4, undefined],
+      [overlay, 5, 6, undefined],
+      [overlay, 7, 8, undefined],
     ]);
   });
 });
@@ -625,5 +629,30 @@ describe('sendAoePlayerSaves', () => {
     expect(setRuntimeValue).not.toHaveBeenCalled();
     // Mutant note: un-thread magicalAmbush from the sendAoePlayerSaves fold (or
     // pass the wrong name) -> the covered arm above REDs.
+  });
+});
+
+// ── Phase 6 flight (owner ruling Q5): the altitude WIRING ────────────────────
+// The 3D adjudication itself is pinned in models/SpellOverlay.test.js (the real
+// hitTestOverlay); this seam pins that getAffectedCreatures RIDES each target
+// row's altitudeFt into the hit test (players carry it; placedItems rows read
+// the ground band — undefined — never a fabricated height).
+describe('getAffectedCreatures — altitude wiring (Phase 6 flight)', () => {
+  it('passes the target row altitudeFt as the hit test\'s fourth argument', () => {
+    const seen = [];
+    hitTestOverlay.mockImplementation((o, x, y, alt) => {
+      seen.push({ x, y, alt });
+      return false;
+    });
+    getAffectedCreatures(
+      { shape: 'sphere' },
+      [{ name: 'Flyer', gridX: 1, gridY: 2, altitudeFt: 20 }],
+      [{ type: 'npc', name: 'Goblin', gridX: 3, gridY: 4 }],
+      makeCombatSummary([createPlayerCreature('Flyer'), createNpcCreature('Goblin')])
+    );
+    expect(seen).toEqual([
+      { x: 1, y: 2, alt: 20 },
+      { x: 3, y: 4, alt: undefined },
+    ]);
   });
 });

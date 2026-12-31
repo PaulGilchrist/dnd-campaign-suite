@@ -39,6 +39,30 @@ describe('getDistanceFeet', () => {
   })
 })
 
+// Phase 6 flight (owner ruling 2026-12-31, Q4): when both endpoints are
+// placed, distance gains the Δaltitude leg — hypot(horizontal, Δz). The
+// fail-open faces of isWithinRange are untouched (the theater-of-the-mind
+// pins in rangeCheck.theater-of-the-mind-rule.test.js re-run verbatim); this
+// only refines an already-measurable distance.
+describe('getDistanceFeet — 3D altitude leg (Phase 6 flight)', () => {
+  it('a grounded pair is byte-identical to the horizontal reading (absent = ground band, Δ 0)', () => {
+    expect(getDistanceFeet({ gridX: 0, gridY: 0, altitudeFt: 0 }, { gridX: 6, gridY: 0 })).toBeCloseTo(30, 6)
+    expect(getDistanceFeet({ gridX: 0, gridY: 0 }, { gridX: 6, gridY: 0 })).toBeCloseTo(30, 6)
+  })
+
+  it('an airborne pair gains the Δaltitude leg: hypot(30 horizontal, 40 vertical) = 50', () => {
+    expect(getDistanceFeet({ gridX: 0, gridY: 0, altitudeFt: 40 }, { gridX: 6, gridY: 0 })).toBeCloseTo(50, 6)
+  })
+
+  it('a flyer directly above a walker measures the vertical leg alone', () => {
+    expect(getDistanceFeet({ gridX: 3, gridY: 3, altitudeFt: 20 }, { gridX: 3, gridY: 3 })).toBeCloseTo(20, 6)
+  })
+
+  it('junk altitude reads as the ground band — never a fabricated height', () => {
+    expect(getDistanceFeet({ gridX: 0, gridY: 0, altitudeFt: '40' }, { gridX: 6, gridY: 0 })).toBeCloseTo(30, 6)
+  })
+})
+
 describe('rangeToFeet', () => {
   // Unparseable inputs pin toBeNull (not just falsy) — kills 0/NaN-coercion mutants.
   // Case-insensitivity is proven once (TOUCH); every other row pins a distinct

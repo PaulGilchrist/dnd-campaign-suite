@@ -365,3 +365,59 @@ describe('svgOrigin', () => {
     expect(svgOrigin(createOverlay('sphere', 0, 0))).toEqual({ x: 20, y: 20 });
   });
 });
+
+// ── hitTestOverlay — 3D altitude leg (Phase 6 flight, owner ruling Q5) ───────
+// Point-centered bounded shapes (sphere, cube) adjudicate in 3D: the center
+// point rides the row's heightFt and the target its altitudeFt, so a
+// floor-centered Fireball misses a flyer outside the 3D radius. Column-family
+// shapes (cylinder, cone, line) keep their book column geometry — horizontal
+// membership only. Absent/junk altitude reads the ground band, so grounded
+// rows stay byte-identical to the pre-Phase-6 pins above.
+describe('hitTestOverlay — 3D altitude leg (Phase 6 flight)', () => {
+  it('SPHERE: a floor-centered burst MISSES a flyer above its 3D radius (the ruling\'s headline case)', () => {
+    const floorBurst = makeOverlay('sphere', 5, 5, 0, { radiusFt: 10 });
+    expect(hitTestOverlay(floorBurst, 5, 5)).toBe(true);          // grounded target: hit
+    expect(hitTestOverlay(floorBurst, 5, 5, 15)).toBe(false);     // dz 15 > r 10: the old 2D read would hit
+    expect(hitTestOverlay(floorBurst, 5, 5, 10)).toBe(true);      // boundary: dz == r still inside
+  });
+
+  it('SPHERE: the 3D leg is hypot — 15 ft horizontal + 20 ft vertical inside r 25, outside at 30', () => {
+    const burst = makeOverlay('sphere', 5, 5, 0, { radiusFt: 25 });
+    const [tx, ty] = pointAt(5, 5, 15, 0);
+    expect(hitTestOverlay(burst, tx, ty, 20)).toBe(true);   // hypot(15,20) = 25 ≤ 25
+    expect(hitTestOverlay(burst, tx, ty, 30)).toBe(false);  // hypot(15,30) > 25
+  });
+
+  it('SPHERE: an ELEVATED center floats with the row — dz reads against heightFt both ways', () => {
+    const highBurst = makeOverlay('sphere', 5, 5, 0, { radiusFt: 10, heightFt: 20 });
+    expect(hitTestOverlay(highBurst, 5, 5, 20)).toBe(true);  // same altitude: dz 0
+    expect(hitTestOverlay(highBurst, 5, 5, 25)).toBe(true);  // dz 5 ≤ 10
+    expect(hitTestOverlay(highBurst, 5, 5, 35)).toBe(false); // dz 15 > 10
+    expect(hitTestOverlay(highBurst, 5, 5)).toBe(false);     // floor target under a 20 ft burst: dz 20 > 10
+  });
+
+  it('CYLINDER keeps its book column: a flyer above a floor column stays caught', () => {
+    const column = makeOverlay('cylinder', 5, 5, 0, { radiusFt: 10 });
+    expect(hitTestOverlay(column, 5, 5, 15)).toBe(true);
+  });
+
+  it('CUBE is a true 3D box: the vertical leg reads against the same half-edge', () => {
+    const box = makeOverlay('cube', 5, 5, 0, { sizeFt: 10 });
+    expect(hitTestOverlay(box, 5, 5, 4)).toBe(true);   // |dz| 4 ≤ half 5
+    expect(hitTestOverlay(box, 5, 5, 15)).toBe(false); // |dz| 15 > half 5
+  });
+
+  it('CONE and LINE keep their column geometry under altitude', () => {
+    const cone = makeOverlay('cone', 5, 5);
+    expect(hitTestOverlay(cone, 5, 5, 15)).toBe(true);
+    const line = makeOverlay('line', 5, 5);
+    expect(hitTestOverlay(line, 5, 5, 15)).toBe(true);
+  });
+
+  it('junk altitude reads the ground band on BOTH ends — never a fabricated height', () => {
+    const floorBurst = makeOverlay('sphere', 5, 5, 0, { radiusFt: 10 });
+    expect(hitTestOverlay(floorBurst, 5, 5, '15')).toBe(true);   // junk target → ground → dz 0
+    const junkCenter = makeOverlay('sphere', 5, 5, 0, { radiusFt: 10, heightFt: '20' });
+    expect(hitTestOverlay(junkCenter, 5, 5, 15)).toBe(false);    // junk center → ground → dz 15 > 10
+  });
+});

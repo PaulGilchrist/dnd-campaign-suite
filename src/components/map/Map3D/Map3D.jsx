@@ -5,11 +5,12 @@ import SpellOverlayControls from '../SpellOverlayControls.jsx';
 import { isValidOverlay, OverlayShape, createOverlay, angleFromDelta, ROTATABLE_SHAPES } from '../../../models/SpellOverlay.js';
 import { computePlayerAvatars } from '../../../services/maps/playerAvatars.js';
 import { computeMoveContext } from '../../../services/maps/tokenMoveCommit.js';
+import { getAltitudeFt } from '../../../services/maps/tokenAltitude.js';
 import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
 import useRuler from '../hooks/useRuler.js';
 import './Map3D.css';
 
-function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onTokenMove, spellMode, setSpellMode, selectedShape, setSelectedShape, shapeParams, setShapeParams, onPlaceOverlay, onExit }) {
+function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onTokenMove, spellMode, setSpellMode, selectedShape, setSelectedShape, shapeParams, setShapeParams, onPlaceOverlay, onAltitudeStep, onExit }) {
     const containerRef = useRef(null);
     const sceneRef = useRef(null);
     const [ready, setReady] = useState(false);
@@ -519,6 +520,41 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                         <i className="fa-solid fa-ruler"></i> Ruler armed — click two cells to measure · a third click restarts
                     </div>
                 )}
+                {/* Phase 6 flight (owner ruling 2026-12-31): the selected-token
+                   altitude stepper — the 3D twin door of the 2D token-menu rows.
+                   Rides the EXISTING selection state (a token is selected by
+                   clicking it, so the stepper's reach follows the Phase-2 move
+                   lane's openness law verbatim — no second gate). The write rides
+                   onAltitudeStep → the same setMapData autosave lane the menu
+                   rows use; − is disabled at the ground band (stepAltitude floors,
+                   the button refuses the dead press). */}
+                {selection && (() => {
+                    const player = (mapData.players || []).find((p) => p.id === selection.playerId);
+                    if (!player) return null;
+                    const altitudeFt = getAltitudeFt(player);
+                    return (
+                        <div className="map3d-altitude-chip no-print">
+                            <span className="map3d-altitude-label">{player.name}: {altitudeFt} ft</span>
+                            <button
+                                type="button"
+                                aria-label={`Lower ${player.name}'s altitude by 5 feet`}
+                                title="Lower altitude 5 ft"
+                                disabled={altitudeFt <= 0}
+                                onClick={() => onAltitudeStep(player, -1)}
+                            >
+                                −
+                            </button>
+                            <button
+                                type="button"
+                                aria-label={`Raise ${player.name}'s altitude by 5 feet`}
+                                title="Raise altitude 5 ft"
+                                onClick={() => onAltitudeStep(player, 1)}
+                            >
+                                +
+                            </button>
+                        </div>
+                    );
+                })()}
                 {/* Phase-3 wand card: the SAME SpellOverlayControls component the
                     2D sidebar mounts — shape picker + params (now incl. the
                     Elevation field) + Cancel + Active list. ONE canonical card

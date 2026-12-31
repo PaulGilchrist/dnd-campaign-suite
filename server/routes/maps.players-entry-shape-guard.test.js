@@ -14,7 +14,7 @@
 // './log.js' mocked so the audit appender is asserted directly).
 import express from 'express';
 import { request } from '../test-utils/localhostSupertest.js';
-import maps, { playerTokenCoordsError } from './maps.js';
+import maps, { playerTokenCoordsError, playerTokenAltitudeError } from './maps.js';
 import { addEntry } from './log.js';
 
 const mockFsState = { exists: new Set(), files: new Map() };
@@ -270,5 +270,71 @@ describe('playerTokenCoordsError is pure and never over-validates', () => {
         const error = playerTokenCoordsError({ players: many });
         expect(error).toContain('(+2 more)');
         expect(error.match(/numeric gridX\/gridY required/g)).toHaveLength(5);
+    });
+});
+
+// ─── Phase 6 flight (owner ruling 2026-12-31): the altitude-shape twin ───────
+// `altitudeFt` is OPTIONAL on stored rows (the clean-start field law — absent
+// reads as the ground band through the client's getAltitudeFt), but a row that
+// CARRIES it must carry legal feet: a real number, finite, ground-or-above.
+// Strings/null/NaN are refused, never coerced (the client module's finiteFeet
+// is the ONE reading both ends share). Same register as the coords guard.
+describe('maps players[] altitude-shape guard (Phase 6 flight)', () => {
+    it('pure: absent altitudeFt and legal numbers pass; the container-shape and null cases pass through', () => {
+        expect(playerTokenAltitudeError(undefined)).toBeNull();
+        expect(playerTokenAltitudeError({})).toBeNull();
+        expect(playerTokenAltitudeError({ players: null })).toBeNull();
+        expect(playerTokenAltitudeError({ players: [] })).toBeNull();
+        // Absent field = the ground band: legal by omission.
+        expect(playerTokenAltitudeError({ players: [{ id: 'a', gridX: 1, gridY: 2 }] })).toBeNull();
+        expect(playerTokenAltitudeError({ players: [{ id: 'a', gridX: 1, gridY: 2, altitudeFt: 0 }] })).toBeNull();
+        expect(playerTokenAltitudeError({ players: [{ id: 'a', gridX: 1, gridY: 2, altitudeFt: 30 }] })).toBeNull();
+        // The coords guard owns the container shape, not this one.
+        expect(playerTokenAltitudeError({ players: 'nope' })).toBeNull();
+    });
+
+    it('pure: strings, null, NaN-serialized and negative altitudes refuse with named copy + row kind', () => {
+        const error = playerTokenAltitudeError({ players: [
+            { id: 'a', name: 'A', gridX: 1, gridY: 2, altitudeFt: '20' },
+            { id: 'b', name: 'B', gridX: 1, gridY: 2, altitudeFt: null },
+            { id: 'c', name: 'C', gridX: 1, gridY: 2, altitudeFt: -5 },
+        ] });
+        expect(error).toBe(
+            'Map save rejected: player token "A" (entry 0): altitudeFt must be a finite number of feet ≥ 0 — got string; '
+            + 'player token "B" (entry 1): altitudeFt must be a finite number of feet ≥ 0 — got null; '
+            + 'player token "C" (entry 2): altitudeFt must be a finite number of feet ≥ 0 — got number.'
+        );
+    });
+
+    it('PUT refuses a carrying-illegal altitudeFt: named 400, disk inert, one audit row, no SSE', async () => {
+        const res = await putIndoor({
+            ...STORED_INDOOR,
+            players: [
+                { id: 'p1', name: 'Thorin', gridX: 3, gridY: 4, altitudeFt: 0 },
+                { id: 'feyranger', name: 'FeyRanger', gridX: 5, gridY: 6, altitudeFt: '20' },
+            ],
+        });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe(
+            'Map save rejected: player token "FeyRanger" (entry 1): altitudeFt must be a finite number of feet ≥ 0 — got string.'
+        );
+        expect(readIndoor()).toEqual(STORED_INDOOR);
+        expect(publishedEvents).toEqual([]);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry.mock.calls[0][1]).toMatchObject({ type: 'write_rejected', reason: res.body.error });
+    });
+
+    it('PUT accepts legal altitudeFt rows (ground and airborne) and persists them verbatim', async () => {
+        const res = await putIndoor({
+            ...STORED_INDOOR,
+            players: [
+                { id: 'p1', name: 'Thorin', gridX: 3, gridY: 4, altitudeFt: 0 },
+                { id: 'feyranger', name: 'FeyRanger', gridX: 5, gridY: 6, altitudeFt: 30 },
+            ],
+        });
+        expect(res.status).toBe(200);
+        const stored = readIndoor();
+        expect(stored.players[0].altitudeFt).toBe(0);
+        expect(stored.players[1].altitudeFt).toBe(30);
     });
 });

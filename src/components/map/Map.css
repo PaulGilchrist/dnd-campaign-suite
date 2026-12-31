@@ -431,6 +431,24 @@
     text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000;
 }
 
+/* Phase 6 flight (owner ruling 2026-12-31): the airborne altitude chip rides
+   the hoisted PlayerTokenLabel lane (occlusion-safe, paints above every disc
+   below it). Amber = airborne — distinct from the effect families (buff blue /
+   debuff red / neutral purple / condition red) so it never reads as a status. */
+.map .token-altitude-chip rect {
+    fill: #1e293b;
+    stroke: #f59e0b;
+    stroke-width: 1.5;
+}
+
+.map .token-altitude-chip text {
+    fill: #fcd34d;
+    font-size: 11px;
+    font-weight: bold;
+    pointer-events: none;
+    user-select: none;
+}
+
 /* Light theme (explicit toggle) — ITEM 7 F4 MAP-SURFACE LAW: under light
    chrome, map boards wear the paper face. The outdoor hex board is always
    parchment (#F0E8D8, HexMap.css); the indoor board now switches to the SAME

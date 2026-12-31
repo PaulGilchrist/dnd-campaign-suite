@@ -2,6 +2,7 @@
 import { tokenStackTransform } from '../../services/maps/tokenStackOffsets.js';
 import { isTokenOwnedHere } from '../../services/maps/tokenOwnership.js';
 import { deconflictTokenLabels } from '../../services/maps/labelDeconflict.js';
+import { getAltitudeFt } from '../../services/maps/tokenAltitude.js';
 import { TOOL_SELECT } from '../../config/mapConfig';
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import {
@@ -217,19 +218,47 @@ function PlayerTokenLabel({ player, cx, cy, campaignName, labelSlot }) {
     const cosmetics = normalizeTokenCosmetics(
         useRuntimeValue(player.name, TOKEN_COSMETICS_KEY, campaignName),
     );
-    if (cosmetics.hideLabel || !labelSlot || labelSlot.hidden) return null;
+    // Phase 6 flight (owner ruling 2026-12-31): an airborne token wears an
+    // altitude chip ABOVE the disc — the hoisted label lane is the occlusion-
+    // safe home (the chip must paint above every disc below it, the same law
+    // the name label follows). The chip survives hideLabel cosmetics (it is
+    // status, not a name); the name still obeys the hide law verbatim.
+    const altitudeFt = getAltitudeFt(player);
+    const labelHidden = cosmetics.hideLabel || !labelSlot || labelSlot.hidden;
+    if (labelHidden && altitudeFt <= 0) return null;
+    const chipText = `↑${altitudeFt} ft`;
+    const chipWidth = chipText.length * 7 + 14;
     return (
-        <text
-            x={cx}
-            y={cy + RADIUS + labelSlot.dy}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fontSize="18"
-            fontWeight="bold"
-            className="creature-name"
-        >
-            {player.name}
-        </text>
+        <>
+            {altitudeFt > 0 && (
+                <g className="token-altitude-chip" pointerEvents="none">
+                    <title>{player.name} is airborne at {altitudeFt} ft</title>
+                    <rect
+                        x={cx - chipWidth / 2}
+                        y={cy - RADIUS - 24}
+                        width={chipWidth}
+                        height={18}
+                        rx={9}
+                    />
+                    <text x={cx} y={cy - RADIUS - 15} textAnchor="middle" dominantBaseline="central">
+                        {chipText}
+                    </text>
+                </g>
+            )}
+            {!labelHidden && (
+                <text
+                    x={cx}
+                    y={cy + RADIUS + labelSlot.dy}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize="18"
+                    fontWeight="bold"
+                    className="creature-name"
+                >
+                    {player.name}
+                </text>
+            )}
+        </>
     );
 }
 

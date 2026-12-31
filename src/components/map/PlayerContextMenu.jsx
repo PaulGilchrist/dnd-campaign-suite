@@ -11,6 +11,7 @@ import {
     normalizeTokenCosmetics,
 } from '../../config/tokenCosmetics.js';
 import { isTokenOwnedHere } from '../../services/maps/tokenOwnership.js';
+import { getAltitudeFt } from '../../services/maps/tokenAltitude.js';
 
 const MENU_WIDTH = 120;
 const SWATCH_START = 10;
@@ -151,12 +152,15 @@ function menuModelFor({ player, campaignName, isLocalhost, localCharacterName })
     const canCosmetics = Boolean(player?.name) && Boolean(campaignName)
         && (isLocalhost || isTokenOwnedHere({ isLocalhost, localCharacterName, playerName: player.name }));
     const open = Boolean(player) && (canAuthor || canCosmetics);
+    // Phase 6 flight: the author block grew an altitude display row + the two
+    // 5-ft step rows (+68/+84/+102), so the cosmetics block and the panel
+    // height move down with it (one pure model, no scattered magic numbers).
     return {
         canAuthor,
         canCosmetics,
         open,
-        menuHeight: canAuthor ? (canCosmetics ? 104 : 58) : (canCosmetics ? 62 : 0),
-        cosmeticsTopOffset: canAuthor ? 72 : 26,
+        menuHeight: canAuthor ? (canCosmetics ? 160 : 118) : (canCosmetics ? 62 : 0),
+        cosmeticsTopOffset: canAuthor ? 128 : 26,
     };
 }
 
@@ -165,7 +169,7 @@ function menuModelFor({ player, campaignName, isLocalhost, localCharacterName })
 // render keeps its full authoring face. Map.jsx ALWAYS passes the real origin
 // (players[] authoring rows are dropped for visitor opens of their own token
 // — flushSave drops those writes client-side and the server 403s them).
-function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, handleRemovePlayer, handleCyclePlayerLight, setSelectedPlayer, campaignName, isLocalhost = true, localCharacterName, viewPortBounds }) {
+function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, handleRemovePlayer, handleCyclePlayerLight, handleAltitudeStep, setSelectedPlayer, campaignName, isLocalhost = true, localCharacterName, viewPortBounds }) {
     const menuRef = useRef(null);
     // selectedPlayer is the open-time snapshot; the Light label must name the
     // CURRENT stored setting, so the row re-reads the live players[] doc
@@ -258,6 +262,37 @@ function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, 
                             onActivate={() => handleCyclePlayerLight(selectedPlayer.id)}
                         >
                             {`Light: ${normalizeLightSetting(player.light)}`}
+                        </MenuOption>
+                        {/* Phase 6 flight (owner ruling 2026-12-31): the altitude
+                           author rows — a display row naming the CURRENT stored
+                           altitude (the Light-row idiom), then the two 5-ft step
+                           rows (stepAltitude is the ONE stepper math, floored at
+                           the ground band). Authoring rows are GM-only by the
+                           canAuthor law; the press writes the map doc through
+                           handleAltitudeStep (setMapData autosave lane) and the
+                           menu stays open so the display row relabels in place.
+                           The 3D selected-token stepper is the twin door for
+                           visitors on their own token. */}
+                        <text x={menuX + 8} y={menuY + 68} fill="#999" fontSize="10">
+                            {`Altitude: ${getAltitudeFt(player)} ft`}
+                        </text>
+                        <MenuOption
+                            x={menuX + 8}
+                            y={menuY + 84}
+                            fill="#ccc"
+                            testId="menu-altitude-up"
+                            onActivate={() => handleAltitudeStep(player, 1)}
+                        >
+                            Altitude +5 ft
+                        </MenuOption>
+                        <MenuOption
+                            x={menuX + 8}
+                            y={menuY + 102}
+                            fill="#ccc"
+                            testId="menu-altitude-down"
+                            onActivate={() => handleAltitudeStep(player, -1)}
+                        >
+                            Altitude −5 ft
                         </MenuOption>
                     </>
                 )}

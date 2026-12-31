@@ -105,6 +105,8 @@ export function spend(turnState, creatureName, bucket) {
     return { ok: true, turnState: next };
 }
 
+import { getAltitudeFt } from '../maps/tokenAltitude.js';
+
 /** Movement cap fallback when a creature has no known speed (30 ft is the common baseline). */
 export const DEFAULT_SPEED_FEET = 30;
 
@@ -134,6 +136,45 @@ export function resolveSpeedFeet(mover, characters) {
         ? (characters || []).find((c) => c.name === name)
         : null;
     return positiveFeet(character?.computedStats?.speed ?? character?.speed) ?? DEFAULT_SPEED_FEET;
+}
+
+/**
+ * FLY speed in feet for a mover, or null when none is authored (Phase 6
+ * flight, owner ruling 2026-12-31: fly speed is LISTED on the movement).
+ * Characters author it as the character JSON's `flySpeed` (the wizard race
+ * step's door); the SAME precedence shape as resolveSpeedFeet (an explicit
+ * number on the mover row first, then the character sheet by name). Junk /
+ * absent / non-positive reads as null — the caller's gate (the altitude door)
+ * refuses a takeoff rather than fabricating a speed. Bestiary fly modes for
+ * monsters are a documented carry (monster tokens ride the placedItems lane,
+ * not this one).
+ */
+export function resolveFlySpeedFeet(mover, characters) {
+    const explicit = positiveFeet(mover?.flySpeed);
+    if (explicit) return explicit;
+    const name = mover?.name || mover?.id;
+    const character = name
+        ? (characters || []).find((c) => c.name === name)
+        : null;
+    return positiveFeet(character?.flySpeed);
+}
+
+/**
+ * The movement-budget CEILING for one move (Phase 6 flight, owner ruling
+ * 2026-12-31): an AIRBORNE mover bills against its FLY speed (flying is the
+ * mode of the move); a grounded mover bills against walk exactly as before.
+ * One pool, mode-aware ceiling — "zero new economics" (the owner-accepted
+ * option's law): the per-turn feet pool is the SAME pool resolveSpeedFeet
+ * feeds; only the ceiling read is mode-aware. The airborne-without-fly state
+ * is gate-unreachable via the app's faces (the altitude door refuses a
+ * takeoff without a fly speed), so the walk read there is the documented
+ * degenerate ceiling — the same shape as resolveSpeedFeet's DEFAULT read.
+ */
+export function resolveMoveCeilingFeet(mover, characters) {
+    if (getAltitudeFt(mover) > 0) {
+        return resolveFlySpeedFeet(mover, characters) ?? resolveSpeedFeet(mover, characters);
+    }
+    return resolveSpeedFeet(mover, characters);
 }
 
 /**

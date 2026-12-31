@@ -70,7 +70,10 @@ export async function getCreaturesInsideOverlay(campaignName, overlay, targetNam
     if (!context) return [];
     const names = new Set(targetNames);
     return context.tokens
-        .filter(t => hasGridPos(t) && names.has(t.name) && hitTestOverlay(overlay, t.gridX, t.gridY))
+        // Phase 6 flight (owner ruling Q5): the zone lane's creature query is an
+        // adjudication lane — token altitude rides into the hit test (tokens
+        // without the field read the ground band, never a fabrication).
+        .filter(t => hasGridPos(t) && names.has(t.name) && hitTestOverlay(overlay, t.gridX, t.gridY, t.altitudeFt))
         .map(t => t.name);
 }
 

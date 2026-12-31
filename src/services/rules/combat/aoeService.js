@@ -46,11 +46,11 @@ export function getAffectedCreatures(overlay, players, placedItems, combatSummar
 
   const posMap = new Map();
   for (const p of players || []) {
-    posMap.set(p.name, { gridX: p.gridX, gridY: p.gridY });
+    posMap.set(p.name, { gridX: p.gridX, gridY: p.gridY, altitudeFt: p.altitudeFt });
   }
   for (const item of placedItems || []) {
     if (item.type === 'npc' && item.name) {
-      posMap.set(item.name, { gridX: item.gridX, gridY: item.gridY });
+      posMap.set(item.name, { gridX: item.gridX, gridY: item.gridY, altitudeFt: item.altitudeFt });
     }
   }
 
@@ -58,7 +58,12 @@ export function getAffectedCreatures(overlay, players, placedItems, combatSummar
   for (const creature of combatSummary.creatures) {
     const pos = posMap.get(creature.name);
     if (!pos) continue;
-    if (hitTestOverlay(overlay, pos.gridX, pos.gridY)) {
+    // Phase 6 flight (owner ruling 2026-12-31, Q5): the target's altitude rides
+    // into the hit test — point-centered bounded shapes (sphere, cube)
+    // adjudicate in 3D, column-family shapes keep their book column geometry.
+    // placedItems rows carry no altitude (monsters can't fly in-app yet), so
+    // they read the ground band through getAltitudeFt — never a fabrication.
+    if (hitTestOverlay(overlay, pos.gridX, pos.gridY, pos.altitudeFt)) {
       affected.push({ creature, gridX: pos.gridX, gridY: pos.gridY });
     }
   }

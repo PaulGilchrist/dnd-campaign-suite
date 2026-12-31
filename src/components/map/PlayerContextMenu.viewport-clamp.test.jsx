@@ -55,19 +55,20 @@ const rowBaselines = (container) =>
 
 describe('viewport clamp — menu fully inside the visible board', () => {
     it('token low on the board: panel AND every row baseline stay within the viewport bottom', () => {
-        // gridY 18 → raw menuY = 18*40+20+10 = 750; 750 + 58 overflows the
-        // 800 bottom. Clamp: 800 − 58 − 4 = 738.
+        // gridY 18 → raw menuY = 18*40+20+10 = 750; 750 + 118 (the Phase-6
+        // author block: Remove/Light/altitude display/+5/−5) overflows the
+        // 800 bottom. Clamp: 800 − 118 − 4 = 678.
         const { container } = renderMenu({
             selectedPlayer: { ...defaultPlayer, gridY: 18 },
             viewPortBounds: BOUNDS,
         });
         const rect = attrs(panelRect(container));
-        expect(rect.y).toBe(738);
+        expect(rect.y).toBe(678);
         expect(rect.y + rect.height).toBeLessThanOrEqual(BOUNDS.bottom);
-        // Light is the lowest row (menuY + 46) — it rode the clamped origin,
-        // not the raw 750 anchor.
+        // The −5 step row is the lowest authoring row (menuY + 102) — it rode
+        // the clamped origin, not the raw 750 anchor.
         const maxBaseline = Math.max(...rowBaselines(container));
-        expect(maxBaseline).toBe(738 + 46);
+        expect(maxBaseline).toBe(678 + 102);
         expect(maxBaseline).toBeLessThanOrEqual(BOUNDS.bottom);
     });
 
@@ -101,7 +102,7 @@ describe('placement untouched when the clamp does not apply', () => {
             x: gridCenterX(player.gridX) + 10,
             y: gridCenterY(player.gridY) + 10,
             width: 120,
-            height: 58,
+            height: 118,
         });
     });
 });

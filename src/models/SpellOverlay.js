@@ -1,4 +1,5 @@
 import utils from '../services/ui/utils.js';
+import { getAltitudeFt } from '../services/maps/tokenAltitude.js';
 
 export const OverlayShape = {
   SPHERE: 'sphere',
@@ -201,49 +202,81 @@ const gridToScreen = (gridX, gridY) => ({
   y: gridY * CELL + CELL / 2,
 });
 
-export const hitTestOverlay = (overlay, gridX, gridY) => {
+// Per-shape membership tests, extracted so the dispatcher stays inside the
+// complexity ratchet — each helper is byte-identical to the case body it
+// replaces (the pre-Phase-6 pins pin their bytes). SCREEN-SPACE units
+// throughout: dx/dy/dzPx are px, ft convert at CELL/5 px per foot.
+//
+// Phase 6 flight (owner ruling 2026-12-31, Q5): the POINT-CENTERED bounded
+// shapes (sphere, cube) adjudicate in 3D — the center point rides the row's
+// heightFt and the target its altitudeFt, so a floor-centered Fireball misses
+// a flyer outside the 3D radius. COLUMN-family shapes (cylinder, cone, line)
+// keep their book column geometry: horizontal membership only. Absent/junk
+// altitude reads as the ground band (getAltitudeFt), so every grounded row is
+// byte-identical to the pre-Phase-6 test (dz = 0).
+const sphereHitPx = (overlay, dx, dy, dzPx) => {
+  const r = (overlay.radiusFt / 5) * CELL;
+  return dx * dx + dy * dy + dzPx * dzPx <= r * r;
+};
+
+const cylinderHitPx = (overlay, dx, dy) => {
+  const r = (overlay.radiusFt / 5) * CELL;
+  return dx * dx + dy * dy <= r * r;
+};
+
+const cubeHitPx = (overlay, dx, dy, dzPx) => {
+  const half = (overlay.sizeFt / 5) * CELL / 2;
+  const angleRad = overlay.angle * (Math.PI / 180);
+  const cos = Math.cos(-angleRad);
+  const sin = Math.sin(-angleRad);
+  const rx = dx * cos - dy * sin;
+  const ry = dx * sin + dy * cos;
+  // The cube is a true 3D box (owner ruling Q5 family): the vertical leg
+  // reads against the same half-edge as the plane legs.
+  return rx >= -half && rx <= half && ry >= -half && ry <= half
+    && Math.abs(dzPx) <= half;
+};
+
+const coneHitPx = (overlay, dx, dy) => {
+  const dist = (overlay.distanceFt / 5) * CELL;
+  const r2 = dx * dx + dy * dy;
+  if (r2 > dist * dist) return false;
+  const halfSpread = (overlay.coneAngle / 2) * (Math.PI / 180);
+  const angleRad = overlay.angle * (Math.PI / 180);
+  let pointAngle = Math.atan2(dy, dx) - angleRad;
+  while (pointAngle > Math.PI) pointAngle -= 2 * Math.PI;
+  while (pointAngle < -Math.PI) pointAngle += 2 * Math.PI;
+  return Math.abs(pointAngle) <= halfSpread;
+};
+
+const lineHitPx = (overlay, dx, dy) => {
+  const dist = (overlay.distanceFt / 5) * CELL;
+  const w = (overlay.widthFt / 5) * CELL;
+  const angleRad = overlay.angle * (Math.PI / 180);
+  const cos = Math.cos(-angleRad);
+  const sin = Math.sin(-angleRad);
+  const rx = dx * cos - dy * sin;
+  const ry = dx * sin + dy * cos;
+  return rx >= 0 && rx <= dist && ry >= -w / 2 && ry <= w / 2;
+};
+
+export const hitTestOverlay = (overlay, gridX, gridY, targetAltitudeFt = 0) => {
   const { x: ox, y: oy } = gridToScreen(overlay.startGridX, overlay.startGridY);
   const sx = gridX * CELL + CELL / 2;
   const sy = gridY * CELL + CELL / 2;
   const dx = sx - ox;
   const dy = sy - oy;
+  // The CENTER rides the row's heightFt (the overlay field law), the TARGET
+  // its altitudeFt (the token field law) — both normalized through the ONE
+  // ground-band reader, so junk on either end reads as the floor.
+  const dzPx = (getAltitudeFt({ altitudeFt: targetAltitudeFt }) - getAltitudeFt({ altitudeFt: overlay.heightFt })) / 5 * CELL;
 
   switch (overlay.shape) {
-    case OverlayShape.SPHERE:
-    case OverlayShape.CYLINDER: {
-      const r = (overlay.radiusFt / 5) * CELL;
-      return dx * dx + dy * dy <= r * r;
-    }
-    case OverlayShape.CUBE: {
-      const half = (overlay.sizeFt / 5) * CELL / 2;
-      const angleRad = overlay.angle * (Math.PI / 180);
-      const cos = Math.cos(-angleRad);
-      const sin = Math.sin(-angleRad);
-      const rx = dx * cos - dy * sin;
-      const ry = dx * sin + dy * cos;
-      return rx >= -half && rx <= half && ry >= -half && ry <= half;
-    }
-    case OverlayShape.CONE: {
-      const dist = (overlay.distanceFt / 5) * CELL;
-      const r2 = dx * dx + dy * dy;
-      if (r2 > dist * dist) return false;
-      const halfSpread = (overlay.coneAngle / 2) * (Math.PI / 180);
-      const angleRad = overlay.angle * (Math.PI / 180);
-      let pointAngle = Math.atan2(dy, dx) - angleRad;
-      while (pointAngle > Math.PI) pointAngle -= 2 * Math.PI;
-      while (pointAngle < -Math.PI) pointAngle += 2 * Math.PI;
-      return Math.abs(pointAngle) <= halfSpread;
-    }
-    case OverlayShape.LINE: {
-      const dist = (overlay.distanceFt / 5) * CELL;
-      const w = (overlay.widthFt / 5) * CELL;
-      const angleRad = overlay.angle * (Math.PI / 180);
-      const cos = Math.cos(-angleRad);
-      const sin = Math.sin(-angleRad);
-      const rx = dx * cos - dy * sin;
-      const ry = dx * sin + dy * cos;
-      return rx >= 0 && rx <= dist && ry >= -w / 2 && ry <= w / 2;
-    }
+    case OverlayShape.SPHERE: return sphereHitPx(overlay, dx, dy, dzPx);
+    case OverlayShape.CYLINDER: return cylinderHitPx(overlay, dx, dy);
+    case OverlayShape.CUBE: return cubeHitPx(overlay, dx, dy, dzPx);
+    case OverlayShape.CONE: return coneHitPx(overlay, dx, dy);
+    case OverlayShape.LINE: return lineHitPx(overlay, dx, dy);
     default:
       return false;
   }

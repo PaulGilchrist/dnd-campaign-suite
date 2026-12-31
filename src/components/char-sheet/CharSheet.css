@@ -261,6 +261,19 @@
     color: var(--color-error-light);
 }
 
+/* Phase 6 flight (owner ruling 2026-12-31): the sheet's altitude listing
+   beside the Speed line — the SAME amber family as the 2D airborne badge
+   (Map.css .token-altitude-chip) and the 3D stepper chip (Map3D.css
+   .map3d-altitude-chip), so all three faces read as one concept. Light
+   chrome flips to ink-amber for paper contrast. */
+.stat--altitude {
+    color: #fcd34d;
+}
+
+[data-theme="light"] .stat--altitude {
+    color: #92400e;
+}
+
 .choice-list {
     text-align: left;
     margin-top: 12px;

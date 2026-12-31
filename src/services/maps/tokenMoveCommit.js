@@ -14,7 +14,8 @@ import {
     findNearestValid,
 } from './reachability.js';
 import { clampMovementDrop, reachableWithinBudget } from '../combat/movementBudget.js';
-import { remainingMovement, resolveSpeedFeet } from '../combat/turnState.js';
+import { altitudeBand } from './tokenAltitude.js';
+import { remainingMovement, resolveMoveCeilingFeet } from '../combat/turnState.js';
 import { chargeMovement } from '../combat/chargeEconomy.js';
 import { onTokenMoveLanded } from '../combat/opportunityTrigger.js';
 import { addEntry } from '../ui/logService.js';
@@ -51,7 +52,10 @@ export function computeMoveContext({ player, mapData, walls, placedItems, gridSi
                 budgetFeet: remainingMovement(
                     getRuntimeValue('campaign', 'turnState') || {},
                     player.name || player.id,
-                    resolveSpeedFeet(player, characters),
+                    // Phase 6 flight: the ghost region pins to the MODE-AWARE
+                    // ceiling (airborne movers bill fly speed), so the live
+                    // preview never offers a drop the clamp would refuse.
+                    resolveMoveCeilingFeet(player, characters),
                 ),
             });
         }
@@ -72,7 +76,11 @@ export function resolveMovementBudgetDrop({ startX, startY, unconstrained, targe
         return passthrough;
     }
     const creatureName = player.name || player.id;
-    const speedFeet = resolveSpeedFeet(player, characters);
+    // Phase 6 flight (owner ruling 2026-12-31): the clamp bills against the
+    // MODE-AWARE ceiling — an airborne mover's horizontal move charges its FLY
+    // speed, a grounded mover its walk speed exactly as before. One pool, one
+    // read (resolveMoveCeilingFeet), both doors share it.
+    const speedFeet = resolveMoveCeilingFeet(player, characters);
     const clamped = clampMovementDrop({
         turnState: getRuntimeValue('campaign', 'turnState') || {},
         creatureName,
@@ -173,9 +181,16 @@ export function commitTokenMove({
     showSnapToast,
     setPopupHtml,
 }) {
+    // Phase 6 flight (owner ruling 2026-12-31, Q3): the occupancy/redirect
+    // law applies PER BAND — a flyer may occupy the cell above a walker (the
+    // bands differ, so neither blocks the other); two tokens in the SAME band
+    // still cannot share a cell (the redirect law verbatim, per band). Absent/
+    // junk altitude reads as the ground band (altitudeBand), so a grounded
+    // board behaves byte-identically to the pre-Phase-6 law.
+    const moverBand = altitudeBand(player);
     const occupiedSquares = new Set(
         mapData.players
-            .filter((c) => c.id !== player.id)
+            .filter((c) => c.id !== player.id && altitudeBand(c) === moverBand)
             .map((c) => `${c.gridX},${c.gridY}`)
     );
     const clampedGridX = Math.max(0, Math.min(gridSize - 1, requestedX));
