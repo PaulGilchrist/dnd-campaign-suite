@@ -110,8 +110,17 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   rock photo. Review-passed fixes: joint network, mid-grey albedo, gentle normals, (1,1) brick
   repeat, softened tone. Known soft spot: up-facing tops mottle under hemi×normal-map (reads as
   weathering; normalScale 0.7→0.4 calms it if ever wanted).
-- [ ] **P1-09 Hex biome textures + water shader.** Grass/forest/mountain/sand textures and an
+- [x] **P1-09 Hex biome textures + water shader.** Grass/forest/mountain/sand textures and an
   animated water treatment; keep deterministic per-hex variation. Depends: P1-01, P1-04.
+  Signed off 2026-12-30. Shipped: tileable detail-grain relief (periodic-noise generator) on
+  world-space UVs + rippled scrolling water normals; per-hex tint + terrace law untouched.
+  SCOPE NOTE: true per-biome albedo atlases NOT in this batch (universal grain + existing tints
+  carry biome identity) — candidate follow-up if ever wanted. Cliff risers split out as P1-09b
+  (owner asked where the higher-poly work lived; risers touch pinned relief topology so they get
+  their own sign-off window).
+- [ ] **P1-09b Hex cliff risers (higher-poly terrain).** Vertical riser quads between elevation
+  bands so terraces read as cliffs; duplicate corner vertices ONLY on delta edges (≥1 band),
+  keep aggregated corners elsewhere so same-elevation border blending survives.
 - [ ] **P1-10 Settlement ground + prop kit.** Ground texture plus prop scatter (trees/rocks/
   fences/wells/stalls/bridges). Assets: `public/models/props/`. Depends: P1-02.
 

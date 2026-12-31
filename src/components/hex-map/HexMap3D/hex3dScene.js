@@ -624,6 +624,12 @@ export class Hex3DScene {
         // animation only (bobbing marker, drifting particles): zero game
         // state moves on this lane, per the no-game-timers policy.
         this._tick = (this._tick || 0) + 1;
+        // P1-09: water sheen ripple drift — benign UI animation (zero game
+        // state moves on this lane, per the no-game-timers policy).
+        if (this._waterNormal) {
+            this._waterNormal.offset.x = this._tick * 0.0005;
+            this._waterNormal.offset.y = this._tick * 0.0003;
+        }
         if (this.partyGroup.children.length > 0) {
             this.partyGroup.position.y = Math.abs(Math.sin(this._tick * 0.05)) * 3;
         }
@@ -760,6 +766,33 @@ export class Hex3DScene {
         }
     }
 
+    // P1-09: relief kit from public/models/textures — detail grain tiles the hex
+    // terrain in world space (UV = world/64) to break the flat-fill read; water
+    // ripples scroll on the lake sheen for living water. Linear color space
+    // (relief, not colour); RepeatWrapping for tiling.
+    _loadReliefKit() {
+        if (this._reliefKit) return this._reliefKit;
+        const THREE = this.THREE;
+        const loader = new THREE.TextureLoader();
+        const load = (url) => new Promise((resolve) => {
+            loader.load(url, (tex) => {
+                tex.colorSpace = THREE.NoColorSpace;
+                tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+                tex.anisotropy = 8;
+                resolve(tex);
+            }, undefined, () => {
+                console.error(`[hex3dScene] relief texture "${url}" failed — that surface keeps its flat-shaded read`);
+                resolve(null);
+            });
+        });
+        this._reliefKit = Promise.all([
+            load('/models/textures/detail_grain_normal.png'),
+            load('/models/textures/detail_grain_roughness.png'),
+            load('/models/textures/water_ripples_normal.png'),
+        ]).then(([grainNormal, grainRough, waterNormal]) => ({ grainNormal, grainRough, waterNormal }));
+        return this._reliefKit;
+    }
+
     // ---- build ------------------------------------------------------------------
     // Resolves `true` ONLY when this generation fully populated the scene.
     // Renderer-less, superseded (a newer buildGen started), and disposed
@@ -773,6 +806,10 @@ export class Hex3DScene {
         this._hexCols = hexCols;
         this._hexRows = hexRows;
         this._terrain = terrain || {};
+        // P1-09: relief kit is fire-and-apply (never blocks the build — the
+        // headless stubs' loaders are inert and an await would hang the lane);
+        // the relief/water lanes attach it when it resolves.
+        this._loadReliefKit();
 
         const dims = getHexGridPixelDimensions(hexCols, hexRows, HEX_SIZE);
         this._centerX = dims.centerX;
@@ -1020,16 +1057,36 @@ export class Hex3DScene {
         geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         geo.setIndex(idx);
         geo.computeVertexNormals();
+        // P1-09: world-space UVs (one tile = 64 world units) so the detail-grain
+        // relief tiles continuously across the whole board instead of per-hex.
+        const positionAttr = geo.attributes.position;
+        const uvArr = new Float32Array(positionAttr.count * 2);
+        for (let i = 0; i < positionAttr.count; i += 1) {
+            uvArr[i * 2] = positionAttr.getX(i) / 64;
+            uvArr[i * 2 + 1] = positionAttr.getZ(i) / 64;
+        }
+        geo.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
         // FLAT shading: smooth normals blended across the step between contour
         // bands and smeared the elevation into a soft gradient (the "haze" the
         // front skirt showed). Per-face normals give crisp stacked-contour
         // topography. flatShading derives these in-shader, so the shared
         // indexed geometry stays.
-        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        const terrainMat = new THREE.MeshStandardMaterial({
             vertexColors: true,
             roughness: 0.92,
             flatShading: true,
-        }));
+        });
+        // P1-09: the grain kit modulates light on the flat fills — per-hex tint
+        // and the terrace law stay untouched (the kit is relief, not colour).
+        // Attaches when the kit resolves (never blocks the build).
+        this._loadReliefKit().then((k) => {
+            if (this.disposed || !k.grainNormal) return;
+            terrainMat.normalMap = k.grainNormal;
+            terrainMat.normalScale.set(0.6, 0.6);
+            terrainMat.roughnessMap = k.grainRough;
+            terrainMat.needsUpdate = true;
+        });
+        const mesh = new THREE.Mesh(geo, terrainMat);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.userData.census = { kind: 'terrain' };
@@ -1319,12 +1376,24 @@ export class Hex3DScene {
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         geo.setIndex(idx);
         geo.computeVertexNormals();
-        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        const waterMat = new THREE.MeshStandardMaterial({
             color: RIVER_WATER,
             roughness: 0.15,
             metalness: 0.05,
             side: THREE.DoubleSide,
-        }));
+        });
+        // P1-09: rippled relief on the sheen, scrolled in _animate for living
+        // water; attaches when the kit resolves (never blocks the build). The
+        // repeat is water-only, so setting it on the shared tex is safe.
+        this._loadReliefKit().then((k) => {
+            if (this.disposed || !k.waterNormal) return;
+            waterMat.normalMap = k.waterNormal;
+            waterMat.normalMap.repeat.set(4, 4);
+            waterMat.normalScale.set(0.35, 0.35);
+            waterMat.needsUpdate = true;
+            this._waterNormal = waterMat.normalMap;
+        });
+        const mesh = new THREE.Mesh(geo, waterMat);
         mesh.receiveShadow = true;
         this.mapGroup.add(mesh);
     }
@@ -1652,6 +1721,12 @@ export class Hex3DScene {
             this.mapGroup = null;
             this.partyGroup = null;
             this.weatherGroup = null;
+            // P1-09: the relief-kit textures are owned by this scene instance.
+            for (const t of Object.values(this._reliefKit || {})) {
+                if (t && typeof t.dispose === 'function') t.dispose();
+            }
+            this._reliefKit = null;
+            this._waterNormal = null;
             this.renderer.dispose();
             this.renderer.domElement.remove();
             this.renderer = null;

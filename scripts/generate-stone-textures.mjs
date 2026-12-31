@@ -34,6 +34,24 @@ const valueNoise = (x, y, s) => {
 };
 const fbm = (x, y, s) => valueNoise(x, y, s) * 0.55 + valueNoise(x * 2.1, y * 2.1, s + 1) * 0.3 + valueNoise(x * 4.3, y * 4.3, s + 2) * 0.15;
 
+// P1-09: PERIODIC noise — the terrain/water maps tile in world space, so every
+// octave wraps on its period or the tiling seams show as grid lines.
+const pvalueNoise = (x, y, s, p) => {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const xf = smooth(x - xi);
+    const yf = smooth(y - yi);
+    const w = (a) => ((a % p) + p) % p;
+    const a = hash(w(xi), w(yi), s);
+    const b = hash(w(xi + 1), w(yi), s);
+    const c = hash(w(xi), w(yi + 1), s);
+    const d = hash(w(xi + 1), w(yi + 1), s);
+    return a + (b - a) * xf + (c - a) * yf + (a - b - c + d) * xf * yf;
+};
+const pfbm = (x, y, s, p) => pvalueNoise(x, y, s, p) * 0.55
+    + pvalueNoise(x * 2, y * 2, s + 1, p * 2) * 0.3
+    + pvalueNoise(x * 4, y * 4, s + 2, p * 4) * 0.15;
+
 // ---- PNG writer (dependency-free) -----------------------------------------
 const CRC_TABLE = (() => {
     const t = new Int32Array(256);
@@ -78,12 +96,11 @@ const writePng = (path, rgba) => {
 };
 
 // ---- height → normal + roughness ------------------------------------------
-const heightToNormal = (height) => {
+const heightToNormal = (height, strength = 0.9) => {
     const rgba = Buffer.alloc(SIZE * SIZE * 4);
     const at = (x, y) => height[((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE)];
-    // Gentle slope: steep Sobel normals collapse the diffuse dot under the
-    // overhead skylight and render the surface near-black (P1-08 pass 1 lesson).
-    const strength = 0.9;
+    // Gentle default slope: steep Sobel normals collapse the diffuse dot under
+    // the overhead skylight and render the surface near-black (P1-08 lesson).
     for (let y = 0; y < SIZE; y += 1) {
         for (let x = 0; x < SIZE; x += 1) {
             const dx = (at(x + 1, y) - at(x - 1, y)) * strength;
@@ -189,6 +206,36 @@ const masonry = () => {
     return { albedo, height };
 };
 
+// ---- P1-09: tileable detail grain + water ripples ---------------------------
+// detail_grain: fine earth/stone grain tiled over the hex terrain in world
+// space (UV = world/64) — breaks the flat-fill read without touching the
+// per-hex tint or the terrace law. water_normal: rippled relief for the lake
+// sheen plane, scrolled in the animate tick for a living-water shimmer.
+const detailGrain = () => {
+    const height = new Float32Array(SIZE * SIZE);
+    for (let y = 0; y < SIZE; y += 1) {
+        for (let x = 0; x < SIZE; x += 1) {
+            const u = (x / SIZE) * 16;
+            const v = (y / SIZE) * 16;
+            height[y * SIZE + x] = pfbm(u, v, 31, 16);
+        }
+    }
+    return { height };
+};
+const waterRipples = () => {
+    const height = new Float32Array(SIZE * SIZE);
+    for (let y = 0; y < SIZE; y += 1) {
+        for (let x = 0; x < SIZE; x += 1) {
+            const u = (x / SIZE) * 8;
+            const v = (y / SIZE) * 8;
+            const swell = pfbm(u, v, 57, 8);
+            const crest = 0.5 + 0.5 * Math.sin((x / SIZE) * Math.PI * 2 * 3 + (y / SIZE) * Math.PI * 2 * 2);
+            height[y * SIZE + x] = swell * 0.7 + crest * 0.3;
+        }
+    }
+    return { height };
+};
+
 mkdirSync(OUT, { recursive: true });
 const emit = (name, { albedo, height }) => {
     writePng(join(OUT, `${name}_diffuse.png`), albedo);
@@ -198,4 +245,15 @@ const emit = (name, { albedo, height }) => {
 };
 emit('floor_flagstone', flagstone());
 emit('wall_masonry', masonry());
+
+// Grain/ripple sets are relief-only (no albedo): they modulate light on
+// surfaces whose colour comes from vertex tints (terrain) or sheen (water).
+const emitRelief = (name, { height }, strength) => {
+    const n = heightToNormal(height, strength);
+    writePng(join(OUT, `${name}_normal.png`), n);
+    writePng(join(OUT, `${name}_roughness.png`), heightToRoughness(height, 0.78, 0.18));
+    console.log(`wrote ${name}_normal|roughness.png`);
+};
+emitRelief('detail_grain', detailGrain(), 1.0);
+emitRelief('water_ripples', waterRipples(), 1.6);
 console.log('done — public/models/textures/');
