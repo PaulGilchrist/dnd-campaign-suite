@@ -73,7 +73,7 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             ground: 1,
             terrain: 1, // one merged relief mesh
             trees: 2, // instanced forest decorations (per-hex instances)
-            peaks: 1, // instanced mountain massif
+            peaks: 2, // P1-09c: massif + its seeded satellite lobe (ridge, not cone)
             rivers: 2, // one tube + one pool
             riverHexes: 3,
             roads: 1,

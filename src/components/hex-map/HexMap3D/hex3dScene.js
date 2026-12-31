@@ -487,6 +487,104 @@ export function labelSpriteLayout(measuredWidth, worldHeight = LABEL_WORLD_HEIGH
     };
 }
 
+// P1-09c: chord-lerp for the subdivided midpoints' vertex colours.
+const lerpRgb = (a, b, t) => ({
+    r: a.r + (b.r - a.r) * t,
+    g: a.g + (b.g - a.g) * t,
+    b: a.b + (b.b - a.b) * t,
+});
+
+// P1-09c: one hex's relief cell — ring with per-side crease duplication, one
+// subdivision level with downward-biased midpoints, 24 triangles. Lifted out
+// of _buildRelief so the method stays under its statement ratchet.
+function reliefHexCell(c, env) {
+    const { idx, vIndex, pushVert, cornerInfo, corners, centerX, centerY } = env;
+    const qeC = quantizeElevation(c.e);
+    const rgbC = linearRgb(c.rgb);
+    const ck = _ckey(c.x, c.z);
+    let ci = vIndex.get(ck);
+    if (ci === undefined) {
+        ci = pushVert(c.x - centerX, qeC, c.z - centerY, rgbC);
+        vIndex.set(ck, ci);
+    }
+    const ring = [];
+    for (let i = 0; i < 6; i++) {
+        const off = hexCornerOffset(i, HEX_SIZE);
+        const k = _ckey(c.x + off.x, c.z + off.y);
+        const info = cornerInfo.get(k);
+        const samples = corners.get(k) || [];
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const s of samples) {
+            const q = quantizeElevation(s.e);
+            if (q < lo) lo = q;
+            if (q > hi) hi = q;
+        }
+        // Crease duplication: same coords, own vertex per side, so smooth
+        // shading creases at contour steps instead of smearing them.
+        const key = hi - lo > 1e-6 ? `${k}@${hexKey(c.col, c.row)}` : k;
+        let vi = vIndex.get(key);
+        if (vi === undefined) {
+            vi = pushVert(info.x - centerX, info.y, info.z - centerY, info.rgb);
+            vIndex.set(key, vi);
+        }
+        ring.push({ vi, x: info.x, z: info.z, y: info.y, rgb: info.rgb });
+    }
+    const mids = [];
+    const rims = [];
+    for (let i = 0; i < 6; i++) {
+        const r = ring[i];
+        const bias = Math.abs(noiseAt(c.col * 19 + i * 7, c.row * 23 - i * 5)) * 2.5;
+        mids.push(pushVert(
+            (c.x + r.x) / 2 - centerX, (qeC + r.y) / 2 - bias, (c.z + r.z) / 2 - centerY,
+            lerpRgb(rgbC, r.rgb, 0.5)));
+        const n2 = ring[(i + 1) % 6];
+        const bias2 = Math.abs(noiseAt(c.col * 29 - i * 3, c.row * 31 + i * 11)) * 2.5;
+        rims.push(pushVert(
+            (r.x + n2.x) / 2 - centerX, (r.y + n2.y) / 2 - bias2, (r.z + n2.z) / 2 - centerY,
+            lerpRgb(r.rgb, n2.rgb, 0.5)));
+    }
+    for (let i = 0; i < 6; i++) {
+        const j = (i + 1) % 6;
+        if (env.flipped === null) {
+            const a = ring[i];
+            const bt = ring[j];
+            env.flipped = ((a.z - c.z) * (bt.x - c.x) - (a.x - c.x) * (bt.z - c.z)) < 0;
+        }
+        const mi = mids[i];
+        const mj = mids[j];
+        const ei = rims[i];
+        const ri = ring[i].vi;
+        const rj = ring[j].vi;
+        // Sub-triangles of (ci, r_i, r_j) with midpoints M_AB=m_i, M_BC=e_i,
+        // M_CA=m_j: (A,M_AB,M_CA) (M_AB,B,M_BC) (M_CA,M_BC,C) (M_AB,M_BC,M_CA)
+        // — the centre fan uses BOTH centre-edge midpoints (using the rim
+        // midpoint instead flipped the inner triangles: black pinwheels).
+        if (env.flipped) {
+            idx.push(mj, mi, ci, ei, ri, mi, rj, ei, mj, mj, ei, mi);
+        } else {
+            idx.push(ci, mi, mj, mi, ri, ei, mj, ei, rj, mi, ei, mj);
+        }
+    }
+}
+
+// P1-09c: the whole relief mesh's vertex/index arrays.
+function buildReliefArrays(centers, cornerInfo, corners, centerX, centerY) {
+    const pos = [];
+    const col = [];
+    const idx = [];
+    const vIndex = new Map();
+    const pushVert = (px, py, pz, rgb) => {
+        const shade = contourShade(py);
+        pos.push(px, py, pz);
+        col.push(rgb.r * shade, rgb.g * shade, rgb.b * shade);
+        return pos.length / 3 - 1;
+    };
+    const env = { cornerInfo, corners, centerX, centerY, pos, col, idx, vIndex, pushVert, flipped: null };
+    for (const c of centers.values()) reliefHexCell(c, env);
+    return { pos, col, idx };
+}
+
 export class Hex3DScene {
     constructor(container) {
         this.container = container;
@@ -1010,48 +1108,12 @@ export class Hex3DScene {
                 rgb,
             });
         }
-        // P1-04: the water sheen fan seals against this same snapped corner
-        // ring (see _buildWater) — exposing it here keeps one source of truth.
-        this._cornerInfo = cornerInfo;
-        const pos = [];
-        const col = [];
-        const idx = [];
-        const vIndex = new Map();
-        const addVertex = (x, z, y, rgb) => {
-            const k = _ckey(x, z);
-            const have = vIndex.get(k);
-            if (have !== undefined) return have;
-            const shade = contourShade(y);
-            pos.push(x - this._centerX, y, z - this._centerY);
-            col.push(rgb.r * shade, rgb.g * shade, rgb.b * shade);
-            const i = pos.length / 3 - 1;
-            vIndex.set(k, i);
-            return i;
-        };
-        let flipped = null; // SVG y-down → world XZ: settle winding once, from the first triangle
-        for (const c of centers.values()) {
-            const ci = addVertex(c.x, c.z, quantizeElevation(c.e), linearRgb(c.rgb));
-            const ring = [];
-            for (let i = 0; i < 6; i++) {
-                const off = hexCornerOffset(i, HEX_SIZE);
-                ring.push(cornerInfo.get(_ckey(c.x + off.x, c.z + off.y)));
-            }
-            for (let i = 0; i < 6; i++) {
-                const a = ring[i];
-                const bt = ring[(i + 1) % 6];
-                const ai = addVertex(a.x, a.z, a.y, a.rgb);
-                const bi = addVertex(bt.x, bt.z, bt.y, bt.rgb);
-                if (flipped === null) {
-                    const ux = a.x - c.x;
-                    const uz = a.z - c.z;
-                    const vx = bt.x - c.x;
-                    const vz = bt.z - c.z;
-                    flipped = (uz * vx - ux * vz) < 0; // normal points −Y → reverse order
-                }
-                if (flipped) idx.push(ci, bi, ai);
-                else idx.push(ci, ai, bi);
-            }
-        }
+
+        // P1-09c: vertex/index arrays come from the module builder — the relief
+        // cell logic (subdivision + crease duplication + downward-biased
+        // midpoints) lives there so this method stays under its ratchet.
+        const { pos, col, idx } = buildReliefArrays(
+            centers, cornerInfo, corners, this._centerX, this._centerY);
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -1074,7 +1136,10 @@ export class Hex3DScene {
         const terrainMat = new THREE.MeshStandardMaterial({
             vertexColors: true,
             roughness: 0.92,
-            flatShading: true,
+            // P1-09c: SMOOTH shading over the subdivided fan — flat facets were
+            // the jagged read; contour steps stay crisp via the per-side corner
+            // duplication, so smooth normals cannot smear them.
+            flatShading: false,
         });
         // P1-09: the grain kit modulates light on the flat fills — per-hex tint
         // and the terrace law stay untouched (the kit is relief, not colour).
@@ -1082,7 +1147,9 @@ export class Hex3DScene {
         this._loadReliefKit().then((k) => {
             if (this.disposed || !k.grainNormal) return;
             terrainMat.normalMap = k.grainNormal;
-            terrainMat.normalScale.set(0.6, 0.6);
+            // P1-09c: 0.6 read as a whisper at board zoom — 0.9 gives the
+            // fills visible surface tooth without turning them to gravel.
+            terrainMat.normalScale.set(0.9, 0.9);
             terrainMat.roughnessMap = k.grainRough;
             terrainMat.needsUpdate = true;
         });
@@ -1136,9 +1203,24 @@ export class Hex3DScene {
             } else if (c.id === 'mountains') {
                 const s = 0.85 + n * 0.5;
                 peaks.push({ x, y: h, z, s, qy: yaw });
+                // P1-09c: 1–2 seeded satellite lobes per massif — overlapping
+                // crags read as a ridge, not one lathe-perfect cone (the
+                // owner's "less cone shaped"). Same baked-snow geometry, so the
+                // snowline still follows whatever height the rock reaches.
+                const lobes = 1 + Math.floor(noiseAt(c.col * 23 + 5, c.row * 37 - 9) * 2);
+                for (let li = 0; li < lobes; li++) {
+                    const la = noiseAt(c.col * 41 + li * 13, c.row * 43 - li * 7) * Math.PI * 2;
+                    const lr = 20 + noiseAt(c.col - li * 17, c.row + li * 29) * 14;
+                    peaks.push({
+                        x: x + Math.cos(la) * lr, y: h, z: z + Math.sin(la) * lr,
+                        s: 0.45 + noiseAt(c.col + li * 31, c.row - li * 11) * 0.3,
+                        sy: 0.7 + noiseAt(c.col - li * 23, c.row + li * 41) * 0.4,
+                        qy: yaw * (1.3 + li * 0.9),
+                    });
+                }
             }
         }
-        const treeLane = place(this._jitteredCone(1, 9, 17, 7), 0x2D5E37, trees);
+        const treeLane = place(this._jitteredCone(1, 9, 17, { segs: 7 }), 0x2D5E37, trees);
         if (treeLane) treeLane.userData.census = { kind: 'trees' };
         const peakLane = place(this._mountainGeometry(), 0xA8A89C, peaks, 0.95, true);
         if (peakLane) peakLane.userData.census = { kind: 'peaks' };
@@ -1164,7 +1246,7 @@ export class Hex3DScene {
     // deterministic-noise jittered — removes the "lathe-perfect cone" game-
     // token silhouette. A blunt rTop gives craggy flat summits that snow can
     // actually sit on.
-    _jitteredCone(seed, r, h, segs = 7, rTop = 0) {
+    _jitteredCone(seed, r, h, { segs = 7, rTop = 0, amp = 0.25 } = {}) {
         const THREE = this.THREE;
         const geo = rTop > 0
             ? new THREE.CylinderGeometry(rTop, r, h, segs, 2)
@@ -1177,9 +1259,11 @@ export class Hex3DScene {
             if (Math.abs(x) < 1e-6 && Math.abs(z) < 1e-6) continue; // apex
             const n1 = noiseAt(Math.round(x * 13 + seed * 31), Math.round(z * 17 - seed * 13));
             const n2 = noiseAt(Math.round(z * 11 + seed * 7), Math.round(x * 19 + seed * 3));
-            const k = 0.75 + n1 * 0.5;   // 0.75..1.25 girth
+            // amp 0.25 reproduces the old 0.75..1.25 girth exactly; massifs
+            // pass a wider amp so crags read irregular, not lathe-turned.
+            const k = (1 - amp) + n1 * amp * 2;
             pos.setX(i, x * k);
-            pos.setZ(i, z * (0.75 + n2 * 0.5));
+            pos.setZ(i, z * ((1 - amp) + n2 * amp * 2));
             pos.setY(i, y * (0.85 + n1 * 0.4));
         }
         geo.computeVertexNormals();
@@ -1198,7 +1282,7 @@ export class Hex3DScene {
         // hills (~48) — so no part of the rim ever overhangs lower ground
         // (that overhang was the "floating boulder" look). Only the rocky
         // crest (+1..+14 after jitter) emerges above the surface (y=0).
-        const geo = this._jitteredCone(2, 40, 60, 8, 6);
+        const geo = this._jitteredCone(2, 40, 60, { segs: 8, rTop: 6, amp: 0.4 });
         geo.translate(0, -22, 0);
         const pos = geo.attributes.position;
         const base = linearRgb(hexToRgb(parseInt((TERRAIN_LOOKUP.mountains?.fill || '#8B8B7A').slice(1), 16)));
@@ -1345,37 +1429,16 @@ export class Hex3DScene {
     // give it a crisp shoreline instead of the old blurry blob.
     _buildWater() {
         const THREE = this.THREE;
-        const pos = [];
-        const idx = [];
+        // P1-09c: ONE flat sea/lake plane at a single water level replaces the
+        // per-hex fans. The fans (sealed to the relief's corner ring by P1-04)
+        // tilted every shoreline hex a little differently — the water surface
+        // read uneven hex to hex (owner catch). A single plane is perfectly
+        // even: land terraces above water level hide it everywhere except true
+        // water, and the waterline falls on the land slope exactly where the
+        // surface crosses water+lift. The P1-04 occlusion law survives: river
+        // ribbons over water hexes still sink BELOW this plane.
         const level = quantizeElevation(TERRAIN_BASE.water) + WATER_LIFT;
-        // P1-04: snap the fan's ring to the relief's aggregated corner ring.
-        // The old flat fan ended at RAW hex corners while the relief's rim
-        // corners snap to land elevation at mixed shorelines — leaving a slot
-        // at the board boundary (the black coast notches, skirt showing through)
-        // and a sliver over lifted interior corners. Matching cornerInfo.x/z/y
-        // seals both: water corners stay flat, land-snapped corners tilt the
-        // fan edge up exactly to the relief rim the skirt hangs from.
-        for (const c of this._relief.centers.values()) {
-            if (c.id !== 'water') continue;
-            const base = pos.length / 3;
-            pos.push(c.x - this._centerX, level, c.z - this._centerY);
-            for (let i = 0; i < 6; i++) {
-                const off = hexCornerOffset(i, HEX_SIZE);
-                const info = this._cornerInfo?.get(_ckey(c.x + off.x, c.z + off.y));
-                const y = info && info.y > level ? info.y : level;
-                const x = info ? info.x : c.x + off.x;
-                const z = info ? info.z : c.z + off.y;
-                pos.push(x - this._centerX, y, z - this._centerY);
-            }
-            for (let i = 0; i < 6; i++) {
-                idx.push(base, base + 1 + i, base + 1 + ((i + 1) % 6));
-            }
-        }
-        if (idx.length === 0) return;
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        geo.setIndex(idx);
-        geo.computeVertexNormals();
+        const dims = getHexGridPixelDimensions(this._hexCols, this._hexRows, HEX_SIZE);
         const waterMat = new THREE.MeshStandardMaterial({
             color: RIVER_WATER,
             roughness: 0.15,
@@ -1393,7 +1456,9 @@ export class Hex3DScene {
             waterMat.needsUpdate = true;
             this._waterNormal = waterMat.normalMap;
         });
-        const mesh = new THREE.Mesh(geo, waterMat);
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(dims.width, dims.height), waterMat);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.y = level;
         mesh.receiveShadow = true;
         this.mapGroup.add(mesh);
     }

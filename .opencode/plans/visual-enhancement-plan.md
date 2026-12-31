@@ -118,6 +118,17 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   carry biome identity) — candidate follow-up if ever wanted. Cliff risers split out as P1-09b
   (owner asked where the higher-poly work lived; risers touch pinned relief topology so they get
   their own sign-off window).
+- [x] **P1-09c Hex terrain realism (ad-hoc batch, owner-redirected from P1-09b).** Signed
+  off 2026-12-30 ("that looks fantastic"). Owner redirect: cliffs were never the want —
+  "more real terrain, especially mountains", "less jagged", "more polys = less jagged",
+  "less cone shaped". Shipped: one subdivision level per hex fan (24 tris/hex) + SMOOTH
+  shading with per-side corner duplication only where hexes step a band (contour steps crease,
+  never smear) + downward-biased subdivided midpoints (rock undulates, never rises above the
+  chord the patch lanes sit on); 1–2 seeded satellite lobes + wider girth jitter per mountain
+  massif (ridges, not cones); **even water**: per-hex fans replaced by ONE flat plane at a
+  single water level (owner catch: fans tilted per shoreline hex), P1-04 river-occlusion law
+  preserved, dead `_cornerInfo` exposure removed. Winding lesson: centre fan sub-triangles use
+  BOTH centre-edge midpoints — the rim midpoint there flipped inner tris (black pinwheels).
 - [x] **P1-09b Hex cliff risers (higher-poly terrain).** **REVERTED 2026-12-30 per owner
   ruling ("it look worse") — never committed; working tree restored to the P1-09 commit.**
   Three passes tried: (1) integrated per-side lips in the fan → structural wedge gaps where a
