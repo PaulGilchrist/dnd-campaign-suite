@@ -44,12 +44,16 @@ const ENCOUNTER_PRESENTATION = {
 // log loudly and render a neutral generic label — never silently 'Completed'+trophy.
 const UNKNOWN_PRESENTATION = { label: 'Encounter Update', cls: 'log-encounter-neutral', icon: 'fa-circle-info', showMonsters: false, showRewards: false };
 
-export function EncounterEntry({ entry }) {
+export function EncounterEntry({ entry, entityLinks = null }) {
   const presentation = ENCOUNTER_PRESENTATION[entry.action];
   if (!presentation) {
     console.error(`[EncounterEntry] Unhandled encounter action: ${entry.action}`, entry);
   }
   const { label, cls, icon, showMonsters, showRewards } = presentation ?? UNKNOWN_PRESENTATION;
+  // P4-02 structured door: the encounter name is an exact field — it doors
+  // straight to the Encounter Builder whenever the handler is wired (GM
+  // gating by the handler), and stays plain ink for a player client.
+  const door = entityLinks?.onNavigate;
   return (
     <div className={`log-entry log-encounter ${cls}`}>
       <div className="log-entry-header">
@@ -60,7 +64,18 @@ export function EncounterEntry({ entry }) {
         <span className="log-time">{formatTimestamp(entry.timestamp)}</span>
       </div>
       <div className="log-encounter-details">
-        <span className="log-encounter-name">{entry.encounterName}</span>
+        {door ? (
+          <button
+            type="button"
+            className="log-entity-door"
+            onClick={() => door('encounter')}
+            title="Open the Encounter Builder"
+          >
+            {entry.encounterName}
+          </button>
+        ) : (
+          <span className="log-encounter-name">{entry.encounterName}</span>
+        )}
         {showMonsters && entry.monsters && entry.monsters.length > 0 && (
           <div className="log-encounter-monsters">
             {entry.monsters.map((m, i) => (

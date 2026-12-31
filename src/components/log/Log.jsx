@@ -8,12 +8,37 @@ import { GenericEntry } from './LogGenericEntry.jsx';
 // Type→component dispatch registry, extracted to a plain .js module so the
 // server allowlist pin test can derive the rendered types (see entryComponents.js).
 import { ENTRY_COMPONENTS } from './entryComponents.js';
+// P4-02: the ONE honest-match name-link engine (the P3-03 Chronicle module) —
+// the log rows get the same doors the Chronicle prose got: exact,
+// one-lane-only, code-span-protected mentions wrapping into fragment links
+// the row wrapper intercepts on click.
+import {
+  buildEntityLinkMap,
+  loadEntityLaneRows,
+  parseEntityLinkHref,
+} from '../../services/ui/chronicleEntityLinks.js';
 
-function LogEntryRenderer({ entry }) {
+function LogEntryRenderer({ entry, entityLinks = null }) {
   // Unregistered types fall back to a generic row so stored entries are never
   // silently invisible in the shared log (bug-log-api-ghost-entries).
   const EntryComponent = ENTRY_COMPONENTS[entry.type] || GenericEntry;
-  return <div>{<EntryComponent entry={entry}/>}</div>;
+  // P4-02: delegation over the entry row — entity links rendered inside the
+  // row's prose/HTML are intercepted HERE (the Chronicle ProseBeat pattern);
+  // without a handler the row stays plain ink and no links exist at all.
+  const handleEntityLinkClick = (event) => {
+    if (!entityLinks) return;
+    const anchor = event.target.closest('a');
+    if (!anchor) return;
+    const parsed = parseEntityLinkHref(anchor.getAttribute('href'));
+    if (!parsed) return;
+    event.preventDefault();
+    entityLinks.onNavigate(parsed.view);
+  };
+  return (
+    <div onClick={entityLinks ? handleEntityLinkClick : undefined}>
+      <EntryComponent entry={entry} entityLinks={entityLinks} />
+    </div>
+  );
 }
 
 // Presentational filter toolbar (display-only; state lives in Log via useState).
@@ -168,7 +193,35 @@ function LogComposer({ isLocalhost, authorGroups, author, composeType, noteText,
   );
 }
 
-export default function Log({ campaignName, characters, isLocalhost }) {
+// P4-02: the lane batch behind the name-link map AND the entityLinks context
+// the entry rows consume, loaded ONLY when the handler is wired (GM gating by
+// the handler — the Chronicle P3-03 law: a player client fetches nothing). A
+// custom hook so the Log component body keeps its branch budget at the
+// ceiling; the prose transform is a no-op until the batch settles (the story
+// never waits on the links).
+function useEntityLinkMap(onNavigate, campaignName) {
+  const [laneRows, setLaneRows] = useState(null);
+  useEffect(() => {
+    if (!onNavigate || !campaignName) return undefined;
+    let cancelled = false;
+    loadEntityLaneRows(campaignName).then((rows) => {
+      if (!cancelled) setLaneRows(rows);
+    });
+    return () => { cancelled = true; };
+  }, [onNavigate, campaignName]);
+  const map = useMemo(() => (laneRows ? buildEntityLinkMap(laneRows) : null), [laneRows]);
+  return onNavigate ? { map, onNavigate } : null;
+}
+
+// The unselected composer falls to the FIRST option across the groups in
+// render order: 'GM' on the GM tab, the first character for a visitor. No
+// groups (a visitor in a character-less campaign) means there is nothing to
+// post as at all. Hoisted to hold the Log component's branch ceiling.
+function resolveAuthor(selectedAuthor, authorGroups) {
+  return selectedAuthor || authorGroups[0]?.options[0] || '';
+}
+
+export default function Log({ campaignName, characters, isLocalhost, onNavigate = null }) {
   const { logEntries, initialized, addEntry } = useLog(campaignName);
   const [noteText, setNoteText] = useState('');
   const [composeType, setComposeType] = useState('note');
@@ -178,16 +231,19 @@ export default function Log({ campaignName, characters, isLocalhost }) {
   const [windowSize, setWindowSize] = useState(LOG_WINDOW_SIZE);
   const [creatureNames, setCreatureNames] = useState([]);
 
+  // P4-02 entity name cross-links: GM gating by the handler (the Chronicle
+  // P3-03 law) — a player client fetches nothing and sees plain names, never
+  // dead doors; the structured doors (encounter name, session stamps) need
+  // only the handler.
+  const entityLinks = useEntityLinkMap(onNavigate, campaignName);
+
   const characterNames = useMemo(() => characters.map(ch => ch.name), [characters]);
   const authorGroups = useMemo(
     () => buildAuthorOptions({ isLocalhost, characterNames, creatureNames }),
     [isLocalhost, characterNames, creatureNames]
   );
-  // An unselected composer falls to the FIRST option across the groups in
-  // render order: 'GM' on the GM tab, the first character for a visitor.
-  // No groups (a visitor in a character-less campaign) means there is
-  // nothing to post as at all.
-  const author = selectedAuthor || authorGroups[0]?.options[0] || '';
+  // Author resolution lives in resolveAuthor (branch-ceiling hoist).
+  const author = resolveAuthor(selectedAuthor, authorGroups);
 
   // Initiative-tracker creature census (GM tab only — visitors never author
   // creatures). Mount read plus SSE mirror of the combatSummary change-data
@@ -307,7 +363,7 @@ export default function Log({ campaignName, characters, isLocalhost }) {
 
       <div className="log-entries">
         {!initialized ? null : visibleEntries.map(entry => (
-          <LogEntryRenderer key={entry.id} entry={entry}/>
+          <LogEntryRenderer key={entry.id} entry={entry} entityLinks={entityLinks} />
         ))}
       </div>
 

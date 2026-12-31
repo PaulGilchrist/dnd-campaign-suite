@@ -891,7 +891,7 @@ function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme
     factions: <Factions campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
     campaignBuilder: <CampaignBuilder campaignName={campaignName} />,
     partyInventory: <PartyInventory campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
-    campaignLog: <Log campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
+    campaignLog: <Log campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} onNavigate={isLocalhost ? setActiveView : null} />,
     // Chronicle (backlog Item 2): pure-read story page over the same log lane.
     // P3-03: entity names in the story are navigation — view-level doors (the
     // editors have no entity-selection intent lanes; the Atlas v1 door law).
