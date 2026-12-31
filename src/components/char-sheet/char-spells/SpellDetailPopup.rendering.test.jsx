@@ -103,10 +103,14 @@ const renderPopup = (spell = baseSpell, playerStats = basePlayerStats, extraProp
   return { ...result, onClose };
 };
 
-// Meta rows render as <span><b>Label:</b> value</span> — locate the <b> label
-// and assert the row it belongs to carries the expected value.
+// P4-01b merge: the reference body is the shared SpellCard — meta rows render
+// as <div class="spell-card-meta-row"><dt>Label</dt><dd>value</dd></div>;
+// locate the <dt> label and assert the row's <dd> carries the expected value.
+// Level and School are BADGES on the card, not meta rows (assert via text).
 const expectMetaRow = (label, value) => {
-  expect(screen.getByText(`${label}:`).closest('span')).toHaveTextContent(`${label}: ${value}`);
+  const row = screen.getByText(label).closest('.spell-card-meta-row');
+  expect(row).not.toBeNull();
+  expect(row.querySelector('dd')).toHaveTextContent(value);
 };
 
 const upcastRadio = (level) =>
@@ -125,14 +129,15 @@ describe('SpellDetailPopup - rendering', () => {
 
     it('shows level, casting time, range, duration, and school from the spell data', () => {
       renderPopup();
-      expectMetaRow('Level', '1');
+      // Level and School ride as badges on the merged card.
+      expect(screen.getByText('1st-level')).toBeInTheDocument();
+      expect(screen.getByText('Evocation')).toBeInTheDocument();
       expectMetaRow('Casting Time', '1 action');
       expectMetaRow('Range', '120 feet');
       expectMetaRow('Duration', 'Instantaneous');
-      expectMetaRow('School', 'Evocation');
     });
 
-    it('shows an em dash for omitted casting time, range, and duration, and hides the school row', () => {
+    it('shows an em dash for omitted casting time, range, and duration, and hides the school badge', () => {
       renderPopup({
         ...baseSpell,
         casting_time: undefined,
@@ -143,7 +148,7 @@ describe('SpellDetailPopup - rendering', () => {
       expectMetaRow('Casting Time', '—');
       expectMetaRow('Range', '—');
       expectMetaRow('Duration', '—');
-      expect(screen.queryByText('School:')).not.toBeInTheDocument();
+      expect(screen.queryByText('Evocation')).not.toBeInTheDocument();
     });
 
     it.each([
@@ -156,7 +161,7 @@ describe('SpellDetailPopup - rendering', () => {
       expectMetaRow('Area', expected);
     });
 
-    it('shows "Level: Cantrip" with no slots row and no upcast selector for a cantrip', () => {
+    it('shows the Cantrip badge with no slots row and no upcast selector for a cantrip', () => {
       const cantrip = {
         ...baseSpell,
         name: 'Fire Bolt',
@@ -165,7 +170,7 @@ describe('SpellDetailPopup - rendering', () => {
         damage: { damage_at_slot_level: { '0': '1d10', '1': '2d10' } },
       };
       renderPopup(cantrip);
-      expectMetaRow('Level', 'Cantrip');
+      expect(screen.getByText('Cantrip')).toBeInTheDocument();
       expect(screen.queryByText(/Cast at Level:/)).not.toBeInTheDocument();
       expect(screen.queryAllByRole('radio')).toHaveLength(0);
       expect(screen.queryByText(/Slots Remaining:/)).not.toBeInTheDocument();

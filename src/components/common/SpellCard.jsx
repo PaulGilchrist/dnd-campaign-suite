@@ -1,8 +1,11 @@
-// SpellCard (visual-enhancement plan P4-01) — the shared read-only spell
-// reference card. ONE component, every spell surface: the command palette's
-// spell hits open it today; the character sheet's click-a-spell-name lane is
-// its next host (owner 2027-01-01 — the full card replaces the bare
-// description popup without moving the user to another browser tab).
+// SpellCard (visual-enhancement plan P4-01, merged in P4-01b) — the shared
+// spell reference card. ONE component, every spell surface: the command
+// palette's spell hits, the monster card → spell chain, AND the character
+// sheet's cast popup (SpellDetailPopup embeds this card as its reference
+// body and keeps its cast controls beside it — owner 2027-01-01: the popup
+// "is also kind of a spell card itself", so the duplication merges instead
+// of drifting; the cast section stays because it offers what a reference
+// card must never carry — slots, upcast, and the cast door).
 //
 // Formatting follows the owner's dnd-tools spell cards (the companion app's
 // /spells lane was the reference — verified deep-linkable, but the owner keeps
@@ -40,12 +43,98 @@ function descriptionHtml(spell) {
     return sanitizeHtml(Array.isArray(spell.description) ? spell.description.join('') : spell.description || '');
 }
 
-function SpellCard({ spell }) {
+/**
+ * The shared spell reference card — ONE component, every spell surface: the
+ * command palette's spell hits, the monster card → spell chain, and (since
+ * the P4-01b merge) the character sheet's cast popup, which embeds this card
+ * as its reference body and keeps its cast controls beside it.
+ *
+ * `overrides` is DISPLAY-ONLY substitution for the cast surface's
+ * character-state quirks (CLA-322 Spell Breaker renders a bonus-action
+ * Dispel Magic as 'Bonus Action'; CLA Phantasmal free-cast shows the spectral
+ * school). It replaces the rendered VALUE, never the spells.json row, and is
+ * absent everywhere else — the reference surfaces show the book text verbatim.
+ */
+/**
+ * The meta grid — one row per field, honest em-dashes, conditional rows only
+ * when the row carries data (the §45/complexity-ceiling sibling-helper
+ * pattern: the rows live OUT here so the card composition stays readable).
+ */
+function SpellCardMeta({ spell, castingTime }) {
+    const components = orDash(spell.components);
+    const material = typeof spell.material === 'string' ? spell.material.trim() : '';
+    return (
+        <dl className="spell-card-meta">
+            <div className="spell-card-meta-row">
+                <dt>Casting Time</dt>
+                <dd>{castingTime}</dd>
+            </div>
+            <div className="spell-card-meta-row">
+                <dt>Range</dt>
+                <dd>{spell.range || '—'}</dd>
+            </div>
+            <div className="spell-card-meta-row">
+                <dt>Components</dt>
+                <dd>
+                    {components}
+                    {material && <span className="spell-card-material"> ({material})</span>}
+                </dd>
+            </div>
+            <div className="spell-card-meta-row">
+                <dt>Duration</dt>
+                <dd>{spell.duration || '—'}</dd>
+            </div>
+            {/* CLA-234 per-spell casting-ability override (e.g. Nature
+                Speaker — Wisdom): static per-spell data, rides the reference
+                meta like every other row. */}
+            {spell.spellCastingAbility && (
+                <div className="spell-card-meta-row">
+                    <dt>Casting Ability</dt>
+                    <dd>{spell.spellCastingAbility}</dd>
+                </div>
+            )}
+            {spell.area_of_effect && (
+                <div className="spell-card-meta-row">
+                    <dt>Area</dt>
+                    <dd>
+                        {spell.area_of_effect.type || spell.area_of_effect.shape}
+                        {spell.area_of_effect.size ? ` - ${spell.area_of_effect.size}` : ''}
+                    </dd>
+                </div>
+            )}
+        </dl>
+    );
+}
+
+// Higher-level paragraphs + the classes footer: the two trailing reference
+// blocks, out of the composition for the same ceiling reason.
+function SpellCardHigherLevels({ paragraphs }) {
+    if (paragraphs.length === 0) return null;
+    return (
+        <div className="spell-card-higher">
+            <h4>At Higher Levels</h4>
+            {paragraphs.map((text, i) => (
+                <p key={i}>{text}</p>
+            ))}
+        </div>
+    );
+}
+
+function SpellCardClasses({ classes }) {
+    if (!Array.isArray(classes) || classes.length === 0) return null;
+    return (
+        <div className="spell-card-classes">
+            <i className="fa-solid fa-book-open" aria-hidden="true" /> {classes.join(', ')}
+        </div>
+    );
+}
+
+function SpellCard({ spell, overrides = null }) {
     if (!spell) return null;
     const html = descriptionHtml(spell);
     const higherLevel = Array.isArray(spell.higher_level) ? spell.higher_level : [];
-    const components = orDash(spell.components);
-    const material = typeof spell.material === 'string' ? spell.material.trim() : '';
+    const castingTime = overrides?.castingTime || spell.casting_time || '—';
+    const school = overrides?.school || spell.school;
 
     return (
         <div className="spell-card">
@@ -53,8 +142,8 @@ function SpellCard({ spell }) {
                 <h3 className="spell-card-name">{spell.name}</h3>
                 <div className="spell-card-badges">
                     <span className="spell-card-badge spell-card-level">{levelLabel(spell.level)}</span>
-                    {spell.school && (
-                        <span className="spell-card-badge">{spell.school}</span>
+                    {school && (
+                        <span className="spell-card-badge">{school}</span>
                     )}
                     {spell.concentration === true && (
                         <span className="spell-card-badge spell-card-conc">Concentration</span>
@@ -65,46 +154,14 @@ function SpellCard({ spell }) {
                 </div>
             </div>
 
-            <dl className="spell-card-meta">
-                <div className="spell-card-meta-row">
-                    <dt>Casting Time</dt>
-                    <dd>{spell.casting_time || '—'}</dd>
-                </div>
-                <div className="spell-card-meta-row">
-                    <dt>Range</dt>
-                    <dd>{spell.range || '—'}</dd>
-                </div>
-                <div className="spell-card-meta-row">
-                    <dt>Components</dt>
-                    <dd>
-                        {components}
-                        {material && <span className="spell-card-material"> ({material})</span>}
-                    </dd>
-                </div>
-                <div className="spell-card-meta-row">
-                    <dt>Duration</dt>
-                    <dd>{spell.duration || '—'}</dd>
-                </div>
-            </dl>
+            <SpellCardMeta spell={spell} castingTime={castingTime} />
 
             {html && (
                 <div className="spell-card-description" dangerouslySetInnerHTML={{ __html: html }} />
             )}
 
-            {higherLevel.length > 0 && (
-                <div className="spell-card-higher">
-                    <h4>At Higher Levels</h4>
-                    {higherLevel.map((text, i) => (
-                        <p key={i}>{text}</p>
-                    ))}
-                </div>
-            )}
-
-            {Array.isArray(spell.classes) && spell.classes.length > 0 && (
-                <div className="spell-card-classes">
-                    <i className="fa-solid fa-book-open" aria-hidden="true" /> {spell.classes.join(', ')}
-                </div>
-            )}
+            <SpellCardHigherLevels paragraphs={higherLevel} />
+            <SpellCardClasses classes={spell.classes} />
         </div>
     );
 }

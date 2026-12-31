@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { sanitizeHtml } from '../../../services/ui/sanitize.js';
+import SpellCard from '../../common/SpellCard.jsx';
 import { getRuntimeValue, useRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js';
 import { isRageActive } from '../../../services/shared/isRageActive.js';
@@ -139,23 +139,28 @@ function computeIsUpcastable(spell, isCantrip) {
   return !isCantrip && ((slotDmg && Object.keys(slotDmg).length > 1) || (healAtSlotLevel && Object.keys(healAtSlotLevel).length > 1) || (upcastAtSlot && Object.keys(upcastAtSlot).length > 1) || summonHpLadder);
 }
 
-function SpellMeta({ isCantrip, spell, isPhantasmalFreeCast, isDispelMagicAsBonusAction, isWarlock, warlockSlotLevel, playerStats, showUpcastSelector, psionicSorceryAvailable }) {
-  return (
-    <div className="spell-detail-meta">
-      <span><b>Level:</b> {isCantrip ? 'Cantrip' : spell.level}</span>
-      {/* CLA-322: Spell Breaker converts its bonusActionSpells to Bonus Action display */}
-      <span><b>Casting Time:</b> {isDispelMagicAsBonusAction ? 'Bonus Action' : (spell.casting_time || '—')}</span>
-      <span><b>Range:</b> {spell.range || '—'}</span>
-      <span><b>Duration:</b> {spell.duration || '—'}</span>
-      {spell.school && <span><b>School:</b> {isPhantasmalFreeCast ? 'Illusion (spectral)' : spell.school}</span>}
-      {/* CLA-234: per-spell casting-ability override (e.g. Nature Speaker — Wisdom) */}
-      {spell.spellCastingAbility && <span><b>Casting Ability:</b> {spell.spellCastingAbility}</span>}
-      {spell.area_of_effect && <span><b>Area:</b> {spell.area_of_effect.type || spell.area_of_effect.shape}{spell.area_of_effect.size ? ` - ${spell.area_of_effect.size}` : ''}</span>}
-      {!isCantrip && !showUpcastSelector && (
-        <span><b>Slots Remaining:</b> <SlotsRemainingText isWarlock={isWarlock} warlockSlotLevel={warlockSlotLevel} spell={spell} playerStats={playerStats} psionicSorceryAvailable={psionicSorceryAvailable} /></span>
-      )}
-    </div>
-  );
+// CLA-322 (Spell Breaker) + CLA-252 (Phantasmal spectral school) are
+// DISPLAY-ONLY character-state quirks: they substitute what the merged card
+// SHOWS, never the spells.json row. Out of the component body for the
+// complexity ceiling (and honest by construction — undefined means "no
+// override", so the card falls back to the book text).
+function computeDisplayOverrides({ isDispelMagicAsBonusAction, isPhantasmalFreeCast }) {
+    return {
+        castingTime: isDispelMagicAsBonusAction ? 'Bonus Action' : undefined,
+        school: isPhantasmalFreeCast ? 'Illusion (spectral)' : undefined,
+    };
+}
+
+// Casting-state meta row: slots remaining is character state, so it stays on
+// the CAST surface — never in the reference card. Null when the upcast
+// selector owns the slot story (its rungs already report available slots).
+function CastSlotsRow({ isCantrip, showUpcastSelector, ...slotsProps }) {
+    if (isCantrip || showUpcastSelector) return null;
+    return (
+        <div className="spell-detail-cast-meta">
+            <span><b>Slots Remaining:</b> <SlotsRemainingText {...slotsProps} /></span>
+        </div>
+    );
 }
 
 function hasPassive(playerStats, type) {
@@ -311,10 +316,6 @@ function computeIsPhantasmalFreeCast(playerStats, spell, freeCastAuthorized) {
   if (!freeCastAuthorized) return false;
   const phantasmalPassive = playerStats?.automation?.passives?.find(p => p.type === 'phantasmal_creatures');
   return !!phantasmalPassive && (phantasmalPassive.freeCastSpells || []).includes(spell.name);
-}
-
-function spellDescriptionHtml(spell) {
-  return sanitizeHtml(Array.isArray(spell.description) ? spell.description.join('') : spell.description || '');
 }
 
 // Improvement 2026-11-30 run C — Warlocks are NO-CHOICE casters: every slot
@@ -619,10 +620,27 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
   return (
     <div className="spell-detail-popup">
       <div className="spell-detail-content">
-        <h3 dangerouslySetInnerHTML={{ __html: sanitizeHtml(spell.name) }} />
-        <div dangerouslySetInnerHTML={{ __html: spellDescriptionHtml(spell) }} />
+        {/* P4-01b merge: the reference body IS the shared SpellCard — the
+            same component the palette and the monster chain open (owner
+            2027-01-01: the popup "is also kind of a spell card itself").
+            The cast controls below are the part a reference card must never
+            carry; the overrides are display-only character-state quirks. */}
+        <SpellCard
+          spell={spell}
+          overrides={computeDisplayOverrides({ isDispelMagicAsBonusAction, isPhantasmalFreeCast })}
+        />
+        {/* Casting-state meta: slots remaining is character state, so it
+            stays on the CAST surface — never in the reference card. */}
+        <CastSlotsRow
+          isCantrip={isCantrip}
+          showUpcastSelector={showUpcastSelector}
+          isWarlock={isWarlock}
+          warlockSlotLevel={warlockSlotLevel}
+          spell={spell}
+          playerStats={playerStats}
+          psionicSorceryAvailable={_psionicSorceryAvailable}
+        />
         <PactMagicNotice copy={pactMagicCastCopy} />
-        <SpellMeta isCantrip={isCantrip} spell={spell} isPhantasmalFreeCast={isPhantasmalFreeCast} isDispelMagicAsBonusAction={isDispelMagicAsBonusAction} isWarlock={isWarlock} warlockSlotLevel={warlockSlotLevel} playerStats={playerStats} showUpcastSelector={showUpcastSelector} psionicSorceryAvailable={_psionicSorceryAvailable} />
         {showUpcastSelector && (
           <div className="spell-detail-upcast">
             <p className="spell-detail-upcast-label"><i className="fa-solid fa-arrow-up"></i> Cast at Level:</p>

@@ -1,7 +1,7 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // CLA-322: Spell Breaker — spell detail popup casting-time display.
-// Scope: this file owns ONLY the popup's "Casting Time:" meta row.
+// Scope: this file owns ONLY the merged card's "Casting Time" meta row.
 // Related CLA-322 coverage lives elsewhere — do not duplicate it here:
 //   - registry helper:  src/services/ui/spellSectionUtils.spellBreaker.test.js
 //   - cast payload:   SpellDetailPopup.specialFeatures.test.jsx (dispelAbilityCheckBonus)
@@ -119,12 +119,14 @@ const renderPopup = (spell, playerStats) =>
     />
   );
 
-// Meta rows render as <span><b>Label:</b> value</span>. Scope assertions to the
-// Casting Time row and anchor the value so a stray "Bonus Action" elsewhere — or
-// an appended annotation on the row itself — can never satisfy them.
+// P4-01b merge: meta rows render as <div class="spell-card-meta-row"><dt>
+// Label</dt><dd>value</dd></div>. Scope assertions to the Casting Time row's
+// <dd> and anchor the value so a stray "Bonus Action" elsewhere — or an
+// appended annotation on the row itself — can never satisfy them.
 const expectCastingTime = (value) => {
-  const row = screen.getByText('Casting Time:').closest('span');
-  expect(row).toHaveTextContent(new RegExp(`^Casting Time:\\s*${value}$`));
+  const row = screen.getByText('Casting Time').closest('.spell-card-meta-row');
+  expect(row).not.toBeNull();
+  expect(row.querySelector('dd')).toHaveTextContent(new RegExp(`^${value}$`));
 };
 
 describe('SpellDetailPopup — Spell Breaker casting time display (CLA-322)', () => {

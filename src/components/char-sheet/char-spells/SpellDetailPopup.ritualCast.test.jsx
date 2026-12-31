@@ -103,7 +103,9 @@ describe('SpellDetailPopup — Nature Speaker ritual-only cast (CLA-234)', () =>
     // Label lives in the <b>; assert the value sits in the same meta row.
     expect(screen.getByText('Slots Remaining:').closest('span')).toHaveTextContent(/^Slots Remaining:\s*0$/);
     // Per-spell Wisdom override, not the Intelligence class default.
-    expect(screen.getByText('Casting Ability:').closest('span')).toHaveTextContent(/^Casting Ability:\s*Wisdom$/);
+    // P4-01b merge: the Casting Ability row is the merged card's meta row —
+    // the <dt> label, the <dd> value.
+    expect(screen.getByText('Casting Ability').closest('.spell-card-meta-row').querySelector('dd')).toHaveTextContent(/^Wisdom$/);
 
     const castButton = screen.getByRole('button', { name: /Cast Spell/ });
     expect(castButton).toBeEnabled();
@@ -142,6 +144,6 @@ describe('SpellDetailPopup — Nature Speaker ritual-only cast (CLA-234)', () =>
   it('omits the Casting Ability row for a spell with no per-spell override', () => {
     renderPopup(makeCommuneEntry({ spellCastingAbility: undefined }));
 
-    expect(screen.queryByText(/Casting Ability:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Casting Ability')).not.toBeInTheDocument();
   });
 });

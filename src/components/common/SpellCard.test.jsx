@@ -147,3 +147,43 @@ describe('SpellCard guards', () => {
         expect(container).toBeEmptyDOMElement();
     });
 });
+
+describe('SpellCard merge contract (P4-01b)', () => {
+    it('overrides replace the DISPLAYED value without touching the row', () => {
+        const { container } = render(
+            <SpellCard spell={fireball} overrides={{ castingTime: 'Bonus Action', school: 'Illusion (spectral)' }} />,
+        );
+        expect(screen.getByText('Bonus Action')).toBeInTheDocument();
+        expect(screen.getByText('Illusion (spectral)')).toBeInTheDocument();
+        // The base values are gone from the card (the override replaces, never
+        // appends) — and the row itself is untouched by construction (the
+        // card is pure presentation; nothing here writes).
+        expect(screen.queryByText('1 action')).not.toBeInTheDocument();
+        expect(screen.queryByText('Evocation')).not.toBeInTheDocument();
+        expect(fireball.casting_time).toBe('1 action');
+        expect(container).toBeInTheDocument();
+    });
+
+    it('the casting-ability row rides only when the spell carries the override', () => {
+        const { unmount } = render(<SpellCard spell={{ ...fireball, name: 'Entropy Shield', spellCastingAbility: 'Wisdom' }} />);
+        expect(screen.getByText('Casting Ability')).toBeInTheDocument();
+        expect(screen.getByText('Wisdom')).toBeInTheDocument();
+        unmount();
+        cleanup();
+        renderCard();
+        expect(screen.queryByText('Casting Ability')).not.toBeInTheDocument();
+    });
+
+    it('the area row renders type/shape plus size, or shape alone', () => {
+        const { unmount } = render(<SpellCard spell={{ ...fireball, name: 'Cone of Cold', area_of_effect: { type: 'Cone', size: '60-foot' } }} />);
+        expect(screen.getByText('Cone - 60-foot')).toBeInTheDocument();
+        unmount();
+        cleanup();
+        render(<SpellCard spell={{ ...fireball, name: 'Sphere', area_of_effect: { shape: 'sphere', size: '5-foot-radius' } }} />);
+        expect(screen.getByText('sphere - 5-foot-radius')).toBeInTheDocument();
+        unmount();
+        cleanup();
+        renderCard();
+        expect(screen.queryByText('Area')).not.toBeInTheDocument();
+    });
+});

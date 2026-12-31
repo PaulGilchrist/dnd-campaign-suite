@@ -78,14 +78,11 @@
     border-bottom: 1px solid var(--border-color, #ccc);
     padding-bottom: 8px;
 }
-.spell-detail-meta {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin: 16px 0;
-    padding: 12px;
-    background: var(--background-color-body, #f5f5f5);
-    border-radius: 4px;
+/* P4-01b merge: the reference body is the shared SpellCard now, so the ONLY
+   popup-local meta row is the casting-state one (slots remaining). */
+.spell-detail-cast-meta {
+    margin: 12px 0;
+    font-size: 0.88rem;
 }
 .spell-detail-actions {
     display: flex;
