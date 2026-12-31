@@ -13,6 +13,7 @@ import { VIEW_RESET_ZOOM, HEX_FIT_INSET_PX, HEX_FIT_VERSION, fitHexView, hexGrid
 import TerrainLayer from './TerrainLayer.jsx';
 import WaterLayer from './WaterLayer.jsx';
 import TerrainDetailLayer from './TerrainDetailLayer.jsx';
+import TerrainKeyLegend from './TerrainKeyLegend.jsx';
 import HexGridLayer from './HexGridLayer.jsx';
 import HexMapToolbar from './HexMapToolbar.jsx';
 import MapDescriptionPanel from '../common/MapDescriptionPanel.jsx';
@@ -1528,6 +1529,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             onClose={placedActions.closePlacedMenu}
                         />
                     </svg>
+
+                    {/* P2-03: the terrain key card — colour→biome key over the
+                        2D board (collapsible, per-client state; the 3D stage
+                        swaps this subtree wholesale so the card is 2D-only). */}
+                    <TerrainKeyLegend />
 
                     {/* POI Delete rides the SAME in-app named-confirm modal as
                         the indoor removal lanes (backlog 2026-11-01 BA): the

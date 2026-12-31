@@ -68,3 +68,23 @@ export function shoreTerrainFill(fill, col, row) {
     const f = 1 + hexVariation(col, row) * 0.5;
     return rgbToString(lifted.r * f, lifted.g * f, lifted.b * f);
 }
+
+/**
+ * Mid-shore tint (P2-03 coast blending): water hexes TWO steps from land get a
+ * HALF-lift between the open-water and shore tints, so a coast reads as a soft
+ * gradient across hex steps instead of one lifted band cut against flat blue.
+ * Same determinism and fill-level-only law as shoreTerrainFill (owner law
+ * 2026-12-08: one colour per bordered hex, zero overlap).
+ */
+export function midShoreTerrainFill(fill, col, row) {
+    const base = hexToRgb(fill);
+    // Half of the shore lift (×1.22+14 / +16 / +18) — strictly between the
+    // open-water tint and the shore tint on every channel.
+    const lifted = {
+        r: base.r * 1.11 + 7,
+        g: base.g * 1.11 + 8,
+        b: base.b * 1.09 + 9,
+    };
+    const f = 1 + hexVariation(col, row) * 0.5;
+    return rgbToString(lifted.r * f, lifted.g * f, lifted.b * f);
+}

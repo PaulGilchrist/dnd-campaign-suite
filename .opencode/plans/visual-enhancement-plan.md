@@ -192,7 +192,24 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   name lane. 5 painter pins + 2 epoch-lane pins (visible-row fetch + foreign-
   slug silence). Gates: 38,664/38,664 + lint 0. Ride: all 9 test-campaign rows
   render true content (towns, dungeon walls, hex mosaics), 0 failures.
-- [ ] **P2-03** Hex 2D palette/legend readability (terrain key, coast blending).
+- [x] **P2-03** Hex 2D palette/legend readability (terrain key, coast blending).
+  Signed off — see record below. TWO deliverables, both fill-level-only under
+  owner law 2026-12-08 (one colour per bordered hex, zero overlap):
+  (1) TERRAIN KEY — new `TerrainKeyLegend.jsx` card over the 2D board's
+  bottom-left: swatch+name for every TERRAIN_TYPES entry (config palette source,
+  never a second copy), collapsible, per-client state (CoordinateLegend
+  precedent), 2D-only (the 3D stage swaps the subtree). The toolbar swatches
+  only appear while a paint tool is armed and named nothing but a tooltip —
+  this is the board's ONE key. (2) COAST BLENDING — three-tier water gradient:
+  shore (1 step from land, existing lift) → NEW mid tier (2 steps,
+  `midShoreTerrainFill` half-lift) → open; `touchesLandWithin` BFS in
+  WaterLayer replaces the old touchesLand (maxSteps 1 reproduces it exactly).
+  Rulings self-adjudicated per charter: gradient stays fill-level (no SVG
+  gradients/strokes — the tile-geometry law), land side untouched (a beach ring
+  would misread biomes), key default-open + collapsible. Pins: 3-tier mirror +
+  gradient fixture + channel-ordering in WaterLayer.test; 2 TerrainKeyLegend
+  pins. Live proof: DOM bytes == helper bytes for all three tiers on Audit
+  Wilds (rgb 90,156,215 / 73,129,182 / 63,116,169). Gates: 38,666/38,666 + lint 0.
 - [ ] **P2-04** Settlement 2D ground tint/texture hint (subtle; 2D is the authoring surface).
 - [ ] **P2-05** Campaign select cards (campaign identity, last-played hook, party summary).
 - [ ] **P2-06** TV mode portrait + HP-bar redesign (replace gray initial circles; keep spotlight).

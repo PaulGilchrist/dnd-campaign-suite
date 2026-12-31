@@ -216,6 +216,62 @@
     -webkit-user-select: none;
 }
 
+/* P2-03: the terrain key card — collapsible colour→biome key over the board's
+   bottom-left corner (the board corner carries no POI/party chrome by law).
+   Card skin rides the shared chrome tokens; the swatch colours are data-driven
+   (config palette) and inline by the EditorTools terrain-swatch precedent. */
+.terrain-key {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 5;
+    background-color: var(--background-color-card);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 6px 10px 8px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--color-text);
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
+}
+
+.terrain-key-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 11px;
+    font-weight: bold;
+    color: inherit;
+    cursor: pointer;
+}
+
+.terrain-key-list {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.terrain-key-list li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.terrain-key-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+
 /* Pointer cursor by tool/pan state (was dynamic inline style={{ cursor }},
    tidy batch B 2026-11-30, run2#2296 flag) — the three-value tool enum rides
    modifier classes instead. */
