@@ -496,6 +496,39 @@ export class Map3DScene {
         return this._textureCache[url];
     }
 
+    // P1-08: authored texture-kit sets from public/models/textures (generated
+    // by scripts/generate-stone-textures.mjs, committed + offline). diffuse is
+    // sRGB; normal and roughness stay LINEAR — tagging them sRGB would wash the
+    // relief and bend the roughness curve.
+    _loadTextureSet(base) {
+        this._assetSets = this._assetSets || {};
+        if (this._assetSets[base]) return this._assetSets[base];
+        const THREE = this.THREE;
+        const load = (slot, srgb) => new Promise((resolve) => {
+            // Headless builds carry no loader — honest refusal, loud line, the
+            // surface keeps its procedural/rock lane (no silent fabrication).
+            if (!this.textureLoader) {
+                console.error(`[map3dScene] no texture loader — "${base}_${slot}" unavailable; surface keeps its procedural/rock lane`);
+                resolve(null);
+                return;
+            }
+            this.textureLoader.load(`/models/textures/${base}_${slot}.png`, (tex) => {
+                tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+                tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+                tex.anisotropy = 8;
+                this._sharedTextures.add(tex);
+                resolve(tex);
+            }, undefined, () => {
+                console.error(`[map3dScene] texture set "${base}" slot "${slot}" failed to load — that surface keeps its procedural/rock lane`);
+                resolve(null);
+            });
+        });
+        this._assetSets[base] = Promise.all([
+            load('diffuse', true), load('normal', false), load('roughness', false),
+        ]).then(([diffuse, normal, roughness]) => ({ diffuse, normal, roughness }));
+        return this._assetSets[base];
+    }
+
     // Dungeon stone wall texture (rock_wall, PolyHaven CC0). diffuse drives colour,
     // nor_gl gives the rough surface relief, roughness keeps it matte.
     _loadWallTextures() {
@@ -591,6 +624,14 @@ export class Map3DScene {
         this.half = (gridSize * CELL_SIZE) / 2;
         this.clearMap();
         await this._loadWallTextures();
+        // P1-08: the authored floor/masonry kit loads with the rock triple so
+        // the build lanes below always find it (or its honest fallback).
+        const [floorSet, masonrySet] = await Promise.all([
+            this._loadTextureSet('floor_flagstone'),
+            this._loadTextureSet('wall_masonry'),
+        ]);
+        this._floorTexSet = floorSet;
+        this._masonryTexSet = masonrySet;
         await this._loadFlameTexture();
         if (gen !== this.buildGen || this.disposed) return false;
         this._buildFloorAndGrid(gridSize, bgFill, floorStyle);
@@ -720,17 +761,41 @@ export class Map3DScene {
         if (!bgFill) {
             // Authored style rides the same content-wins law as 2D: known set
             // only, junk/absent renders the stone face.
-            const { width, height, data } = flagstonePixels(knownFloorStyle(floorStyle) || 'stone');
-            const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-            // One texture tile = 4×4 cells; repeat so each cell keeps a stone.
-            tex.repeat.set(gridSize / FLOOR_TILE_CELLS, gridSize / FLOOR_TILE_CELLS);
-            tex.anisotropy = 8;
-            tex.needsUpdate = true;
-            material.map = tex;
-            material.color.set(0xffffff);
-            material.roughness = 0.95;
+            const style = knownFloorStyle(floorStyle) || 'stone';
+            const set = this._floorTexSet;
+            if (style === 'stone' && set && set.diffuse) {
+                // P1-08: the authored flagstone kit replaces the procedural
+                // DataTexture for the stone face. One tile = 4×4 cells — the
+                // old lane's repeat law kept for scale parity. Clones per build
+                // (repeat varies with gridSize); the clear lane disposes them.
+                const apply = (src) => {
+                    const c = src.clone();
+                    c.wrapS = c.wrapT = THREE.RepeatWrapping;
+                    c.repeat.set(gridSize / FLOOR_TILE_CELLS, gridSize / FLOOR_TILE_CELLS);
+                    c.needsUpdate = true;
+                    return c;
+                };
+                material.map = apply(set.diffuse);
+                material.normalMap = set.normal ? apply(set.normal) : null;
+                material.roughnessMap = set.roughness ? apply(set.roughness) : null;
+                material.color.set(0xffffff);
+                if (material.normalMap) material.normalScale.set(0.7, 0.7);
+                material.roughness = 1;
+            } else {
+                // Non-stone authored styles (and the kit-unavailable fallback)
+                // keep the procedural lane — it renders every style honestly.
+                const { width, height, data } = flagstonePixels(style);
+                const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+                tex.colorSpace = THREE.SRGBColorSpace;
+                tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+                // One texture tile = 4×4 cells; repeat so each cell keeps a stone.
+                tex.repeat.set(gridSize / FLOOR_TILE_CELLS, gridSize / FLOOR_TILE_CELLS);
+                tex.anisotropy = 8;
+                tex.needsUpdate = true;
+                material.map = tex;
+                material.color.set(0xffffff);
+                material.roughness = 0.95;
+            }
         }
         const floor = new THREE.Mesh(new THREE.PlaneGeometry(size, size), material);
         floor.rotation.x = -Math.PI / 2;
@@ -763,6 +828,30 @@ export class Map3DScene {
         if (knownWallStyle(wallStyle) === 'cavern') {
             this._buildCavernWalls(unique, mat);
             return;
+        }
+        // P1-08: built walls read as ASHLAR MASONRY, not raw rock — the kit's
+        // masonry triple replaces the rock photo on the box faces (cavern above
+        // keeps the rock photo; its organic mass is the rock story).
+        const masonry = this._masonryTexSet;
+        if (masonry && masonry.diffuse) {
+            const apply = (src) => {
+                const c = src.clone();
+                c.wrapS = c.wrapT = THREE.RepeatWrapping;
+                // (1,1): the kit texture carries 8 brick courses — at (1,2) the
+                // bricks rendered ~0.06 cell and read as fine mesh on the wall
+                //-cell tops; (1,1) lands them at ~0.6 cell, masonry at play zoom.
+                c.repeat.set(1, 1);
+                c.needsUpdate = true;
+                return c;
+            };
+            mat.map = apply(masonry.diffuse);
+            mat.normalMap = masonry.normal ? apply(masonry.normal) : null;
+            mat.roughnessMap = masonry.roughness ? apply(masonry.roughness) : null;
+            mat.color.set(0xffffff);
+            if (mat.normalMap) mat.normalScale.set(0.7, 0.7);
+            mat.needsUpdate = true;
+        } else {
+            console.error('[map3dScene] masonry texture set unavailable — built walls keep the rock photo');
         }
         const geo = new THREE.BoxGeometry(CELL_SIZE, WALL_H, CELL_SIZE);
         const inst = new THREE.InstancedMesh(geo, mat, unique.length);

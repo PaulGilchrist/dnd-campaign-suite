@@ -100,9 +100,16 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   with anchors following; owner delegated "half or lower, your call" → half kept (sprite bottom
   sits exactly on base top; 16 would float the portrait and lose the grounded shadow).
   Settlement live ride NOT captured (sandbox has no party tokens) — shared service unit-tested.
-- [ ] **P1-08 Wall & floor material kit.** Proper masonry/rock/cavern wall textures + floor tiles
+- [x] **P1-08 Wall & floor material kit.** Proper masonry/rock/cavern wall textures + floor tiles
   replacing the canvas-blotch noise. Assets: `public/models/textures/`. Depends: P1-02 (shadows
   make textures read).
+  Signed off 2026-12-30. Dependency-free deterministic generator
+  (`scripts/generate-stone-textures.mjs`, hand-rolled PNG chunks) writes flagstone + masonry
+  triples (diffuse sRGB / normal+roughness linear) to `public/models/textures/`; floor stone-face
+  + built-style walls wired to the kit with loud-refusal fallbacks; cavern keeps the PolyHaven
+  rock photo. Review-passed fixes: joint network, mid-grey albedo, gentle normals, (1,1) brick
+  repeat, softened tone. Known soft spot: up-facing tops mottle under hemi×normal-map (reads as
+  weathering; normalScale 0.7→0.4 calms it if ever wanted).
 - [ ] **P1-09 Hex biome textures + water shader.** Grass/forest/mountain/sand textures and an
   animated water treatment; keep deterministic per-hex variation. Depends: P1-01, P1-04.
 - [ ] **P1-10 Settlement ground + prop kit.** Ground texture plus prop scatter (trees/rocks/
