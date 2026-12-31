@@ -258,18 +258,28 @@ describe('CreatureHp', () => {
         expect(screen.getByText('OK')).toBeInTheDocument();
     });
 
-    it('tvMode keeps numeric HP on localhost and for players/summoned on remote clients', () => {
+    // OWNER LAW 2026-12-31 (P2-06): a TV is the shared table screen — monster
+    // exact HP is GM-only and lives in the tracker ONLY, never in TV mode. So
+    // TV hides the numbers for every non-player row on EVERY tab (the GM's own
+    // TV tab included — the old localhost exemption leaked), while player rows
+    // keep theirs everywhere. The non-TV lanes keep their own pins above.
+    it('tvMode hides monster HP numbers on EVERY tab while player rows keep theirs', () => {
+        // GM's own TV tab: monster numbers GONE (bar + badge only).
         const { unmount } = render(<CreatureHp {...props} creature={npc} tvMode />);
-        expect(screen.getByText('7/7')).toBeInTheDocument();
+        expect(screen.queryByText('7/7')).not.toBeInTheDocument();
         expect(screen.getByText('OK')).toBeInTheDocument();
+        expect(screen.getByTestId('hp-bar')).toBeInTheDocument();
         unmount();
 
-        const { unmount: unmount2 } = render(<CreatureHp {...props} creature={player} isLocalhost={false} tvMode />);
-        expect(screen.getByText('15/20')).toBeInTheDocument();
+        // Remote TV tab: summoned creatures hide too (they are monsters).
+        const { unmount: unmount2 } = render(<CreatureHp {...props} creature={{ ...npc, currentHp: 3 }} isLocalhost={false} isPlayerSummoned tvMode />);
+        expect(screen.queryByText('3/7')).not.toBeInTheDocument();
         unmount2();
 
-        render(<CreatureHp {...props} creature={{ ...npc, currentHp: 3 }} isLocalhost={false} isPlayerSummoned tvMode />);
-        expect(screen.getByText('3/7')).toBeInTheDocument();
+        // Player rows keep their numbers on the shared screen, every tab.
+        const { unmount: unmount3 } = render(<CreatureHp {...props} creature={player} isLocalhost={false} tvMode />);
+        expect(screen.getByText('15/20')).toBeInTheDocument();
+        unmount3();
     });
 
     // Improvement 2026-11-16 XB: fresh-mount settle gate. buildPlayerDisplayFields

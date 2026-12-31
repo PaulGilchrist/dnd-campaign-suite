@@ -246,7 +246,33 @@ signed-off batch. Check the box only after owner sign-off AND commit.
   Pins: 4 server fold + 2 client card. Live: real rosters folded (Frostfall
   level 3 · 7 players … test-campaign level 18 · 13 players). Gates:
   38,680/38,680 + lint 0.
-- [ ] **P2-06** TV mode portrait + HP-bar redesign (replace gray initial circles; keep spotlight).
+- [x] **P2-06** TV mode portrait + HP-bar redesign (replace gray initial circles; keep spotlight).
+  Signed off — see record below. THREE pieces, spotlight behavior untouched:
+  (1) PORTRAIT — the flat gray initial circle is gone: `AvatarImage` gained an
+  optional `ringClass` dressing the FALLBACK disc (image face untouched);
+  CreatureCard passes the character's CLASS ring (`classRingClass` — the map
+  disc's palette law); the CSS gives the disc a radial-lit face + double ring
+  shadow + deep inner shadow. NPC/monster discs (`.npc-avatar`, no class ring)
+  wear the same designed face with a neutral stone ring instead of flat red.
+  (2) HP BAR — TV track 12→18px rounded; the TV number (`hp-max-val--tv`) at
+  display type wearing the bar's OWN state color via the new pure module
+  `hpColor.js` (`hpStateColor` — one palette, fill and figure never disagree;
+  own module so CreatureHp.test's HpBar mock can't strip it).
+  (3) keep-the-spotlight — active-card glow/border untouched (live-proved).
+  OWNER LAW 2026-12-31 (mid-sign-off, HP secrecy): monster exact HP is
+  GM-only and lives in the tracker ONLY — **never in TV mode**, because a TV
+  is the shared table screen. The old localhost exemption in TvHpRow leaked
+  monster numbers on the GM's own TV tab; `hideNumbers` is now
+  `type !== 'player'` (every non-player row, every tab, summoned included).
+  Non-TV lanes unchanged: GM reads/edits monster HP; remote clients see
+  bar + badge; remote summoned creatures keep their numbers. Pins migrated
+  (CreatureHp tv test + tv-tier census: monster TV = badge-only) and
+  LIVE-PROVED: spawned Aarakocra on the TV board shows badge-only while the
+  player row keeps its figure.
+  Pins: hpStateColor bands, AvatarImage ringClass (3), TV number==fill color
+  (2, player rows), monster-TV-negative (2). Gates: 38,685/38,685 + lint 0.
+  Ride: TV mode on test-campaign — 12 ringed discs, big green figures,
+  spotlight glow intact, monster numbers absent on the shared screen.
 - [ ] **P2-07** Character sheet hierarchy (collapsible sections; feature prose as cards/tooltips).
 
 ## Phase 3 — Story Atlas & continuity (extends what exists; invents nothing new)

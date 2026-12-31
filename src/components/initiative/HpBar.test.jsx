@@ -3,6 +3,7 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import HpBar from './HpBar.jsx';
+import { hpStateColor } from './hpColor.js';
 
 // Owned contract: HP bar display bytes — for each representative hp/maxHp ratio,
 // the fill's exact width AND backgroundColor bytes together (source oracle:
@@ -34,4 +35,13 @@ describe('HpBar', () => {
             expect(fill).toHaveStyle({ width: expectedWidth, backgroundColor: expectedColor });
         },
     );
+
+    // P2-06: the exported threshold palette is the ONE source — the TV row's
+    // big number rides it, so the bands above must equal its outputs exactly.
+    it('hpStateColor reproduces the fill bands byte-for-byte', () => {
+        expect(hpStateColor(51)).toBe('#2ecc71');
+        expect(hpStateColor(50)).toBe('#f1c40f');
+        expect(hpStateColor(26)).toBe('#f1c40f');
+        expect(hpStateColor(25)).toBe('#e74c3c');
+    });
 });

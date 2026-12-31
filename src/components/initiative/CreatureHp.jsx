@@ -3,6 +3,7 @@
 import { HP_STATUS_DESCRIPTIONS } from '../../services/combat/conditions/effectDescriptions.js'
 import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import HpBar from './HpBar.jsx'
+import { hpStateColor } from './hpColor.js'
 
 function HpStatusBadges({ isDead, isBloodied }) {
     return (
@@ -117,11 +118,16 @@ function MaxHpInput({ creature, effectiveMaxHp, aidIncrease, heroesFeastIncrease
 }
 
 // TV presentation lane: big bar + plain numbers + status badge — across-the-
-// room readable, zero input chrome. Exception: on non-localhost clients,
-// monster HP NUMBERS stay hidden (bar + status badge only), mirroring the
-// remote lane — a TV is shared with players, so the big-type mode must not
-// leak what the normal lane hides.
+// room readable, zero input chrome.
+// OWNER LAW 2026-12-31 (P2-06): a TV is the SHARED TABLE SCREEN — monster
+// exact HP is GM-only and lives in the tracker ONLY, never in TV mode, so the
+// numbers are hidden for every non-player row on EVERY tab (including the GM's
+// own TV tab, which the old localhost exemption leaked). Player rows keep
+// their numbers everywhere. The non-TV lanes are unchanged: GM (localhost)
+// reads/edits monster HP, remote clients see bar + badge only (remote summoned
+// creatures keep their numbers — the summon belongs to the playing player).
 function TvHpRow({ currentHp, effectiveMaxHp, isDead, isBloodied, hideNumbers }) {
+    const pct = effectiveMaxHp > 0 ? Math.max(0, Math.min(100, (currentHp / effectiveMaxHp) * 100)) : 0
     return (
         <div className="creature-hp">
             <div className="hp-bar-row">
@@ -131,7 +137,10 @@ function TvHpRow({ currentHp, effectiveMaxHp, isDead, isBloodied, hideNumbers })
                 {!hideNumbers && (
                     <>
                         <span className="hp-label">HP</span>
-                        <span className="hp-max-val">{currentHp}/{effectiveMaxHp}</span>
+                        <span
+                            className="hp-max-val hp-max-val--tv"
+                            style={{ color: hpStateColor(pct) }}
+                        >{currentHp}/{effectiveMaxHp}</span>
                     </>
                 )}
                 <HpStatusBadges isDead={isDead} isBloodied={isBloodied} />
@@ -183,7 +192,7 @@ function CreatureHp({ creature, isLocalhost, onChange, isPlayerSummoned, tvMode 
                 effectiveMaxHp={effectiveMaxHp}
                 isDead={isDead}
                 isBloodied={isBloodied}
-                hideNumbers={type !== 'player' && !isLocalhost && !isPlayerSummoned}
+                hideNumbers={type !== 'player'}
             />
         )
     }

@@ -9,7 +9,8 @@
 // no new faces. Owned here:
 //   GM + tvMode card census: ZERO inputs, ZERO selects, no .npc-remove-btn,
 //     no .away-toggle-btn — name/HP/initiative ride the visitor span faces
-//     (name span, hp-max-val spans + status badge, initiative-value span)
+//     (name span, status badge, initiative-value span; monster HP numbers are
+//     ABSENT on the shared screen — owner law 2026-12-31)
 //   GM + tvMode armed monster: TvTargetChip readout, no target select
 //   GM + tvMode PC row EVEN for the sidebar-selected character: no target
 //     select — the display tier plays no character (target-readonly span)
@@ -164,8 +165,9 @@ describe('CreatureCard - TV display tier (GM tabs read like visitor tabs)', () =
             // Positive faces — the card reads exactly like a LAN visitor's:
             expect(container.querySelector('.creature-name span').textContent).toBe('Goblin');
             expect(screen.getByTestId('initiative-value').textContent).toBe('18');
-            // TV HP row (already the visitor idiom): HP n/m spans + status badge
-            expect(container.querySelector('.hp-max-val').textContent).toBe('7/7');
+            // TV HP row (owner law 2026-12-31): the shared table screen hides
+            // monster numbers on EVERY tab — bar + badge only.
+            expect(container.querySelector('.hp-max-val')).toBeNull();
             expect(container.querySelector('.status-badge')).toBeInTheDocument();
         });
 
@@ -194,6 +196,20 @@ describe('CreatureCard - TV display tier (GM tabs read like visitor tabs)', () =
             expect(input.disabled).toBe(true);
             expect(input.title).toContain('away from the party');
             // The away AUTHORING lane is gone — only the read-only slot face stays.
+        });
+
+        it('P2-06: the TV number wears the bar\'s OWN state color (one palette, fill and figure never disagree) — player rows only (owner law: monster numbers never on the shared screen)', () => {
+            const healthy = render(<CreatureCard {...cardProps(player, { tvMode: true })} />);
+            expect(healthy.container.querySelector('.hp-max-val--tv')).toHaveStyle({ color: '#2ecc71' });
+            expect(healthy.container.querySelector('.hp-bar-fill')).toHaveStyle({ backgroundColor: '#2ecc71' });
+
+            const bloodied = render(<CreatureCard {...cardProps({ ...player, currentHp: 9 }, { tvMode: true })} />);
+            expect(bloodied.container.querySelector('.hp-max-val--tv')).toHaveStyle({ color: '#f1c40f' });
+            expect(bloodied.container.querySelector('.hp-bar-fill')).toHaveStyle({ backgroundColor: '#f1c40f' });
+
+            // The monster census above pins the negative: no number span at all.
+            const monster = render(<CreatureCard {...cardProps(goblin, { tvMode: true })} />);
+            expect(monster.container.querySelector('.hp-max-val--tv')).toBeNull();
         });
     });
 

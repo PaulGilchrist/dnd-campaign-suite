@@ -180,4 +180,26 @@ describe('AvatarImage', () => {
       expect(() => fireEvent.click(wrapper)).not.toThrow();
     });
   });
+
+  // P2-06: the ring class dresses the FALLBACK disc only (the initiative
+  // cards' portrait-less tokens carry their class-ring identity); the image
+  // face and the no-ring face stay byte-unchanged.
+  describe('ringClass on the fallback disc', () => {
+    it('dresses the initials disc with the supplied ring class', () => {
+      const { wrapper } = renderAvatar({ ringClass: 'token-ring-class-fighter' });
+      expect(wrapper).toHaveClass('avatar-wrapper', 'avatar-initial', 'token-ring-class-fighter');
+    });
+
+    it('omits the class entirely when no ring is supplied', () => {
+      const { wrapper } = renderAvatar({});
+      expect(wrapper.className).toBe('avatar-wrapper avatar-initial');
+    });
+
+    it('leaves the image face untouched when a ring is supplied', () => {
+      renderAvatar({ imagePath: '/avatar.png', ringClass: 'token-ring-class-fighter' });
+      const wrapper = screen.getByRole('img').closest('.avatar-wrapper');
+      expect(wrapper).not.toHaveClass('token-ring-class-fighter');
+      expect(wrapper).not.toHaveClass('avatar-initial');
+    });
+  });
 });

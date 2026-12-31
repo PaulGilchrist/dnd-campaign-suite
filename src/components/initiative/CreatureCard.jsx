@@ -12,6 +12,9 @@ import { useRuntimeValue, getRuntimeValue, setRuntimeValue } from '../../hooks/r
 import ConditionEffectBadges from './ConditionEffectBadges.jsx'
 import TurnEconomyStrip from './TurnEconomyStrip.jsx'
 import utils from '../../services/ui/utils.js'
+// P2-06: the class-ring palette law (config/tokenClassRings.css vars) dresses
+// the portrait-less fallback disc — the map disc's identity palette, reused.
+import { classRingClass } from '../../config/tokenClassRings.js'
 
 const FLESH_TO_STONE_PREFIX = '_fleshToStone_';
 const PRISMATIC_SPRAY_INDIGO_PREFIX = '_prismaticSprayIndigo_';
@@ -125,6 +128,18 @@ function AwayToggle({ creature, allCreatures, isLocalhost, onToggleAway, tvMode 
     )
 }
 
+// P2-06: the fallback disc's ring class — the character's CLASS ring (the map
+// disc law's palette) so a portrait-less player token still carries identity;
+// a portrait face is untouched, and monsters/no-character wear no ring class
+// (the neutral fallback ring in the CSS). `characters` may be absent (census
+// harnesses) — the optional chain keeps the face honest-null. Lifted out of
+// CardAvatar so the method stays under its complexity ratchet.
+function avatarRingClass(creature, characters) {
+    if (creature.type !== 'player') return null;
+    const char = characters?.find(ch => utils.getName(ch.name) === creature.name);
+    return classRingClass(char);
+}
+
 function CardAvatar({ creature, isLocalhost, isPlayerSummoned, npcImage, campaignName, characters, onViewCharacter, onNpcClick }) {
     // Visitor (LAN) avatar zoom (improvement 2026-11-16): read-only tabs can't
     // open the GM-private stat modal, so clicking a monster/NPC avatar opens
@@ -153,7 +168,7 @@ function CardAvatar({ creature, isLocalhost, isPlayerSummoned, npcImage, campaig
     if (creature.type === 'player' && !formSource) {
         return (
             <div className='creature-avatar'>
-                <AvatarImage name={creature.name} imagePath={creature.imagePath} campaignName={campaignName} size={150} onClick={onViewCharacter ? () => onViewCharacter(characters.find(ch => utils.getName(ch.name) === creature.name)) : undefined} />
+                <AvatarImage name={creature.name} imagePath={creature.imagePath} campaignName={campaignName} size={150} ringClass={avatarRingClass(creature, characters)} onClick={onViewCharacter ? () => onViewCharacter(characters.find(ch => utils.getName(ch.name) === creature.name)) : undefined} />
             </div>
         )
     }

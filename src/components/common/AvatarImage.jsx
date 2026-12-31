@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { resolveAvatarSrc } from './avatarSrc.js';
 
-function AvatarImage({ name, imagePath, size = 60, onClick, campaignName }) {
+// P2-06: `ringClass` (optional) dresses the FALLBACK disc with a creature ring
+// (the token-ring-class-* vars from config/tokenClassRings.css) so a
+// portrait-less token still carries its identity instead of a flat gray
+// circle. The image face is untouched — a portrait IS its own identity.
+function AvatarImage({ name, imagePath, size = 60, onClick, campaignName, ringClass }) {
     const cursorStyle = onClick ? { cursor: 'pointer' } : {};
     const src = resolveAvatarSrc(imagePath, campaignName);
     // Dangling imagePath (a DB row whose file was deleted) must converge onto the
@@ -22,7 +26,7 @@ function AvatarImage({ name, imagePath, size = 60, onClick, campaignName }) {
     }
     const initial = name ? name.charAt(0).toUpperCase() : '?';
     return (
-        <div className="avatar-wrapper avatar-initial" style={{ width: size, height: size, fontSize: size * 0.4, ...cursorStyle }} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') onClick(); } : undefined}>
+        <div className={`avatar-wrapper avatar-initial${ringClass ? ` ${ringClass}` : ''}`} style={{ width: size, height: size, fontSize: size * 0.4, ...cursorStyle }} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') onClick(); } : undefined}>
             <span>{initial}</span>
         </div>
     );
