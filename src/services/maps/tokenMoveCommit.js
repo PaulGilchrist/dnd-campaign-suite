@@ -35,7 +35,14 @@ function findFreeSquare(startX, startY, occupiedSquares, gridSize) {
  * enforcement lane) the budget-pinned ghost region. null reachable/unconstrained
  * ⇒ GM Shift narrative-teleport lane, byte-identical to the pre-L5 drag.
  */
-export function computeMoveContext({ player, mapData, walls, placedItems, gridSize, unconstrained, campaignName, characters }) {
+// Underwater-encounters rule A context (owner 2026-12-31): a water-terrain
+// board IS an underwater encounter until a boat scene-kind exists (Phase 2),
+// so onBoat stays false and the boat exception is inert today.
+function moveModeCtx(mapData) {
+    return { inWater: mapData?.parentTerrain === 'water', onBoat: false };
+}
+
+export function computeMoveContext({ player, mapData, walls, placedItems, gridSize, unconstrained, campaignName, characters, monsters }) {
     const obstacles = computeMovementObstacles(walls, placedItems);
     const reachable = unconstrained
         ? null
@@ -55,7 +62,9 @@ export function computeMoveContext({ player, mapData, walls, placedItems, gridSi
                     // Phase 6 flight: the ghost region pins to the MODE-AWARE
                     // ceiling (airborne movers bill fly speed), so the live
                     // preview never offers a drop the clamp would refuse.
-                    resolveMoveCeilingFeet(player, characters),
+                    // Underwater-encounters rule A: in-water movers bill swim
+                    // (or half walk), so the ghost pins to the swim ceiling too.
+                    resolveMoveCeilingFeet(player, characters, moveModeCtx(mapData), monsters),
                 ),
             });
         }
@@ -69,7 +78,7 @@ export function computeMoveContext({ player, mapData, walls, placedItems, gridSi
  * display-only fields the toast copy law needs. budgetActive:false ⇒
  * passthrough (enforcement off) — byte-identical to the pre-L5 drag.
  */
-export function resolveMovementBudgetDrop({ startX, startY, unconstrained, targetX, targetY, player, mapData, walls, placedItems, gridSize, campaignName, characters }) {
+export function resolveMovementBudgetDrop({ startX, startY, unconstrained, targetX, targetY, player, mapData, walls, placedItems, gridSize, campaignName, characters, monsters }) {
     const enforcement = campaignName ? getRuntimeValue('campaign', 'enforcement') : null;
     const passthrough = { targetX, targetY, moveCostFeet: 0, requestedFeet: 0, speedFeet: 0, budgetActive: false, snapped: false, creatureName: null };
     if (!enforcement || enforcement.mode !== 'on' || !enforcement.movementBudget || unconstrained) {
@@ -79,8 +88,9 @@ export function resolveMovementBudgetDrop({ startX, startY, unconstrained, targe
     // Phase 6 flight (owner ruling 2026-12-31): the clamp bills against the
     // MODE-AWARE ceiling — an airborne mover's horizontal move charges its FLY
     // speed, a grounded mover its walk speed exactly as before. One pool, one
-    // read (resolveMoveCeilingFeet), both doors share it.
-    const speedFeet = resolveMoveCeilingFeet(player, characters);
+    // read (resolveMoveCeilingFeet), both doors share it. Underwater-encounters
+    // rule A: in-water movers bill swim (or half walk without one).
+    const speedFeet = resolveMoveCeilingFeet(player, characters, moveModeCtx(mapData), monsters);
     const clamped = clampMovementDrop({
         turnState: getRuntimeValue('campaign', 'turnState') || {},
         creatureName,
@@ -171,6 +181,7 @@ export function commitTokenMove({
     placedItems,
     campaignName,
     characters,
+    monsters,
     requestedX,
     requestedY,
     startX,
@@ -222,7 +233,7 @@ export function commitTokenMove({
 
     const budget = resolveMovementBudgetDrop({
         startX, startY, unconstrained, targetX, targetY,
-        player, mapData, walls, placedItems, gridSize, campaignName, characters,
+        player, mapData, walls, placedItems, gridSize, campaignName, characters, monsters,
     });
     targetX = budget.targetX;
     targetY = budget.targetY;

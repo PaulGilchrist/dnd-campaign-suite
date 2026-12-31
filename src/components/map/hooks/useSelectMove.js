@@ -2,7 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import { TOOL_SELECT } from '../../../config/mapConfig';
 import { setRuntimeValue, getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { clampSelectionOffset, FEET_PER_CELL } from '../../../services/combat/movementBudget.js';
-import { remainingMovement, resolveSpeedFeet } from '../../../services/combat/turnState.js';
+import { remainingMovement, resolveMoveCeilingFeet } from '../../../services/combat/turnState.js';
 import { chargeMovement } from '../../../services/combat/chargeEconomy.js';
 import { onTokenMoveLanded } from '../../../services/combat/opportunityTrigger.js';
 
@@ -46,15 +46,18 @@ function offsetBounds(bounds, dx, dy) {
  * costFeet, budgetActive }. Enforcement off / no players selected ⇒
  * budgetActive:false with the offset unchanged (the L1–4 guarantee).
  */
-function clampSelectOffset(offset, selectedPlayers, campaignName, characters) {
+function clampSelectOffset(offset, selectedPlayers, campaignName, characters, ctx) {
+    const { monsters, inWater } = ctx;
     const direct = { dx: offset.dx, dy: offset.dy, costFeet: (Math.abs(offset.dx) + Math.abs(offset.dy)) * FEET_PER_CELL, budgetActive: false };
     const enforcement = campaignName ? getRuntimeValue('campaign', 'enforcement') : null;
     if (!enforcement || enforcement.mode !== 'on' || !enforcement.movementBudget || selectedPlayers.length === 0) {
         return direct;
     }
     const ts = getRuntimeValue('campaign', 'turnState') || {};
+    // Underwater-encounters rule A: in-water movers bill swim (or half walk);
+    // the mode-aware ceiling keeps the marquee clamp consistent with the lanes.
     const budgets = selectedPlayers.map(it =>
-        remainingMovement(ts, it.name || it.id, resolveSpeedFeet(it, characters))
+        remainingMovement(ts, it.name || it.id, resolveMoveCeilingFeet(it, characters, { inWater, onBoat: false }, monsters))
     );
     const clamped = clampSelectionOffset({ dx: offset.dx, dy: offset.dy, minBudgetFeet: Math.min(...budgets) });
     return { dx: clamped.dx, dy: clamped.dy, costFeet: clamped.costFeet, budgetActive: true };
@@ -96,7 +99,7 @@ function isWithinSelectionBounds(selBounds, gx, gy) {
         gy >= selBounds.minY && gy <= selBounds.maxY;
 }
 
-function useSelectMove({ isLocalhost, tool, getGridFromEvent, svgRef, campaignName, characters, setPopupHtml }) {
+function useSelectMove({ isLocalhost, tool, getGridFromEvent, svgRef, campaignName, characters, monsters, setPopupHtml }) {
     const [selectionRect, setSelectionRect] = useState(null);
     const [selectedWalls, setSelectedWalls] = useState(new Set());
     const [selectedItems, setSelectedItems] = useState(new Set());
@@ -198,7 +201,7 @@ function useSelectMove({ isLocalhost, tool, getGridFromEvent, svgRef, campaignNa
         const selectedPlayers = (placedItemsRef.current || []).filter(
             it => selectedItemsRef.current.has(it.id) && it.type === 'player'
         );
-        const { dx, dy, costFeet, budgetActive } = clampSelectOffset(offset, selectedPlayers, campaignName, characters);
+        const { dx, dy, costFeet, budgetActive } = clampSelectOffset(offset, selectedPlayers, campaignName, characters, { monsters, inWater: (mapDataRef.current || {}).parentTerrain === 'water' });
         if (budgetActive && dx === 0 && dy === 0) return; // nothing fits the budget — group stays put
 
         const curSelWalls = selectedWallsRef.current;
@@ -249,7 +252,7 @@ function useSelectMove({ isLocalhost, tool, getGridFromEvent, svgRef, campaignNa
                 setPopupHtml,
             }).catch((e) => { console.error('[useSelectMove:opportunity-trigger]', e); });
         }
-    }, [campaignName, characters, setPopupHtml]);
+    }, [campaignName, characters, monsters, setPopupHtml]);
 
     const handleSelectPointerUp = useCallback((e, placedItems, mapData, setMapData, setPlacedItems) => {
         if (!isLocalhost) return;

@@ -39,6 +39,9 @@ export default function usePlayerDragging({
     // resolveSpeedFeet). Map tokens only carry {id,name,gridX,gridY}; without
     // this the budget would cap every mover at DEFAULT_SPEED_FEET.
     characters,
+    // Underwater-encounters rule A: the bestiary so MONSTER movers resolve
+    // their swim speed in water (the lanes carry characters but not the pool).
+    monsters,
     // §8.4 advisory sink (Map.jsx's .map-toast channel) — threaded into the
     // onTokenMoveLanded ctx so opportunity-attack advisories render on the
     // board, not only in the campaign log.
@@ -93,7 +96,7 @@ export default function usePlayerDragging({
         // through cells it could actually walk through.
         const unconstrained = Boolean(isLocalhost && e.shiftKey);
         const { reachable, budgetReachable } = computeMoveContext({
-            player, mapData, walls, placedItems, gridSize, unconstrained, campaignName, characters,
+            player, mapData, walls, placedItems, gridSize, unconstrained, campaignName, characters, monsters,
         });
 
         // #910: capture only once the drag has verifiably started (house pattern:
@@ -126,7 +129,7 @@ export default function usePlayerDragging({
             startX: player.gridX,
             startY: player.gridY,
         });
-    }, [rulerMode, spellMode, tool, mapData, gridCenterX, gridCenterY, svgRef, isLocalhost, walls, placedItems, gridSize, campaignName, characters]);
+    }, [rulerMode, spellMode, tool, mapData, gridCenterX, gridCenterY, svgRef, isLocalhost, walls, placedItems, gridSize, campaignName, characters, monsters]);
 
     const handlePointerMove = useCallback((e) => {
         if (!dragging) return;
@@ -212,6 +215,7 @@ export default function usePlayerDragging({
             placedItems,
             campaignName,
             characters,
+            monsters,
             requestedX: Math.floor(cx / CELL_SIZE),
             requestedY: Math.floor(cy / CELL_SIZE),
             startX: dragging.startX,
@@ -224,7 +228,7 @@ export default function usePlayerDragging({
         });
 
         setDragging(null);
-    }, [dragging, mapData, gridSize, walls, placedItems, campaignName, characters, setMapData, showSnapToast, setPopupHtml, svgRef]);
+    }, [dragging, mapData, gridSize, walls, placedItems, campaignName, characters, monsters, setMapData, showSnapToast, setPopupHtml, svgRef]);
 
     return { dragging, snapToast, showSnapToast, handlePointerDown, handlePointerMove, handlePointerUp };
 }

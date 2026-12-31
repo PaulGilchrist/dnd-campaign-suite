@@ -19,7 +19,7 @@
 //     intermediate altitude to clamp to, so a partial climb would fabricate a
 //     height the stepper never offered.
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
-import { remainingMovement, resolveFlySpeedFeet, resolveSpeedFeet } from '../combat/turnState.js';
+import { remainingMovement, resolveFlySpeedFeet, resolveMoveCeilingFeet, resolveSpeedFeet } from '../combat/turnState.js';
 import { GROUND_ALTITUDE_FT, getAltitudeFt, stepAltitude } from './tokenAltitude.js';
 
 /**
@@ -29,14 +29,31 @@ import { GROUND_ALTITUDE_FT, getAltitudeFt, stepAltitude } from './tokenAltitude
  * @param {Array} characters the roster (fly-speed lookup by name)
  * @returns {{ ok: boolean, altitudeFt: number, feet: number, budgetActive: boolean, denial: { reason: string } | null }}
  */
-export function resolveAltitudeStep({ player, direction, campaignName, characters }) {
+// Underwater-encounters rule B: the fly gate is OPEN in water (a mover can swim
+// up and down — underwater acts like flying); on land a ground-only takeoff is
+// still refused (the gate names the missing fly speed).
+function groundTakeoffBlocked(player, direction, current, characters, inWater) {
+    return direction > 0 && current === GROUND_ALTITUDE_FT && !inWater
+        && resolveFlySpeedFeet(player, characters) == null;
+}
+
+// The vertical ceiling: in water the mode-aware read (swim, or half walk without
+// one — rules A/B compose); on land fly speed with the documented walk-degenerate.
+function verticalCeiling(player, characters, monsters, inWater) {
+    if (inWater) return resolveMoveCeilingFeet(player, characters, { inWater, onBoat: false }, monsters);
+    return resolveFlySpeedFeet(player, characters) ?? resolveSpeedFeet(player, characters);
+}
+
+export function resolveAltitudeStep({ player, direction, campaignName, characters, monsters, inWater = false }) {
     const creatureName = player.name || player.id;
     const current = getAltitudeFt(player);
     const next = stepAltitude(current, direction);
     const feet = Math.abs(next - current);
 
-    if (direction > 0 && current === GROUND_ALTITUDE_FT
-        && resolveFlySpeedFeet(player, characters) == null) {
+    // Underwater-encounters rule B (owner 2026-12-31): underwater ACTS LIKE
+    // FLYING — a mover in water can swim up and down, so the fly gate is open
+    // in water; on land the gate still demands an authored fly speed.
+    if (groundTakeoffBlocked(player, direction, current, characters, inWater)) {
         return {
             ok: false, altitudeFt: current, feet: 0, budgetActive: false,
             denial: { reason: `${creatureName} has no fly speed — cannot take off.` },
@@ -52,8 +69,9 @@ export function resolveAltitudeStep({ player, direction, campaignName, character
     // The vertical ceiling is the FLY speed; the walk read is the documented
     // degenerate ceiling for the gate-unreachable airborne-without-fly state
     // (the same shape as resolveSpeedFeet's DEFAULT_SPEED_FEET fallback — a
-    // known default, never a fabricated number).
-    const ceiling = resolveFlySpeedFeet(player, characters) ?? resolveSpeedFeet(player, characters);
+    // known default, never a fabricated number). In water the ceiling is the
+    // mode-aware read (swim, or half walk without one) — rule A/B compose.
+    const ceiling = verticalCeiling(player, characters, monsters, inWater);
     const remaining = remainingMovement(
         getRuntimeValue('campaign', 'turnState') || {}, creatureName, ceiling);
     if (remaining < feet) {

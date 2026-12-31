@@ -348,6 +348,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                     unconstrained,
                     campaignName,
                     characters,
+                    monsters,
                 });
                 setSelection({
                     playerId: target.id,
@@ -366,7 +367,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                 });
             },
         });
-    }, [ready, rulerMode, rulerStart, rulerEnd, handleRulerPointerDown, selection, clearSelectionNow, mapData, isLocalhost, walls, placedItems, gridSize, campaignName, characters, onTokenMove, spellMode, handleWandPick]);
+    }, [ready, rulerMode, rulerStart, rulerEnd, handleRulerPointerDown, selection, clearSelectionNow, mapData, isLocalhost, walls, placedItems, gridSize, campaignName, characters, monsters, onTokenMove, spellMode, handleWandPick]);
 
     // Spell overlays are an additive sub-layer patched in place. mapData is a
     // dep so a not-yet-built scene (overlays arriving before the map) repaints

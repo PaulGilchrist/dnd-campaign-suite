@@ -160,17 +160,67 @@ export function resolveFlySpeedFeet(mover, characters) {
 }
 
 /**
- * The movement-budget CEILING for one move (Phase 6 flight, owner ruling
- * 2026-12-31): an AIRBORNE mover bills against its FLY speed (flying is the
- * mode of the move); a grounded mover bills against walk exactly as before.
- * One pool, mode-aware ceiling — "zero new economics" (the owner-accepted
- * option's law): the per-turn feet pool is the SAME pool resolveSpeedFeet
- * feeds; only the ceiling read is mode-aware. The airborne-without-fly state
- * is gate-unreachable via the app's faces (the altitude door refuses a
- * takeoff without a fly speed), so the walk read there is the documented
- * degenerate ceiling — the same shape as resolveSpeedFeet's DEFAULT read.
+ * Parse ONE speed-mode value (bestiary `speed.swim` "40 ft.", a sheet
+ * number, or a bare string) to feet, or null. Unlike monsterSpeedToFeet's
+ * walk-first fallback chain this reads a SINGLE mode honestly — swim is swim.
  */
-export function resolveMoveCeilingFeet(mover, characters) {
+function speedModeToFeet(raw) {
+    if (raw == null) return null;
+    const feet = typeof raw === 'number' ? raw : Number(String(raw).match(/(\d+(?:\.\d+)?)/)?.[1]);
+    return Number.isFinite(feet) && feet > 0 ? feet : null;
+}
+
+/**
+ * SWIM speed in feet for a mover, or null when none is authored. Mirrors
+ * resolveFlySpeedFeet's precedence (explicit row field → character sheet →
+ * bestiary by name/index). Underwater-encounters rule A (owner 2026-12-31):
+ * a mover WITH a swim speed swims at it; a mover WITHOUT one still moves
+ * underwater at HALF its walking speed (book-consistent) — the caller applies
+ * the half-walk read when this returns null.
+ */
+function characterSwimFeet(character) {
+    return speedModeToFeet(character?.computedStats?.swimSpeed)
+        ?? speedModeToFeet(character?.speed?.swim)
+        ?? speedModeToFeet(character?.swimSpeed);
+}
+
+function bestiarySwimFeet(monsters, name, index) {
+    const monster = (monsters || []).find((m) => m.name === name || (index && m.index === index));
+    return speedModeToFeet(monster?.speed?.swim);
+}
+
+export function resolveSwimSpeedFeet(mover, characters, monsters) {
+    const explicit = positiveFeet(mover?.swimSpeedFeet) ?? speedModeToFeet(mover?.swimSpeed);
+    if (explicit) return explicit;
+    const name = mover?.name || mover?.id;
+    if (!name) return null;
+    const character = (characters || []).find((c) => c.name === name);
+    const charSwim = characterSwimFeet(character);
+    if (charSwim) return charSwim;
+    return bestiarySwimFeet(monsters, name, mover?.index);
+}
+
+/**
+ * The movement-budget CEILING for one move. Mode-aware (Phase 6 flight +
+ * underwater-encounters rule A, owner 2026-12-31):
+ *  - UNDERWATER (inWater && !onBoat): swimming is the mode — a swimmer bills
+ *    at swim speed; a non-swimmer at HALF walk (they can still move, book-
+ *    consistent). The boat exception restores the normal read.
+ *  - AIRBORNE: fly speed (flying is the mode of the move).
+ *  - GROUNDED: walk exactly as before.
+ * One pool, mode-aware ceiling — "zero new economics": the per-turn feet pool
+ * is the SAME pool resolveSpeedFeet feeds; only the ceiling read is mode-aware.
+ * `ctx` = { inWater, onBoat } (default: neither — the pre-underwater read);
+ * `monsters` is the bestiary array so MONSTER swimmers resolve their swim
+ * speed (the drag lanes have characters in scope but not the bestiary).
+ */
+export function resolveMoveCeilingFeet(mover, characters, ctx = {}, monsters = []) {
+    const { inWater = false, onBoat = false } = ctx;
+    if (inWater && !onBoat) {
+        const swim = resolveSwimSpeedFeet(mover, characters, monsters);
+        if (swim) return swim;
+        return Math.floor(resolveSpeedFeet(mover, characters) / 2);
+    }
     if (getAltitudeFt(mover) > 0) {
         return resolveFlySpeedFeet(mover, characters) ?? resolveSpeedFeet(mover, characters);
     }

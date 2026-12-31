@@ -372,8 +372,8 @@ export { EncounterTokenConfirmModals };
 // drag-hook-local and drilling it into two menus for a rare refusal is
 // disproportionate, recorded as a known limit). Module scope keeps the Map
 // component inside its statement budget.
-function commitAltitudeStep({ player, direction, campaignName, characters, setMapData }) {
-    const decision = resolveAltitudeStep({ player, direction, campaignName, characters });
+function commitAltitudeStep({ player, direction, campaignName, characters, monsters, inWater, setMapData }) {
+    const decision = resolveAltitudeStep({ player, direction, campaignName, characters, monsters, inWater });
     if (!decision.ok) {
         addEntry(campaignName, {
             type: 'enforcement_denied',
@@ -526,7 +526,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         selectedWallsRef, selectedItemsRef, selectStart, moveStartGrid,
         placedItemsRef, mapDataRef,
         handleSelectPointerDown, handleSelectPointerMove, handleSelectPointerUp,
-    } = useSelectMove({ isLocalhost, tool, getGridFromEvent, svgRef, campaignName, characters, setPopupHtml: showMapNotice });
+    } = useSelectMove({ isLocalhost, tool, getGridFromEvent, svgRef, campaignName, characters, monsters: monstersLoaded, setPopupHtml: showMapNotice });
 
     const {
         rulerMode, setRulerMode,
@@ -612,7 +612,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
     const { dragging, snapToast, showSnapToast, handlePointerDown, handlePointerMove, handlePointerUp } = usePlayerDragging({
         svgRef, mapData, gridSize, panX, panY, setMapData, gridCenterX, gridCenterY, rulerMode, spellMode, tool, campaignName,
-        isLocalhost, walls: getWalls(mapData), placedItems, characters, setPopupHtml: showMapNotice,
+        isLocalhost, walls: getWalls(mapData), placedItems, characters, monsters: monstersLoaded, setPopupHtml: showMapNotice,
     });
 
     const { itemDragging, handleItemPointerDown, handleItemPointerMove, handleItemPointerUp: handleItemPointerUpHook, handleItemPointerLeave } = useItemDragging({
@@ -982,7 +982,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // Phase 6 flight: the 3D selected-token altitude stepper
                     // writes through the SAME hook handler the 2D token-menu
                     // rows ride (setMapData autosave lane).
-                    onAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, setMapData })}
+                    onAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, monsters: monstersLoaded, inWater: mapData?.parentTerrain === 'water', setMapData })}
                     // Hoisted last-known lane (Item 7): the exact ghostCells
                     // value the 2D PlacedItems receives — the 3D ghost face is
                     // the same derived memory, never a second tracker.
@@ -993,7 +993,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // log rows, one toast channel.
                     onTokenMove={({ player, requestedX, requestedY, startX, startY, unconstrained, reachable }) => commitTokenMove({
                         player, mapData, gridSize, walls: getWalls(mapData), placedItems,
-                        campaignName, characters, requestedX, requestedY, startX, startY,
+                        campaignName, characters, monsters: monstersLoaded, requestedX, requestedY, startX, startY,
                         unconstrained, reachable, setMapData, showSnapToast, setPopupHtml: showMapNotice,
                     })}
                     // Phase-3 wand lane (plan 3d-gameplay.md): the 3D chrome
@@ -1336,7 +1336,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // Phase 6 flight: inline bind of the module-scope commit
                     // seam (a component-scope const would spend Map's
                     // statement budget on the bind alone).
-                    handleAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, setMapData })}
+                    handleAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, monsters: monstersLoaded, inWater: mapData?.parentTerrain === 'water', setMapData })}
                     setSelectedPlayer={setSelectedPlayer}
                     // Token cosmetics (Item 5): the menu gates its sections on
                     // the real origin (authoring rows GM-only; the visitor's
