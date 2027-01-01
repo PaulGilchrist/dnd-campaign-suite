@@ -373,8 +373,17 @@ export function edgeFaceCounts(indexArray) {
 // fog colour (the far table melts into the sky instead of silhouetting), and
 // the ground carries a cool haze-table tone (P1-01) the extruded skirt sits
 // on, so the ring behind the board reads as atmosphere, not dirt.
-const SKY_ZENITH = 0x44739F;
-const SKY_HORIZON = 0xB9CEDD;
+// Mood identity (backlog 2026-12-31 sky-mood lane, owner ruling 2027-01-01
+// "subtle per-surface mood"): the hex diorama carries a COOL highland-teal
+// sky — the zenith band shifts azure → steel-teal and the horizon tone
+// blue-grey → pale teal mist, so the wilds read distinctly from the
+// settlement's warm hearth-gold sky (settlement3dScene.js) while each
+// surface stays inside its own gradient family (subtle delta, no washout,
+// board readability untouched). SKY_HORIZON keeps feeding the table+sky seam
+// law below (rim-fade target + backdrop stop), so the pair moves together
+// and the seam stays hue-matched at every orbit angle.
+const SKY_ZENITH = 0x3A6E8A;
+const SKY_HORIZON = 0xB0CECD;
 const GROUND = 0x7A6E58;
 // The skirt runs from the terrain rim down to the ground plane so the board
 // reads as a solid diorama slab sitting ON the table. Two vertex-colour
@@ -610,6 +619,19 @@ function buildReliefArrays(centers, cornerInfo, corners, centerX, centerY) {
     const env = { cornerInfo, corners, centerX, centerY, pos, col, idx, vIndex, pushVert, flipped: null };
     for (const c of centers.values()) reliefHexCell(c, env);
     return { pos, col, idx };
+}
+
+// The sky gradient's stop list as a pure seam (co-located pin target): the
+// seam law above requires the backdrop to reach SKY_HORIZON by 10% of frame
+// height so the table rim's fade meets the sky hue-matched, so the stop list
+// IS the seam contract — _makeSkyTexture paints exactly these stops and the
+// palette pin reads them from here.
+export function skyGradientStops() {
+    return [
+        { offset: 0, color: SKY_ZENITH },
+        { offset: 0.1, color: SKY_HORIZON },
+        { offset: 1, color: SKY_HORIZON },
+    ];
 }
 
 export class Hex3DScene {
@@ -1544,9 +1566,7 @@ export class Hex3DScene {
         const ctx = canvas.getContext('2d');
         const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
         const css = (hex) => `#${hex.toString(16).padStart(6, '0')}`;
-        grad.addColorStop(0, css(SKY_ZENITH));
-        grad.addColorStop(0.1, css(SKY_HORIZON));
-        grad.addColorStop(1, css(SKY_HORIZON));
+        for (const stop of skyGradientStops()) grad.addColorStop(stop.offset, css(stop.color));
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         const tex = new THREE.CanvasTexture(canvas);

@@ -92,8 +92,24 @@ const GRID_NORMAL_COLOR = GRID_COLOR; // the whisper — today's read, unchanged
 // lane's numbers — one measurement language across the three 3D boards.
 const GRID_STRONG_COLOR = 0x9db4c9;
 const GRID_EMPHASIS_COLOR = 0xcfe2f2;
-const SKY_ZENITH = 0x6f9cc9;
-const SKY_HORIZON = 0xc9d8e4;
+// Mood identity (backlog 2026-12-31 sky-mood lane, owner ruling 2027-01-01
+// "subtle per-surface mood"): the settlement diorama carries a WARM
+// hearth-gold sky — the zenith shifts steel-blue → warm dusk slate and the
+// horizon blue-grey → pale wheat cream, so the town reads distinctly from
+// the hex wilds' cool highland-teal sky (hex3dScene.js) while staying inside
+// the same gradient family (subtle delta, board readability untouched).
+const SKY_ZENITH = 0x8191B2;
+const SKY_HORIZON = 0xDED1B6;
+
+// The sky gradient's stop list as a pure seam (co-located pin target): the
+// 2-stop zenith→horizon gradient is the whole settlement sky face
+// (scene.background), and the palette pin reads the stops from here.
+export function skyGradientStops() {
+    return [
+        { offset: 0, color: SKY_ZENITH },
+        { offset: 1, color: SKY_HORIZON },
+    ];
+}
 
 // Road ribbon lift law: base 0.02 above the ground, +0.005 per road in paint
 // order — later (through) roads always paint over earlier (merger) ends.
@@ -310,8 +326,8 @@ export class Settlement3DScene {
         canvas.height = 256;
         const ctx = canvas.getContext('2d');
         const grad = ctx.createLinearGradient(0, 0, 0, 256);
-        grad.addColorStop(0, `#${SKY_ZENITH.toString(16).padStart(6, '0')}`);
-        grad.addColorStop(1, `#${SKY_HORIZON.toString(16).padStart(6, '0')}`);
+        const css = (hex) => `#${hex.toString(16).padStart(6, '0')}`;
+        for (const stop of skyGradientStops()) grad.addColorStop(stop.offset, css(stop.color));
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 2, 256);
         const tex = new THREE.CanvasTexture(canvas);

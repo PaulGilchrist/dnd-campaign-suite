@@ -23,7 +23,9 @@ import {
     buildingRotationY,
     ribbonVertexXZ,
     itemAvatarUrl,
+    skyGradientStops,
 } from './settlement3dScene.js';
+import { skyGradientStops as hexSkyGradientStops } from '../../hex-map/HexMap3D/hex3dScene.js';
 import { buildTokenStackOffsets } from '../../../services/maps/tokenStackOffsets.js';
 import { SETTLEMENT_CELL_SIZE, getBuildingTypeDef } from '../../../config/settlementConfig.js';
 import { HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
@@ -331,5 +333,32 @@ describe('Settlement3DScene.updateTokens (patch lane)', () => {
         expect(scene.mapGroup.children.length).toBe(0);
         expect(scene.tokenGroup.children.length).toBe(0);
         scene.dispose(); // idempotent — no throw
+    });
+});
+
+// Sky mood palette (backlog 2026-12-31 sky-mood lane): the settlement
+// diorama's warm hearth-gold identity, pinned at the pure seam
+// _makeSkyTexture paints from — plus the cross-surface divergence pin that
+// makes the two 3D skies distinct identities (owner ruling 2027-01-01).
+describe('sky mood palette (settlement identity)', () => {
+    it('pins the gradient stops: the 2-stop zenith→horizon sky face', () => {
+        const stops = skyGradientStops();
+        expect(stops.map((s) => s.offset)).toEqual([0, 1]);
+        expect(stops[0].color).not.toBe(stops[1].color);
+    });
+
+    it('is deterministic across calls (the texture build never drifts)', () => {
+        expect(skyGradientStops()).toEqual(skyGradientStops());
+    });
+
+    it('carries the warm hearth-gold identity and diverges from the hex wilds sky', () => {
+        const rgb = (hex) => [(hex >> 16) & 0xff, (hex >> 8) & 0xff, hex & 0xff];
+        const settlementHorizon = skyGradientStops()[1].color;
+        const hexHorizon = hexSkyGradientStops()[1].color;
+        const [sr, , sb] = rgb(settlementHorizon);
+        const [hr, , hb] = rgb(hexHorizon);
+        expect(sr).toBeGreaterThan(sb); // warm: red over blue (hearth gold)
+        expect(hb).toBeGreaterThan(hr); // cool: blue over red (highland mist)
+        expect(settlementHorizon).not.toBe(hexHorizon);
     });
 });

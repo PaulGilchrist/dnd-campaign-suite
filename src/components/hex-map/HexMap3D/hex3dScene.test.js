@@ -15,6 +15,7 @@ import {
     labelHeightForSpan,
     aggregateCorner,
     edgeFaceCounts,
+    skyGradientStops,
     TERRAIN_BASE,
     TERRAIN_RELIEF,
     CONTOUR_BAND,
@@ -293,5 +294,31 @@ describe('label sizing & sprite layout', () => {
                 expect(l.spriteScaleY).toBe(h); // glyph height constant per lane
             }
         }
+    });
+});
+// Sky mood palette (backlog 2026-12-31 sky-mood lane): the hex diorama's
+// cool highland-teal identity, pinned at the pure seam _makeSkyTexture
+// paints from. The seam law (table rim fade meets the backdrop horizon) is
+// carried by the stop list itself — the last two stops share SKY_HORIZON.
+describe('sky mood palette (hex identity)', () => {
+    it('pins the gradient stops: zenith band, horizon reached by 10% of frame height', () => {
+        const stops = skyGradientStops();
+        expect(stops.map((s) => s.offset)).toEqual([0, 0.1, 1]);
+        expect(stops[0].color).not.toBe(stops[1].color);
+        // Seam law: the backdrop and the table rim fade share ONE horizon tone.
+        expect(stops[1].color).toBe(stops[2].color);
+    });
+
+    it('is deterministic across calls (the texture build never drifts)', () => {
+        expect(skyGradientStops()).toEqual(skyGradientStops());
+    });
+
+    it('carries the cool highland-teal identity: horizon mist reads blue/green over red', () => {
+        const horizon = skyGradientStops()[1].color;
+        const r = (horizon >> 16) & 0xff;
+        const g = (horizon >> 8) & 0xff;
+        const b = horizon & 0xff;
+        expect(b).toBeGreaterThan(r); // teal mist, never the settlement's warm cream
+        expect(g).toBeGreaterThan(r);
     });
 });
