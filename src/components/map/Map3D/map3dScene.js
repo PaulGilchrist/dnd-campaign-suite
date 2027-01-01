@@ -35,6 +35,32 @@ const TORCH_WALL_OFFSET = 0.36; // sconce mount is ~0.14 cell out; push it to th
 const TORCH_MOUNT_Y = 40; // mount at 5' (eye height); flame lands ~6'
 const TWO_CELL = new Set(['table', 'bed', 'bookshelf', 'altar']);
 const MAX_POINT_LIGHTS = 12;
+// P1-03 follow-up (QA 2026-12-31 — "indoor torch light is perceptually inert
+// at play zoom"): three's physical lights read PointLight.intensity as
+// candela with decay 2, so the old intensity-3 pool added ~0.002 irradiance
+// a cell out — invisible against the ~1.0 fill stack, and the Torch toggle
+// changed no pixel (A/B-proven 2026-12-31: identical frames). The pool now
+// DOMINATES the fill: ≈2.2 irradiance a cell out, warm falloff to fill level
+// by ~2 cells, throw capped by a smooth distance window.
+const TORCH_LIGHT_INTENSITY = 3600;
+const TORCH_LIGHT_DISTANCE = 300;
+// The glow face: the flame's own texture (flame_tex.png, loaded by buildMap)
+// as an additive billboard at flame height — the visible "there is a flame
+// here" source at play zoom. Under AdditiveBlending the texture's black
+// pixels add nothing, so only the flame shape glows. W stays under the
+// sconce-to-wall gap so the billboard never clips the wall it mounts on.
+const TORCH_GLOW_OPACITY = 0.85;
+const TORCH_GLOW_W = 18;
+const TORCH_GLOW_H = 24;
+// Flame-node heights off the GLB rigs (torch.glb flame node y=0.43;
+// firepit.glb flame node y=0.26) × CELL_SIZE — the glow rides the flame,
+// not the sconce arm or the pit rim.
+const TORCH_FLAME_Y = TORCH_MOUNT_Y + 0.43 * CELL_SIZE;
+const FIREPIT_FLAME_Y = 0.26 * CELL_SIZE;
+// Flicker (rAF-only, QA 2026-12-31): gentle two-sine wobble over each
+// torch's light intensity + glow opacity. Depths stay subtle — the room
+// reads alive, never strobing.
+const TORCH_FLICKER = { depth: 0.12, glowDepth: 0.15, speed: 6.1, secondary: 2.3 };
 const FOG_GM = { color: 0x000000, opacity: 0.45, transparent: true };
 // Player fog is an opaque grey covering (not black, so it reads as "covered"
 // rather than blending into the dark floor), mirroring the 2D player fog.
@@ -226,6 +252,11 @@ export class Map3DScene {
         this.disposed = false;
         this.buildGen = 0;
         this._raf = 0;
+        // P1-03 follow-up: the torch-flicker registry (one entry per built
+        // light+glow pair) and its dedicated rAF handle — minted per build,
+        // stopped on toggle-off / clearMap / dispose (never a timer).
+        this._torchFlicker = [];
+        this._flickerRaf = 0;
         this._resizeObserver = null;
         this._assetCache = {};
         this._textureCache = {};
@@ -405,6 +436,11 @@ export class Map3DScene {
                 else if (o.userData.isTorchLight) o.visible = this.showTorch;
             });
         }
+        // The flicker loop lives and dies with the toggle: off = no loop and
+        // no residual modulation; on = resume (the registry survives — only
+        // .visible flipped, so the toggle is still a visibility pass).
+        if (this.showTorch) this._startTorchFlicker();
+        else this._stopTorchFlicker();
     }
 
     topDown() {
@@ -1025,6 +1061,11 @@ export class Map3DScene {
         // The token registry dies with its groups (a rebuild re-diffs from
         // empty; the component's updateTokens effect re-seeds them).
         this._tokenGroups.clear();
+        // The torch-flicker registry dies with its lights (a rebuild re-mints
+        // them in _buildPointLights) — the loop must not modulate disposed
+        // objects between clearMap and the next build.
+        this._stopTorchFlicker();
+        this._torchFlicker = [];
         // The wand cursor dies with the board it pointed at (a rebuild
         // repositions the floor; the component's next hover re-feeds it).
         this._clearOverlayPreview();
@@ -1166,6 +1207,10 @@ export class Map3DScene {
             // from this literal, an unknown kind would NaN the object.
             tokenMonogram: 0,
             torchLights: 0,
+            // P1-03 follow-up: the additive flame-glow billboards (one per
+            // torch/firepit light, same toggle tag). Headless builds never
+            // load the flame texture, so this bucket reads 0 off-WGL.
+            torchGlow: 0,
             fogCells: 0,
             overlays: 0,
             // Phase-1 readability lanes (plan 3d-gameplay.md): hover highlight,
@@ -2076,8 +2121,10 @@ export class Map3DScene {
         let count = 0;
         for (const item of items || []) {
             if ((item.type === 'torch' || item.type === 'firepit') && isItemVisible(item, fog, isLocalhost) && count < MAX_POINT_LIGHTS) {
-                // P1-03: torch pools carry the room now — brighter, longer throw.
-                const l = new THREE.PointLight(0xff9440, 3, 200, 2);
+                // P1-03: torch pools carry the room now — brighter, longer throw
+                // (QA 2026-12-31: the old intensity-3 pool was perceptually inert
+                // under three's physical lights — see TORCH_LIGHT_INTENSITY).
+                const l = new THREE.PointLight(0xff9440, TORCH_LIGHT_INTENSITY, TORCH_LIGHT_DISTANCE, 2);
                 l.position.set(this.cellX(item.gridX), 14, this.cellZ(item.gridY));
                 // Always built; setToggles flips .visible (invisible lights
                 // are skipped by the renderer), so toggling needs no rebuild.
@@ -2085,9 +2132,77 @@ export class Map3DScene {
                 l.userData.census = { kind: 'torchLights' };
                 l.visible = this.showTorch;
                 this.mapGroup.add(l);
+                // The glow face rides the light 1:1 under the same toggle tag —
+                // the visible flame source at play zoom and the flicker's
+                // second modulated surface.
+                const glow = this._makeTorchGlow(item);
+                this._torchFlicker.push({
+                    light: l,
+                    glow,
+                    baseIntensity: TORCH_LIGHT_INTENSITY,
+                    baseGlow: glow ? glow.material.opacity : 0,
+                    phase: count * 2.399963229728653, // golden-angle stagger
+                    speed: TORCH_FLICKER.speed * (0.85 + (count % 4) * 0.12),
+                });
                 count += 1;
             }
         }
+        if (count) this._startTorchFlicker();
+    }
+
+    // The glow sprite: additive billboard of the flame's own texture at flame
+    // height. Null (honest absence — the pool still carries the torch) when
+    // the flame texture failed to load; never a silent blank quad.
+    _makeTorchGlow(item) {
+        const tex = this._flameTex;
+        if (!tex) return null;
+        const THREE = this.THREE;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: tex,
+            blending: THREE.AdditiveBlending,
+            transparent: true,
+            depthWrite: false,
+            opacity: TORCH_GLOW_OPACITY,
+        }));
+        sprite.scale.set(TORCH_GLOW_W, TORCH_GLOW_H, 1);
+        sprite.position.set(this.cellX(item.gridX),
+            item.type === 'torch' ? TORCH_FLAME_Y : FIREPIT_FLAME_Y,
+            this.cellZ(item.gridY));
+        sprite.userData.isTorchLight = true; // setToggles flips it with the light
+        sprite.userData.census = { kind: 'torchGlow' };
+        this.mapGroup.add(sprite);
+        return sprite;
+    }
+
+    // P1-03 follow-up (QA 2026-12-31): flame flicker — the DEDICATED rAF loop
+    // (never a timer) wobbles each torch's light intensity and glow opacity
+    // around their built-time bases. Entries are minted once per build; the
+    // loop writes plain numbers into existing objects (no per-frame
+    // allocations) and self-stops on toggle-off / clearMap / dispose.
+    _startTorchFlicker() {
+        if (this._flickerRaf || this.disposed || !this.showTorch) return;
+        if (!this._torchFlicker.length) return;
+        const step = (now) => {
+            this._flickerRaf = 0;
+            if (this.disposed || !this.showTorch || !this._torchFlicker.length) return;
+            const t = now * 0.001;
+            for (let i = 0; i < this._torchFlicker.length; i++) {
+                const f = this._torchFlicker[i];
+                const w = Math.sin(t * f.speed + f.phase) * 0.65
+                    + Math.sin(t * f.speed * TORCH_FLICKER.secondary + f.phase * 1.7) * 0.35;
+                f.light.intensity = f.baseIntensity * (1 + TORCH_FLICKER.depth * w);
+                if (f.glow) {
+                    f.glow.material.opacity = Math.min(1, f.baseGlow * (1 + TORCH_FLICKER.glowDepth * w));
+                }
+            }
+            this._flickerRaf = requestAnimationFrame(step);
+        };
+        this._flickerRaf = requestAnimationFrame(step);
+    }
+
+    _stopTorchFlicker() {
+        if (this._flickerRaf) cancelAnimationFrame(this._flickerRaf);
+        this._flickerRaf = 0;
     }
 
     // One merged mesh: a top cap per fogged cell plus a side quad wherever a fogged
@@ -2147,6 +2262,8 @@ export class Map3DScene {
         if (this.disposed) return;
         this.disposed = true;
         if (this._raf) cancelAnimationFrame(this._raf);
+        this._stopTorchFlicker();
+        this._torchFlicker = [];
         this._resizeObserver?.disconnect();
         this._resizeObserver = null;
         if (this.renderer) {

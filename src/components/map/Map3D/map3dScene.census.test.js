@@ -123,6 +123,9 @@ describe('Map3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             // resolves, so all four tokens stand on monogram fallback faces.
             tokenMonogram: 4,
             torchLights: 1,
+            // P1-03 follow-up: the headless build never loads the flame
+            // texture, so the additive glow billboards are honestly absent.
+            torchGlow: 0,
             fogCells: 4, // merged fog mesh reports its cell count
             overlays: 0,
             // Phase-1 readability lanes (plan 3d-gameplay.md): the hover mesh
