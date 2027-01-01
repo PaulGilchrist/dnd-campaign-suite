@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { isEqual } from 'lodash';
 import { Map3DScene, nextGridIntensity } from './map3dScene.js';
 import { buildCensusLine } from './map3dCensus.js';
 import SpellOverlayControls from '../SpellOverlayControls.jsx';
@@ -9,6 +10,22 @@ import { getAltitudeFt } from '../../../services/maps/tokenAltitude.js';
 import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
 import useRuler from '../hooks/useRuler.js';
 import './Map3D.css';
+
+// bug-map3d-altitude-stepper-self-clears-on-echo: the structural-clear
+// comparator for the pinned-interaction-state effect below. The first run
+// always counts as changed (nothing pinned yet — clearing null pins is
+// idempotent); afterwards ONLY a content difference in a structural input
+// counts. lodash isEqual compares Sets by content (order-insensitive) and
+// objects by content (key-order-insensitive) — the same map-lane idiom
+// useMapLoader.js uses for its snapshot compares — so a map-doc save echo
+// (fresh array/Set identities around unchanged content) reads as "no
+// structural change" while a real resize/wall/item edit does not.
+function hasStructuralChanged(prev, next) {
+    if (!prev) return true;
+    return !isEqual(prev.gridSize, next.gridSize)
+        || !isEqual(prev.walls, next.walls)
+        || !isEqual(prev.placedItems, next.placedItems);
+}
 
 function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onTokenMove, onMonsterMove, spellMode, setSpellMode, selectedShape, setSelectedShape, shapeParams, setShapeParams, onPlaceOverlay, onAltitudeStep, onExit, monsters }) {
     const containerRef = useRef(null);
@@ -281,7 +298,21 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
     // moves or commits. (No read of either in the body: clearing is idempotent
     // and the scene guards its own no-op, so the dep list stays exactly the
     // structural inputs.)
+    // CONTENT-driven, not identity-driven (bug-map3d-altitude-stepper-self-
+    // clears-on-echo): a map-doc save — even a players-only altitude step —
+    // arrives as a wholesale mapData replacement whose every array/Set is a
+    // fresh instance, so an identity-only comparison re-fired this "structural"
+    // clear on every doc save and the altitude stepper self-destructed ~1.5 s
+    // after each successful press. The effect still RUNS on every identity
+    // change (the dep list is unchanged); it only CLEARS when the structural
+    // inputs actually changed in content. A committed move still retires its
+    // selection through the explicit clearSelectionNow lane, untouched.
+    const structuralInputsRef = useRef(null);
     useEffect(() => {
+        const inputs = { gridSize, walls, placedItems };
+        const structuralChanged = hasStructuralChanged(structuralInputsRef.current, inputs);
+        structuralInputsRef.current = inputs;
+        if (!structuralChanged) return;
         setSelection(null);
         sceneRef.current?.clearSelection();
         setWandDraft(null);
