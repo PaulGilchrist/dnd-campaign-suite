@@ -1,9 +1,9 @@
 {
   "type": "outdoor",
-  "miPerHex": 6,
   "displayName": "Faerûn — Icewind Dale & the Spine",
   "gridSize": 150,
   "hexCols": 130,
+  "miPerHex": 6,
   "terrain": {
     "0,0": "water",
     "1,0": "water",
@@ -20974,19 +20974,11 @@
       "col": 100,
       "row": 73,
       "visible": true
-    },
-    {
-      "id": "poi-1796764377829-2r18r8",
-      "type": "settlement",
-      "col": 90,
-      "row": 14,
-      "visible": true,
-      "label": "Frostfall"
     }
   ],
-  "zoom": 8,
-  "panX": 4213.813392780925,
-  "panY": 347.8601319092133,
+  "zoom": 20,
+  "panX": 4281.084081858432,
+  "panY": 238.5339535348253,
   "marchingOrder": [
     "Actaea",
     "Boris",
@@ -20997,11 +20989,12 @@
     "Nemeria"
   ],
   "partyPosition": {
-    "col": 65,
-    "row": 75
+    "col": 85,
+    "row": 6
   },
   "weather": null,
   "travelState": null,
+  "worldAtlas": "faerun-world",
   "fitVersion": 2,
   "name": "icewind-dale"
 }
