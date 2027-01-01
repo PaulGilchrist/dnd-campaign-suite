@@ -59,6 +59,13 @@ import { scatterSettlementProps } from '../../../services/maps/settlementPropSca
 // Phase-1 pick/highlight primitives (plan 3d-gameplay.md) — the SAME shared
 // pure helpers the indoor/hex scenes build on (THREE injected, headless-safe).
 import { ndcFromClient, floorHit, cellFromWorld, squareFrameMesh } from '../../../services/maps/scenePicking.js';
+// Phase 6 flight cross-surface (improve 2027-01-01 "fix both now"): the ONE
+// altitude reader (getAltitudeFt — absent/junk reads the ground band) and the
+// SHARED feet→world-units converter (the doc's own feetPerCell is the scale
+// source — the ruler lane's law). The indoor scene's local ftToUnits stays
+// untouched; this scene rides the shared module.
+import { GROUND_ALTITUDE_FT, getAltitudeFt } from '../../../services/maps/tokenAltitude.js';
+import { ftToUnits } from '../../../services/maps/altitudeUnits.js';
 // Pure canvas-label layout reused UNCHANGED from the hex diorama (the
 // screen-constant label law — labelHeightForSpan/labelSpriteLayout are
 // exported pure helpers for exactly this cross-scene reuse).
@@ -122,6 +129,12 @@ const TOKEN_RADIUS = (TOKEN_SCALE * 1) / 2;
 // P1-07 pass 2 (owner): half height — the billboard portrait carries identity,
 // the cylinder is a base puck; portrait/label anchors derive from this constant.
 const TOKEN_HEIGHT = 0.36;
+
+// Phase 6 flight (the indoor footprint-top law, settlement scale): the token
+// cell footprint frame's height — the altitude drop-line's base sits here
+// (one constant, both consumers: _addTokenFootprint places the frame, the
+// drop-line spans from it up to the lifted body).
+const FOOTPRINT_Y = 0.05;
 
 // Shared per-type GLB template cache (the POI_MODEL_CACHE idiom): one fetch +
 // parse per registry type, cloned per placement; cache-owned geometry is
@@ -999,6 +1012,11 @@ _scatterProps(roads, buildings) {
             token.position.set(p.gridX + 0.5 + fan.dx, 0, p.gridY + 0.5 + fan.dy);
             this.tokenGroup.add(token);
             this._addTokenFootprint(p.gridX, p.gridY);
+            // Phase 6 flight: the altitude rides the token patch lane (never a
+            // board rebuild) — the body lifts off the cell while the footprint
+            // frame stays on the floor cell. players[] is the ONLY altitude
+            // lane (the tokenAltitude.js field law) — item tokens never lift.
+            this._applyTokenAltitude(token, p);
             const url = playerAvatars ? playerAvatars[p.id] : null;
             if (url) this._attachAvatar(token, url, gen);
         }
@@ -1038,25 +1056,96 @@ _scatterProps(roads, buildings) {
     _addTokenFootprint(gridX, gridY, dimmed = false) {
         const footprint = squareFrameMesh(this.THREE, 0.5, 0.075, GRID_STRONG_COLOR, 0.8);
         footprint.rotation.x = -Math.PI / 2;
-        footprint.position.set(gridX + 0.5, 0.05, gridY + 0.5);
+        footprint.position.set(gridX + 0.5, FOOTPRINT_Y, gridY + 0.5);
         footprint.userData.census = { kind: 'tokenFootprint' };
         if (dimmed) this._setDimmed(footprint); // the GM hidden-row law covers the anchor too
         this.tokenGroup.add(footprint);
     }
 
+    // Phase 6 flight (the indoor _makeAltitudeDropLine, settlement scale): a
+    // unit-height vertical segment (scaled by _applyTokenAltitude) from the
+    // footprint frame up to the lifted body, so the cell anchor reads even at
+    // play zoom where the footprint alone is ambiguous. Amber family, matching
+    // the indoor drop-line and the sheet listing (one concept, one color).
+    // NOTE: the line rides the token group, so on a crowded cell it carries
+    // the stack-fan offset while the footprint frame stays at the TRUE cell
+    // center — the settlement's own fan law; the line still bridges body↔cell.
+    _makeAltitudeDropLine() {
+        const THREE = this.THREE;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 0], 3));
+        const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xfcd34d, transparent: true, opacity: 0.8 }));
+        line.position.y = FOOTPRINT_Y;
+        line.userData.census = { kind: 'altitudeDropLine' };
+        return line;
+    }
+
+    /**
+     * Phase 6 flight (the indoor _applyTokenAltitude, settlement scale): apply
+     * ONE token's altitude — lift the bodyGroup to the doc-scale conversion and
+     * grow/shrink the drop-line from the footprint frame to the body base. The
+     * GROUP never moves off the cell (position stays (cellX, 0, cellZ)): the
+     * footprint/ring lane is the cell anchor and must survive orbit at any
+     * altitude (the projection anchor law — any future projection off a token
+     * reads the lifted body child, never the group position). Absent/junk
+     * altitude reads the ground band via getAltitudeFt — the body sits at y 0
+     * and no drop-line exists (honest absence, never a fabricated height).
+     * The ft→units conversion rides the SHARED converter through the doc's OWN
+     * feetPerCell (the ruler lane's scale law — never a second scale source);
+     * a doc without a legal scale REFUSES the lift loudly rather than
+     * fabricating a height from a missing scale.
+     */
+    _applyTokenAltitude(token, player) {
+        const altitudeFt = getAltitudeFt(player);
+        let lift = 0;
+        if (altitudeFt > GROUND_ALTITUDE_FT) {
+            // Settlement world law: 1 cell = 1 world unit (owner ruling 12).
+            lift = ftToUnits(altitudeFt, this._feetPerCell, 1);
+            if (lift == null) {
+                console.error('[settlement3dScene] altitude lift refused — document carries no feetPerCell (the ruler lane\'s scale law)');
+                return;
+            }
+        }
+        const body = token.children.find((c) => c.userData.isTokenBody);
+        if (body) body.position.y = lift;
+        let drop = token.children.find((c) => c.userData.census?.kind === 'altitudeDropLine');
+        if (lift > 0) {
+            if (!drop) {
+                drop = this._makeAltitudeDropLine();
+                token.add(drop);
+            }
+            // Footprint frame (FOOTPRINT_Y) → body base (lift): the segment
+            // spans exactly the airborne gap.
+            drop.scale.y = lift - FOOTPRINT_Y;
+        } else if (drop) {
+            this._disposeObject(drop);
+            token.remove(drop);
+        }
+    }
+
     // The token disc: cylinder + ring + name label (the map3dScene _makeToken
     // idiom at settlement scale, opaque like the 2D discs; buried fan members
     // fade at the 2D .settlement-token-buried law).
+    // Phase 6 flight (the indoor _makeToken bodyGroup split, settlement scale):
+    // the token SPLITS in two — the FLOOR lane (the ring) stays on the group
+    // at y≈0 (the Phase-1 cell anchor that must survive orbit at ANY altitude;
+    // the cell footprint frame rides tokenGroup separately, fan-cancelled),
+    // and the BODY lane (base puck + monogram/portrait + label) rides a
+    // bodyGroup that _applyTokenAltitude lifts off the cell. Grounded tokens
+    // are byte-identical: the bodyGroup sits at y 0.
     _makeToken(name, palette, buried) {
         const THREE = this.THREE;
         const g = new THREE.Group();
         const opacity = buried ? 0.55 : 1;
+        const bodyGroup = new THREE.Group();
+        bodyGroup.userData.isTokenBody = true;
+        g.add(bodyGroup);
         const body = new THREE.Mesh(
             new THREE.CylinderGeometry(TOKEN_RADIUS, TOKEN_RADIUS, TOKEN_HEIGHT, 24),
             new THREE.MeshStandardMaterial({ color: palette.fill, roughness: 0.5, transparent: opacity < 1, opacity }));
         body.position.y = TOKEN_HEIGHT / 2;
         body.castShadow = true;
-        g.add(body);
+        bodyGroup.add(body);
         const ring = new THREE.Mesh(
             new THREE.RingGeometry(TOKEN_RADIUS - 0.04, TOKEN_RADIUS, 28),
             new THREE.MeshBasicMaterial({ color: palette.stroke, side: THREE.DoubleSide, transparent: opacity < 1, opacity }));
@@ -1067,10 +1156,10 @@ _scatterProps(roads, buildings) {
         // rides as a bare cylinder; arriving art swaps it in _attachAvatar.
         const monogram = this._makeMonogram(name, palette.stroke, opacity);
         monogram.position.y = TOKEN_HEIGHT + TOKEN_RADIUS * 1.2;
-        g.add(monogram);
+        bodyGroup.add(monogram);
         const label = this._makeLabel(name);
         label.position.y = TOKEN_HEIGHT + TOKEN_RADIUS * 2.6 + this._labelWorldH * 0.75;
-        g.add(label);
+        bodyGroup.add(label);
         return g;
     }
 
@@ -1125,9 +1214,13 @@ _scatterProps(roads, buildings) {
         this._loadTexture(url).then((tex) => {
             if (!tex || gen !== this.tokenGen || this.disposed) return;
             // P1-07: art swap — the monogram fallback leaves, the portrait arrives.
-            const mono = token.children.find((c) => c.userData.isTokenMonogram);
-            if (mono) token.remove(mono);
-            token.add(this._makeAvatar(tex));
+            // (Phase 6: the monogram rides the token's bodyGroup — the lane
+            // _applyTokenAltitude lifts — so the swap searches there; the
+            // arriving portrait inherits the lift, the indoor idiom.)
+            const body = token.children.find((c) => c.userData.isTokenBody);
+            const mono = (body || token).children.find((c) => c.userData.isTokenMonogram);
+            if (mono) mono.parent.remove(mono);
+            (body || token).add(this._makeAvatar(tex));
         });
     }
 
@@ -1141,6 +1234,10 @@ _scatterProps(roads, buildings) {
         const census = {
             buildings: 0, roads: 0, players: 0, npcs: 0, monsters: 0,
             hoverCell: 0, tokenFootprint: 0, rulerLine: 0, rulerPoint: 0, rulerLabel: 0,
+            // Phase 6 flight: the amber drop-line census — counts the AIRBORNE
+            // tokens only (the grounded board reads an honest 0, the indoor
+            // map3dScene census kind verbatim).
+            altitudeDropLine: 0,
         };
         const visit = (obj) => {
             const kind = obj.userData?.census?.kind;

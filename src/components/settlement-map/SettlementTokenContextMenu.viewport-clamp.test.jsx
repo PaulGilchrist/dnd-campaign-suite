@@ -9,7 +9,8 @@
 //
 // Rendered faces (campaignName absent → no cosmetics block): the GM NPC menu
 // is 120 × 70 — Rename (+24), Remove (+46), ✕ (+12); the GM player menu is
-// 120 × 40 — Remove (+24), ✕ (+12).
+// 120 × 96 — Remove (+24), the Phase-6 altitude display (+46) and the two
+// 5-ft step rows (+62/+80), ✕ (+12).
 //
 // NOT OWNED — cited to owner lanes:
 //   board render + token menu open/remove/rename lanes →
@@ -68,15 +69,18 @@ describe('viewport clamp — menu fully inside the visible board', () => {
         expect(maxBaseline).toBeLessThanOrEqual(BOUNDS.bottom);
     });
 
-    it('player token low on the board clamps by the SHORTER player face (40)', () => {
-        // gridY 19 → raw menuY = 19*40+20+10 = 790; 790 + 40 overflows. Clamp:
-        // 800 − 40 − 4 = 756. Pins that the clamp reads the CURRENT face's
-        // height, not a fixed menu height.
+    it('player token low on the board clamps by the TALLER player face (96 — the altitude rows)', () => {
+        // gridY 19 → raw menuY = 19*40+20+10 = 790; 790 + 96 overflows. Clamp:
+        // 800 − 96 − 4 = 700. Pins that the clamp reads the CURRENT face's
+        // height, not a fixed menu height — the Phase-6 altitude rows made the
+        // player face TALLER than the NPC face, and the clamp follows it.
         const { container } = renderMenu({ selectedToken: playerToken({ gridY: 19 }), viewPortBounds: BOUNDS });
         const rect = attrs(panelRect(container));
-        expect(rect.y).toBe(756);
+        expect(rect.y).toBe(700);
         expect(rect.y + rect.height).toBeLessThanOrEqual(BOUNDS.bottom);
-        expect(Math.max(...rowBaselines(container))).toBe(756 + 24);
+        // The lowest row is the −5 step (menuY + 80) — it rode the clamped
+        // origin, not the raw 790 anchor.
+        expect(Math.max(...rowBaselines(container))).toBe(700 + 80);
     });
 
     it('raw anchor above a panned board clamps DOWN into view (top ≥ top + 4)', () => {

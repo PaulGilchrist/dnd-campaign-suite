@@ -486,6 +486,11 @@ function SettlementMap({
 
     const tokenActions = useSettlementTokenActions({
         mapData, setMapData, updatePlayers, getGridFromEvent, isLocalhost, setNpcImages,
+        // Phase 6 flight (owner ruling 2027-01-01 "fix both now"): the
+        // altitude commit seam reads the campaign lane (enforcement/turnState
+        // runtime reads + the log row) and the roster (fly-speed sheet lookup
+        // after the row's own field).
+        campaignName, characters,
     });
 
     const backLabel = backToMapLabel(backMapTarget);
@@ -688,12 +693,19 @@ function SettlementMap({
                     {tokenActions.selectedToken && (
                         <SettlementTokenContextMenu
                             selectedToken={tokenActions.selectedToken}
+                            // Phase 6 parity (the indoor menu's live-row re-read):
+                            // the altitude rows name the CURRENT stored altitude,
+                            // so the menu re-reads the live players[] doc by id —
+                            // every press relabels the display row in place while
+                            // the menu stays open.
+                            players={mapData.players}
                             campaignName={campaignName}
                             isLocalhost={isLocalhost}
                             localCharacterName={localCharacterName}
                             onRemovePlayer={tokenActions.removePlayerToken}
                             onRemoveItem={tokenActions.removeItemToken}
                             onRenameItem={tokenActions.openRename}
+                            onAltitudeStep={tokenActions.commitAltitudeStep}
                             setSelectedToken={tokenActions.setSelectedToken}
                             // Visible world rect = the svg's viewBox — the same
                             // pan/zoom camera law Map.jsx feeds its menus

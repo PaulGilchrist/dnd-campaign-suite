@@ -11,20 +11,63 @@
 // is renamed by ID (duplicate names exist — every default NPC is named
 // 'NPC'), and the renamed name's cached bestiary image is cleared so the
 // token never inherits another NPC's portrait.
+//
+// Phase 6 flight (owner ruling 2027-01-01 "fix both now"): the altitude door
+// commit seam (commitAltitudeStep) — the indoor Map.jsx commitAltitudeStep's
+// twin. The decision (fly gate, face-value charge, refusal-never-snap) lives
+// in resolveAltitudeStep (pure + runtime reads); this seam performs the
+// players[] write through the loader's updatePlayers lane (the sanctioned
+// map-doc write lane) and the chargeMovement billing so a refusal can never
+// half-write. A refusal is loud where the lane makes noise: a named
+// enforcement_denied row in the move lane's own denial family (source
+// 'altitude-step') — byte-parity with the indoor row; the altitude simply
+// does not move (honest absence on every face — the toast sink is
+// drag-hook-local and drilling it into the menu for a rare refusal is
+// disproportionate, the same recorded known limit as indoor).
 import { useState } from 'react';
 import {
     placeCharacterToken,
     createCreatureTokenRow,
 } from '../../../services/maps/settlementAuthoring.js';
+import { resolveAltitudeStep } from '../../../services/maps/altitudeCommit.js';
+import { addEntry } from '../../../services/ui/logService.js';
+import { chargeMovement } from '../../../services/combat/chargeEconomy.js';
 
 export default function useSettlementTokenActions({
     mapData, setMapData, updatePlayers, getGridFromEvent, isLocalhost, setNpcImages,
+    campaignName, characters = [],
 }) {
     const [selectedToken, setSelectedToken] = useState(null);
     const [renamePopover, setRenamePopover] = useState(null);
 
     const removePlayerToken = (id) => {
         updatePlayers((mapData.players || []).filter((p) => p.id !== id));
+    };
+
+    // Phase 6 flight (owner ruling 2027-01-01): ONE 5-ft altitude step on a
+    // players[] row. Settlement rides no water scene and no bestiary lane, so
+    // the decision's inWater/monsters inputs stay at their land defaults —
+    // the fly gate reads the row's own flySpeed field first, then the roster
+    // sheet by name (resolveFlySpeedFeet's precedence).
+    const commitAltitudeStep = (player, direction) => {
+        const decision = resolveAltitudeStep({ player, direction, campaignName, characters });
+        if (!decision.ok) {
+            addEntry(campaignName, {
+                type: 'enforcement_denied',
+                creature: player.name || player.id,
+                bucket: 'movement',
+                rule: 'movementBudget',
+                source: 'altitude-step',
+                reason: decision.denial.reason,
+            }).catch((e) => console.error('[settlement:altitude-log]', e));
+            return;
+        }
+        updatePlayers((mapData.players || []).map((c) => (c.id === player.id
+            ? { ...c, altitudeFt: decision.altitudeFt }
+            : c)));
+        if (decision.budgetActive && decision.feet > 0) {
+            chargeMovement({ creatureName: player.name || player.id, feet: decision.feet, campaignName });
+        }
     };
 
     const removeItemToken = (id) => {
@@ -92,6 +135,7 @@ export default function useSettlementTokenActions({
         removeItemToken,
         openRename,
         commitRename,
+        commitAltitudeStep,
         handleDragOver,
         handleDrop,
     };

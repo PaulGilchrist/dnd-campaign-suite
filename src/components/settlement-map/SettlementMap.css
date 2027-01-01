@@ -804,3 +804,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* Phase 6 flight (owner ruling 2027-01-01 "fix both now") — the indoor
+   disabled-face twin (Map.css .map .menu-option-disabled): the settlement
+   board lives OUTSIDE the indoor .map CSS scope, so the ground-band − row's
+   inert chrome needs its settlement-scoped copy. The DIMMED face itself rides
+   the row's own fill #666 attribute (scope-independent); this rule carries
+   the not-allowed cursor affordance. */
+.settlement-map .menu-option-disabled {
+    cursor: not-allowed;
+}
