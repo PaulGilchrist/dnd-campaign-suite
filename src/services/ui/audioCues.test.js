@@ -8,8 +8,11 @@
 // loud but never throwing; rejected play() swallowed; Sound Owner non-owner
 // silence), the per-client localStorage prefs (enabled default ON, volume
 // clamped + live-applied), the single-element pool (same-cue restart = the
-// only machine-gun dedupe; distinct cues layer), and the weather loop
-// lifecycle incl. the pending-want laws while locked.
+// only machine-gun dedupe; distinct cues layer), the weather loop
+// lifecycle incl. the pending-want laws while locked, and the surface-bed
+// lifecycle (owner ruling 2027-01-01: the same loop/gate/pending-want laws
+// ride the three surface keys — the surface→bed mapping itself is pinned in
+// components/common/SurfaceAmbience.test.jsx).
 // The Audio element mock is the global one from src/test/setup.js
 // (Audio.instances census); resetAudioCues gives every test a cold module.
 // Covered ELSEWHERE, deliberately not restated: alreadyCued row idempotence
@@ -80,6 +83,9 @@ describe('asset census & cue map', () => {
             'weather-snow': '/audio/weather-snow.wav',
             'weather-wind': '/audio/weather-wind.wav',
             'weather-extreme': '/audio/weather-extreme.wav',
+            'surface-dungeon': '/audio/dungeon-ambient.mp3',
+            'surface-tavern': '/audio/old-tower-inn.mp3',
+            'surface-overland': '/audio/birds-wind.mp3',
             'dice-throw': '/audio/dice/throw.mp3',
             'dice-clack-1': '/audio/dice/clack-1.mp3',
             'dice-clack-2': '/audio/dice/clack-2.mp3',
@@ -346,6 +352,66 @@ describe('weather loop lifecycle', () => {
     it('muted: the loop never starts, not even on unlock', () => {
         setSfxEnabled(false);
         startLoop('weather-wind');
+        document.dispatchEvent(new Event('pointerdown'));
+        expect(elements()).toHaveLength(0);
+    });
+});
+
+// Surface ambience beds (owner ruling 2027-01-01): the surface→bed mapping
+// and the FLOOR mixing law are pinned in components/common/SurfaceAmbience.
+// test.jsx — this block pins that the three surface keys ride the SAME
+// manager laws as the weather beds: loop lifecycle, the unlock-pending-want
+// law (locked = remember the CURRENT desired bed), the mute gate, and the
+// Sound Owner gate. No new manager, no new gates.
+describe('surface bed lifecycle (owner ruling 2027-01-01)', () => {
+    it('a surface bed is a loop like any other: starts once, idempotent while running, stops instantly', () => {
+        unlock();
+        startLoop('surface-dungeon');
+        startLoop('surface-dungeon');
+        const el = elements()[0];
+        expect(el.src).toContain('/audio/dungeon-ambient.mp3');
+        expect(el.loop).toBe(true);
+        expect(el.play).toHaveBeenCalledTimes(1);
+
+        el.currentTime = 3.5; // a real position, so the stop-reset is an honest assertion
+        stopLoop('surface-dungeon');
+        expect(el.pause).toHaveBeenCalledTimes(1);
+        expect(el.loop).toBe(false);
+        expect(el.currentTime).toBe(0);
+
+        // Leaving the surface and re-entering it restarts the same pooled bed.
+        startLoop('surface-dungeon');
+        expect(elements()).toHaveLength(1);
+        expect(el.play).toHaveBeenCalledTimes(2);
+    });
+
+    it('locked: the CURRENT surface bed is the remembered want and starts at unlock', () => {
+        startLoop('surface-tavern');
+        expect(elements()).toHaveLength(0); // silent while locked…
+        document.dispatchEvent(new Event('pointerdown'));
+        const el = elements()[0]; // …the inn bed starts at unlock, not a stale blast
+        expect(el.src).toContain('/audio/old-tower-inn.mp3');
+        expect(el.loop).toBe(true);
+        expect(el.play).toHaveBeenCalledTimes(1);
+    });
+
+    it('locked then left: stopLoop cancels the pending surface want — no late start on unlock', () => {
+        startLoop('surface-overland');
+        stopLoop('surface-overland');
+        document.dispatchEvent(new Event('pointerdown'));
+        expect(elements()).toHaveLength(0);
+    });
+
+    it('muted: the surface bed never starts, not even on unlock', () => {
+        setSfxEnabled(false);
+        startLoop('surface-dungeon');
+        document.dispatchEvent(new Event('pointerdown'));
+        expect(elements()).toHaveLength(0);
+    });
+
+    it('a non-owner tab stays silent — the surface bed obeys the Sound Owner law too', () => {
+        localStorage.setItem('initiative-tv', '1');
+        startLoop('surface-dungeon');
         document.dispatchEvent(new Event('pointerdown'));
         expect(elements()).toHaveLength(0);
     });

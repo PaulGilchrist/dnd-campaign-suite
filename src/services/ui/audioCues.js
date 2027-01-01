@@ -1,6 +1,7 @@
 // @maintained-by-ai
 // Roadmap Item 10 (sensory cues): the one audio playback lane for short
-// combat/celebration WAV cues and the hex-map weather ambience loop. The
+// combat/celebration WAV cues, the hex-map weather ambience loop, and the
+// map-surface ambience beds (owner ruling 2027-01-01). The
 // assets are locally-served files in public/audio/ (owner ruling 2026-11-19),
 // generated deterministically by scripts/generate-audio-cues.mjs.
 //
@@ -57,6 +58,26 @@ export const CUE_URLS = {
     'weather-snow': '/audio/weather-snow.wav',
     'weather-wind': '/audio/weather-wind.wav',
     'weather-extreme': '/audio/weather-extreme.wav',
+    // Surface ambience beds (owner ruling 2027-01-01 — the audible-ambience
+    // carry, ruled dispatchable): ONE looping bed per map surface, played by
+    // the SurfaceAmbience host mounted on each board (Map.jsx indoor /
+    // SettlementMap.jsx settlement / HexMap.jsx hex) through the SAME
+    // startLoop/stopLoop manager and the SAME gate chain as every other bed.
+    // SURFACE_BED_KEYS in services/ui/surfaceAmbience.js owns the
+    // surface→bed table and the FLOOR mixing law with the weather beds
+    // (surface ambience is the floor; an active weather bed takes precedence
+    // on its surface — no double-bed stacking). EXISTING CC0 bundled assets
+    // only (public/audio/CREDITS.md provenance): indoor → dungeon-ambient
+    // (loopable dungeon/cave bed — "low frequency wind effect and water
+    // drips", the ruling's dungeon-drip leg); settlement → old-tower-inn
+    // (CREDITS' "Tavern mood bed 1", the ruling's tavern-murmur leg); hex →
+    // birds-wind (the overland wind bed — the ruling's "overland wind at hex
+    // elevation"; longest bundled bed at ~9.8 min, so it least often
+    // loop-seams in a session). Evaluated spares left idle: fishing-village
+    // (town-mood alt) and forest-ambience (forest-specific alt).
+    'surface-dungeon': '/audio/dungeon-ambient.mp3',
+    'surface-tavern': '/audio/old-tower-inn.mp3',
+    'surface-overland': '/audio/birds-wind.mp3',
     // Dice-tray cues (3D dice stage, ported from dnd-tools — Kenney "Casino
     // Audio" pack, CC0): the throw when the die leaves the tray, three clack
     // variants so the tumble never sounds machine-gunned, the landing thud and

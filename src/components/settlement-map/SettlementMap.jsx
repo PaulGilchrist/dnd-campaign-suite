@@ -15,6 +15,7 @@
 // Phase 3 adds the token layer.
 import { useRef, useState, useMemo, useCallback } from 'react';
 import Subscriber from '../common/Subscriber.jsx';
+import SurfaceAmbience from '../common/SurfaceAmbience.jsx';
 import MapSaveStatus from '../map/MapSaveStatus.jsx';
 import MonsterNameAutocomplete from '../common/MonsterNameAutocomplete.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -519,6 +520,13 @@ function SettlementMap({
         // proof works identically across all three kinds).
         <div className="settlement-map" data-testid="map-editor">
             <Subscriber campaignName={campaignName} handleEvent={handleBoardEvent} />
+            {/* Surface ambience (owner ruling 2027-01-01): the settlement
+                board's tavern bed. Board-root mount OUTSIDE the 2D↔3D stage
+                swap; the loading/error early-returns above mount NO host, so
+                the bed only sounds while the settlement surface is really
+                rendered — and the Map dispatcher guarantees exactly one
+                surface board (hence one bed) at a time. */}
+            <SurfaceAmbience surface="settlement" />
             <SettlementStage
                 viewMode={viewMode}
                 title={title}

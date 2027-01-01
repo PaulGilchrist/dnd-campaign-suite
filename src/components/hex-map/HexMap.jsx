@@ -59,6 +59,7 @@ import ShipwreckSVG from './svg/ShipwreckSVG.jsx';
 import HermitSVG from './svg/HermitSVG.jsx';
 import LairSVG from './svg/LairSVG.jsx';
 import Subscriber from '../common/Subscriber.jsx';
+import SurfaceAmbience from '../common/SurfaceAmbience.jsx';
 import DeleteFromMapModal from '../map/DeleteFromMapModal.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
@@ -1263,6 +1264,15 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         // map editor, indoor or outdoor.
         <div className="hex-map" data-testid="map-editor" ref={hexMapRootRef}>
             <Subscriber campaignName={campaignName} handleEvent={handleSSEEvent} />
+            {/* Surface ambience (owner ruling 2027-01-01): the hex board's
+                overland bed — the FLOOR under the weather beds. Mounted at
+                the board root OUTSIDE HexMapStage so the 2D↔3D swap (which
+                retires the 2D subtree wholesale, WeatherAmbience included)
+                never kills the surface bed: the surface has not changed.
+                The weather inputs are the SAME two values WeatherAmbience
+                consumes; surfaceBedWant yields the floor to an active
+                weather bed (no double-bed stacking). */}
+            <SurfaceAmbience surface="hex" weather={weather} weatherSoundEnabled={weatherSoundOn} />
             <HexMapStage
                 viewMode={viewMode}
                 mapData={mapLoader.mapData}

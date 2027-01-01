@@ -47,6 +47,7 @@ import DeleteFromMapModal from './DeleteFromMapModal.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import SpellOverlayConfirmModal from './SpellOverlayConfirmModal.jsx';
 import MapDescriptionPanel from '../common/MapDescriptionPanel.jsx';
+import SurfaceAmbience from '../common/SurfaceAmbience.jsx';
 import MonsterNameAutocomplete from '../common/MonsterNameAutocomplete.jsx';
 import usePlacedItems from './hooks/usePlacedItems.js';
 import { buildTokenStackOffsets } from '../../services/maps/tokenStackOffsets.js';
@@ -958,6 +959,12 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         // list "Open" click actually navigated, without polling for tokens.
         <div className="map" data-testid="map-editor">
             <Subscriber campaignName={campaignName} handleEvent={handleSSEEvent} />
+            {/* Surface ambience (owner ruling 2027-01-01): the indoor board's
+                dungeon bed. Mounted at the board root OUTSIDE the 2D↔3D swap
+                (the surface is unchanged by the view toggle) and inside the
+                indoor branch only — a delegated outdoor/settlement board
+                mounts its own host, so exactly ONE surface bed ever plays. */}
+            <SurfaceAmbience surface="indoor" />
             {viewMode === '3d' ? (
                 <Map3D
                     campaignName={campaignName}
