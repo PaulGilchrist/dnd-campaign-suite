@@ -2,7 +2,7 @@ import { rollExpression, rollExpressionDoubled } from '../../dice/diceRoller.js'
 import { getTargetFromAttacker, getCombatContext, getResistanceNotice, getAttackerTargetName } from '../../rules/combat/damageUtils.js';
 import * as mapsService from '../../maps/mapsService.js';
 import { computeRangeEffect, computeMeleeProximityEffect, getDistanceFeet, isHostileNPC, getNearestPlacedItem, rangeToFeet } from '../../rules/combat/rangeValidation.js';
-import { computeCover } from '../../rules/combat/coverService.js';
+import { computeCover, coverObstacleWalls } from '../../rules/combat/coverService.js';
 import { loadNPCs } from '../../npcs/npcsService.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
@@ -130,7 +130,9 @@ function computeCoverAdjustment(base, attackerPlayer, targetPos, mapData) {
     const coverResult = computeCover(
         { gridX: attackerPlayer.gridX, gridY: attackerPlayer.gridY },
         { gridX: targetPos.gridX, gridY: targetPos.gridY },
-        mapData?.walls || new Set(),
+        // Settlement buildings ride the walls lane (FULL cover) — the shared
+        // synthesis point in coverService.
+        coverObstacleWalls(mapData),
         mapData?.placedItems || [],
     );
     if (coverResult.level === 'full') {

@@ -8,7 +8,7 @@
 // audit copy stays in autoEncounterService.test.js.
 //
 // Cover truth = rules/combat/coverService.js computeCover (REAL, not mocked):
-// 1/2 = single-cell barrel/…/statue, 3/4 = two-cell altar/bed/bookshelf/table,
+// 1/2 = single-cell barrel/…/statue, 3/4 = two-cell altar/bed/table,
 // FULL = closed door item on the ray interior. Randomization is rng-injected —
 // no timers (npm run guard:no-timers).
 import { describe, it, expect, vi, beforeEach } from 'vitest';

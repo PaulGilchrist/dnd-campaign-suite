@@ -28,7 +28,8 @@
 // faces here (rename law = row j, type-key labels = rows e–h/k–p/q, trim fallback =
 // row ae); its null-guard branch is unreachable from any call path (reported, not fixed).
 import { describe, it, expect } from 'vitest'
-import { computeCover, COVER, COVER_AC_BONUS } from './coverService.js'
+import { computeCover, COVER, COVER_AC_BONUS, coverObstacleWalls } from './coverService.js'
+import { occupiedCells } from '../../maps/settlementGeometry.js'
 
 describe('COVER constants', () => {
   it('pins the serialized level strings and AC bonuses (wire contract with all consumers)', () => {
@@ -59,7 +60,10 @@ describe('computeCover', () => {
     ['e: table on line ⇒ ¾ cover', A, T, [], [{ type: 'table', gridX: 2, gridY: 0, rotation: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Table' }],
     ['f: altar on line ⇒ ¾ cover', A, T, [], [{ type: 'altar', gridX: 2, gridY: 0, rotation: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Altar' }],
     ['g: bed on line ⇒ ¾ cover', A, T, [], [{ type: 'bed', gridX: 2, gridY: 0, rotation: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Bed' }],
-    ['h: bookshelf on line ⇒ ¾ cover', A, T, [], [{ type: 'bookshelf', gridX: 2, gridY: 0, rotation: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Bookshelf' }],
+    // Owner size-vs-player test (2027-01-01): a bookshelf is as tall AND
+    // wider than a player ⇒ full hide ⇒ FULL (the worked example, with walls
+    // and closed doors).
+    ['h: bookshelf on line ⇒ full cover (as tall and wider than a player)', A, T, [], [{ type: 'bookshelf', gridX: 2, gridY: 0, rotation: 0 }], { level: COVER.FULL, acBonus: null, sourceLabel: 'Bookshelf' }],
     ['i: ¾ item outranks half item ⇒ ¾ cover', A, T, [], [
       { type: 'table', gridX: 1, gridY: 0, rotation: 0 },
       { type: 'barrel', gridX: 3, gridY: 0 },
@@ -98,8 +102,64 @@ describe('computeCover', () => {
     ['ab: attacker and target on one walled cell ⇒ no cover', { gridX: 5, gridY: 5 }, { gridX: 5, gridY: 5 }, ['5,5'], [{ type: 'barrel', gridX: 5, gridY: 5 }], { level: COVER.NONE, acBonus: 0 }],
     ['ac: melee adjacency, closed door on target cell ⇒ no cover', A, { gridX: 1, gridY: 0 }, [], [{ type: 'door', gridX: 1, gridY: 0, open: false }], { level: COVER.NONE, acBonus: 0 }],
     ['ad: pillar on the attacker\'s own cell ⇒ no cover (start endpoint exclusive)', A, T, new Set(), [{ type: 'pillar', gridX: 0, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
+    // Phase 5 — the sea scatter joins the ladder (land AND water: one table).
+    ['sea-a: wreck on line ⇒ ¾ cover (multi-meter mass)', A, T, [], [{ type: 'wreck', gridX: 2, gridY: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Wreck' }],
+    ['sea-b: sea stack on line ⇒ ¾ cover (rock column)', A, T, [], [{ type: 'seaStack', gridX: 2, gridY: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'SeaStack' }],
+    ['sea-c: coral on line ⇒ half cover (waist-height blocker)', A, T, [], [{ type: 'coral', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Coral' }],
+    ['sea-d: debris on line ⇒ half cover (knee-height rubble)', A, T, [], [{ type: 'debris', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Debris' }],
+    ['sea-e: KELP on line ⇒ no cover ON PURPOSE (not an obstacle; vision obscurement is GM-enforced — no engine tier)', A, T, [], [{ type: 'kelp', gridX: 2, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
+    // Phase 5 — the land scatter joins (owner: "rocks, trees, etc. 1/2 cover").
+    ['land-a: oak on line ⇒ half cover (trunk)', A, T, [], [{ type: 'oak', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Oak' }],
+    ['land-b: spruce on line ⇒ half cover', A, T, [], [{ type: 'spruce', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Spruce' }],
+    ['land-c: boulder on line ⇒ half cover (rock mass)', A, T, [], [{ type: 'boulderA', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'BoulderA' }],
+    ['land-d: BUSH on line ⇒ no cover ON PURPOSE (soft flora, the kelp ruling)', A, T, [], [{ type: 'bush', gridX: 2, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
+    // Owner law: any physical object carries a value — with the owner's
+    // correction that an arrow slit (wall segment as an item) is ¾, not full.
+    ['full-item-a: arrow slit wall item ⇒ ¾ cover (owner ruling 2027-01-01)', A, T, [], [{ type: 'arrowSlitWall', gridX: 2, gridY: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'ArrowSlitWall' }],
+    ['half-i: firepit ⇒ half cover (stone ring)', A, T, [], [{ type: 'firepit', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Firepit' }],
+    ['half-j: tree (settlement scatter type) ⇒ half cover', A, T, [], [{ type: 'tree', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Tree' }],
+    ['half-k: boulder (settlement scatter type) ⇒ half cover', A, T, [], [{ type: 'boulder', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Boulder' }],
+    // The documented physical-but-not-obstacle exceptions stay tier-free.
+    ['none-x: trap ⇒ no cover (the owner\'s own exception)', A, T, [], [{ type: 'trap', gridX: 2, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
+    ['none-y: torch ⇒ no cover (wall-mounted chrome)', A, T, [], [{ type: 'torch', gridX: 2, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
+    ['none-z: web ⇒ no cover (hazard, not obstacle)', A, T, [], [{ type: 'web', gridX: 2, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
+    ['none-aa: stairs ⇒ no cover (walkable structure)', A, T, [], [{ type: 'stairs', gridX: 2, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
+    ['none-ab: skeleton ⇒ no cover (flat remains)', A, T, [], [{ type: 'skeleton', gridX: 2, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
   ])('%s', (_label, from, to, walls, placedItems, expected) => {
     expect(computeCover(from, to, walls, placedItems)).toEqual(expected)
+  })
+})
+
+// Owner ruling (2027-01-01): settlement buildings = FULL cover. Settlements are
+// ACTIVATABLE maps, so the settlement document IS the combat surface's mapData;
+// its buildings ride their own `buildings` lane, so coverObstacleWalls
+// synthesizes each footprint (settlementGeometry.occupiedCells — the same
+// enumeration the server's occupancy gate uses) as wall keys. The two cover
+// consumers (contextBuilder-map, damageRoll) share this ONE synthesis point.
+describe('coverObstacleWalls — settlement buildings block like walls', () => {
+  const building = { id: 'b1', x: 2, y: 0, w: 1, h: 1, rotation: 0 }
+
+  it('synthesizes each building footprint cell on top of the doc walls', () => {
+    const walls = coverObstacleWalls({ walls: ['1,1'], buildings: [building] })
+    expect(walls.has('1,1')).toBe(true)
+    for (const key of occupiedCells(building)) expect(walls.has(key)).toBe(true)
+    expect(walls.size).toBe(occupiedCells(building).size + 1)
+  })
+
+  it('is a no-op read for documents without a buildings lane (byte-identical)', () => {
+    expect(coverObstacleWalls({ walls: ['1,1'] }).has('1,1')).toBe(true)
+    expect(coverObstacleWalls({}).size).toBe(0)
+    expect(coverObstacleWalls(undefined).size).toBe(0)
+  })
+
+  it('a building cell on the ray grants FULL cover through the real table', () => {
+    const result = computeCover(
+      { gridX: 0, gridY: 0 },
+      { gridX: 4, gridY: 0 },
+      coverObstacleWalls({ buildings: [building] }),
+      [],
+    )
+    expect(result.level).toBe(COVER.FULL)
   })
 })
 

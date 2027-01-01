@@ -2,7 +2,7 @@ import { getCombatContext, getTargetFromAttacker } from '../rules/combat/damageU
 import * as mapsService from '../maps/mapsService.js';
 import { loadNPCs } from '../npcs/npcsService.js';
 import { computeRangeEffect, computeMeleeProximityEffect, getDistanceFeet, isHostileNPC, getNearestPlacedItem, rangeToFeet } from '../rules/combat/rangeValidation.js';
-import { computeCover } from '../rules/combat/coverService.js';
+import { computeCover, coverObstacleWalls } from '../rules/combat/coverService.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { getWolfAdvantageAgainst } from '../combat/auras/wolfAuraUtils.js';
 import { getDuplicityAdvantageAgainst } from '../combat/auras/duplicityAuraUtils.js';
@@ -348,7 +348,9 @@ function finalizeCover(base, coverResult) {
 }
 
 async function applyCoverModifiers({ base, attack, attackerPlayer, targetPos, mapData, playerStats, campaignName, isRanged }) {
-    const walls = mapData?.walls || new Set();
+    // Settlement buildings ride the walls lane (FULL cover) — the helper is
+    // the ONE synthesis point both cover consumers share.
+    const walls = coverObstacleWalls(mapData);
     let coverResult = computeCover(
         { gridX: attackerPlayer.gridX, gridY: attackerPlayer.gridY },
         { gridX: targetPos.gridX, gridY: targetPos.gridY },

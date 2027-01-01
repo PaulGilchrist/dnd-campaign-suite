@@ -26,8 +26,9 @@
  * actually reads off `placedItems` (decorative tree/boulder/bush types are
  * NOT cover in this engine):
  *  - HALF (+2 AC): single-cell barrel/chair/chest/crate/fountain/pillar/statue;
- *  - THREE_QUARTER (+5 AC): two-cell altar/bed/bookshelf/table (the second
- *    cell follows `rotation` — 90 ⇒ above, else right);
+ *  - THREE_QUARTER (+5 AC): two-cell altar/bed/table (the second cell follows
+ *    `rotation` — 90 ⇒ above, else right); bookshelf is FULL cover now (the
+ *    owner's size-vs-player ruling), so staging never places it as furniture;
  *  - FULL: a CLOSED DOOR item (`type:'door', open:false`) interposed on the
  *    ray — the same FULL tier a wall cell grants, but an item, so the whole
  *    staging layout lives in `placedItems` and every reuse is a pure
@@ -52,9 +53,15 @@ export const STAGING_MAP_NAME = 'Travel Encounter Stage';
 export const STAGING_MAP_SLUG = 'travel-encounter-stage';
 const STAGING_FILE_NAME = `${STAGING_MAP_SLUG}.json`;
 
-// Mirrors the sets in rules/combat/coverService.js (buildCoverMap).
+// The FURNITURE tiers staging places — mirrors the furniture sets in
+// rules/combat/coverService.js (buildCoverMap). Bookshelf left the ¾ set:
+// the owner's size-vs-player ruling (2027-01-01) made it FULL cover, and
+// staging's ¾ producers are altar/bed/table. coverService additionally
+// holds the Phase-5 SEA tiers (wreck/seaStack three-quarter, coral/debris
+// half) and the land scatter (trees/boulders half); staging never places
+// those, so its furniture sets stay the authored-kit subset.
 export const HALF_COVER_ITEM_TYPES = ['barrel', 'chair', 'chest', 'crate', 'fountain', 'pillar', 'statue'];
-export const THREE_QUARTER_COVER_ITEM_TYPES = ['altar', 'bed', 'bookshelf', 'table'];
+export const THREE_QUARTER_COVER_ITEM_TYPES = ['altar', 'bed', 'table'];
 
 const MIN_SPAWN_DIST = 2;  // keep the immediate party cluster open for melee
 const MAX_SPAWN_DIST = 13; // enemy ring is 6-12 from centre — cover out to 13 flanks it

@@ -132,7 +132,7 @@ Two attempts failed for a structural reason: (1) wall-based hulls read blocky/"a
 
 **Still queued:** Phase 3 (composite deck + water ring, zone-aware placement), Phase 5 (cover for objects + POI, land AND water — owner-deferred). Owner has NOT yet picked the order; optional rider: baked grain textures for the ship GLB.
 
-### Phase 3 — Composite deck + water ring (giant-squid bonus) — CLOSED 2026-12-31
+### Phase 3 — Composite deck + water ring (giant-squid bonus) — CLOSED 2026-12-31, commit `79716f330`
 - [x] Deck centered in a water ring (the Phase-2 board already IS the composite: hull sprite centered on the all-water `#356090` board; the ring is the water margin).
 - [x] Zone-aware monster placement: `shipDeckLayout.js` owns the zone metadata (`isShipDeckCellAt` hull-curve cell predicate + `shipFittingCells` + `shipWaterSpawnRing` Chebyshev band); `monsterTokenPlacement.js` gains `generateShipDeckMonsterPlacements` + `placeShipDeckMonsters`; `mintScene` swaps the caller's 30-grid rows for the zone-placed roster on shipDeck mints.
 - [x] Verify: lint 0 + suite 4235 files / 39154 tests + live Playwright 2D+3D (ring roster renders; swimmer moved water→water and boarder deck→deck in 3D by GM click).
@@ -148,15 +148,18 @@ Two attempts failed for a structural reason: (1) wall-based hulls read blocky/"a
 - [x] Verify — lint 0; travelEventPool/dataLoader/route-bias 81 tests + travel-lane 91 tests pass; JSON valid (224 rows, unique ids). Live event-firing is frequency-gated (random roll), not deterministically screenshot-able headlessly — noted, not claimed.
 - **Files:** `public/data/travel-events.json`, `src/services/campaign/travelEventPool.js`.
 
-### Phase 5 — Cover determination for objects + POI (LAND AND WATER) — owner-deferred 2026-12-31
-Owner directive: cover for map objects/POI is a LATER phase and must apply to **land AND water**, not water-only.
-- **Current state (verified 2026-12-31):** `src/services/rules/combat/coverService.js` `computeCover` already resolves cover from placed OBJECTS by type — three-quarter (`altar/table/bed/bookshelf`, +5 AC), half (`barrel/chair/chest/crate/fountain/pillar/statue`, +2 AC), full (walls + closed doors) — along the attacker→target Bresenham line (nearest covered cell wins, `sourceLabel` names the item). Applies to any attacker→target (player or monster). **POI grant NO cover** (separate layer, not in `buildCoverMap`). The 5 new sea items grant NO cover (not in the cover-type sets).
-- **Scope of this phase (general, land + water):**
-  - Extend cover determination to the object types that currently lack it — including the sea items (`seaStack`, `wreck`, `coral`, `kelp`, `debris`) — with sensible tiers, on BOTH land and water encounter maps (the cover map reads `placedItems` regardless of biome, so one tier table serves both).
-  - Decide whether **POI** should grant cover (owner open question — POI are currently cover-free by design) or stay cover-free.
-  - Decide `kelp`: cover tier vs vision-obscurement (kelp blocks sight more than it stops attacks).
-  - Keep the existing furniture tiers + walls/closed-door full cover unchanged (extend, don't rewrite).
-- **Files (expected):** `src/services/rules/combat/coverService.js` (tier sets), possibly a POI-cover path if owner wants it.
+### Phase 5 — Cover ladder for every physical object — CLOSED 2027-01-01
+Owner laws (verbatim, in order): cover for objects must apply to **land AND water**; "cover does not have to be dense, just has to have something that can optionally be used strategically"; "basically any game object on the map that is not just a UI overlay (ex: room names or spell overlays are UI overlays with no cover since they are not really there), needs a cover value. I guess there are some exceptions like traps would not afford cover, but a wall would, a door would, etc."; "Cover will always be one of none, 1/2, 3/4, or full. Rules show how much AC bonus each provides."; "Wall is full cover / Closed door is full cover / bookshelf is full cover … think about how big an item is compared to a player and if they can fully or only partially hide behind it. Example: A tree is tall, but usually not as wide as a player so not full cover. But a bookshelf is as tall and wider than a player so can be full cover … No way to shoot an arrow through a closed door so full cover"; "arrow slit is 3/4 cover"; "maps without some cover to leverage are boring."
+- **Tier table shipped (`coverService.js`, one table serving land AND water — the cover map reads `placedItems` regardless of biome):**
+  - **FULL:** walls-lane rows, closed doors, hidden-then-closed secret doors (existing) + the **bookshelf** item (owner worked example: as tall AND wider than a player ⇒ full hide; the FULL-item tier names its `sourceLabel`; consumer's `isAutoMiss` face unchanged).
+  - **¾ (+5):** altar, table, bed, wreck, seaStack, **arrowSlitWall** (owner ruling: wall segment with a firing gap).
+  - **½ (+2):** barrel, chair, chest, crate, fountain, pillar, statue, coral, debris, firepit, tree, boulder, oak, spruce, pine, willow, maple, boulderA, boulderB (trees/boulders: owner worked example — tall but NARROW ⇒ partial).
+  - **None (documented physical-but-not-obstacle exceptions):** trap (owner's own example), torch (wall-mounted chrome), web (hazard), stairs (walkable structure), skeleton (flat remains), bush + kelp (soft flora — vision obscurement is GM-enforced per the app's established ink-cloud/darkness pattern; no obscurement engine exists and adding one is feature-sized).
+  - **UI overlays** (room names/POI pins/spell overlays) never enter `placedItems` — cover-free by construction (owner's own example). **POI lane = markers** (indoor renders text labels) ⇒ stay cover-free by design.
+- **Follow-on:** staging's ¾ furniture set dropped bookshelf (now FULL; staging ¾ producers = altar/bed/table).
+- **Settlement buildings = FULL cover — IMPLEMENTED (owner correction: "But I can make a settlement map active"):** settlement maps ARE in the maps lane (activatable), so the settlement document IS the combat surface's mapData. `coverService.coverObstacleWalls(mapData)` synthesizes each building's footprint cells (`settlementGeometry.occupiedCells` — the same enumeration the server occupancy gate uses) as wall keys; the two cover consumers (contextBuilder-map `applyCoverModifiers`, damageRoll `computeCoverAdjustment`) share that ONE synthesis point. Battle-map docs carry no `buildings` lane ⇒ byte-identical reads. Two test mocks (contextBuilder-map.test, buildAttackContext-map.test) moved to importActual-spread (the real helper must ride; only computeCover stubbed). Live-verified: qa-town-40's 36-cell building synthesizes into 250 wall cells; a shot THROUGH it = full, AROUND it = none.
+- **Verification:** coverService matrix pins (50 tests) + staging pins; live in-browser probe of the REAL module against the underwater fixture's own items (wreck/seaStack ¾, coral/debris ½, kelp none) and the full ladder (door full, bookshelf full, arrowSlitWall ¾, oak/tree/boulder/firepit ½, trap/torch/web/stairs/skeleton/bush none). Suite 4235 files / 39172 tests; eslint 0.
+- **Files:** `src/services/rules/combat/coverService.js` (+test), `src/services/encounters/encounterStagingService.js` (+test comment).
 
 ---
 

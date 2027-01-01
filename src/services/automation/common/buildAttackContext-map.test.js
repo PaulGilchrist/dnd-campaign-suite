@@ -46,9 +46,12 @@ vi.mock('../../rules/combat/rangeValidation.js', async (importOriginal) => ({
     rangeToFeet: vi.fn(),
 }));
 
-vi.mock('../../rules/combat/coverService.js', () => ({
-    computeCover: vi.fn(),
-}));
+// The real coverObstacleWalls rides along (damageRoll calls it for the walls
+// lane — settlement buildings synthesize into it); only computeCover is stubbed.
+vi.mock('../../rules/combat/coverService.js', async () => {
+    const actual = await vi.importActual('../../rules/combat/coverService.js');
+    return { ...actual, computeCover: vi.fn() };
+});
 
 vi.mock('../../npcs/npcsService.js', () => ({
     loadNPCs: vi.fn(),
