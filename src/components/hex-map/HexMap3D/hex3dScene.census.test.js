@@ -46,6 +46,9 @@ const STRUCTURE = {
 const CANVAS_CTX = {
     font: '', textAlign: '', textBaseline: '', lineWidth: 0, strokeStyle: '', fillStyle: '',
     measureText: () => ({ width: 100 }), strokeText: vi.fn(), fillText: vi.fn(),
+    // Fog haze sprite bake (_fogSpriteTexture): radial gradient + fill.
+    fillRect: vi.fn(),
+    createRadialGradient: () => ({ addColorStop: vi.fn() }),
 };
 
 describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
@@ -91,6 +94,8 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             rulerLabel: 0,
             // Phase-4 step-cost decision face (R12): absent on a plain build.
             stepCostChip: 0,
+            // Fog haze lane (backlog 2026-12-31): no weather → no haze cloud.
+            fogHaze: 0,
         });
     });
 
@@ -143,6 +148,47 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         expect(buildSpy).not.toHaveBeenCalled();
     });
 
+    // Fog haze lane (backlog 2026-12-31): the fog bucket's over-board Points
+    // cloud is the census face — 1 while weather buckets to fog, 0 for every
+    // other sky — built/torn down across transitions on the SAME patch lane
+    // (the group clear at the top of setWeather), never a rebuild. The
+    // scene.fog distance wash coexists with the cloud; both clear together.
+    it('fog builds the haze treatment; every other weather tears it down', async () => {
+        const scene = await builtScene();
+        const buildSpy = vi.spyOn(scene, 'buildMap');
+        const FOG = { condition: 'fog', label: 'Fog', icon: 'smog' };
+
+        scene.setWeather(FOG);
+        expect(scene.getCensus().fogHaze).toBe(1);
+        expect(scene.weatherGroup.children).toHaveLength(1);
+        expect(scene.weatherGroup.children[0].userData.census).toEqual({ kind: 'fogHaze' });
+        // The over-board cloud AND the distance wash ride together.
+        expect(scene.scene.fog).not.toBeNull();
+
+        // Clear weather: the haze cloud and the wash both go.
+        scene.setWeather({ condition: 'clear', label: 'Clear', icon: 'sun' });
+        expect(scene.getCensus().fogHaze).toBe(0);
+        expect(scene.weatherGroup.children).toHaveLength(0);
+        expect(scene.scene.fog).toBeNull();
+
+        // fog → rain: the rain Points REPLACE the haze (untagged, so the fog
+        // census reads 0 while the group still carries the rain cloud)…
+        scene.setWeather({ condition: 'rain', label: 'Rain', icon: 'cloud-rain' });
+        expect(scene.getCensus().fogHaze).toBe(0);
+        expect(scene.weatherGroup.children).toHaveLength(1);
+        // …and fog → rain → fog rebuilds the haze cloud.
+        scene.setWeather(FOG);
+        expect(scene.getCensus().fogHaze).toBe(1);
+
+        // No weather at all: empty group, null wash, zero census.
+        scene.setWeather(null);
+        expect(scene.getCensus().fogHaze).toBe(0);
+        expect(scene.weatherGroup.children).toHaveLength(0);
+        expect(scene.scene.fog).toBeNull();
+
+        expect(buildSpy).not.toHaveBeenCalled();
+    });
+
     // bug-river-branches-dropped-by-orderHexPath: a branching river builds one
     // tube per corridor segment and riverHexes counts EVERY chain hex — the
     // old post-orderHexPath census undercounted branches (Faerûn read 173 of
@@ -171,6 +217,7 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             hoverHex: 0, hexOutline: 0, partyFootprint: 0,
             rulerLine: 0, rulerPoint: 0, rulerLabel: 0,
             stepCostChip: 0,
+            fogHaze: 0,
         });
     });
 });

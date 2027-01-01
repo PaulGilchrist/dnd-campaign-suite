@@ -633,6 +633,10 @@ export class Hex3DScene {
         this._weatherKind = null;
         this._weatherCondition = null;
         this._weatherPoints = null;
+        // Fog haze lane (backlog 2026-12-31): the soft radial sprite the fog
+        // Points share — cache-owned per scene instance like the relief kit,
+        // NEVER disposed by _clearGroup (only dispose() releases it).
+        this._fogHazeTexture = null;
         this._mapSpan = 0;
         this._labelWorldH = LABEL_WORLD_HEIGHT;
         this._hexCols = 0;
@@ -814,14 +818,25 @@ export class Hex3DScene {
         const pts = this._weatherPoints;
         if (pts && pts.visible) {
             const pos = pts.geometry.attributes.position;
-            const rain = this._weatherKind === 'rain';
-            const fall = rain ? 9 : 1.6;
-            for (let i = 0; i < pos.count; i++) {
-                let y = pos.getY(i) - fall;
-                if (y < 0) y = this._weatherCeil;
-                pos.setY(i, y);
-                if (!rain) {
-                    pos.setX(i, pos.getX(i) + Math.sin(this._tick * 0.02 + i) * 0.35);
+            // Fog haze drifts sideways (a slow per-point sine wander, bounded
+            // by integrating the sine — no fall: the band hangs over the
+            // board); rain falls fast, snow falls slow with a lateral sway.
+            if (this._weatherKind === 'fog') {
+                const half = (this._mapSpan || 1000) * 0.62;
+                for (let i = 0; i < pos.count; i++) {
+                    const x = pos.getX(i) + Math.sin(this._tick * 0.004 + i * 1.7) * 0.6;
+                    pos.setX(i, x > half ? -half : (x < -half ? half : x));
+                }
+            } else {
+                const rain = this._weatherKind === 'rain';
+                const fall = rain ? 9 : 1.6;
+                for (let i = 0; i < pos.count; i++) {
+                    let y = pos.getY(i) - fall;
+                    if (y < 0) y = this._weatherCeil;
+                    pos.setY(i, y);
+                    if (!rain) {
+                        pos.setX(i, pos.getX(i) + Math.sin(this._tick * 0.02 + i) * 0.35);
+                    }
                 }
             }
             pos.needsUpdate = true;
@@ -1312,7 +1327,9 @@ export class Hex3DScene {
             if (o.geometry && !o.userData.sharedPoiAsset) o.geometry.dispose();
             const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
             for (const m of mats) {
-                // Sprite labels own their canvas texture; nothing else has maps.
+                // Sprite labels own their canvas texture; the fog haze material's
+                // map is the cache-owned soft sprite (_fogHazeTexture) — never
+                // disposed here, only by dispose().
                 if (o.isSprite && m.map) m.map.dispose();
                 m.dispose();
             }
@@ -1441,6 +1458,11 @@ export class Hex3DScene {
             // Phase-4 step-cost decision face (R12): one chip per adjacent
             // hex while travel is active.
             stepCostChip: 0,
+            // Fog haze lane (backlog 2026-12-31): the over-board fog Points
+            // cloud — 1 while weather buckets to fog, 0 for every other sky
+            // (the rain/snow Points stay untagged; this kind is the fog
+            // treatment's census face).
+            fogHaze: 0,
         };
         const visit = (obj) => {
             const tag = obj.userData.census;
@@ -1455,6 +1477,10 @@ export class Hex3DScene {
         if (this.footprintGroup) this.footprintGroup.children.forEach(visit);
         if (this.rulerGroup) this.rulerGroup.children.forEach(visit);
         if (this.stepCostGroup) this.stepCostGroup.children.forEach(visit);
+        // The weather lane's census face: only the fog haze is tagged (the
+        // rain/snow Points carry no kind), so this traversal never changes a
+        // non-fog census.
+        if (this.weatherGroup) this.weatherGroup.children.forEach(visit);
         return census;
     }
 
@@ -2234,6 +2260,13 @@ export class Hex3DScene {
             typeof weather?.condition === 'string' && weather.condition ? weather.condition : null;
         this._applySceneFog();
         if (this._weatherKind !== 'rain' && this._weatherKind !== 'snow') {
+            // The fog bucket's over-board treatment (backlog 2026-12-31): the
+            // scene.fog distance wash alone leaves the PLAY-ZOOM face bare —
+            // at play distance the board sits inside the fog near-plane, so
+            // nothing reads over the board. The haze Points cloud is the
+            // rain/snow lane's twin: same build/teardown seam (the group is
+            // cleared at the top of every setWeather), same rAF drift lane.
+            if (this._weatherKind === 'fog') this._buildFogHaze();
             this.weatherGroup.visible = this.showWeather;
             return;
         }
@@ -2260,6 +2293,78 @@ export class Hex3DScene {
         this.weatherGroup.add(pts);
         this._weatherPoints = pts;
         this.weatherGroup.visible = this.showWeather;
+    }
+
+    // The fog bucket's over-board haze (backlog 2026-12-31): one Points cloud
+    // of soft radial puffs drifting in a low band over the board — the
+    // rain/snow lane's structural twin (BufferGeometry positions + a single
+    // material, built per setWeather, torn down by the group clear at its
+    // top). Sizes derive from the map span like the rain/snow spread, so the
+    // treatment reads at BOTH the atlas fit and a play zoom dolly.
+    _buildFogHaze() {
+        const THREE = this.THREE;
+        const span = this._mapSpan || 1000;
+        // Density is a COVERAGE law, not a sparkle law: at atlas fit the puffs
+        // project ~100-140 px each, so a sparse cloud reads as isolated dots
+        // over the table instead of a fog bank. 700 overlapping puffs cohere
+        // into a layer at fit AND keep the play-zoom veil solid.
+        const count = 700;
+        const positions = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+            // Spread stays INSIDE the board footprint (±0.45 span): a wider
+            // slab scatters puffs over the bare table beyond the board, where
+            // at atlas fit they read as isolated dots instead of fog.
+            positions[i * 3] = (Math.random() - 0.5) * span * 0.9;
+            // Band ABOVE the tallest relief (mountains top out ≈126 with
+            // noise): a low band sinks inside the highlands and the depth
+            // test hides it there — the haze must read over land AND water.
+            // Still well under the play-zoom camera: a layer you look DOWN
+            // through.
+            positions[i * 3 + 1] = 120 + Math.random() * 100;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * span * 0.9;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({
+            map: this._fogSpriteTexture(),
+            color: 0xC8D0D4,
+            size: span * 0.06,
+            transparent: true,
+            // Soft radial edges dilute a low opacity — 0.32 read as a faint
+            // sheen over land at play zoom (the water puffs read, the land
+            // veil did not). The 700-puff overlap now carries the density, so
+            // a middling opacity keeps the layering soft but the wash real.
+            opacity: 0.4,
+            depthWrite: false,
+        });
+        const pts = new THREE.Points(geo, mat);
+        pts.userData.census = { kind: 'fogHaze' };
+        this.weatherGroup.add(pts);
+        this._weatherPoints = pts;
+    }
+
+    // The soft radial sprite every haze puff samples — canvas-baked once per
+    // scene instance (cache-owned like the relief kit: _clearGroup disposes
+    // the per-build geometry/material but NEVER this texture; dispose() is
+    // its only release).
+    _fogSpriteTexture() {
+        if (this._fogHazeTexture) return this._fogHazeTexture;
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        const ctx = canvas.getContext('2d');
+        // Hard-ish core: a fully soft gradient shrinks each puff's effective
+        // core below its on-screen spacing, so a dense cloud still reads as
+        // scattered dots at atlas fit. The wide 0.6 stop keeps the core wide
+        // enough that neighbours overlap into a layer.
+        const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+        grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+        grad.addColorStop(0.6, 'rgba(255,255,255,0.5)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 128, 128);
+        this._fogHazeTexture = new this.THREE.CanvasTexture(canvas);
+        return this._fogHazeTexture;
     }
 
     _applySceneFog() {
@@ -2307,6 +2412,8 @@ export class Hex3DScene {
         }
         this._skyTexture?.dispose();
         this._skyTexture = null;
+        this._fogHazeTexture?.dispose();
+        this._fogHazeTexture = null;
         this._weatherPoints = null;
     }
 }
