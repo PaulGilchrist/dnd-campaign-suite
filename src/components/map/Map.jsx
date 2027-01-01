@@ -348,7 +348,7 @@ function EncounterTokenConfirmModals({ actions }) {
                     onCancel={actions.cancelSetDelete}
                     onConfirm={actions.confirmSetDelete}
                 >
-                    Delete &quot;{pendingSetDelete.title}&quot; — {pendingSetDelete.count} tokens on this map? The saved encounter stays in the Encounter Builder.
+                    Delete &quot;{pendingSetDelete.title}&quot; — {pendingSetDelete.count} token{pendingSetDelete.count === 1 ? '' : 's'} on this map? The saved encounter stays in the Encounter Builder.
                 </DeleteConfirmModal>
             )}
         </>

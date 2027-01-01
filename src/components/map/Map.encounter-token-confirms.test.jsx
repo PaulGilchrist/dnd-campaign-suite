@@ -70,6 +70,14 @@ describe('EncounterTokenConfirmModals — the SET-DELETE tier', () => {
         expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     });
 
+    it('pluralizes the on-map count — a ONE-token encounter reads "1 token", never "1 tokens"', () => {
+        renderConfirms({ pendingSetDelete: { encounterName: 'ogre-drill', title: 'Ogre Drill', count: 1 } });
+        const dialog = screen.getByRole('dialog', { name: 'Delete Encounter Tokens?' });
+        expect(dialog).toHaveTextContent('Delete "Ogre Drill" — 1 token on this map? The saved encounter stays in the Encounter Builder.');
+        // The buggy hardcoded plural must be absent at count 1.
+        expect(dialog.textContent).not.toContain('1 tokens');
+    });
+
     it('routes confirm and cancel independently of the START tier', () => {
         const actions = renderConfirms({ pendingSetDelete: DELETE_PENDING });
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
