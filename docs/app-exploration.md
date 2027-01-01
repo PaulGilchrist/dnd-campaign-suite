@@ -202,8 +202,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2027-01-01 (cycle 17): The sticky toast's × control is hardcoded "Dismiss enforcement notice" for ALL sticky consumers.** `MapNoticeToast.jsx` renders `aria-label`/`title` "Dismiss enforcement notice" (the lane's original §8.4 enforcement-advisory consumer), but sticky toasts now also carry encounter-start refusals and deploy refusals (cycle-17 live witness: the dismiss button on an "Encounter refused — …" toast reads "Dismiss enforcement notice"). Suggestion: generalize the label ("Dismiss notice" or thread a per-producer label), mirroring the `Map.jsx:351` pluralization fix sibling (`bug-set-delete-confirm-token-pluralization.md`). Non-blocking; screen-reader copy accuracy only.
-
 
 
 

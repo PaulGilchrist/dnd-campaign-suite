@@ -14,7 +14,10 @@
 // { sticky: true } at the producer, so the hook never arms an auto-hide and
 // this renders a visible × dismiss control (fa-xmark, mirroring the
 // ItemDetailsDock close button); non-sticky lanes render byte-identical to
-// before — timer decides, no control.
+// before — timer decides, no control. The × label is the producer-neutral
+// "Dismiss notice" (backlog 2027-01-01 cycle 17): the sticky slot also
+// carries encounter-start and deploy refusals, which are not enforcement
+// notices — same idiom as the hex lane's TravelToast.jsx sticky ×.
 const MapNoticeToast = ({ message, sticky = false, onDismiss }) => {
     if (!message) return null;
     return (
@@ -24,8 +27,8 @@ const MapNoticeToast = ({ message, sticky = false, onDismiss }) => {
                 <button
                     type="button"
                     className="map-toast-dismiss"
-                    aria-label="Dismiss enforcement notice"
-                    title="Dismiss enforcement notice"
+                    aria-label="Dismiss notice"
+                    title="Dismiss notice"
                     onClick={onDismiss}
                 >
                     <i className="fa-solid fa-xmark" aria-hidden="true" />
