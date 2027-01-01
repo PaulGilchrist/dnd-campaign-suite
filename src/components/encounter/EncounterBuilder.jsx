@@ -14,6 +14,7 @@ import MonsterCardModal from './MonsterCardModal.jsx';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import AiRefineButton from '../common/AiRefineButton.jsx';
 import { formatEncounterName } from '../../services/encounters/encountersService.js';
+import { resolveMonsterRefs } from '../../services/encounters/monsterRefHydration.js';
 import useEncounterLinks from '../../hooks/management/useEncounterLinks.js';
 import EncounterLinksSection from './EncounterLinksSection.jsx';
 import { consumePendingEncounterLoad, subscribeToEncounterLoad } from '../../services/ui/encounterLoadSignal.js';
@@ -92,16 +93,6 @@ function stripMonsters(monsters) {
     name: m.name,
     qty: m.qty || 1,
   }));
-}
-
-// Resolve saved/refined monster refs back into bestiary rows (bestiary-first,
-// ref-fallback) — shared by the load lane and the AI-refine proposal lane so
-// the hydration rule lives in exactly one place.
-function resolveMonsterRefs(refs, monsters) {
-  return (refs || []).map(ref => {
-    const full = (monsters || []).find(m => m.index === ref.index);
-    return full ? { ...full, qty: ref.qty || 1 } : { ...ref, qty: ref.qty || 1 };
-  });
 }
 
 // AI-refine proposal → working-draft state (kept out of the component to stay

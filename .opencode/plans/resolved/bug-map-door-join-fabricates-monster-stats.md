@@ -46,3 +46,27 @@ Hydrate the saved refs before the join, reusing the ONE hydration rule:
 
 ### Severity
 Data integrity risk. Monsters join combat with wrong defensive/offensive numbers in both directions (a Goblin fights at AC 10/HP 10 instead of AC 15/HP 7 — sometimes easier, sometimes harder than the book), every join emits loud console errors (Class A tell), and the same fabrication rides the hex placed-encounter travel fire + POI + settlement doors because they share the one engine. The EB control leg proves the intended shape is achievable with the rule that already exists.
+
+## Resolution
+
+**FIXED 2027-01-01.** The black-box diagnosis was CONFIRMED exactly — no divergence from the suggested fix's shape.
+
+**Root cause (verified):** `startSavedEncounterFromMap` passed the saved encounter's RAW `{index,name,qty}` roster refs straight to `addMonstersToInitiative`; the join lane reads its stat fields (`armor_class`, `hit_points`, `size`, `speed`, saves) off the rows it is given, so every raw ref fabricated stats (loud `[AC] ... Defaulting to 10` + silent `hit_points || 10` + `size: null` + `speed: null` + all-zero saves + `monsterType: undefined`). The EB's own Join Encounter lane hydrates first via `resolveMonsterRefs` (bestiary-first, ref-fallback) — the one rule the map-door engine skipped.
+
+**Fix (minimal, mirrors the established pattern):**
+1. `src/services/encounters/monsterRefHydration.js` (NEW) — `resolveMonsterRefs` moved VERBATIM out of `EncounterBuilder.jsx` into the shared service module (the `monsterBestiarySearch.js` move idiom — a component-level helper cannot be imported by the service without inverting the dependency). The hydration rule still lives in exactly one place.
+2. `src/services/encounters/startEncounterFromMap.js` — hydrate `saved.selectedMonsters` through `resolveMonsterRefs` against `loadMonsters()` (the SAME `/data/monsters.json` source the EB's `useMonstersData` hook feeds) BEFORE `addMonstersToInitiative`; labels + count now read the hydrated rows (EB byte-parity). The validate-first roster guard still reads the RAW saved shape and fires before the bestiary load (a refused ask never fetches monsters).
+3. `src/components/encounter/EncounterBuilder.jsx` — local `resolveMonsterRefs` deleted; import from the shared module (load lane + AI-refine lane unchanged in behavior).
+4. `src/services/encounters/startEncounterFromMap.test.js` — the raw-roster pass-through pin MIGRATED (no-legacy policy): the happy-join pin now asserts the HYDRATED rows reach the join lane (mocked bestiary mirroring the real goblin/wolf rows), plus new pins: unknown-index ref-fallback stays joinable as the raw ref, and the no-roster refusals never touch the bestiary load.
+
+**Dual-ruleset:** N/A — monsters.json is version-agnostic shared data (`/data/`, not `/data/2024/`); `loadMonsters()` is the one loader for both rulesets. No sibling module needed the same fix.
+
+**OPEN QUESTION carried (NOT decided here, per dispatch instruction):** suggested fix #3's second face — whether an unresolvable monster index should refuse loudly (no-fallback law) instead of the current ref-fallback (unknown names stay joinable). The fix keeps the EXISTING ref-fallback behavior for unknown indices (minimal fix = hydration of known refs only) and pins it in the test file; the policy call remains open for the owner. The companion Class A item (`hit_points || 10` silent fallback at encounterToInitiative.js:159, now unreachable for saved-encounter joins but still live for any other statless row) is also untouched — separate dispatch per the bug file.
+
+**Verification:**
+- LIVE A/B re-run in test-campaign (Playwright): map-door join (Items-panel chip drag → armed token → Start Encounter → Yes, Start) landed `Goblin 1`/`Goblin 2` with the REAL bestiary row — `ac: 15`, `maxHp/currentHp: 7/7`, `size: 'Small'`, `speed: 30`, `monsterType: 'humanoid'` — and ZERO `[AC]` console errors (console clean since reload; the only `[AC]` errors in session history were the pre-fix repro's two). Log rows honest: `encounter/started` + `encounter/joined` — `Test Encounter: 2x Goblin`. Toast `"Test Encounter" joined initiative`.
+- EB control leg re-ridden after the fix: same saved encounter → `Goblin 3`/`Goblin 4` with identical real stats (AC 15 / 7/7 / Small / 30 / humanoid) — the EB lane is unharmed by the import move; all four board rows now byte-identical in shape.
+- `npx vitest run src/services/encounters/startEncounterFromMap.test.js` — 7/7 pass.
+- `npx vitest run src/services/encounters/ src/components/encounter/` — 3118/3118 pass (both touched folders).
+- `npm run lint` — zero warnings (exit 0). `node .opencode/plans/no-timers-guard.mjs` — OK.
+- Cleanup: deployed encounter tokens removed via the set-delete lane; test-map.json round-tripped BYTE-IDENTICAL (`git status public/campaigns/test-campaign/` empty); Admin `Clear Change Data` + `Clear Campaign Log` run — GET-verified `{}` / `[]` / log file absent on disk.

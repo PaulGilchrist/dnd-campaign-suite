@@ -13,6 +13,8 @@
 // console.error stacking, the failing layer below owns the one app line).
 import { loadEncounter, formatEncounterName } from './encountersService.js';
 import { addMonstersToInitiative } from './encounterToInitiative.js';
+import { resolveMonsterRefs } from './monsterRefHydration.js';
+import { loadMonsters } from '../ui/dataLoader.js';
 
 export async function startSavedEncounterFromMap({ campaignName, encounterName, characters }) {
   // Validate-first (no-fallback law): a malformed ask is a loud refusal with
@@ -39,14 +41,27 @@ export async function startSavedEncounterFromMap({ campaignName, encounterName, 
     throw new Error(`Start Encounter refused — "${formatEncounterName(encounterName)}" has no monster roster`);
   }
 
+  // The saved row carries RAW {index,name,qty} refs — the join lane reads its
+  // stat fields (armor_class, hit_points, size, speed, saves) off the rows it
+  // is given, so raw refs would fabricate stats (AC 10 / HP 10 / null size+
+  // speed, loud [AC] console.error). Hydrate through the ONE hydration rule
+  // the EB load path uses (bestiary-first, ref-fallback — the same
+  // /data/monsters.json source the EB's useMonstersData hook feeds it), so
+  // the owner ruling's "just like if the GM clicked Join Encounter from the
+  // encounter builder" holds on the stats axis too (bug-map-door-join-
+  // fabricates-monster-stats). Unknown indices keep the raw ref (joinable,
+  // no stats) — the EB load lane's existing ref-fallback face, unchanged.
+  const bestiary = await loadMonsters();
+  const monsters = resolveMonsterRefs(roster, bestiary);
+
   const title = formatEncounterName(encounterName);
-  const monsterLabels = roster.map(m => `${m.qty || 1}x ${m.name}`);
-  await addMonstersToInitiative(roster, characters, campaignName, {
+  const monsterLabels = monsters.map(m => `${m.qty || 1}x ${m.name}`);
+  await addMonstersToInitiative(monsters, characters, campaignName, {
     type: 'encounter',
     action: 'joined',
     encounterName: title,
     monsters: monsterLabels,
   }, { savedEncounterName: title });
 
-  return { title, count: roster.length };
+  return { title, count: monsters.length };
 }
