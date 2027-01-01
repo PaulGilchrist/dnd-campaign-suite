@@ -160,7 +160,7 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2026-12-31 — GM weather picker + 3D weather parity (OWNER DECISION 2027-01-01: WILL build at the end of this run).** Fog landed 2027-01-01 (`improve(weather-fog-treatment)`); weather is still only ROLLABLE via the travel lane's GM re-roll die (`travel-weather-reroll`, R13 2026-12-27). Owner scope: (1) PICKER — choose-vs-roll UI on the EXISTING write lane (weatherService roll → `setWeather` → map-doc `weather` field → SSE → 2D overlay / 3D particles / audio beds / travel budget; conditions table `weatherConditions.js`), reachable from BOTH hex views per the owner's "picked in EITHER the 2D or 3D hex map, it displays in both" phrasing → hex-toolbar control (the shared 2D↔3D toolbar lane), GM-gated per the R13 pattern; (2) THE HARDER HALF — 3D treatment parity: `weatherParticlesFor` is icon-keyed and returns NULL for cloudy (`cloud`), wind (`wind`), extreme (`triangle-exclamation`) — those three carry 2D overlays but ZERO 3D treatment (the `scene.fog` wash is invisible at play zoom); add lanes mirroring the rain/snow/fog pattern (the 2D `OVERLAY_CONFIG` names each condition's particle language: cloud / wind / extreme streaks). The "displays in both" convergence plumbing ALREADY exists (map-doc + SSE, both views consume — the fog lane proved the 3D side live); those are verification legs only. Re-sized from feature-sized to S/M (picker) + M (parity lanes).
+
 
 
 

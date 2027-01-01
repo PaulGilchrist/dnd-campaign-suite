@@ -96,6 +96,11 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             stepCostChip: 0,
             // Fog haze lane (backlog 2026-12-31): no weather → no haze cloud.
             fogHaze: 0,
+            // Parity treatment lanes (owner decision 2027-01-01): no weather →
+            // no cloud shadow drift, no wind gust streaks, no extreme front.
+            cloudDrift: 0,
+            windStreaks: 0,
+            extremeStreaks: 0,
         });
     });
 
@@ -189,6 +194,66 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         expect(buildSpy).not.toHaveBeenCalled();
     });
 
+    // Parity treatment lanes (owner decision 2027-01-01): cloudy/wind/extreme
+    // join fog's build/teardown seam — each treatment's Points cloud IS its
+    // census kind (1 while its weather buckets to that kind, 0 for every other
+    // sky), built/torn down across transitions on the SAME patch lane (the
+    // group clear at the top of setWeather), never a rebuild. The scene.fog
+    // wash stays fog-only (the parity lanes add the over-board particles, not
+    // the distance wash that is invisible at play zoom); rain/snow Points stay
+    // untagged (the pre-parity census law).
+    it('cloudy/wind/extreme build their parity treatments; every other weather tears them down', async () => {
+        const scene = await builtScene();
+        const buildSpy = vi.spyOn(scene, 'buildMap');
+        const CLOUDY = { condition: 'cloudy', label: 'Cloudy', icon: 'cloud' };
+        const WIND = { condition: 'wind', label: 'High Wind', icon: 'wind' };
+        const EXTREME = { condition: 'extreme', label: 'Extreme', icon: 'triangle-exclamation' };
+
+        const treatments = () => {
+            const c = scene.getCensus();
+            return { fogHaze: c.fogHaze, cloudDrift: c.cloudDrift, windStreaks: c.windStreaks, extremeStreaks: c.extremeStreaks };
+        };
+
+        // Each treatment builds ALONE — one tagged Points cloud per sky.
+        scene.setWeather(CLOUDY);
+        expect(treatments()).toEqual({ fogHaze: 0, cloudDrift: 1, windStreaks: 0, extremeStreaks: 0 });
+        expect(scene.weatherGroup.children).toHaveLength(1);
+        expect(scene.weatherGroup.children[0].userData.census).toEqual({ kind: 'cloudDrift' });
+
+        scene.setWeather(WIND);
+        expect(treatments()).toEqual({ fogHaze: 0, cloudDrift: 0, windStreaks: 1, extremeStreaks: 0 });
+        expect(scene.weatherGroup.children).toHaveLength(1);
+        expect(scene.weatherGroup.children[0].userData.census).toEqual({ kind: 'windStreaks' });
+
+        scene.setWeather(EXTREME);
+        expect(treatments()).toEqual({ fogHaze: 0, cloudDrift: 0, windStreaks: 0, extremeStreaks: 1 });
+        expect(scene.weatherGroup.children).toHaveLength(1);
+        expect(scene.weatherGroup.children[0].userData.census).toEqual({ kind: 'extremeStreaks' });
+
+        // The wash stays fog-only across every parity sky.
+        expect(scene.scene.fog).toBeNull();
+
+        // fog ↔ parity transitions replace the cloud on the same patch lane.
+        scene.setWeather({ condition: 'fog', label: 'Fog', icon: 'smog' });
+        expect(treatments()).toEqual({ fogHaze: 1, cloudDrift: 0, windStreaks: 0, extremeStreaks: 0 });
+        expect(scene.scene.fog).not.toBeNull();
+
+        // Clear weather tears everything down (empty group, null wash).
+        scene.setWeather({ condition: 'clear', label: 'Clear', icon: 'sun' });
+        expect(treatments()).toEqual({ fogHaze: 0, cloudDrift: 0, windStreaks: 0, extremeStreaks: 0 });
+        expect(scene.weatherGroup.children).toHaveLength(0);
+        expect(scene.scene.fog).toBeNull();
+
+        // The rain/snow Points stay untagged — a rain sky adds the cloud
+        // without touching any parity census kind.
+        scene.setWeather({ condition: 'rain', label: 'Rain', icon: 'cloud-rain' });
+        expect(treatments()).toEqual({ fogHaze: 0, cloudDrift: 0, windStreaks: 0, extremeStreaks: 0 });
+        expect(scene.weatherGroup.children).toHaveLength(1);
+
+        // All of it is patch-only: no weather state ever triggers a rebuild.
+        expect(buildSpy).not.toHaveBeenCalled();
+    });
+
     // bug-river-branches-dropped-by-orderHexPath: a branching river builds one
     // tube per corridor segment and riverHexes counts EVERY chain hex — the
     // old post-orderHexPath census undercounted branches (Faerûn read 173 of
@@ -218,6 +283,7 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
             rulerLine: 0, rulerPoint: 0, rulerLabel: 0,
             stepCostChip: 0,
             fogHaze: 0,
+            cloudDrift: 0, windStreaks: 0, extremeStreaks: 0,
         });
     });
 });

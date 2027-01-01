@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Hex3DScene } from './hex3dScene.js';
 import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
 import useRuler from '../../map/hooks/useRuler.js';
+import WeatherPicker from '../WeatherPicker.jsx';
 import './HexMap3D.css';
 
 // Read-only 3D diorama for outdoor hex maps — the outdoor twin of
@@ -25,6 +26,11 @@ function HexMap3D({
     onToggleTravel,
     onPoiPick,
     onBoardPick,
+    // GM weather picker (owner decision 2027-01-01): the 3D toolbar mounts the
+    // SAME picker component the 2D toolbar owns — a pick made in EITHER view
+    // displays in both (the map doc's weather field is the single source).
+    // Host-gated like the 2D mount: isLocalhost + the supplied handler.
+    onPickWeather,
     // The R12 step-cost decision face's entries (HexMap's stepCostBadgeEntries
     // — the SAME seam the 2D badges read; the scene dedupes on a serialized
     // key so travel ticks never rebuild sprites).
@@ -311,6 +317,14 @@ function HexMap3D({
                     >
                         <i className="fa-solid fa-route"></i> Travel
                     </button>
+                    {/* GM weather picker (owner decision 2027-01-01) — the SAME
+                        component the 2D toolbar mounts; picking here displays
+                        in the 2D view too (one doc field, last-writer-wins).
+                        Self-gates on the supplied handler (the host-gate
+                        idiom's observable face). */}
+                    {isLocalhost && (
+                        <WeatherPicker weather={weather} onPick={onPickWeather} />
+                    )}
                     <label className="hex3d-toggle">
                         <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> Labels
                     </label>

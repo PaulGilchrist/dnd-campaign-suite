@@ -1,6 +1,7 @@
 import { TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_RIVER, TOOL_TRAVEL, TOOL_ROAD } from '../../config/outdoorConfig';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
 import ResizeControl from '../common/ResizeControl.jsx';
+import WeatherPicker from './WeatherPicker.jsx';
 
 // One open/closed copy pair feeds title AND aria-label (a0211afcb pattern:
 // icon-only buttons mirror their title into the accessible name).
@@ -173,6 +174,12 @@ function HexMapToolbar({
     // that supply neither render no button (the 3D button precedent).
     weatherSoundOn = false,
     onToggleWeatherSound,
+    // GM weather picker (owner decision 2027-01-01): the choose-vs-roll face
+    // on the existing setWeather lane. Host-gated on the handler + the
+    // isLocalhost GM gate below (the R13 split — visitors keep the read-only
+    // weather faces). `weather` is the current doc face the select mirrors.
+    weather,
+    onPickWeather,
     // Big-picture mode (map-campaign-weave §4): the atlas toggle — every
     // origin's read-only view feature (players included; only the trail-reset
     // control inside it is GM-gated). Hosts without the handlers render no
@@ -222,6 +229,12 @@ function HexMapToolbar({
                         open={encounterPanelOpen}
                         onToggle={() => setEncounterPanelOpen(!encounterPanelOpen)}
                     />
+                    {/* GM weather picker (owner decision 2027-01-01) — the
+                        choose face beside the travel panel's roll die; rides
+                        the same GM gate (placement is a GM act). The picker
+                        self-gates on the supplied handler (the host-
+                        supplied-handler idiom's observable face). */}
+                    <WeatherPicker weather={weather} onPick={onPickWeather} />
                 </>
             )}
 

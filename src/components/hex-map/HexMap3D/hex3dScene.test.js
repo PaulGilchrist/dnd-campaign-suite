@@ -177,15 +177,21 @@ describe('edgeFaceCounts (skirt rim source)', () => {
 });
 
 describe('weatherParticlesFor', () => {
-    it('maps weatherService icons to particle lanes; every other sky stays particle-free', () => {
+    it('maps weatherService icons to particle lanes; only a truly icon-less sky stays particle-free', () => {
         const lane = (icon) => weatherParticlesFor({ icon });
         expect(lane('cloud-rain')).toBe('rain');
         expect(lane('bolt')).toBe('rain');
         expect(lane('snowflake')).toBe('snow');
         expect(lane('smog')).toBe('fog');
-        for (const icon of ['sun', 'cloud', 'wind', 'triangle-exclamation']) {
-            expect(lane(icon), `icon ${icon}`).toBeNull();
-        }
+        // 2027-01-01 parity lanes (owner decision): the 2D OVERLAY_CONFIG
+        // particle languages — cloud shadow drift, wind gust streaks, extreme
+        // storm front — now have 3D treatments; they are no longer the null
+        // gap this pin recorded pre-parity.
+        expect(lane('cloud')).toBe('cloud');
+        expect(lane('wind')).toBe('wind');
+        expect(lane('triangle-exclamation')).toBe('extreme');
+        // Only clear's sun stays particle-free.
+        expect(lane('sun')).toBeNull();
         // No weather object at all is honest null, never a throw.
         expect(weatherParticlesFor(null)).toBeNull();
         expect(weatherParticlesFor(undefined)).toBeNull();

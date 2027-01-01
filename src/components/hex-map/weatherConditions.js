@@ -8,6 +8,14 @@
 // (the eye sees no overlay, but the ear hears the world). Unknown/missing
 // conditions stay silent in both lanes. (react-refresh wants component
 // files to export components only — these tables live here.)
+//
+// The PICKER lane (owner decision 2027-01-01, GM weather picker) joins them:
+// weatherPickOptions/weatherRowFor consume the AUTHORITATIVE conditions table
+// (WEATHER_EFFECTS, weatherService.js) so a picked condition writes the SAME
+// weather object the roll produces — the picker never fabricates a label or
+// icon and never keeps a second copy of the table.
+
+import { WEATHER_EFFECTS } from '../../services/campaign/weatherService.js';
 
 export const OVERLAY_CONFIG = {
   clear: null,
@@ -41,4 +49,28 @@ export const WEATHER_SOUND_KEYS = {
 /** Shared "which bed does this condition play" law — the audio lane. */
 export function weatherSoundKey(condition) {
   return WEATHER_SOUND_KEYS[condition] || null;
+}
+
+// ── Picker lane (owner decision 2027-01-01, GM weather picker) ──────────
+// The picker's option set IS the authoritative conditions table, and a
+// selection writes the SAME weather-object shape generateWeather rolls —
+// ONE shape-law site: condition + its WEATHER_EFFECTS row.
+
+/** The roll's shape law, applied to a CHOSEN condition: `{condition, ...row}`.
+ *  Unknown conditions refuse loudly (no-fallback law — never fabricate a row):
+ *  the picker's option set is the table's keys, so an unknown can only arrive
+ *  from a broken caller, and the refusal writes nothing. */
+export function weatherRowFor(condition) {
+  const row = WEATHER_EFFECTS[condition];
+  if (!row) {
+    console.error(`weatherRowFor: unknown weather condition "${String(condition)}" — refusing to write a fabricated row`);
+    return null;
+  }
+  return { condition, ...row };
+}
+
+/** The picker's option set — every condition in the authoritative table, in
+ *  table order, each option carrying the row's label/icon (never fabricated). */
+export function weatherPickOptions() {
+  return Object.keys(WEATHER_EFFECTS).map((condition) => weatherRowFor(condition));
 }

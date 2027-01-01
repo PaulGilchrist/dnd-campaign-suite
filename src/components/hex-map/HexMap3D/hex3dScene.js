@@ -175,13 +175,20 @@ export function aggregateCorner(samples) {
 }
 
 // Weather icons (weatherService.js) → particle lane. cloud-rain/bolt fall
-// water, snowflake drifts, smog/mist thicken the air; everything else stays
-// clear. Pure so the mapping is unit-testable without WebGL.
+// water, snowflake drifts, smog/mist thicken the air; the 2027-01-01 parity
+// lanes complete the set the 2D OVERLAY_CONFIG already paints — cloud drifts
+// as a shadow layer, wind streaks blow across the board, extreme (the
+// triangle-exclamation icon) is the blizzard/sandstorm streak front. Only a
+// truly icon-less sky (clear's sun, or no weather) stays particle-free. Pure
+// so the mapping is unit-testable without WebGL.
 export function weatherParticlesFor(weather) {
     const icon = weather?.icon;
     if (icon === 'cloud-rain' || icon === 'bolt') return 'rain';
     if (icon === 'snowflake') return 'snow';
     if (icon === 'smog') return 'fog';
+    if (icon === 'cloud') return 'cloud';
+    if (icon === 'wind') return 'wind';
+    if (icon === 'triangle-exclamation') return 'extreme';
     return null;
 }
 
@@ -840,28 +847,79 @@ export class Hex3DScene {
         const pts = this._weatherPoints;
         if (pts && pts.visible) {
             const pos = pts.geometry.attributes.position;
-            // Fog haze drifts sideways (a slow per-point sine wander, bounded
-            // by integrating the sine — no fall: the band hangs over the
-            // board); rain falls fast, snow falls slow with a lateral sway.
-            if (this._weatherKind === 'fog') {
-                const half = (this._mapSpan || 1000) * 0.62;
-                for (let i = 0; i < pos.count; i++) {
-                    const x = pos.getX(i) + Math.sin(this._tick * 0.004 + i * 1.7) * 0.6;
-                    pos.setX(i, x > half ? -half : (x < -half ? half : x));
-                }
-            } else {
-                const rain = this._weatherKind === 'rain';
-                const fall = rain ? 9 : 1.6;
-                for (let i = 0; i < pos.count; i++) {
-                    let y = pos.getY(i) - fall;
-                    if (y < 0) y = this._weatherCeil;
-                    pos.setY(i, y);
-                    if (!rain) {
-                        pos.setX(i, pos.getX(i) + Math.sin(this._tick * 0.02 + i) * 0.35);
-                    }
-                }
-            }
+            this._driftWeatherPoints(pos);
             pos.needsUpdate = true;
+        }
+    }
+
+    // Per-kind particle drift, dispatched by kind — split out of _animate
+    // (the complexity ceiling): one method per treatment, each mirroring its
+    // builder 1:1. rAF-only (this loop is the caller): zero timers, zero game
+    // state moves — the no-game-timers policy's benign-UI category.
+    _driftWeatherPoints(pos) {
+        if (this._weatherKind === 'fog') this._driftFogHaze(pos);
+        else if (this._weatherKind === 'cloud') this._driftCloudShadows(pos);
+        else if (this._weatherKind === 'wind') this._driftWindGusts(pos);
+        else if (this._weatherKind === 'extreme') this._driftExtremeFront(pos);
+        else this._driftPrecipitation(pos);
+    }
+
+    // Fog haze drifts sideways (a slow per-point sine wander, bounded by
+    // integrating the sine — no fall: the band hangs over the board).
+    _driftFogHaze(pos) {
+        const half = (this._mapSpan || 1000) * 0.62;
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i) + Math.sin(this._tick * 0.004 + i * 1.7) * 0.6;
+            pos.setX(i, x > half ? -half : (x < -half ? half : x));
+        }
+    }
+
+    // Cloud shadows slide slowly with a gentle sine wander (the 2D cloudDrift's
+    // 25-45s traverse, in tick units) — overcast, not gale.
+    _driftCloudShadows(pos) {
+        const half = (this._mapSpan || 1000) * 0.62;
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i) + 0.8 + Math.sin(this._tick * 0.002 + i * 2.3) * 0.25;
+            pos.setX(i, x > half ? -half : (x < -half ? half : x));
+        }
+    }
+
+    // Wind gusts blow fast and flat — purely lateral, no fall (wind is not
+    // precipitation; the 2D windBlow's horizontal streaks).
+    _driftWindGusts(pos) {
+        const half = (this._mapSpan || 1000) * 0.62;
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i) + 6.5;
+            pos.setX(i, x > half ? -half : x);
+        }
+    }
+
+    // The extreme front drives fast laterally WITH fall — wind-blown
+    // precipitation (the 2D extreme-streak's gusts over the blown tint); both
+    // axes wrap (lateral at the board edge, fall through the rain ceiling).
+    _driftExtremeFront(pos) {
+        const half = (this._mapSpan || 1000) * 0.62;
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i) + 11;
+            pos.setX(i, x > half ? -half : x);
+            let y = pos.getY(i) - 3.5;
+            if (y < 0) y = this._weatherCeil;
+            pos.setY(i, y);
+        }
+    }
+
+    // Rain falls fast, snow falls slow with a lateral sway (the pre-2027
+    // precipitation lane, unchanged).
+    _driftPrecipitation(pos) {
+        const rain = this._weatherKind === 'rain';
+        const fall = rain ? 9 : 1.6;
+        for (let i = 0; i < pos.count; i++) {
+            let y = pos.getY(i) - fall;
+            if (y < 0) y = this._weatherCeil;
+            pos.setY(i, y);
+            if (!rain) {
+                pos.setX(i, pos.getX(i) + Math.sin(this._tick * 0.02 + i) * 0.35);
+            }
         }
     }
 
@@ -1485,6 +1543,14 @@ export class Hex3DScene {
             // (the rain/snow Points stay untagged; this kind is the fog
             // treatment's census face).
             fogHaze: 0,
+            // Parity treatment lanes (owner decision 2027-01-01): one census
+            // kind per new treatment — the cloudy shadow drift, the wind gust
+            // streaks, the extreme storm front. Each reads 1 while its weather
+            // buckets to that kind and 0 for every other sky (the rain/snow
+            // Points stay untagged, as before).
+            cloudDrift: 0,
+            windStreaks: 0,
+            extremeStreaks: 0,
         };
         const visit = (obj) => {
             const tag = obj.userData.census;
@@ -1499,9 +1565,10 @@ export class Hex3DScene {
         if (this.footprintGroup) this.footprintGroup.children.forEach(visit);
         if (this.rulerGroup) this.rulerGroup.children.forEach(visit);
         if (this.stepCostGroup) this.stepCostGroup.children.forEach(visit);
-        // The weather lane's census face: only the fog haze is tagged (the
-        // rain/snow Points carry no kind), so this traversal never changes a
-        // non-fog census.
+        // The weather lane's census face: the fog haze and the three parity
+        // treatments (cloudDrift/windStreaks/extremeStreaks) are tagged; the
+        // rain/snow Points carry no kind, so this traversal never changes a
+        // rain/snow census.
         if (this.weatherGroup) this.weatherGroup.children.forEach(visit);
         return census;
     }
@@ -2280,13 +2347,10 @@ export class Hex3DScene {
             typeof weather?.condition === 'string' && weather.condition ? weather.condition : null;
         this._applySceneFog();
         if (this._weatherKind !== 'rain' && this._weatherKind !== 'snow') {
-            // The fog bucket's over-board treatment (backlog 2026-12-31): the
-            // scene.fog distance wash alone leaves the PLAY-ZOOM face bare —
-            // at play distance the board sits inside the fog near-plane, so
-            // nothing reads over the board. The haze Points cloud is the
-            // rain/snow lane's twin: same build/teardown seam (the group is
-            // cleared at the top of every setWeather), same rAF drift lane.
-            if (this._weatherKind === 'fog') this._buildFogHaze();
+            // The over-board (non-precipitation) treatments — the fog haze's
+            // build/teardown seam (backlog 2026-12-31) plus the three 2027-01-01
+            // parity lanes, dispatched in ONE method (the complexity ceiling).
+            this._buildOverBoardTreatment();
             this.weatherGroup.visible = this.showWeather;
             return;
         }
@@ -2313,6 +2377,23 @@ export class Hex3DScene {
         this.weatherGroup.add(pts);
         this._weatherPoints = pts;
         this.weatherGroup.visible = this.showWeather;
+    }
+
+    // The over-board (non-precipitation) treatments — dispatched by kind,
+    // split out of setWeather (the complexity ceiling). The fog haze (backlog
+    // 2026-12-31): the scene.fog distance wash alone leaves the PLAY-ZOOM face
+    // bare — at play distance the board sits inside the fog near-plane, so
+    // nothing reads over the board; the haze Points cloud is the rain/snow
+    // lane's twin. The three 2027-01-01 parity lanes (cloud/wind/extreme) ride
+    // the SAME seam — each mirrors its 2D OVERLAY_CONFIG particle language
+    // (cloud → shadow drift, wind → gust streaks, extreme → blizzard/sandstorm
+    // front) with the identical build/teardown/drift shape. Every treatment
+    // shares the group clear at the top of setWeather as its teardown.
+    _buildOverBoardTreatment() {
+        if (this._weatherKind === 'fog') this._buildFogHaze();
+        else if (this._weatherKind === 'cloud') this._buildCloudDrift();
+        else if (this._weatherKind === 'wind') this._buildWindStreaks();
+        else if (this._weatherKind === 'extreme') this._buildExtremeStreaks();
     }
 
     // The fog bucket's over-board haze (backlog 2026-12-31): one Points cloud
@@ -2359,6 +2440,119 @@ export class Hex3DScene {
         });
         const pts = new THREE.Points(geo, mat);
         pts.userData.census = { kind: 'fogHaze' };
+        this.weatherGroup.add(pts);
+        this._weatherPoints = pts;
+    }
+
+    // The cloudy bucket's over-board shadow layer (owner decision 2027-01-01,
+    // parity with the 2D OVERLAY_CONFIG `cloud` language — .cloud-shadow's
+    // slow dark drifting patches): a sparse Points cloud of big soft dark-
+    // slate puffs riding HIGH over the board. The fog haze's structural twin
+    // (BufferGeometry + one material, built per setWeather, torn down by the
+    // group clear at its top, rAF drift lane) — but bigger, sparser, darker
+    // and higher: an overcast ceiling that reads as shadow, not veil.
+    _buildCloudDrift() {
+        const THREE = this.THREE;
+        const span = this._mapSpan || 1000;
+        // Sparse + big: the 2D law is 5 huge blurred patches, not a dense
+        // field — a sparse layer coheres into overcast at fit and keeps the
+        // play-zoom read without burying the board.
+        const count = 90;
+        const positions = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+            positions[i * 3] = (Math.random() - 0.5) * span * 0.9;
+            // High band — above the fog haze's 120-220 layer (an overcast
+            // ceiling), still well under the play-zoom camera: a layer you
+            // look DOWN through, like the haze.
+            positions[i * 3 + 1] = 240 + Math.random() * 120;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * span * 0.9;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({
+            // The cache-owned soft radial sprite (never disposed here — same
+            // law as the fog haze; dispose() is its only release).
+            map: this._fogSpriteTexture(),
+            // The 2D cloud-shadow's exact dark slate (rgba(80,100,130)) —
+            // overcast reads as shadow, not white haze.
+            color: 0x506482,
+            size: span * 0.14,
+            transparent: true,
+            opacity: 0.3,
+            depthWrite: false,
+        });
+        const pts = new THREE.Points(geo, mat);
+        pts.userData.census = { kind: 'cloudDrift' };
+        this.weatherGroup.add(pts);
+        this._weatherPoints = pts;
+    }
+
+    // The wind bucket's gust streaks (owner decision 2027-01-01, parity with
+    // the 2D OVERLAY_CONFIG `wind` language — .wind-line's bright near-white
+    // horizontal streaks): small bright Points blowing fast and FLAT across
+    // the board. Points are dots, not lines — the streak read comes from the
+    // motion (fast, purely lateral, no fall), the 2D language's own identity.
+    _buildWindStreaks() {
+        const THREE = this.THREE;
+        const span = this._mapSpan || 1000;
+        const count = 480;
+        const positions = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+            positions[i * 3] = (Math.random() - 0.5) * span * 1.1;
+            // Low-to-mid band: wind is a ground-level phenomenon — the read
+            // stays over the relief, not in the sky.
+            positions[i * 3 + 1] = 30 + Math.random() * 130;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * span * 1.1;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({
+            // The 2D wind-line's exact near-white (rgba(240,248,255)) — the
+            // Phase-1 audit's legibility law: bright streaks survive mid-tone
+            // terrain where tinted ones vanished.
+            color: 0xF0F8FF,
+            size: 2.4,
+            transparent: true,
+            opacity: 0.75,
+            depthWrite: false,
+        });
+        const pts = new THREE.Points(geo, mat);
+        pts.userData.census = { kind: 'windStreaks' };
+        this.weatherGroup.add(pts);
+        this._weatherPoints = pts;
+    }
+
+    // The extreme bucket's blizzard/sandstorm front (owner decision 2027-01-01,
+    // parity with the 2D OVERLAY_CONFIG `extreme` language — .extreme-streak's
+    // fast long dense gusts under the directional blown tint): a dense bright
+    // Points cloud driving fast laterally WITH fall — wind-blown precipitation,
+    // the 2D front's own motion language in 3D. Both axes wrap.
+    _buildExtremeStreaks() {
+        const THREE = this.THREE;
+        const span = this._mapSpan || 1000;
+        // Densest of the particle lanes (rain is 550): the 2D extreme is the
+        // board's densest streak field — a front, not a sprinkle.
+        const count = 650;
+        // Full column like rain (the fall wraps through _weatherCeil).
+        this._weatherCeil = 260;
+        const positions = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+            positions[i * 3] = (Math.random() - 0.5) * span * 1.1;
+            positions[i * 3 + 1] = Math.random() * this._weatherCeil;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * span * 1.1;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        const mat = new THREE.PointsMaterial({
+            // The 2D extreme-streak's blown white-blue (rgba(235,242,252)).
+            color: 0xEBF2FC,
+            size: 2.2,
+            transparent: true,
+            opacity: 0.8,
+            depthWrite: false,
+        });
+        const pts = new THREE.Points(geo, mat);
+        pts.userData.census = { kind: 'extremeStreaks' };
         this.weatherGroup.add(pts);
         this._weatherPoints = pts;
     }

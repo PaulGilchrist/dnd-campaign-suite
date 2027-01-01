@@ -112,6 +112,18 @@
     body:not([data-theme="dark"]) .hex3d-toggle:hover {
         background: #d8d8d8;
     }
+
+    body:not([data-theme="dark"]) .hex3d .hex-weather-picker {
+        background: #e8e8e8;
+        border-color: #ccc;
+        color: #333;
+    }
+
+    body:not([data-theme="dark"]) .hex3d .hex-weather-picker select {
+        background: #e8e8e8;
+        border-color: #aaa;
+        color: #333;
+    }
 }
 
 .hex3d-counts {
@@ -150,6 +162,44 @@
 
 .hex3d-toggle:hover {
     background: #3a3a3a;
+}
+
+/* GM weather picker (owner decision 2027-01-01) — the 3D toolbar's mount of
+   the shared picker component: inline chrome mirroring .hex3d-toggle (the
+   label+control family the diorama toolbar already speaks). */
+.hex3d .hex-weather-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: #2a2a2a;
+    color: #ccc;
+    font-size: 13px;
+    user-select: none;
+}
+
+.hex3d .hex-weather-picker select {
+    background: #2a2a2a;
+    color: #ccc;
+    border: 1px solid #555;
+    border-radius: 3px;
+    padding: 2px 6px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+[data-theme="light"] .hex3d .hex-weather-picker {
+    background: #e8e8e8;
+    border-color: #ccc;
+    color: #333;
+}
+
+[data-theme="light"] .hex3d .hex-weather-picker select {
+    background: #e8e8e8;
+    border-color: #aaa;
+    color: #333;
 }
 
 .hex3d-viewport {

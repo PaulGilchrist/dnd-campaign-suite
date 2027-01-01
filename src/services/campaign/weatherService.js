@@ -25,7 +25,11 @@ const TERRAIN_BIOME = {
 // copy promised restricted line-of-sight or planning nothing rendered or
 // gated, so the field and the claims are gone). If a future LOS/visibility
 // lane is built, re-add the field WITH the consumer, never without.
-const WEATHER_EFFECTS = {
+// EXPORTED (owner decision 2027-01-01, GM weather picker): the picker lane
+// (hex-map/weatherConditions.js weatherPickOptions/weatherRowFor) consumes
+// this table so a picked condition writes the SAME rows the roll produces —
+// no fabricated labels/icons, no second copy of the table.
+export const WEATHER_EFFECTS = {
   clear: {
     label: 'Clear',
     icon: 'sun',

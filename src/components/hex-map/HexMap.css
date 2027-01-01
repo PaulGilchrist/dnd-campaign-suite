@@ -176,6 +176,35 @@
     font-size: 12px;
 }
 
+/* GM weather picker (owner decision 2027-01-01) — the sidebar's select
+   control: the indoor MapToolbar Floor/Walls label+select idiom, chrome
+   matched to the sidebar buttons. Scoped under the sidebar; the 3D toolbar's
+   mount owns its own chrome in HexMap3D.css. */
+.hex-map-sidebar .hex-weather-picker {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    color: #ccc;
+    font-size: 13px;
+}
+
+.hex-map-sidebar .hex-weather-picker-label {
+    flex: 0 0 auto;
+}
+
+.hex-map-sidebar .hex-weather-picker select {
+    flex: 1;
+    min-width: 0;
+    background: #444;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
 .hex-map-title {
     color: #e0e0e0;
     font-size: 15px;

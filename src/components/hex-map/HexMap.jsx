@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } fr
 import * as mapsService from '../../services/maps/mapsService.js';
 import { autoStartEncounterFromEvent } from '../../services/encounters/autoEncounterService.js';
 import { generateWeather } from '../../services/campaign/weatherService.js';
+import { weatherRowFor } from './weatherConditions.js';
 import { isWeatherSoundEnabled, setWeatherSoundEnabled } from '../../services/ui/weatherSoundPrefs.js';
 import {
     HEX_SIZE,
@@ -145,6 +146,7 @@ function HexMapStage({
     viewMode, mapData, hexCols, hexRows, terrain, rivers, roads, pois,
     partyPosition, weather, isLocalhost,
     travelActive, onToggleTravel, onPoiPick, onBoardPick, stepCostEntries,
+    onPickWeather,
     onExit, children,
 }) {
     if (viewMode !== '3d') return children;
@@ -164,6 +166,7 @@ function HexMapStage({
             onToggleTravel={onToggleTravel}
             onPoiPick={onPoiPick}
             onBoardPick={onBoardPick}
+            onPickWeather={onPickWeather}
             stepCostEntries={stepCostEntries}
             onExit={onExit}
         />
@@ -191,6 +194,19 @@ function committedTravelFace(syncReturn, travelMgmt) {
 // of HexMap's render (the complexity ceiling).
 function stepCostBadgeEntries(travelPanelOpen, travelMgmt) {
     return travelPanelOpen ? travelMgmt.stepCostEntries() : [];
+}
+
+// GM weather picker write (owner decision 2027-01-01): the pick rides the
+// EXISTING setWeather lane — weatherRowFor is the roll's shape law (condition
+// + its authoritative WEATHER_EFFECTS row), so the picker's selection writes
+// the SAME weather object generateWeather rolls: no fabricated labels/icons,
+// no new doc field, no new write path. An unknown condition refuses loudly
+// inside weatherRowFor and writes NOTHING here (no-fallback law). Hoisted out
+// of HexMap's render (the statement ceiling) — the toolbar/stage props ride
+// the inline-arrow idiom the weather-sound toggle already uses.
+function applyWeatherPick(condition, setWeather) {
+    const row = weatherRowFor(condition);
+    if (row) setWeather(row);
 }
 
 // Opt-in travel-row fields (the log lane's byte-identical-shape law): only the
@@ -1289,6 +1305,10 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                 onToggleTravel={() => setTool(tool === TOOL_TRAVEL ? TOOL_NONE : TOOL_TRAVEL)}
                 onPoiPick={handlePoiPick3D}
                 onBoardPick={handle3DBoardPick}
+                // GM weather picker (owner decision 2027-01-01) — the 3D
+                // toolbar mounts the SAME picker the 2D sidebar owns; the pick
+                // rides the existing setWeather lane through applyWeatherPick.
+                onPickWeather={(condition) => applyWeatherPick(condition, setWeather)}
                 // The R12 decision face's entries — the SAME seam the 2D
                 // HexStepCostBadges layer reads (travelPanelOpen-gated).
                 stepCostEntries={stepCostBadgeEntries(travelPanelOpen, travelMgmt)}
@@ -1337,6 +1357,12 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     setWeatherSoundEnabled(next);
                     setWeatherSoundOn(next);
                 }}
+                // GM weather picker (owner decision 2027-01-01) — the choose
+                // face beside the travel panel's roll die; the select mirrors
+                // the doc's current weather and the pick rides the existing
+                // setWeather lane through applyWeatherPick (roll-parity shape).
+                weather={weather}
+                onPickWeather={(condition) => applyWeatherPick(condition, setWeather)}
                 // Big-picture atlas toggle (map-campaign-weave §4) — every
                 // origin; the trail-reset control inside the mode is the only
                 // GM-gated piece.
