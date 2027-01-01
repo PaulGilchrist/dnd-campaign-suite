@@ -129,7 +129,7 @@ describe('Map3DScene ship-deck token zones (Phase 3)', () => {
             expect(scene._tokenCellAtEvent(at)).toEqual({ cell: { gridX: 24, gridY: 24 }, kind: 'player', id: 'p1' });
         });
 
-        it('returns null on a grounded board (the cell pick is exact there)', () => {
+        it('returns null on an EMPTY grounded board (no body floats — the cell pick is exact there)', () => {
             const scene = bareScene();
             scene.gridSize = 30;
             scene.half = (30 * CELL_SIZE) / 2;

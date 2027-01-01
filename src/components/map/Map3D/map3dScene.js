@@ -454,24 +454,40 @@ export class Map3DScene {
         return cellFromWorld(hit, CELL_SIZE, this.half, this.gridSize);
     }
 
-    // Ship-deck screen-space token pick: tokens ride ABOVE the pick plane, so a
-    // click on a token's body resolves (by parallax) to a floor cell behind it —
-    // the cell pick alone could never select one (owner 2026-12-31: "I can only
-    // move the avatars on the 2D map"). Covers PLAYERS and CREATURES alike
-    // (owner 2026-12-31: "monster should be movable in 3D by the GM"): players
-    // ride _tokenGroups, npc/monster rows ride _creatureTokens. The anchor is
-    // the avatar/monogram centre (46 × spanCells — the exact height
-    // _makeAvatar/_makeMonogram place the sprite at), never the puck top.
-    // Returns { cell, kind, id } or null (grounded boards: the cell pick is
-    // exact there, and no body floats above it).
+    // Screen-space token pick: a body that FLOATS above the pick plane resolves
+    // (by parallax) to a floor cell behind it — the cell pick alone could never
+    // select it (owner 2026-12-31: "I can only move the avatars on the 2D map"
+    // / "monster should be movable in 3D by the GM"). Two ways a body floats:
+    // ship-deck boards lift EVERY token off the water plane (tokenBaseY > 0),
+    // and Phase-6 altitude lifts INDIVIDUAL player bodies on ANY board — the
+    // old ship-deck-only gate left grounded-board flyers unselectable, and with
+    // a selection live it committed a MOVE to the parallax cell behind the body
+    // (bug-map3d-airborne-token-body-pick-parallax). Covers PLAYERS and
+    // CREATURES alike: players ride _tokenGroups, npc/monster rows ride
+    // _creatureTokens. The anchor is the avatar/monogram centre — the exact
+    // height _makeAvatar/_makeMonogram place the sprite at (46 × spanCells
+    // ABOVE THE BODY GROUP), never the puck top — so the Phase-6 body lift rides
+    // the anchor too; the group itself never leaves the cell (the anchor law).
+    // A GROUNDED body on a grounded board keeps the exact cell pick: only a
+    // body that actually floats competes with the cell pick.
+    // Returns { cell, kind, id } or null.
     _tokenCellAtEvent(e) {
-        if (!(this.tokenBaseY > 0) || !this.camera || !this.renderer) return null;
+        if (!this.camera || !this.renderer) return null;
         const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
         let best = null;
         let bestD = 0.045;
         const consider = (token, kind, id) => {
+            // The rendered truth for "is this body floating": the bodyGroup
+            // lift _applyTokenAltitude wrote from getAltitudeFt — the same read
+            // _attachAvatarSprite uses to place the sprite over the body.
+            const body = token.children.find((c) => c.userData.isTokenBody);
+            const lift = body ? body.position.y : 0;
+            // Ship-deck tokens ride the deck (tokenBaseY > 0 — every token
+            // competes there, as before); on grounded boards ONLY altitude-
+            // lifted bodies compete — a grounded body's cell pick is exact.
+            if (!(this.tokenBaseY > 0) && !(lift > 0)) return;
             const v = token.position.clone();
-            v.y += 46 * (token.userData.spanCells || 1);
+            v.y += lift + 46 * (token.userData.spanCells || 1);
             v.project(this.camera);
             const d = Math.hypot(v.x - ndc.x, v.y - ndc.y);
             if (d < bestD) {

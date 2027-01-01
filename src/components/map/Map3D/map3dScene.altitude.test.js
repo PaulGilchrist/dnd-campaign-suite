@@ -167,4 +167,82 @@ describe('Map3DScene token altitude (Phase 6 flight Stage 5)', () => {
         expect(scene.getCensus().altitudeDropLine).toBe(0);
         disposeSpy.mockRestore();
     });
+
+    // bug-map3d-airborne-token-body-pick-parallax: the screen-space body pick
+    // was gated to ship decks (tokenBaseY > 0), but Phase-6 altitude lifts
+    // player bodies on ANY board — on a grounded board a click on a flyer's
+    // visible body fell through to the floor plane and resolved (parallax) to
+    // the cell BEHIND it: dead click with no selection, silent MOVE COMMIT to
+    // that phantom cell with one (disk-proven live 2027-01-01). Pins: a LIFTED
+    // body competes with the cell pick on a grounded board, at its LIFTED
+    // anchor (group + body lift + 46 × span — the avatar/monogram centre); a
+    // GROUNDED body keeps the exact cell pick (null — the pre-fix invariant
+    // for grounded bodies). Rig pattern copied from the ship-deck pick suite
+    // (real camera + fake renderer rect → self-consistent projection).
+    describe('grounded-board body pick for lifted bodies', () => {
+        const rect = { left: 0, top: 0, width: 1000, height: 1000 };
+        const cameraScene = () => {
+            const scene = builtScene();
+            scene.renderer = { domElement: { getBoundingClientRect: () => rect } };
+            scene.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 10000);
+            scene.camera.position.set(0, 900, 900);
+            scene.camera.lookAt(0, 0, 0);
+            scene.camera.updateMatrixWorld(true);
+            return scene;
+        };
+        // The avatar/monogram centre in LOCAL group space — the anchor the
+        // pick lane must project: the body lift rides it (the group itself
+        // never leaves the cell, so the lift lives on the bodyGroup child).
+        const anchorLocalY = (token) => {
+            const body = token.children.find((c) => c.userData.isTokenBody);
+            return (body ? body.position.y : 0) + 46 * (token.userData.spanCells || 1);
+        };
+        const clientOf = (scene, token, extraY = 0) => {
+            const v = token.position.clone();
+            v.y += anchorLocalY(token) + extraY;
+            v.project(scene.camera);
+            return { clientX: ((v.x + 1) / 2) * rect.width, clientY: ((1 - v.y) / 2) * rect.height };
+        };
+
+        it('a LIFTED body on a grounded board is picked at its lifted anchor (the gate was ship-deck-only)', () => {
+            const scene = cameraScene();
+            seed(scene, [{ id: 'p1', name: 'Aria', gridX: 2, gridY: 3, altitudeFt: 20 }]);
+            const token = tokenGroup(scene, 'p1');
+            expect(token.position.y).toBe(0); // the group stays on the cell
+            expect(bodyOf(token).position.y).toBe(ftToUnits(20)); // the body floats
+            const pick = scene._tokenCellAtEvent(clientOf(scene, token));
+            expect(pick).toEqual({ cell: { gridX: 2, gridY: 3 }, kind: 'player', id: 'p1' });
+        });
+
+        it('the anchor carries the LIFT: the unlifted anchor position misses at 20 ft', () => {
+            const scene = cameraScene();
+            seed(scene, [{ id: 'p1', name: 'Aria', gridX: 2, gridY: 3, altitudeFt: 20 }]);
+            const token = tokenGroup(scene, 'p1');
+            // -anchorLocalY strips the body lift → the PRE-FIX anchor (group +
+            // 46 × span only), which sits ftToUnits(20) = 160 world units below
+            // the visible body — far outside the 0.045 NDC best-hit radius.
+            const at = clientOf(scene, token, -anchorLocalY(token));
+            expect(scene._tokenCellAtEvent(at)).toBeNull();
+        });
+
+        it('a GROUNDED body on a grounded board keeps the exact cell pick (null)', () => {
+            const scene = cameraScene();
+            seed(scene, [{ id: 'p1', name: 'Aria', gridX: 2, gridY: 3 }]);
+            const token = tokenGroup(scene, 'p1');
+            expect(scene._tokenCellAtEvent(clientOf(scene, token))).toBeNull();
+        });
+
+        it('on a mixed board ONLY the lifted body competes (grounded neighbours stay cell-picked)', () => {
+            const scene = cameraScene();
+            seed(scene, [
+                { id: 'fly', name: 'Flyer', gridX: 2, gridY: 3, altitudeFt: 20 },
+                { id: 'walk', name: 'Walker', gridX: 6, gridY: 7 },
+            ]);
+            const fly = tokenGroup(scene, 'fly');
+            const walk = tokenGroup(scene, 'walk');
+            expect(scene._tokenCellAtEvent(clientOf(scene, fly)))
+                .toEqual({ cell: { gridX: 2, gridY: 3 }, kind: 'player', id: 'fly' });
+            expect(scene._tokenCellAtEvent(clientOf(scene, walk))).toBeNull();
+        });
+    });
 });
