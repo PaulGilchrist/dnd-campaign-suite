@@ -90,8 +90,17 @@ function attackAcClause(entry) {
   return ` vs AC ${entry.targetAc}`;
 }
 
+// Anonymous roll subject (2027-01-01 backlog — 'The roll rolls' double-verb copy
+// collision): rows WITHOUT characterName used to fall back to 'The roll', which
+// collided with the `${who} rolls …` verb template ("The roll rolls …"). ONE
+// anonymous subject is shared by ALL FIVE describe functions
+// (attack/damage/initiative/save/other) so every lane's verb reads as English:
+// 'Someone attacks …', 'Someone rolls …', 'Someone makes the … saving throw'.
+// Named rows keep their byte-identical legacy text.
+const ANONYMOUS_ROLL_SUBJECT = 'Someone';
+
 function describeAttackRoll(entry) {
-  const who = entry.characterName || 'The roll';
+  const who = entry.characterName || ANONYMOUS_ROLL_SUBJECT;
   let line = `${who} attacks${entry.targetName ? ` ${entry.targetName}` : ''}`
     + ` with ${entry.name || 'an attack'}: ${entry.total ?? '?'}`;
   if (entry.bonus != null) line += ` ${signed(entry.bonus)}`;
@@ -103,7 +112,7 @@ function describeAttackRoll(entry) {
 }
 
 function describeDamageRoll(entry) {
-  const who = entry.characterName || 'The roll';
+  const who = entry.characterName || ANONYMOUS_ROLL_SUBJECT;
   let line = `${who} rolls ${entry.name || entry.rollType} damage: ${entry.total ?? '?'}`;
   if (entry.formula) line += ` (${entry.formula})`;
   if (entry.damageType) line += ` ${entry.damageType}`;
@@ -114,14 +123,14 @@ function describeDamageRoll(entry) {
 }
 
 function describeInitiativeRoll(entry) {
-  const who = entry.characterName || 'The roll';
+  const who = entry.characterName || ANONYMOUS_ROLL_SUBJECT;
   let line = `${who} rolls initiative: ${entry.total ?? '?'}`;
   if (entry.bonus != null) line += ` (${signed(entry.bonus)})`;
   return line;
 }
 
 function describeSaveRoll(entry) {
-  const who = entry.characterName || 'The roll';
+  const who = entry.characterName || ANONYMOUS_ROLL_SUBJECT;
   let line = `${who} makes the ${entry.saveType ? `${String(entry.saveType).toUpperCase()} ` : ''}saving throw`;
   if (entry.name) line += ` against ${entry.name}`;
   if (entry.total != null) {
@@ -133,7 +142,7 @@ function describeSaveRoll(entry) {
 }
 
 function describeOtherRoll(entry) {
-  const who = entry.characterName || 'The roll';
+  const who = entry.characterName || ANONYMOUS_ROLL_SUBJECT;
   if (!entry.name && !entry.rollType) return describeGeneric(entry);
   let line = `${who} rolls ${entry.name || entry.rollType}`;
   if (typeof entry.total === 'number') {

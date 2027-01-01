@@ -321,6 +321,38 @@ describe('logService', () => {
                 .toBe('EvasiveFighter rolls Evasion — Auto-success');
         });
 
+        // Anonymous-face pins (2027-01-01 backlog — 'The roll rolls' double-verb
+        // copy collision): rows WITHOUT characterName used to stamp 'The roll …'
+        // into the `${who} rolls …` templates ("The roll rolls …" — witnessed
+        // live by the zero-char qa-arena visitor Dice Tray row). ONE anonymous
+        // subject ('Someone', logService.js ANONYMOUS_ROLL_SUBJECT) is shared by
+        // ALL FIVE describe functions so every lane's verb reads as English.
+        // Named rows keep byte-identical legacy text (the REAL_*_BODY pins above
+        // + logService.cover.test.js); these guard the anonymous face only.
+        it('stamps the anonymous roll face with ONE grammatical subject across all five lanes', () => {
+            const anonymousFaces = [
+                // The three COLLIDING lanes (the `${who} rolls …` verb templates).
+                ['damage', { type: 'roll', rollType: 'damage', name: 'Scimitar', total: 8 },
+                    'Someone rolls Scimitar damage: 8'],
+                ['initiative', { type: 'roll', rollType: 'initiative', total: 12 },
+                    'Someone rolls initiative: 12'],
+                // The exact qa-arena witness shape (the row that stored the collision).
+                ['other (qa-arena witness)', { type: 'roll', name: 'Dice Tray d20', total: 10 },
+                    'Someone rolls Dice Tray d20: 10'],
+                // The two non-colliding twins (AC2 family extension — same subject,
+                // grammatical with 'attacks' / 'makes the … saving throw').
+                ['attack twin', { type: 'roll', rollType: 'attack', name: 'Scimitar', total: 15 },
+                    'Someone attacks with Scimitar: 15'],
+                ['save twin', { type: 'roll', rollType: 'save', saveType: 'dex', total: 12 },
+                    'Someone makes the DEX saving throw: 12'],
+            ];
+            for (const [lane, entry, expected] of anonymousFaces) {
+                const message = stampAuditText(entry).message;
+                expect(message, lane).toBe(expected);
+                expect(message, lane).not.toContain('The roll rolls');
+            }
+        });
+
         it('never yields empty text for a bare typed entry (no producer can be text-rejected again)', () => {
             for (const type of ['buff', 'summons', 'spell_effect', 'music', 'write_rejected']) {
                 const stamped = stampAuditText({ type });

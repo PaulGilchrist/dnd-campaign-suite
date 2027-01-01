@@ -179,7 +179,7 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2027-01-01 (cycle 12) — anonymous-roll audit text reads "The roll rolls …" (double-verb copy collision):** the zero-char-campaign visitor dice roll (qa-arena rig) STORES `message: "The roll rolls Dice Tray d20: 10"` — the `who = entry.characterName || 'The roll'` fallback (`src/services/ui/logService.js` describeOtherRoll :136, describeDamageRoll :106, describeInitiativeRoll :117) collides with the `${who} rolls …` verb template. NOT player-visible today — `LogRollEntry.jsx` renders the structured face (author span + name + time + dice + total) and never reads `entry.message` for roll rows (live-confirmed: the Log view showed the author-less row "Dice Tray d20 … 10" with no message text), so this is stored-metadata copy hygiene, not a bug file. Fix shape: make the anonymous subject read as English inside the rolls templates ("Someone"/"A visitor" + verb agreement), or give the anonymous case its own template; the damage/initiative twins share the collision (named-creature-only faces in practice — defensive rows only). Files: `src/services/ui/logService.js` (+ its `logService.test.js` pins at :217/:284/:321).
+
 
 
 
