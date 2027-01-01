@@ -739,6 +739,23 @@
     fill: #fff;
 }
 
+/* Ground-band disabled menu row (2027-01-01 parity improve — the 2D/3D twin
+   doors, one dead-press law): the 2D token menu's "Altitude −5 ft" at the
+   ground band mirrors the 3D stepper's disabled-at-ground face. The row is
+   INERT (PlayerContextMenu wires no activation handler — click and Enter/Space
+   both write nothing), DIMMED (fill #666 vs the active #ccc) and announced
+   aria-disabled. The app's disabled vocabulary — not-allowed cursor + dimmed
+   face (the spell-overlay manage-only pattern, :1149) — with the family focus
+   ring kept but the active white brighten suppressed: dimmed stays dimmed
+   while roved. */
+.map .menu-option-disabled {
+    cursor: not-allowed;
+}
+
+.map .item-context-menu .menu-option-disabled:focus text {
+    fill: #666;
+}
+
 .map .menu-close {
     cursor: pointer;
     pointer-events: all;

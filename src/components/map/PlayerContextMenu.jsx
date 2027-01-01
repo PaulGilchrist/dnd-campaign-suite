@@ -11,7 +11,7 @@ import {
     normalizeTokenCosmetics,
 } from '../../config/tokenCosmetics.js';
 import { isTokenOwnedHere } from '../../services/maps/tokenOwnership.js';
-import { getAltitudeFt } from '../../services/maps/tokenAltitude.js';
+import { GROUND_ALTITUDE_FT, getAltitudeFt } from '../../services/maps/tokenAltitude.js';
 
 const MENU_WIDTH = 120;
 const SWATCH_START = 10;
@@ -182,6 +182,14 @@ function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, 
     const rawMenuY = player ? gridCenterY(player.gridY) + 10 : 0;
     const { canAuthor, canCosmetics, open, menuHeight, cosmeticsTopOffset } =
         menuModelFor({ player, campaignName, isLocalhost, localCharacterName });
+    // Phase 6 parity (2027-01-01 backlog): ONE altitude read feeds the display
+    // row AND the − row's ground-band predicate. getAltitudeFt reads absent/junk
+    // as the ground band (0), so altitude 0 and absent disable IDENTICALLY —
+    // the same reader and the same `<= ground` predicate as the 3D stepper's
+    // disabled face (Map3D.jsx): the twin doors of the lane agree that a
+    // ground-band − press is a dead press the row refuses.
+    const altitudeFt = getAltitudeFt(player);
+    const atGroundBand = altitudeFt <= GROUND_ALTITUDE_FT;
     // Viewport clamp — the shipped menu law (POIContextMenu / ItemContextMenu /
     // PartyMarkerLayer family, now the ONE shared helper
     // services/maps/menuViewportClamp.js): the origin is pulled back into the
@@ -274,7 +282,7 @@ function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, 
                            The 3D selected-token stepper is the twin door for
                            visitors on their own token. */}
                         <text x={menuX + 8} y={menuY + 68} fill="#999" fontSize="10">
-                            {`Altitude: ${getAltitudeFt(player)} ft`}
+                            {`Altitude: ${altitudeFt} ft`}
                         </text>
                         <MenuOption
                             x={menuX + 8}
@@ -285,15 +293,49 @@ function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, 
                         >
                             Altitude +5 ft
                         </MenuOption>
-                        <MenuOption
-                            x={menuX + 8}
-                            y={menuY + 102}
-                            fill="#ccc"
-                            testId="menu-altitude-down"
-                            onActivate={() => handleAltitudeStep(player, -1)}
-                        >
-                            Altitude −5 ft
-                        </MenuOption>
+                        {atGroundBand ? (
+                            /* Ground band: the − row REFUSES the dead press —
+                               the 3D stepper's disabled-at-ground button
+                               (Map3D.jsx), mirrored into the menu family. The
+                               row is INERT (no activation handler: click and
+                               Enter/Space write nothing — the keys are
+                               consumed, never leaked), DIMMED (fill #666 vs
+                               the active #ccc + not-allowed cursor,
+                               Map.css .menu-option-disabled), and announced
+                               aria-disabled. tabIndex -1 keeps Tab off the
+                               dead row while the roving walk can still land
+                               on it — and arrow PAST it (a non-focusable
+                               menuitem would strand the walk). No stored zero
+                               can be created from this door — parity with the
+                               stepper, which never creates one. */
+                            <g
+                                role="menuitem"
+                                aria-disabled="true"
+                                tabIndex={-1}
+                                className="menu-option-item menu-option-disabled"
+                                data-testid="menu-altitude-down"
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                    }
+                                }}
+                            >
+                                <text x={menuX + 8} y={menuY + 102} fill="#666" fontSize="11">
+                                    Altitude −5 ft
+                                </text>
+                            </g>
+                        ) : (
+                            <MenuOption
+                                x={menuX + 8}
+                                y={menuY + 102}
+                                fill="#ccc"
+                                testId="menu-altitude-down"
+                                onActivate={() => handleAltitudeStep(player, -1)}
+                            >
+                                Altitude −5 ft
+                            </MenuOption>
+                        )}
                     </>
                 )}
                 {canCosmetics && (
