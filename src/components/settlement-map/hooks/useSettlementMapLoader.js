@@ -15,9 +15,12 @@
 //     indoor unflushed-merge law (mergePlayerTokens): a snapshot must not stomp
 //     a token this tab moved but has not yet flushed;
 //   • save  — GM (localhost) whole-doc lane: 1s debounce, dirty-compared
-//     against the baseline; a refused/failed PUT keeps the document queued and
-//     lights the shared MapSaveStatus strip with its Retry chokepoint (the
-//     bug-map-autosave-silent-write-loss law — a failure is never silent);
+//     against the baseline; the pending document also rides the unmount +
+//     pagehide keepalive flushes below, so a mid-debounce reload or SPA
+//     navigation never drops it; a refused/failed PUT keeps the document
+//     queued and lights the shared MapSaveStatus strip with its Retry
+//     chokepoint (the bug-map-autosave-silent-write-loss law — a failure is
+//     never silent);
 //   • players[] — the ALL-TAB token lane (ruling 8, plan §9.2 #5): ONE entry
 //     point, `updatePlayers`. GM token edits dirty the document and ride the
 //     whole-doc lane above; visitors get a NARROW players-only flush whose body
@@ -219,23 +222,53 @@ export default function useSettlementMapLoader({ campaignName, mapName, isLocalh
         if (playersTimerRef.current) clearTimeout(playersTimerRef.current);
     }, []);
 
-    // Unload laws (the hex QE twin, bug-hex-map-unload-drops-pending-autosave):
-    // the narrow lane's queued bytes must survive SPA navigation and tab close
-    // — a player who moves a token and immediately leaves keeps the move. The
-    // GM whole-doc lane keeps its Phase 0 lean law (the 1s debounce only).
+    // Unload laws (the hex QE twin, bug-hex-map-unload-drops-pending-autosave,
+    // commit 31192a3d3): a QUEUED write must survive SPA navigation (unmount)
+    // AND tab close (pagehide) on BOTH lanes — the GM whole-doc lane
+    // (pendingSaveRef) and the visitor narrow players[] lane (playerQueueRef).
+    // A GM who edits a token altitude or a building and reloads/navigates
+    // inside the 1s debounce keeps the edit; a visitor who moves a token
+    // likewise. Each GM flush consumes the pending doc (a re-fired pagehide
+    // never re-PUTs) and skips while a whole-doc flush is already on the wire
+    // (one edit never lands two competing saves). The lanes stay apart: a GM
+    // unload never touches the narrow queue and vice versa.
     const unloadFlushRef = useRef(null);
     unloadFlushRef.current = () => {
-        if (isLocalhost || !playerQueueRef.current || !lastSavedRef.current) return;
-        void mapsService.saveMapData(campaignName, mapName,
-            { ...lastSavedRef.current, players: playerQueueRef.current });
+        if (!isLocalhost) {
+            // Visitor narrow players[] lane: the owed {...baseline, players} PUT.
+            if (playerQueueRef.current && lastSavedRef.current) {
+                void mapsService.saveMapData(campaignName, mapName,
+                    { ...lastSavedRef.current, players: playerQueueRef.current });
+            }
+            return;
+        }
+        // GM whole-doc lane: flush the pending document through the normal lane
+        // (SPA navigation does not kill the request).
+        const pending = pendingSaveRef.current;
+        if (pending && !inFlightRef.current) {
+            pendingSaveRef.current = null;
+            void mapsService.saveMapData(campaignName, mapName, pending);
+        }
     };
     useEffect(() => () => { unloadFlushRef.current(); }, []);
 
     const pageHideFlushRef = useRef(null);
     pageHideFlushRef.current = () => {
-        if (isLocalhost || !playerQueueRef.current || !lastSavedRef.current) return;
-        mapsService.saveMapDataKeepalive(campaignName, mapName,
-            { ...lastSavedRef.current, players: playerQueueRef.current });
+        if (!isLocalhost) {
+            // Visitor narrow players[] lane: keepalive the owed PUT.
+            if (playerQueueRef.current && lastSavedRef.current) {
+                mapsService.saveMapDataKeepalive(campaignName, mapName,
+                    { ...lastSavedRef.current, players: playerQueueRef.current });
+            }
+            return;
+        }
+        // GM whole-doc lane: keepalive the pending document through the SAME
+        // saveMapDataKeepalive seam so it survives the unload.
+        const pending = pendingSaveRef.current;
+        if (pending && !inFlightRef.current) {
+            pendingSaveRef.current = null;
+            mapsService.saveMapDataKeepalive(campaignName, mapName, pending);
+        }
     };
     useEffect(() => {
         const onPageHide = () => pageHideFlushRef.current();

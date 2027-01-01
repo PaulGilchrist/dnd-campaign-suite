@@ -166,7 +166,7 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2027-01-01 (cycle 10): settlement GM whole-doc autosave loses a pending write on a mid-debounce reload / immediate SPA navigation.** Live-proven: pressing the settlement-token altitude **+5** then reloading the page inside the 1 s autosave debounce LOST the write (disk stayed at the prior altitude — `altitudeFt:0`, not 5). Root: `useSettlementMapLoader.js` gives the GM whole-doc lane only the 1 s debounce ("the GM whole-doc lane keeps its Phase 0 lean law", :222-225) while ONLY the visitor narrow players[] lane carries the unload (:232) + pagehide-keepalive (:240-243) flushes — both gated `if (isLocalhost) return`. Inconsistent with the hex GM marching-order lane, which survives a mid-debounce unload (`bug-hex-map-unload-drops-pending-autosave` precedent). DOCUMENTED as intentional (Phase 0 lean law), so NOT filed as a bug — candidate: extend the unload/pagehide keepalive to the GM whole-doc lane (or a players-only GM keepalive for altitude/token writes). `src/components/settlement-map/hooks/useSettlementMapLoader.js:202-244`.
+
 
 
 
