@@ -122,8 +122,10 @@ export default function usePlacedEncounterActions({
             // carries the refusal copy — the indoor token-menu door's idiom
             // (owner ruling 2027-01-01: the unresolved-row refusal reads
             // honestly at EVERY map door, naming the row); anything else gets
-            // the generic one.
-            showMapToast(err instanceof Error ? err.message : 'Failed to start encounter', 4000);
+            // the generic one. Refusals ride STICKY (backlog 2027-01-01: the
+            // GM must acknowledge before it clears — the indoor door's
+            // posture; the success leg above keeps the 4000ms auto-hide).
+            showMapToast(err instanceof Error ? err.message : 'Failed to start encounter', 4000, { sticky: true });
         }
     }, [pendingStart, campaignName, characters, showMapToast]);
 

@@ -141,25 +141,41 @@ describe('usePlacedEncounterActions — START (confirm-staged, never consumes)',
             characters: CHARACTERS,
         });
         expect(api.showMapToast).toHaveBeenCalledWith('"Goblin Ambush" joined initiative', 4000);
+        // NON-STICKY channel (backlog 2027-01-01): the exact-args pin above
+        // excludes a sticky third argument — the success leg keeps the plain
+        // (message, duration) face and auto-hides.
         expect(result.current.pendingStart).toBeNull();
         // START NEVER CONSUMES: no placement write of any kind (owner ruling).
         expect(api.setPlacedEncounters).not.toHaveBeenCalled();
     });
 
-    it('a failed start toasts the failure copy and writes nothing (no console stacking)', async () => {
+    it('a failed start toasts the failure copy STICKY and writes nothing (no console stacking)', async () => {
         // Owner ruling 2027-01-01 (bug-unresolved-monster-index-loud-refusal):
         // the door mirrors the indoor token-menu idiom — an honest Error
         // carries the refusal copy (the hydration rule names the unresolved
         // row), so the GM learns WHY the start refused; a non-Error still
-        // gets the generic face.
+        // gets the generic face. Backlog 2027-01-01: the refusal leg rides
+        // the STICKY channel ({ sticky: true } third argument — no auto-hide,
+        // × dismiss control; the indoor door's acknowledgement posture), while
+        // the success leg above keeps the 4000ms non-sticky face. The channel
+        // SEMANTICS themselves (sticky persists, non-sticky auto-hides, later
+        // non-sticky replaces) are pinned in useHexMapToast.test.js.
         const refusal = new Error('Encounter refused — "Ghost Beast" is not in the bestiary and matches no campaign NPC with combat stats');
         h.startSavedEncounterFromMap.mockRejectedValue(refusal);
         const { api, result } = setup();
         act(() => result.current.requestStart('p1'));
         await act(async () => { await result.current.confirmStart(); });
-        expect(api.showMapToast).toHaveBeenCalledWith(refusal.message, 4000);
+        expect(api.showMapToast).toHaveBeenCalledWith(refusal.message, 4000, { sticky: true });
         expect(api.setPlacedEncounters).not.toHaveBeenCalled();
         expect(errorSpy).not.toHaveBeenCalled(); // the failing layer owns the one app line
+    });
+
+    it('a non-Error failure still refuses STICKY with the generic copy', async () => {
+        h.startSavedEncounterFromMap.mockRejectedValue('not an Error');
+        const { api, result } = setup();
+        act(() => result.current.requestStart('p1'));
+        await act(async () => { await result.current.confirmStart(); });
+        expect(api.showMapToast).toHaveBeenCalledWith('Failed to start encounter', 4000, { sticky: true });
     });
 
     it('the popover door stages the SAME confirm slot from the RAW name', () => {

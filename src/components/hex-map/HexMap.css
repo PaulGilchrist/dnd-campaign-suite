@@ -2417,6 +2417,53 @@
     color: #1b5e20;
 }
 
+/* Sticky refusal posture (backlog 2027-01-01): the encounter-start refusal
+   stays until the GM dismisses it — the hex twin of Map.css's
+   `.map .map-toast.map-toast-sticky` amber lane (the indoor token-menu
+   door's face; the `.map` scope does not reach the `.hex-map` route, so the
+   SAME token values are restated here). pointer-events re-enable for the ×
+   control only — the auto-hiding lanes stay click-through above. The
+   dismiss chrome mirrors `.map .map-toast-dismiss` (token-identical). */
+.hex-map .travel-toast.travel-toast-sticky {
+    background: rgba(255, 152, 0, 0.15);
+    border-color: #ff9800;
+    color: #ffcc80;
+    pointer-events: auto;
+}
+
+[data-theme="light"] .hex-map .travel-toast.travel-toast-sticky {
+    background: #fff8e1;
+    border-color: #cc8800;
+    color: #7a5200;
+}
+
+.hex-map .travel-toast-dismiss {
+    display: flex;
+    align-items: center;
+    background: transparent;
+    border: 1px solid #555;
+    border-radius: 4px;
+    color: #999;
+    padding: 2px 6px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.hex-map .travel-toast-dismiss:hover {
+    border-color: #888;
+    color: #ccc;
+}
+
+[data-theme="light"] .hex-map .travel-toast-dismiss {
+    border-color: #b9945a;
+    color: #7a5200;
+}
+
+[data-theme="light"] .hex-map .travel-toast-dismiss:hover {
+    border-color: #8a6a30;
+    color: #4a3000;
+}
+
 /* ── Print Styles ────────────────────────────────────────── */
 
 @media print {

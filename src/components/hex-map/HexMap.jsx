@@ -74,6 +74,7 @@ import TravelRouteCandidatesLayer from './TravelRouteCandidatesLayer.jsx';
 import useLog from '../../hooks/runtime/useLog.js';
 import useTravelRoutePlanning from './hooks/useTravelRoutePlanning.js';
 import useTravelChallengeControls from './hooks/useTravelChallengeControls.js';
+import useHexMapToast from './hooks/useHexMapToast.js';
 import WeatherOverlay from './WeatherOverlay.jsx';
 import WeatherAmbience from './WeatherAmbience.jsx';
 import EventDialog from './EventDialog.jsx';
@@ -505,16 +506,13 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // lane with a longer read window. Local ephemeral UI feedback (never game
     // state); the timer only hides the display. Declared BEFORE the loader so
     // the rejected-load notice below can wire into it (map-fresh-fallback-
-    // silent).
-    const [mapToast, setMapToast] = useState(null),
-        mapToastTimerRef = useRef(null);
-    const showMapToast = useCallback((message, duration) => {
-        clearTimeout(mapToastTimerRef.current);
-        setMapToast(message);
-        // toast auto-hide (display only, no game state)
-        mapToastTimerRef.current = setTimeout(() => setMapToast(null), duration);
-    }, []);
-    useEffect(() => () => clearTimeout(mapToastTimerRef.current), []);
+    // silent). Single-slot state + the sticky refusal lane live in
+    // useHexMapToast (hoisted to keep the body under the max-statements cap;
+    // backlog 2027-01-01: the encounter-start refusal stays until dismissed —
+    // the indoor token-menu door's acknowledgement posture).
+    const {
+        message: mapToast, sticky: mapToastSticky, show: showMapToast, dismiss: dismissMapToast,
+    } = useHexMapToast();
 
     // Rejected-load notice (backlog map-fresh-fallback-silent): a named map
     // whose load 404s/aborts/corrupts opens a fresh copy — the loader reports
@@ -1927,9 +1925,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             </div>
             {/* Arrival/refusal toasts ride the always-mounted lane (outside the
                 2D/3D swap) so a trip completing while the GM watches the
-                diorama still lands. */}
+                diorama still lands. The encounter-start refusal rides the SAME
+                slot STICKY (backlog 2027-01-01) — TravelToast renders the amber
+                × dismiss face; every other lane keeps the auto-hide face. */}
             <div className="no-print">
-                <TravelToast message={mapToast} />
+                <TravelToast message={mapToast} sticky={mapToastSticky} onDismiss={dismissMapToast} />
             </div>
             {/* Unsaved-changes strip (hex twin of bug-map-autosave-silent-
                 write-loss): the board's honest flag that a whole-doc autosave
