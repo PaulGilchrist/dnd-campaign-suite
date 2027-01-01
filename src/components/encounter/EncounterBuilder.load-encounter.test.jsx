@@ -9,6 +9,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import useEncounterManagement from '../../hooks/management/useEncounterManagement.js';
+import { loadNPCs } from '../../services/npcs/npcsService.js';
 
 vi.mock('../../hooks/ui/useMonstersData.js', () => ({
   useMonstersData: vi.fn(() => ({ monsters: [], loading: false })),
@@ -120,6 +121,14 @@ vi.mock('../../services/encounters/encountersService.js', () => ({
 
 vi.mock('../../services/encounters/encounterToInitiative.js', () => ({
   addMonstersToInitiative: vi.fn().mockResolvedValue(undefined),
+}));
+
+// The campaign-NPC source the shared hydration rule's exception leg consults
+// (owner ruling 2027-01-01 — bug-unresolved-monster-index-loud-refusal).
+// Mocked so the refusal pin's NPC lookup is deterministic (empty = no NPC
+// matches the unresolved row); fully-resolvable loads never call it.
+vi.mock('../../services/npcs/npcsService.js', () => ({
+  loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -238,7 +247,14 @@ describe('EncounterBuilder - handleLoadEncounter', () => {
     expect(screen.getByTestId('effective-xp')).toHaveTextContent('200');
   });
 
-  it('falls back to stored ref data when a loaded monster is missing from the bestiary', async () => {
+  // Owner ruling 2027-01-01 (no-fallback law —
+  // bug-unresolved-monster-index-loud-refusal): the old ref-fallback face
+  // ("falls back to stored ref data when a loaded monster is missing from
+  // the bestiary" — superseded pin, migrated here) is DEAD. The shared
+  // hydration rule is the refusal seam: the LOAD refuses loudly before any
+  // state hydration, so the draft never carries a row the join lane would
+  // fabricate stats for.
+  it('refuses the load loudly when a roster row resolves to neither the bestiary nor a stat-bearing NPC', async () => {
     const loadEncounterData = vi.fn().mockResolvedValue({
       selectedMonsters: [
         { index: 'unknown-monster', name: 'Unknown Monster', xp: 500, qty: 1 },
@@ -250,13 +266,19 @@ describe('EncounterBuilder - handleLoadEncounter', () => {
     await renderWithLoadEncounter(loadEncounterData);
     await setupLoadFlow();
 
+    // The refusal toast carries the rule's honest copy naming the row.
     await waitFor(() => {
-      expect(screen.getByTestId('selected-xp-unknown-monster')).toHaveTextContent('500 XP');
+      expect(document.querySelector('.encounter-toast')).toHaveTextContent('Encounter refused — "Unknown Monster"');
     });
-    expect(screen.getByTestId('selected-name-unknown-monster')).toHaveTextContent('Unknown Monster');
-    expect(screen.getByTestId('monster-count')).toHaveTextContent('1');
-    expect(screen.getByTestId('total-xp')).toHaveTextContent('500');
-    expect(screen.getByTestId('effective-xp')).toHaveTextContent('500');
+    // Validate-first: NOTHING hydrates — the title stays the blank-builder
+    // one, the pre-load goblin selection survives untouched, and no XP
+    // reconcile write-back fires. The exception leg was actually consulted.
+    expect(screen.getByText('Encounter Builder')).toBeInTheDocument();
+    expect(screen.getByTestId('selected-item-goblin')).toBeInTheDocument();
+    expect(loadNPCs).toHaveBeenCalledWith('test-campaign');
+    // The hydration rule owns its one console line (the builder wrapper
+    // stacks nothing — single-layer canon).
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Unknown Monster'));
   });
 
   // Stale-value write-back only: the matching-value "load is read-only" arm is

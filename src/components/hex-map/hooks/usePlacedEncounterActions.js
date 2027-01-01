@@ -113,13 +113,17 @@ export default function usePlacedEncounterActions({
                 characters,
             });
             showMapToast(`"${result.title}" joined initiative`, 4000);
-        } catch {
+        } catch (err) {
             // The failing layer owns the one app line (single-layer logging
             // canon — the EB handleJoinEncounter precedent): the service
             // logged the roster refusal, the encounters lane logged the
             // network/404 line. The toast is this face's feedback, and the
-            // placement is UNTOUCHED (start never consumes).
-            showMapToast('Failed to start encounter', 4000);
+            // placement is UNTOUCHED (start never consumes). An honest Error
+            // carries the refusal copy — the indoor token-menu door's idiom
+            // (owner ruling 2027-01-01: the unresolved-row refusal reads
+            // honestly at EVERY map door, naming the row); anything else gets
+            // the generic one.
+            showMapToast(err instanceof Error ? err.message : 'Failed to start encounter', 4000);
         }
     }, [pendingStart, campaignName, characters, showMapToast]);
 

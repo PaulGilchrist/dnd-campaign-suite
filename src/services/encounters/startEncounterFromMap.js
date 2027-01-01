@@ -45,14 +45,17 @@ export async function startSavedEncounterFromMap({ campaignName, encounterName, 
   // stat fields (armor_class, hit_points, size, speed, saves) off the rows it
   // is given, so raw refs would fabricate stats (AC 10 / HP 10 / null size+
   // speed, loud [AC] console.error). Hydrate through the ONE hydration rule
-  // the EB load path uses (bestiary-first, ref-fallback — the same
-  // /data/monsters.json source the EB's useMonstersData hook feeds it), so
-  // the owner ruling's "just like if the GM clicked Join Encounter from the
-  // encounter builder" holds on the stats axis too (bug-map-door-join-
-  // fabricates-monster-stats). Unknown indices keep the raw ref (joinable,
-  // no stats) — the EB load lane's existing ref-fallback face, unchanged.
+  // the EB load path uses (the same /data/monsters.json source the EB's
+  // useMonstersData hook feeds it), so the owner ruling's "just like if the
+  // GM clicked Join Encounter from the encounter builder" holds on the stats
+  // axis too (bug-map-door-join-fabricates-monster-stats). Owner ruling
+  // 2027-01-01 (no-fallback law): the rule is ALSO the refusal seam — a row
+  // that resolves to neither a bestiary entry nor a stat-bearing campaign
+  // NPC throws here (loud console.error + honest copy naming the row),
+  // BEFORE the join lane is ever reached: zero board writes, never a
+  // fabricated join (bug-unresolved-monster-index-loud-refusal).
   const bestiary = await loadMonsters();
-  const monsters = resolveMonsterRefs(roster, bestiary);
+  const monsters = await resolveMonsterRefs(roster, bestiary, campaignName);
 
   const title = formatEncounterName(encounterName);
   const monsterLabels = monsters.map(m => `${m.qty || 1}x ${m.name}`);

@@ -117,6 +117,14 @@ vi.mock('../../services/encounters/encounterToInitiative.js', () => ({
   addMonstersToInitiative: vi.fn().mockResolvedValue(undefined),
 }));
 
+// The campaign-NPC source the shared hydration rule's exception leg consults
+// (owner ruling 2027-01-01 — bug-unresolved-monster-index-loud-refusal).
+// Mocked empty so the refusal pin's NPC lookup is deterministic; the happy
+// proposal (bestiary-resolvable refs) never calls it.
+vi.mock('../../services/npcs/npcsService.js', () => ({
+  loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })),
+}));
+
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
   calculateXPThreshold: vi.fn(() => 100),
   calculateDifficultyMultiplier: vi.fn(() => 1),
@@ -187,11 +195,17 @@ beforeEach(() => {
   useMonstersData.mockReturnValue({ monsters: sampleMonsters, loading: false });
   useEncounterManagement.mockReturnValue(mgmt);
   refineEntity.mockReset();
+  // The hydration rule owns its one console line on a refusal (single-layer
+  // canon) — spy so the census stays clean and noise-free.
+  vi.spyOn(console, 'error').mockImplementation(() => {});
   localStorage.clear();
   render(<EncounterBuilder campaignName="test-campaign" characters={[{ name: 'Thorin', level: 5 }]} onJoinEncounter={vi.fn()} />);
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('EncounterBuilder AI refine (saved-encounter surface)', () => {
   it('offers the refine button only once a saved encounter is loaded', async () => {
@@ -239,5 +253,41 @@ describe('EncounterBuilder AI refine (saved-encounter surface)', () => {
     expect(screen.getByRole('status').textContent).toMatch(/press update to save/i);
     expect(mgmt.updateEncounter).not.toHaveBeenCalled();
     expect(mgmt.saveEncounter).not.toHaveBeenCalled();
+  });
+
+  // Owner ruling 2027-01-01 (no-fallback law —
+  // bug-unresolved-monster-index-loud-refusal): the AI-refine proposal lane
+  // rides the SAME hydration rule, so a proposal row that resolves to neither
+  // a bestiary entry nor a stat-bearing campaign NPC refuses the PROPOSAL —
+  // the working draft stays exactly as it was (nothing persists on this lane
+  // anyway), and the rule owns its one console line.
+  it('refuses a proposal row that resolves to neither the bestiary nor a stat-bearing NPC — the draft stays untouched', async () => {
+    await loadSavedEncounter();
+    fireEvent.click(screen.getByRole('button', { name: /refine with AI/i }));
+    fireEvent.change(screen.getByPlaceholderText(/what should change/i), { target: { value: 'add a homebrew' } });
+
+    refineEntity.mockResolvedValue({
+      ok: true,
+      replacement: {
+        name: 'test-encounter',
+        description: 'A drowning swarm',
+        selectedMonsters: [{ index: 'unknown-monster', name: 'Unknown Monster', qty: 1 }],
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /apply to form/i }));
+
+    // The refusal toast names the row…
+    await waitFor(() => {
+      expect(document.querySelector('.encounter-toast')).toHaveTextContent('Encounter refused — "Unknown Monster"');
+    });
+    // …and the draft is EXACTLY as it was: the saved orc survives, the
+    // proposal's description never lands, nothing persists.
+    expect(screen.getByTestId('selected-item-orc')).toBeInTheDocument();
+    expect(screen.queryByTestId('selected-item-unknown-monster')).toBeNull();
+    expect(screen.getByTestId('description-textarea').value).toBe('Cave ambush');
+    expect(mgmt.updateEncounter).not.toHaveBeenCalled();
+    expect(mgmt.saveEncounter).not.toHaveBeenCalled();
+    // The rule owns the one console line, naming the row.
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Unknown Monster'));
   });
 });

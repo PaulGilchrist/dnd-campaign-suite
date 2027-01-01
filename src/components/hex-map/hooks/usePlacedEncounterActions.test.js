@@ -146,12 +146,18 @@ describe('usePlacedEncounterActions — START (confirm-staged, never consumes)',
         expect(api.setPlacedEncounters).not.toHaveBeenCalled();
     });
 
-    it('a failed start toasts the failure and writes nothing (no console stacking)', async () => {
-        h.startSavedEncounterFromMap.mockRejectedValue(new Error('nope'));
+    it('a failed start toasts the failure copy and writes nothing (no console stacking)', async () => {
+        // Owner ruling 2027-01-01 (bug-unresolved-monster-index-loud-refusal):
+        // the door mirrors the indoor token-menu idiom — an honest Error
+        // carries the refusal copy (the hydration rule names the unresolved
+        // row), so the GM learns WHY the start refused; a non-Error still
+        // gets the generic face.
+        const refusal = new Error('Encounter refused — "Ghost Beast" is not in the bestiary and matches no campaign NPC with combat stats');
+        h.startSavedEncounterFromMap.mockRejectedValue(refusal);
         const { api, result } = setup();
         act(() => result.current.requestStart('p1'));
         await act(async () => { await result.current.confirmStart(); });
-        expect(api.showMapToast).toHaveBeenCalledWith('Failed to start encounter', 4000);
+        expect(api.showMapToast).toHaveBeenCalledWith(refusal.message, 4000);
         expect(api.setPlacedEncounters).not.toHaveBeenCalled();
         expect(errorSpy).not.toHaveBeenCalled(); // the failing layer owns the one app line
     });

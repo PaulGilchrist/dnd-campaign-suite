@@ -97,10 +97,14 @@ function stripMonsters(monsters) {
 
 // AI-refine proposal → working-draft state (kept out of the component to stay
 // under the complexity cap — same idiom as EncounterValidationBanner).
-function refinedEncounterToState(replacement, monsters) {
+// Async (owner ruling 2027-01-01): the shared hydration rule is the refusal
+// seam — it consults the campaign NPC lane for unresolved rows and refuses
+// loudly on a miss, so the proposal rejects here BEFORE any draft state is
+// touched (the working draft stays exactly as it was).
+async function refinedEncounterToState(replacement, monsters, campaignName) {
   return {
     description: replacement.description || '',
-    selectedMonsters: resolveMonsterRefs(replacement.selectedMonsters, monsters),
+    selectedMonsters: await resolveMonsterRefs(replacement.selectedMonsters, monsters, campaignName),
   };
 }
 
@@ -482,6 +486,16 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
    try {
      const data = await loadEncounterData(name);
      if (data) {
+      // Post-migration 2026-11-16 every saved row carries selectedMonsters —
+      // the one source the load path reads (no snapshot-key fallbacks).
+      // Validate-first (owner ruling 2027-01-01, no-fallback law): the shared
+      // hydration rule IS the refusal seam — a roster row that resolves to
+      // neither a bestiary entry nor a stat-bearing campaign NPC throws HERE,
+      // before any state write or XP reconcile, so the draft never carries a
+      // row the join lane would fabricate stats for.
+      const monsterRefs = data.selectedMonsters;
+      const resolvedMonsters = await resolveMonsterRefs(monsterRefs, monsters, campaignName);
+
       setEncounterTitle(formatEncounterName(name));
       setCurrentEncounterName(name);
 
@@ -492,11 +506,6 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
       setDungeonId(data.dungeonId || '');
       setQuestIds(Array.isArray(data.questIds) ? data.questIds : []);
       setRoomId(data.roomId || '');
-
-      // Post-migration 2026-11-16 every saved row carries selectedMonsters —
-      // the one source the load path reads (no snapshot-key fallbacks).
-      const monsterRefs = data.selectedMonsters;
-       const resolvedMonsters = resolveMonsterRefs(monsterRefs, monsters);
 
        setSelectedMonsters(resolvedMonsters);
 
@@ -525,11 +534,13 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
         showToast('Encounter loaded');
 
          }
-       } catch {
-      // No console.error here — the service owns the single log line
-      // (c5d784d1f delete-lane fingerprint: 1 service, 0 wrappers; the
-      // load leg converged onto it in the fixpass#74 follow-on).
-      showToast('Failed to load encounter', true);
+       } catch (error) {
+      // No console.error here — the failing layer owns the single log line
+      // (c5d784d1f delete-lane fingerprint: 1 service, 0 wrappers; the load
+      // leg converged onto it in the fixpass#74 follow-on). The hydration
+      // rule's refusal (owner ruling 2027-01-01) carries honest copy naming
+      // the unresolved row; any other failure keeps the generic face.
+      showToast(error?.encounterRosterRefused ? error.message : 'Failed to load encounter', true);
      }
        };
 
@@ -547,11 +558,23 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
   // (updateEncounter lane) stays the single path to disk, exactly like the
   // generator's handleApplySuggestion above. The row keeps its loaded name —
   // renaming belongs to the rename lane, not a proposal side effect.
-  const handleAiRefineApply = (replacement) => {
-    const next = refinedEncounterToState(replacement, monsters);
-    setDescription(next.description);
-    setSelectedMonsters(next.selectedMonsters);
-    showToast('AI proposal applied — press Update to save');
+  // Owner ruling 2027-01-01: the shared hydration rule is the refusal seam —
+  // a proposal row that resolves to neither a bestiary entry nor a
+  // stat-bearing campaign NPC refuses the PROPOSAL (the draft stays exactly
+  // as it was; the rule owns its one console line, single-layer canon).
+  const handleAiRefineApply = async (replacement) => {
+    try {
+      const next = await refinedEncounterToState(replacement, monsters, campaignName);
+      setDescription(next.description);
+      setSelectedMonsters(next.selectedMonsters);
+      showToast('AI proposal applied — press Update to save');
+    } catch (error) {
+      // The proposal is NOT applied on any failure — the working draft stays
+      // untouched. The ruling's refusal carries the rule's honest copy
+      // naming the row; anything else (e.g. the NPC lane's own failure, which
+      // it logs itself) gets the generic face.
+      showToast(error?.encounterRosterRefused ? error.message : 'Failed to apply AI proposal', true);
+    }
   };
 
   const handleReset = () => {
