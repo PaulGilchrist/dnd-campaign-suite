@@ -129,6 +129,8 @@ Two attempts failed for a structural reason: (1) wall-based hulls read blocky/"a
 | Phase 4 — water travel events | `1d776b1d2` |
 | Movement rules A+B (monster swimming) | `71bf526f1` |
 | Phase 2 — ship-deck encounter scene (sprite + GLB + door + fixes) | `adb96c88b` |
+| Phase 3 — water-ring zoning + 3D monster movement + data curation | `79716f330` |
+| Phase 5 — cover ladder for every physical object + settlement routing | `6150978b3` |
 
 **Still queued:** Phase 3 (composite deck + water ring, zone-aware placement), Phase 5 (cover for objects + POI, land AND water — owner-deferred). Owner has NOT yet picked the order; optional rider: baked grain textures for the ship GLB.
 
