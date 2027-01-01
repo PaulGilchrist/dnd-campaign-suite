@@ -266,3 +266,52 @@ describe('stageEventEncounterMap — create once, reuse forever', () => {
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 });
+
+// Underwater-encounters Phase 3 — the ship-deck staging args: the sceneArt
+// hull rides the document (the sprite lane reads it off the map doc), and
+// coverLayout=false skips the random furniture (the ship's fittings are sprite
+// art; barrels/doors would double-render on the deck or float on the water).
+describe('stageEventEncounterMap — ship-deck args (Phase 3)', () => {
+    const SHIP_ART = { image: '/images/maps/ship-sloop.png', gridX: 1, gridY: 17, cellsW: 47, cellsH: 15 };
+    const shipArgs = (overrides = {}) => eventArgs({
+        terrainType: 'water',
+        sceneKind: 'shipDeck',
+        gridSize: 50,
+        bgFill: '#356090',
+        sceneArt: SHIP_ART,
+        coverLayout: false,
+        ...overrides,
+    });
+
+    it('carries the sceneArt hull on BOTH the create body and the PUT document', async () => {
+        await stageEventEncounterMap(shipArgs());
+        expect(mapsService.createMap).toHaveBeenCalledTimes(1);
+        expect(mapsService.createMap.mock.calls[0][2].sceneArt).toEqual(SHIP_ART);
+        expect(mapsService.saveMapData.mock.calls[0][2].sceneArt).toEqual(SHIP_ART);
+    });
+
+    it('coverLayout=false places ZERO cover furniture — decor + monsters only', async () => {
+        await stageEventEncounterMap(shipArgs());
+        const doc = mapsService.saveMapData.mock.calls[0][2];
+        expect(doc.placedItems.filter((i) => String(i.id).startsWith('stage-cover-'))).toEqual([]);
+        expect(doc.placedItems.map((i) => i.id)).toEqual(['tree-0', 'enc-monster-0']);
+    });
+
+    it('a reuse with coverLayout=false still wipes the previous layout by construction', async () => {
+        await stageEventEncounterMap(shipArgs());
+        mapsService.loadMaps.mockResolvedValue({ maps: [...BASELINE_MAPS, STAGING_ROW] });
+        await stageEventEncounterMap(shipArgs({
+            monsterItems: [{ id: 'enc-monster-9', type: 'npc', name: 'Kraken', gridX: 44, gridY: 25, visible: true }],
+        }));
+        const doc = mapsService.saveMapData.mock.calls[1][2];
+        expect(doc.placedItems.map((i) => i.id)).toEqual(['tree-0', 'enc-monster-9']);
+        expect(mapsService.createMap).toHaveBeenCalledTimes(1); // reuse — no second create
+    });
+
+    it('defaults leave the biome document byte-identical (no sceneArt key, cover on)', async () => {
+        await stageEventEncounterMap(eventArgs({ rng: seededRandom(3) }));
+        const doc = mapsService.saveMapData.mock.calls[0][2];
+        expect('sceneArt' in doc).toBe(false);
+        expect(doc.placedItems.some((i) => String(i.id).startsWith('stage-cover-'))).toBe(true);
+    });
+});

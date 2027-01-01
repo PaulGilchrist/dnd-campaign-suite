@@ -185,6 +185,56 @@ function placeFullCover(ctx) {
  * literally "wipe items + reseed + re-place combatants" in one write.
  * @returns {Promise<{label: string, reused: boolean}>}
  */
+// The two staged document bodies in one pure builder (Phase 3 extraction —
+// keeps stageEventEncounterMap under the complexity cap): the create POST body
+// and the authoritative PUT body differ only by the authored display metadata
+// (the PUT persists its body verbatim). sceneArt rides ONLY when the caller
+// supplies it (the ship-deck lane); the biome/underwater bodies stay
+// byte-identical to the pre-Phase-3 shape.
+function resolveStagingBodies({
+    gridSize, decorItems, monsterItems, players,
+    terrainType, col, row, sceneKind, bgFill, sceneArt, coverLayout, rng,
+}) {
+    const blockedCells = [...decorItems, ...monsterItems, ...players]
+        .filter((i) => Number.isFinite(i?.gridX) && Number.isFinite(i?.gridY))
+        .map((i) => `${i.gridX},${i.gridY}`);
+    // coverLayout=false (ship-deck staging) skips the random furniture — the
+    // ship's fittings are sprite art and random barrels/doors would
+    // double-render on the deck or float on the water ring.
+    const coverItems = coverLayout ? generateCoverLayout({ gridSize, blockedCells, rng }) : [];
+    // Reuse wipes the previous layout BY CONSTRUCTION: the PUT body is rebuilt
+    // from scratch (fresh decor/cover/monsters), so no prior placedItem
+    // survives the write.
+    const placedItems = [...decorItems, ...coverItems, ...monsterItems];
+    const createBody = {
+        type: 'indoor',
+        gridSize,
+        placedItems,
+        players,
+        fog: [],
+        walls: [],
+        parentTerrain: terrainType,
+        parentHex: { col, row },
+        sceneKind,
+        bgFill,
+        ...(sceneArt ? { sceneArt } : {}),
+    };
+    return { createBody, putBody: { ...createBody, displayName: STAGING_MAP_NAME, name: STAGING_MAP_SLUG } };
+}
+
+// Create-once (backlog 2026-10-26 run E): POST the staging map the first time
+// (broadcasts the maps-list row); every later accept reuses the same document.
+// Hoisted to its own function so stageEventEncounterMap stays under the
+// complexity cap (ESLint counts every destructuring default).
+async function ensureStagingMap(campaignName, createBody) {
+    const { maps = [] } = await mapsService.loadMaps(campaignName);
+    const reused = maps.some((m) => m.fileName === STAGING_FILE_NAME);
+    if (!reused) {
+        await mapsService.createMap(campaignName, STAGING_MAP_NAME, createBody);
+    }
+    return reused;
+}
+
 export async function stageEventEncounterMap({
     campaignName,
     terrainType = 'plains',
@@ -196,48 +246,20 @@ export async function stageEventEncounterMap({
     monsterItems = [],
     players = [],
     bgFill = null,
+    // Ship-deck staging (Phase 3): the sceneArt hull rides the doc (the sprite
+    // lane reads it off the map document); coverLayout=false skips the random
+    // cover furniture (see resolveStagingBodies).
+    sceneArt = null,
+    coverLayout = true,
     rng = Math.random,
 } = {}) {
-    const blockedCells = [...decorItems, ...monsterItems, ...players]
-        .filter((i) => Number.isFinite(i?.gridX) && Number.isFinite(i?.gridY))
-        .map((i) => `${i.gridX},${i.gridY}`);
-    const coverItems = generateCoverLayout({ gridSize, blockedCells, rng });
-    // Reuse wipes the previous layout BY CONSTRUCTION: the PUT body below is
-    // rebuilt from scratch (fresh decor/cover/monsters), so no prior
-    // placedItem survives the write.
-    const placedItems = [...decorItems, ...coverItems, ...monsterItems];
-    const mapDocument = {
-        type: 'indoor',
-        gridSize,
-        walls: [],
-        placedItems,
-        players,
-        fog: [],
-        parentTerrain: terrainType,
-        parentHex: { col, row },
-        sceneKind,
-        bgFill,
-        displayName: STAGING_MAP_NAME,
-        name: STAGING_MAP_SLUG,
-    };
+    const { createBody, putBody } = resolveStagingBodies({
+        gridSize, decorItems, monsterItems, players,
+        terrainType, col, row, sceneKind, bgFill, sceneArt, coverLayout, rng,
+    });
 
-    const { maps = [] } = await mapsService.loadMaps(campaignName);
-    const reused = maps.some((m) => m.fileName === STAGING_FILE_NAME);
-    if (!reused) {
-        await mapsService.createMap(campaignName, STAGING_MAP_NAME, {
-            type: 'indoor',
-            gridSize,
-            placedItems,
-            players,
-            fog: [],
-            walls: [],
-            parentTerrain: terrainType,
-            parentHex: { col, row },
-            sceneKind,
-            bgFill,
-        });
-    }
-    await mapsService.saveMapData(campaignName, STAGING_MAP_NAME, mapDocument);
+    const reused = await ensureStagingMap(campaignName, createBody);
+    await mapsService.saveMapData(campaignName, STAGING_MAP_NAME, putBody);
     // Ride the activate lane (backlog 2026-11-11: active-map split-brain) —
     // the same client path the Maps-manager Activate button takes, so the
     // server's `activeMaps` + `stampActiveMapContext` + map-activate/maps-list

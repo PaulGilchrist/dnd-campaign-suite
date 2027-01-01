@@ -85,6 +85,70 @@ export const SHIP_FITTINGS = [
     { type: 'anchor', x: 5, y: 7 },
 ];
 
+/** Fitting cells in LOCAL sprite coords ("x,y" keys) — every cell the sprite
+ *  art occupies (multi-cell fittings expand w×h). Phase-3 monster placement
+ *  never spawns a token here: the sprite paints the fitting, so a token would
+ *  double-render it. */
+export function shipFittingCells() {
+    const cells = new Set();
+    for (const f of SHIP_FITTINGS) {
+        const w = f.w || 1;
+        const h = f.h || 1;
+        for (let dx = 0; dx < w; dx += 1) {
+            for (let dy = 0; dy < h; dy += 1) cells.add(`${f.x + dx},${f.y + dy}`);
+        }
+    }
+    return cells;
+}
+
+/** True when a BOARD cell's centre falls inside the hull curve — i.e. the cell
+ *  is ON THE DECK (Phase-3 zone metadata: aquatic monsters spawn in the water
+ *  ring OUTSIDE this predicate, boarders inside it). Local coords map through
+ *  the sceneArt box origin (the shipLocalToBoard inverse); the cell centre is
+ *  +0.5 in local units, so a cell counts as deck when its CENTRE is inside the
+ *  smooth half-beam curve — the same curve the sprite, the GLB and the Blender
+ *  script are built from. */
+export function isShipDeckCellAt(boardX, boardY, sceneArt) {
+    const localX = boardX - sceneArt.gridX + SHIP_ART_BOUNDS.minX + 0.5;
+    const localY = boardY - sceneArt.gridY + SHIP_ART_BOUNDS.minY + 0.5;
+    if (localX < 0 || localX > SHIP_LENGTH) return false;
+    return Math.abs(localY - SHIP_CENTERLINE) <= shipHalfBeamAt(localX);
+}
+
+// The water spawn ring radius (cells / 40 ft): how close to the hull an
+// aquatic attacker surfaces. The biome lane spawns its ring 6-12 cells from
+// the party; the ship lane's equivalent is "alongside THIS ship" — uniform
+// sampling over the whole water ring dropped krakens in far corners (owner
+// live-check 2026-12-31), so swimmers spawn in the band hugging the hull.
+export const SHIP_WATER_RING_RADIUS = 8;
+
+/** The water SPAWN ring: every in-board water cell within CHEBYSHEV distance
+ *  `radius` of a deck cell (a Chebyshev dilation of the hull set). The boarders'
+ *  spawn zone stays the deck; swimmers' is this band — they attack the ship, so
+ *  they surface beside it, never in a far corner of the board. */
+export function shipWaterSpawnRing(sceneArt, gridSize, radius = SHIP_WATER_RING_RADIUS) {
+    const deck = new Set();
+    for (let x = 1; x <= gridSize - 2; x += 1) {
+        for (let y = 1; y <= gridSize - 2; y += 1) {
+            if (isShipDeckCellAt(x, y, sceneArt)) deck.add(`${x},${y}`);
+        }
+    }
+    const ring = new Set();
+    for (const key of deck) {
+        const [cx, cy] = key.split(',').map(Number);
+        for (let dx = -radius; dx <= radius; dx += 1) {
+            for (let dy = -radius; dy <= radius; dy += 1) {
+                const x = cx + dx;
+                const y = cy + dy;
+                if (x < 1 || x > gridSize - 2 || y < 1 || y > gridSize - 2) continue;
+                const k = `${x},${y}`;
+                if (!deck.has(k)) ring.add(k);
+            }
+        }
+    }
+    return ring;
+}
+
 // The deck SURFACE height in model cells (deck solid top 0.68 + the deck-stack
 // root empty 1.75) — the 3D token lane lifts players/monsters onto the deck
 // instead of the water-plane floor (owner 2026-12-31: avatars "below the deck").

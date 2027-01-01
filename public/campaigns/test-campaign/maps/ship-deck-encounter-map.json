@@ -17,21 +17,52 @@
   },
   "placedItems": [
     {
-      "id": "8ceabb12-7fe5-4a25-b802-e735bbcbf409",
-      "type": "monster",
+      "id": "enc-monster-0",
+      "type": "npc",
+      "name": "Kraken",
+      "gridX": 48,
+      "gridY": 32,
+      "visible": true
+    },
+    {
+      "id": "enc-monster-1",
+      "type": "npc",
+      "name": "Kraken",
+      "gridX": 22,
+      "gridY": 44,
+      "visible": true
+    },
+    {
+      "id": "enc-monster-2",
+      "type": "npc",
+      "name": "Giant Shark",
+      "gridX": 16,
+      "gridY": 15,
+      "visible": true
+    },
+    {
+      "id": "enc-monster-3",
+      "type": "npc",
       "name": "Ogre",
-      "gridX": 14,
-      "gridY": 22,
-      "visible": true,
-      "fromEncounter": "Ogre Drill"
+      "gridX": 34,
+      "gridY": 26,
+      "visible": true
+    },
+    {
+      "id": "enc-monster-4",
+      "type": "npc",
+      "name": "Pirate Captain",
+      "gridX": 8,
+      "gridY": 25,
+      "visible": true
     }
   ],
   "players": [
     {
       "id": "evasivefighter",
       "name": "EvasiveFighter",
-      "gridX": 22,
-      "gridY": 22
+      "gridX": 37,
+      "gridY": 25
     },
     {
       "id": "hexwarlock",

@@ -5,7 +5,7 @@ import { generateOutdoorEncounter, generateShipDeckEncounter } from '../../../se
 import { SHIP_DECK_GRID } from '../../../services/encounters/shipDeckLayout.js';
 import { buildEncounterMapDisplayName } from '../../../services/encounters/encounterMapNaming.js';
 import { stageEventEncounterMap } from '../../../services/encounters/encounterStagingService.js';
-import { generateMonsterPlacements } from '../../../services/encounters/monsterTokenPlacement.js';
+import { generateMonsterPlacements, placeShipDeckMonsters } from '../../../services/encounters/monsterTokenPlacement.js';
 import useMintEncounterConfirm from './useMintEncounterConfirm.js';
 
 // The mint body, extracted from handleStartEncounter to keep the callback under
@@ -22,12 +22,26 @@ async function mintScene({ campaignName, mapName, parentDisplayName, terrainType
         : generateOutdoorEncounter(terrainType, grid, marchingOrder, col, row);
 
     try {
+        // Ship-deck zone placement (Phase 3): the callers place monster rows on
+        // the standard 30-grid ring — coords that mean nothing on the 50x50
+        // deck board. HERE (the one seam where the scene kind is known) the
+        // scene lane owns placement: swimmers spawn in the water ring around
+        // the hull, boarders on the deck. Every other scene keeps the
+        // caller's rows as-is.
+        const monsterItems = sceneKind === 'shipDeck'
+            ? await placeShipDeckMonsters(extraPlacedItems, grid, encounterData.players)
+            : extraPlacedItems;
+
         if (eventTitle) {
             // Accepted travel event (backlog 2026-10-26 run E): reuse the
             // campaign's single staging map instead of spawning a
             // per-event arena — the write wipes the previous placed items
             // and seeds a fresh randomized 1/2 + 3/4 + full cover layout
-            // around the combatant spawn zone.
+            // around the combatant spawn zone. Ship-deck staging carries the
+            // sceneArt hull and SKIPS the random cover layout: the fittings
+            // are sprite art (object cover for them is Phase 5), and random
+            // barrels/doors would double-render on the deck or float on the
+            // water ring.
             const { label } = await stageEventEncounterMap({
                 campaignName,
                 terrainType,
@@ -36,9 +50,11 @@ async function mintScene({ campaignName, mapName, parentDisplayName, terrainType
                 row,
                 gridSize: grid,
                 decorItems: encounterData.placedItems,
-                monsterItems: extraPlacedItems,
+                monsterItems,
                 players: encounterData.players,
                 bgFill: encounterData.bgFill,
+                sceneArt: sceneKind === 'shipDeck' ? encounterData.sceneArt : undefined,
+                coverLayout: sceneKind !== 'shipDeck',
             });
             if (onEncounterCreated) {
                 onEncounterCreated(label);
@@ -69,8 +85,8 @@ async function mintScene({ campaignName, mapName, parentDisplayName, terrainType
             return encounterName;
         }
 
-        if (extraPlacedItems.length > 0) {
-            encounterData.placedItems = [...encounterData.placedItems, ...extraPlacedItems];
+        if (monsterItems.length > 0) {
+            encounterData.placedItems = [...encounterData.placedItems, ...monsterItems];
         }
 
         const result = await mapsService.createMap(campaignName, encounterName, {

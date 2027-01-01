@@ -836,7 +836,8 @@
       }
     ],
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "book": "Monster Manual",
     "page": 13,
@@ -12453,7 +12454,8 @@
     "condition_immunities": [],
     "languages": "Bullywug",
     "environments": [
-      "swamp"
+      "swamp",
+      "underwater"
     ],
     "allies": [
       "frog",
@@ -12628,7 +12630,8 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "swamp"
+      "swamp",
+      "underwater"
     ],
     "allies": [
       "frog",
@@ -12726,7 +12729,8 @@
     "treasure": "",
     "artist": "SEAN MURRAY",
     "environments": [
-      "swamp"
+      "swamp",
+      "underwater"
     ],
     "allies": [
       "frog",
@@ -14150,7 +14154,8 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "description": "Survivors of the ancient aboleth empire, chuuls are crustaceans the aboleths modified and endowed with sentience. They follow the ingrained directives of their creators, as they have done since the dawn of time.<br/><br/><b>Primeval Relics</b>. In the primeval ages, aboleths ruled a vast empire that spanned the oceans of the world. In those days, the aboleths used mighty magic and bent the minds of the nascent creatures of the mortal realm. However, they were bound to the water and could not enforce their will beyond it without servants. Therefore, they created chuuls.<br/>Perfectly obedient, the chuuls collected sentient creatures and magic at the aboleths' command. Chuuls were designed to endure the ages of the world, growing in size and strength as the eons passed. When the aboleths' empire crumbled with the rise of the gods, the chuuls were cast adrift. However, these creatures continue to do what they did for the aboleths, slowly collecting humanoids, gathering treasure, amassing magic, and consolidating power.<br/><br/><b>Tireless Guardians</b>. Chuul still guard the ruins of the ancient aboleth empire. They linger in silent observance of eons-old commands. Rumors and ancient maps sometimes lure treasure seekers to these ruins, but the reward for their boldness is death.<br/>Whatever riches that the explorers bring with them adds to the hoard guarded by the chuuls. Chuuls can sense magic at a distance. This sense couples with an innate drive that leads them to slay explorers, take their gear, and bury it in secret locales aboleths dictated eons ago.<br/><br/><b>Waiting Servants</b>. Although the aboleths' ancient empire fell long ago, the psychic bonds between them and their created servants remain intact. Chuuls that come into contact with aboleths immediately assume their old roles. Such chuuls redirect their compulsions to the service of the aboleths' sinister purposes.",
     "combat-strategy": "Ambush predator of sewers and swamps: lie submerged (amphibious, 30-ft. swim) until Sense Magic (120 ft.) reveals the spellcaster, then erupt and Multiattack: two Pincer attacks (reach 10 ft., grapple each, DC 14 escape) and immediately Paralyze the grappled victim (DC 13 Con) with Paralyzing Tentacles. The locked combo — pincer one target, then automatically paralyze that same grappled creature — is the kill chain: paralyzed victims take auto-hits and max-tier attacks, so focus one victim to 0 before moving to the next grapnel. Drag paralyzed prey underwater when possible, since many humanoids can't breathe there. In tight corridors its two grapples create a wall no one passes; retreat into deep water with a victim when reduced below ~20 hp.",
@@ -15654,7 +15659,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "coastal"
     ],
     "combat-strategy": "A crab is vermin, not a combatant: it pinches with Claw for 1 damage and otherwise scuttles. Run it as an ambush gimmick in swarms — dozens dropping from rocks or surfacing in shallow water to swarm a traveler, using Stealth (+2) and 30-ft. blindsight to close unnoticed before attacking. Target anything edible, shiny, or unattended rather than armored adventurers, and scatter into water or crevices (20-ft. swim, amphibious) when threatened since 3 HP means almost any hit kills it. In an encounter, use numbers: harrass spellcasters'Component-pouches, snatch dropped items, or block a narrow tidal path long enough to matter.",
     "condition_immunities": []
@@ -15830,7 +15835,8 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "forest",
+      "underwater"
     ],
     "combat-strategy": "Ambush from submerged cover: crocodiles have Stealth +2, Hold Breath for an hour, and can float motionless just below the surface of swamp or river terrain. Wait for a target to wade within 5 ft., then Bite (attack +4) — on a hit against Medium or smaller, the victim is Grappled and Restrained (escape DC 12) and the croc drags them into deep water using its 30-ft. swim speed, where allies may need to swim to help. On land it's slow (20 ft.) and clumsy with only 13 HP, so pick fights exclusively at the water's edge; once it has a grappled victim, swim away from the party rather than standing and trading. If the victim escapes the grapple and the crocodile has taken meaningful damage, submerge and vanish — it holds its breath and waits for the next meal to come to it.",
     "condition_immunities": []
@@ -27181,7 +27187,8 @@
     "treasure": "",
     "artist": "DARIO JELUSIC",
     "environments": [
-      "forest"
+      "forest",
+      "underwater"
     ],
     "description": "A frog has no effective attacks. It feeds on small insects and typically dwells near water, in trees, or underground. The frog's statistics can also be used to represent a toad.",
     "combat-strategy": "A frog is scenery that occasionally bites. In the rare case it fights, Bite (+3, 1 damage) is token chip damage — hop into tall grass or water where its Stealth +3 and amphibious nature make it invisible, then lunge at an ankle. Standing Leap lets it clear 10 ft. gaps or drop onto a target from a rock or lily pad for surprise positioning. Honestly, its tactical role is misdirection: a croaking chorus of frogs masks the approach of something worse, or a familiar spy flinging itself off a cliff to escape a dungeon. It flees at the first footstep, first shadow, first anything — that is the authentic frog strategy.",
@@ -29290,7 +29297,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "coastal"
     ],
     "combat-strategy": "Ambush from shallow water or buried in sand using its Stealth +3, then Claw to grapple (escape DC 11) and drag Medium or smaller victims into deeper water where they must swim or drown. Two claws means two grappled victims at once; split the party by hauling one pc under while the second crab takes another. Retreat between fights into the water where ground-based pursuit fails. Individually weak (13 HP), so run them in pairs or larger packs.",
     "condition_immunities": []
@@ -29394,7 +29401,8 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "forest",
+      "underwater"
     ],
     "combat-strategy": "The premier ambush predator: lie submerged with Stealth +5 until a boat or shore party passes, then burst out and Bite to grapple-then-restrain, dragging the victim underwater to drown. While the target is Restrained by the bite it cannot be targeted by Tail, so sequence Bite-grapple on one victim and Tail-prone on another with Multiattack. Pull grappled prey into deep water immediately — drowning is the kill mechanic, not the bite damage. Fights near riverbanks and reeds are ideal; on open land it is slow (30 ft.) and should retreat to water when badly hurt at roughly half HP.",
     "condition_immunities": []
@@ -29762,7 +29770,8 @@
     "treasure": "",
     "artist": "PINDURSKI",
     "environments": [
-      "forest"
+      "forest",
+      "underwater"
     ],
     "combat-strategy": "Ambush from pond edges or tall reeds using Stealth +4, then Bite to grapple a Small-or-smaller target and Swallow it whole — the victim is Blinded, Restrained, and in total cover, effectively removed from combat for a round. The frog cannot Bite while swallowing, so use the swallow turn purely for repositioning toward deeper water. Spellcasters and rogues are prime snacks. Attack at night using darkvision, then hop (20-foot standing leap) back into the pond. It disgorges automatically after a round, so re-grapple to keep pressure on. Retreat into water at half HP.",
     "condition_immunities": []
@@ -30131,7 +30140,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "underwater"
     ],
     "combat-strategy": "Ambush underwater from concealment (Stealth +5) hugging the seabed, then Tentacles to grapple-then-restrain a spearfisher or swimming pc. The moment it is attacked or any ally is threatened, trigger Ink Cloud to create heavy obscurement and swim 60 feet away — attack from total concealment, grapple, vanish, repeat. Drag grappled victims into crevices or drown them away from the party. Tentacle's 10-foot reach lets it strike from the ink's edge. It flees into holes or ink at low HP, dragging prey if possible.",
     "condition_immunities": []
@@ -30762,7 +30771,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "underwater"
     ],
     "description": "A giant shark is 30 feet long and normally found in deep oceans. Utterly fearless, it preys on anything that crosses its path, including whales and ships.",
     "combat-strategy": "Hunt in dark or murky water where its 60-foot blindsight rules and the party cannot see it coming. Multiattack with two Bites, each at Advantage against wounded targets (Bloodied), so focus one prey to half HP and then shred it — two attacks at +9 with Advantage average roughly 29 damage per round on a wounded target. Attack from below and behind, circle away, and re-charge; in open deep water it is nearly untouchable, and it drags the fight away from boats and shore. On land it is crippled (5 ft. walk); never follow the party ashore. It is relentless and usually fights to the death.",
@@ -31086,7 +31095,8 @@
     "artist": "",
     "flavor_text": "Beware the furred giant snakes of the Yatil Mountains. Their pelts might be warm, but their bites are deadly.\n—Bannik Vorl, agent of the Margrave of the March of Bissel",
     "environments": [
-      "forest"
+      "forest",
+      "underwater"
     ],
     "combat-strategy": "Open with a Standing Leap (20 ft.) to close on the most isolated Medium-or-smaller target, then Bite to grapple (DC 12) and Swallow next turn — a swallowed PC has Total Cover, Blinded, and takes 3d6 acid per round, which forces the party to focus fire on the toad. Fight near water or bogs where its 30 ft. swim speed lets it drag engagements and retreat; the weak DC 12 escape means keep re-grappling rather than biting for damage once a hold breaks. Position so grappled targets are away from allies who can easily help them escape. With only 39 hp and AC 11 it can't trade blows — once the swallow is lost or half its hp are gone, hop into deep water and flee, since the party needs a swim check or flying to follow.",
     "condition_immunities": []
@@ -37273,7 +37283,8 @@
     "artist": "",
     "environments": [
       "swamp",
-      "grassland"
+      "grassland",
+      "underwater"
     ],
     "combat-strategy": "Ambush from the water: with Hold Breath it can lie submerged with only nostrils and eyes showing until prey comes within its 30-foot swim speed, then explode into a Bite charging attack targeting the nearest Small or Medium creature in the shallows. Two +7 Bites for 16 piercing each make it a brutal close-quarters bully, so drag fights into deep water where it swims at 30 feet while most armored PCs flounder or swim half-speed. Its 30-foot land speed is deceptively good in a straight charge — commit to closing and trampling rather than kiting, since Dex 7 and AC 14 mean it can't dodge and must trade damage through 82 HP. Once bloodied below half health in open ground, it may turn and plunge back into the river to recover; pursue into the water at your peril.",
     "condition_immunities": []
@@ -38123,7 +38134,7 @@
     "treasure": "",
     "artist": "KATERINA LADON",
     "environments": [
-      "forest"
+      "underwater"
     ],
     "description": "Smaller than a giant shark but larger and fiercer than a reef shark, a hunter shark haunts deep waters. It usually hunts alone, but multiple hunter sharks might feed in the same area. A fully grown hunter shark is 1 5 to 20 feet long.",
     "combat-strategy": "An underwater ambush killer: it can only breathe water and walks at 5 feet, so never let it be surprised on land and never give the party open water to swim in safely. Attack from below and behind in murky or deep water, where Blindsight 60 feet finds thrashing swimmers and Bite rolls with Advantage against anyone missing even a single hit point — which, underwater, is nearly everyone after the first bite. Drag grappled victims down and away from the group; its 40-foot swim speed outruns most armored PCs treading water. Target the smallest or already-wounded prey first, and once a target is down, circle back to the next. In shallow water where it can't dive or can be flanked by ranged attacks, disengage into deeper water — sharks are opportunists, not martyrs.",
@@ -38233,7 +38244,8 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "description": "The hydra is a reptilian horror with a crocodilian body and multiple heads on long, serpentine necks. Although its heads can be severed, the hydra magically regrows them in short order. A typical specimen has five heads.<br/>At the dawn of time, Tiamat, the Queen of Evil Dragons, slew a rival dragon god named Lernaea and cast her blood across the multiverse. Each drop that fell upon a world spawned a multi-headed hydra consumed by a hunger as great as the fallen god's hatred. Great champions are known to test their mettle against these fearsome creatures.<br/><br/><b>Everlasting Hunger</b>. A rapacious and gluttonous monster, a hydra snatches and tears apart its prey in a frenzy of feeding. When a hydra has cleared a territory of food and driven off any creatures smart enough to avoid it, it moves on to seek its meals elsewhere. A hydra's hunger is so great that if it can't feed, it might turn against itself, its heads attacking each other as the creature eats itself alive.<br/><br/><b>Hardy Water Dwellers</b>. Hydras are natural swimmers, dwelling in rivers, along lakeshores, in ocean shallows, and in wetland bogs. A hydra rarely requires shelter from the elements, so it doesn't normally have a lair. Only in colder climes are hydras drawn to the protection of sheltered caverns and ruins.<br/>When a hydra sleeps, at least one of its heads remains awake and alert, making the creature difficult to catch by surprise.",
     "combat-strategy": "A five-headed meat grinder that rewards fire-wielding opponents and punishes blunt hacking: its core tactic is to wade into deep water or a bog where the party can't easily deliver fire damage, forcing them to chew through heads that regrow two-for-one with +20 HP each cycle. Multiattack puts out one Bite attack per living head — five attacks at +8 for 10 damage each round, rising as heads regrow — so it wants to be adjacent to as many enemies as possible, and Reactive Heads grants a stack of Opportunity Attacks against anyone attempting to withdraw from its 10-foot reach zone. Its counterintuitive weakness: deliberately targeting one cluster of PCs concentrates damage per head, letting the party kill heads cleanly, so spread bites across multiple targets instead to avoid dealing 25+ damage to any single point. Lure it onto land if the party has no fire — in fact, fight near water and submerge heads. Only when all heads stay dead does it fall, so kiting, fire, and disciplined alpha-strikes are the party's tools; the hydra's counter is to keep them separated and in the shallows, biting endlessly.",
@@ -39901,7 +39913,7 @@
     "treasure": "",
     "artist": "Jonathan Kuo",
     "environments": [
-      "forest"
+      "underwater"
     ],
     "combat-strategy": "This only works in deep water — attack swimmers, capsized boats, and anyone separated from the group, using 120 ft. blindsight to locate prey in murky or dark water. Charge from below at 60 ft. swim speed with a 21-damage Bite, then drag grappled or prone swimmers under between turns and let drowning finish the job. Ram small boats to swamp them, circle to split the party, and never surface into melee reach of a full-HP warband; it has only a 5 ft. walk speed, so the ocean is its entire battlefield.",
     "condition_immunities": []
@@ -40450,7 +40462,8 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "description": "Beneath the waves, the kraken sleeps for untold ages, awaiting some fell sign or calling. Land-born mortals who sail the open sea forget the reasons their ancestors dreaded the ocean, even as the races of the deep ignore strange gaps in their histories when their civilizations nearly vanished after the appearance of the tentacled horror.<br/><br/><b>Leviathans of Legend</b>. At the beginning of time, krakens served as fierce warriors of the gods. When the gods' wars ended, the krakens shrugged free of their servitude, never again to be bound by other beings.<br/>Whole nations quake in fear when the kraken emerges from its dark demesne, and even in the middle of the deepest oceans, storms rise or abate according to its will. The kraken is a primeval force that obliterates the greatest achievements of civilization as if they were castles in the sand. Its devastating attacks can destroy ocean trade and halt communication between coastal cities.<br/>An ominous darkness presages a kraken's attack, and a cloud of inky poison colors the water around it. Galleons and warships vanish when its tentacles uncoil from the deep, the kraken breaking their masts like kindling before drawing down ships and crew.<br/>Not even landlocked surface dwellers are safe from a kraken's wrath. Krakens can breathe air as easily as water, and some crawl up rivers to nest in freshwater lakes, destroying cities and towns along the way. Adventurers tell of these monsters lairing in the ruins of lakeside citadels, their tentacles twined around leaning towers of disintegrating stone.<br/><br/><b>Mortal Foes</b>. Some krakens are virtual gods, with cults and minions spread across sea and land. Others are allied with Olhydra, the evil Princess of Elemental Water, and use her cultists to enforce their will on land and sea. A kraken pleased with its worshipers can becalm rough seas and bring a bounteous harvest of fish to the faithful. However, the devious mind of a kraken is ancient beyond reckoning, and is ultimately bent to the ruination of all things.",
     "regional_effects": {
@@ -40518,7 +40531,8 @@
     "condition_immunities": [],
     "languages": "Undercommon",
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "allies": [
       "aboleth",
@@ -41938,7 +41952,8 @@
     "languages": "Abyssal, Draconic",
     "environments": [
       "forest",
-      "swamp"
+      "swamp",
+      "underwater"
     ],
     "allies": [
       "crocodile",
@@ -42064,7 +42079,8 @@
     "languages": "Draconic",
     "environments": [
       "forest",
-      "swamp"
+      "swamp",
+      "underwater"
     ],
     "allies": [
       "crocodile",
@@ -42269,7 +42285,8 @@
     "artist": "",
     "environments": [
       "forest",
-      "swamp"
+      "swamp",
+      "underwater"
     ],
     "allies": [
       "crocodile",
@@ -42334,7 +42351,8 @@
     "languages": "Draconic",
     "environments": [
       "forest",
-      "swamp"
+      "swamp",
+      "underwater"
     ],
     "allies": [
       "crocodile",
@@ -42544,7 +42562,8 @@
     "artist": "Zuzanna Wuzyk",
     "environments": [
       "forest",
-      "swamp"
+      "swamp",
+      "underwater"
     ],
     "allies": [
       "crocodile",
@@ -43629,7 +43648,8 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "description": "Hailing from the Elemental Plane of Water, the marids are the most wondrous of genie-kind. Although all genies wield great power, even the lowliest marid sees itself as clearly superior to the flighty djinn, the ground-hugging dao, and the fuming efreet.<br/>Large and piscine, marids are a strange sight to behold, particularly when clad in the finely stitched vests and colorful pantaloons they favor. They speak in voices as soft as the sea breeze or as sonorous as storm waves breaking against a rocky cliff. In flight, their lower bodies transform into columns of foamy water.<br/><br/><b>Water Lords</b>. Water is a marid's native element, and the genie can manipulate water in virtually any way it desires. A marid can walk on water and breathe naturally beneath its surface. It can create water or shape clouds of fog and mist from the vapor in the air. It can even transform itself into mist, or use water as a weapon to bludgeon its foes.<br/><br/><b>Marid Homes</b>. Marids are rare on the Material Plane. They inhabit mighty and majestic coral fortresses located in the Elemental Plane of Water. These citadels float in the depths of the plane and contain opulent, air-filled chambers where slaves and guests reside.<br/>A marid doesn't expect much from its slaves, simply wanting to have them for the status of ownership. Marids go out of their way to obtain skilled slaves, and aren't above kidnapping mortal artists, entertainers, or storytellers for use in their courts.<br/><br/><b>Egotistical Hierarchs</b>. All marids claim a title of nobility, and the race is awash in shahs, sultans, muftis, and khedives. Most of these titles are mere pretense on the part of the self-important marids. Marids treat all others-including other genies-as inferiors of various grades, ranging from poor cousins to petty annoyances. They tolerate djinn, dislike dao, and despise efreet.<br/>Humanoids are among the lowest of the creatures that marids must tolerate, although they sometimes deal with powerful wizards and exceptional leaders on an almost-equal footing. Doing so has sometimes proven to be a mistake, since wizards have managed to imprison marids in conch shells, flasks, and decanters over the ages. Bribery and flattery are the best means of dealing with marids, to which an obsequious mortal is a creature that knows its place.<br/><br/><b>Whimsical Storytellers</b>. Marids are champion tale-tellers, whose favorite legends emphasize the prowess of marids in general and of the speaker in particular. Fanciful genies, they lie often and creatively. They aren't always malicious in their deception, but embellishments suit their fancy. Marids consider it a crime for a lesser being to interrupt one of their tales, and offending a marid is a sure way to invoke its wrath.",
     "combat-strategy": "Fight on its terms in or over water: open with Fog Cloud (bonus action Misty Veil) to blind the party, then hammer clusters with Water Jet (60-ft. line, 31 cold damage plus knockdown and prone) and follow with Multiattack Aquatic Lash (15 ft. reach) on prone targets it can reach. Use Control Water and Create or Destroy Water to drown the battlefield, pull enemies into deep water, or strip the terrain they stand on, then swim 90 ft. to reposition where they can't follow. Fly or swim out of reach whenever martial fighters close; its invisibility and Gaseous Form are escape routes if the fight turns against it. Fight to near-death in its home plane, but Plane Shift away when heavily wounded or use the standoff lever of its Wish rumor to negotiate rather than die.",
@@ -44498,7 +44518,8 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "description": "Merrow haunt coastal waters, preying on fisherfolk, merfolk, and any other edible creature that crosses their path. These savage monsters snatch and devour unwary prey, hauling drowned corpses back to their underwater grottoes to feed.<br/><br/><b>Transformed Merfolk</b>. Long ago, a tribe of merfolk found an idol of Demogorgon at the bottom of the sea. Not knowing what it was, they brought the artifact to their king. Everyone who touched the idol became afflicted with madness, including the king, who decreed that a sacrificial ritual be performed to open a gateway to the Abyss. The ocean turned red with the blood of slaughtered merfolk, but the ritual worked, and the king led the survivors through the underwater gate to Demogorgon's layer of the Abyss. The merfolk remained there for generations, fighting for their lives as the Abyss warped them completely, transforming them into hulking, evil monstrosities. Thus, the first merrow were born.<br/><br/><b>Coastal Bullies</b>. Whenever an opportunity presents itself, the Prince of Demons sends merrow back to the Material Plane to wreak havoc in the oceans. The merrow are bullies, attacking all creatures smaller and weaker than themselves.<br/>Merrow dwell in undersea caves filled with treasures and trophies, taken from their victims and sunken ships. They tie the rotting corpses of dead enemies and drowned sailors to strands of kelp to mark the borders of their territory.",
     "combat-strategy": "Ambush from beneath the waves: surface behind swimmers or under a boat, Multiattack with Harpoon to spear and reel a target 15 ft. closer, then Bite (poisoned condition) and Claw the dragged victim. Harpoon fishers off the side of boats and pull them into dark water where the 40 ft. swim speed wins the fight instantly. In shallows, spear then drag prey off-balance, using the pull to break shield lines and separate the healer from the tank. Stay in water versus land threats; it retreats to its underwater cave, dragging treasure and captives with it, once bloodied or when torches and magic drive it off.",
@@ -48674,7 +48695,7 @@
     "treasure": "",
     "artist": "Jonathan Kuo",
     "environments": [
-      "forest"
+      "underwater"
     ],
     "combat-strategy": "An octopus isn't a threat — it's a squirming, 3-Hit-Point puzzle with one trick: Ink Cloud. When grabbed or attacked, trigger Ink Cloud (5-ft. heavily obscured cube) as a reaction and jet 30 ft. away through it, vanishing with Stealth +6 into reef, rocks, or a drain. Use Compression to escape any capture: it slips through a one-inch gap, so grappling, jars, and nets can hold it only if the closing is airtight, and the party will waste turns feeling for it in the ink. In shallow tide pools and shipwreck debris its 30 ft. swim speed versus the party's awkward surface swimming makes it a perfect harrier — steal a shiny object from a belt loop with Tentacles, then vanish into a hull crack. Deploy them as ambient nuisance encounters, messenger retrieval hazards, or the familiar of a sea witch, where the real fight is the chase: the octopus never wins combat, but it almost always gets away.",
     "condition_immunities": []
@@ -51287,8 +51308,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "coastal",
-      "underwater"
+      "coastal"
     ],
     "combat-strategy": "Skirmish with daggers: Multiattack two stabs on whoever closes, or pelt from 60 feet with thrown daggers, and use Enthralling Panache (DC 12 Wis, Charmed) on a martial character to make them hesitate or turn. Charm is the opener — enthrall the front-line fighter, then stab the distracted target or rob them blind. Fight on ships and docks where cover, rigging, and tight corridors favor quick daggers, and leap overboard to swim away when a fight turns against them; pirates rarely die for their captain's cargo.",
     "condition_immunities": []
@@ -51431,8 +51451,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "coastal",
-      "underwater"
+      "coastal"
     ],
     "combat-strategy": "Open combat with Rally on three lieutenants or heavy-hitting allies — advantage on attacks AND saves for the whole crew is the force multiplier — then wade in with three-attack Multiattack. Mix pistol range shots (28 piercing each) at casters across the deck with scimitar duels, choosing Poison on a target already disadvantaged or Awestruck (Charm) on the party's commander to neutralize leadership. Hold Defensive Stance reaction against the enemy's biggest melee striker (+4 AC can flip several hits to misses). Fight anchored on the quarterdeck with crew screen it, and withdraw to the ship's wheel or a escape launch when the crew falls and HP drops below half, always keeping 30 feet of Rally range between itself and surviving allies.",
     "condition_immunities": []
@@ -51569,8 +51588,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "coastal",
-      "underwater"
+      "coastal"
     ],
     "combat-strategy": "The rapier chain is the signature: each Rapier hit grants advantage on the next attack that turn, so Multiattack three rapiers in a row (potentially +7/+7+adv/+adv) on a single target, or mix in 90-foot pistol shots to open at range. Open with Captain's Charm (DC 14) on the enemy's martial leader to freeze or turn them, then riposte (Riposte gives +3 AC and a free rapier counter) any fighter who takes the bait and attacks. Fight on moving decks and narrow gangways where the party can't surround; use 30-foot movement to stay edge-to-edge, riposte the charge, then leap to rope or rail and disengage. Retreat to the helm or a ship's boat when the fight turns, charming the closest pursuer as she goes.",
     "condition_immunities": []
@@ -52254,7 +52272,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "underwater"
     ],
     "description": "A plesiosaurus is a marine dinosaur whose compact body is driven by powerful flippers. Predatory and aggressive, it attacks any creature it encounters. Its flexible neck accounts for a third of its total length, letting it twist in any direction to deliver a powerful bite.",
     "combat-strategy": "A dumb aquatic ambush predator: stay submerged where its Stealth +4 and 1-hour Hold Breath let it lurk beneath the surface until prey is within its 10-ft. reach Bite. Target the lone swimmer, the raft, or the small boat — its 40-ft. swim speed outpaces most swimmers so it can chase anyone who tries to paddle away. On land it is nearly helpless (20 ft. walk, 13 AC, 68 HP), so drag fights into deep water and never let archers engage it from shore where it can't respond. It bites, submerges to heal the perception cycle, and bites again; when reduced to roughly half HP it usually loses interest and sinks away unless cornered.",
@@ -55530,7 +55548,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "underwater"
     ],
     "description": "Smaller than giant sharks and hunter sharks, reef sharks inhabit shallow waters and coral reefs, gathering in small packs to hunt. A full-grown specimen measures 6 to 10 feet long.",
     "combat-strategy": "Ambush in murky or deep water where its 30-ft blindsight dominates and land-locked advantage disappears. Swarc: attack only where Pack Tactics applies, so coordinate as a pack to sandwich any swimmer, and single out anyone carrying gear or trailing the group. A lone shark on a full-HP armored target should circle and test rather than commit; Sharks are ambush predators that disengage into the depths and return when a target bleeds. Retreat when half the pack is dead or the prey reaches the surface and climbs out — on land its 5-ft walk makes it helpless.",
@@ -58643,7 +58661,7 @@
     "treasure": "",
     "artist": "",
     "environments": [
-      "forest"
+      "coastal"
     ],
     "description": "Sea hags live in dismal and polluted underwater lairs, surrounded by merrow and other aquatic monsters. Beauty drives a sea hag to fits of anger. When confronted with something beautiful, the hag might simply attack it or deface it. If something beautiful gives hope, a sea hag wants it to cause despair. If it inspires courage, the sea hag wants it to cause fear.<br/><br/><b>Ugly Inside and Out.</b> Sea hags are by far the ugliest of all hags, with slimy scales covering their pallid skin. A sea hag's hair resembles seaweed and covers her emaciated body, and her glassy eyes seem as lifeless as a doll's. Although a sea hag can hide her true form under a veil of illusion, the hag is cursed to forever appear ugly. Her illusory form appears haggard at best.<br/><br/><b>Covens.</b> A sea hag that is part of a coven (see the &quot;Hag Covens&quot; sidebar) has a challenge rating of 4 (1,100 XP).",
     "combat-strategy": "Fight in or near water where her 40-ft swim speed lets her drag the fight into an element most humanoids handle poorly, and open by appearing as something harmless via Illusory Appearance (Disguise Self, 24 hours) before the encounter turns hostile. Her kill chain is Vile Appearance + Death Glare: position so frightened creatures start their turns within 30 ft, then focus Death Glare on any frightened target at 20 HP or fewer for an instant execution — finish wounded fighters and spellcasters this way before they can react. In a coven (two hags within 30 ft), use Coven Magic to add Augury/Scrying utility or spare casting for Locate Object. Disengage and slip underwater when her Death Glare targets all save reliably or when she drops below ~20 HP; her 13 damage Claw is a fallback, not the plan.",
@@ -70105,7 +70123,8 @@
     "treasure": "",
     "artist": "CHRIS COLD",
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "description": "A water elemental i s a cresting wave that rolls across the ground, becoming nearly invisible at it courses through a larger body of water. It engulfs creatures that stand against it, filling their mouths and lungs as easily as it smothers flame.",
     "combat-strategy": "Fight where water flows: open by surging out of a river, pool, or flooded chamber at 90-ft. swim speed and Whelm the biggest cluster — up to two Medium creatures restrained, suffocating, and auto-hitting for 2d8 each turn while your Slam knocks others Prone. Use Water Form to move through grates, pipes, and 1-inch cracks to flank or reach unexpected spaces, entering enemy spaces and stopping there to force Whelm saves. Drag grappled victims toward deep water or under the surface to suffocate non-water-breathers while allies finish prone targets on shore. Its critical weakness is Freeze (cold damage cuts speed 20 ft.) and arid terrain — avoid cone of cold and boiled-dry zones, retreat into deeper water to heal and vanish when hurt, and only fight inland if a water source offers an escape route.",
@@ -70208,7 +70227,8 @@
     "treasure": "",
     "artist": "CRYSTAL SULLY",
     "environments": [
-      "underdark"
+      "underdark",
+      "underwater"
     ],
     "description": "A water weird is an elemental guardian bound to a specific water-filled location, such as a pool or fountain. Invisible while immersed in water, its serpentine shape becomes clear only when it emerges to attack, using its coils to crush any creature other than its summoner and those its summoner declares as off limits. When slain, a water weird becomes an inanimate pool of water.<br/><br/><b>Good and Evil Weirds.</b> Like most elementals, a water weird has no concept of good or evil. However, a water weird bound to a sacred or befouled source of water begins to take on the nature of that site, becoming neutral good or neutral evil.<br/>A neutral good water weird tries to frighten away interlopers rather than kill them, while a neutral evil water weird kills its victims for pleasure and might turn against its summoner. A water weird loses its evil alignment if its waters are cleansed with a purify food and drink spell.<br/><br/><b>Elemental Nature.</b> A water weird doesn't require air, food, drink, or sleep.",
     "combat-strategy": "An ambush grappler bound to one pool: stay fully immersed where Invisible in Water makes attacks against it impossible, waiting for anyone to wade, swim, or draw water within reach. Strike with Surge (10-ft. reach) from concealment — a hit grapples and Restrains (escape DC 13), then drag the victim underwater to drown while other victims panic. Target the lone or trailing party members entering the water, hauling them under; grappled prey can't reach the surface, and the weird's 60-ft. swim speed lets it haul bodies away from rescuers. It dies if it leaves its bound water, so fight at the pool's edge only, keep the target between you and the deep, and drown victims in the deepest water before the party can pull them free or burn the pool away.",

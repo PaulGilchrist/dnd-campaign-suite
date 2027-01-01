@@ -10,7 +10,7 @@ import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
 import useRuler from '../hooks/useRuler.js';
 import './Map3D.css';
 
-function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onTokenMove, spellMode, setSpellMode, selectedShape, setSelectedShape, shapeParams, setShapeParams, onPlaceOverlay, onAltitudeStep, onExit, monsters }) {
+function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onTokenMove, onMonsterMove, spellMode, setSpellMode, selectedShape, setSelectedShape, shapeParams, setShapeParams, onPlaceOverlay, onAltitudeStep, onExit, monsters }) {
     const containerRef = useRef(null);
     const sceneRef = useRef(null);
     const [ready, setReady] = useState(false);
@@ -78,6 +78,109 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
         setSelection(null);
         sceneRef.current?.clearSelection();
     }, []);
+
+    // Phase-3 creature selection (owner: "monster should be movable in 3D by
+    // the GM"): a click on a creature's cell selects it — the 3D face of the 2D
+    // token click. The destination click that follows rides the GM-free-move
+    // law (Map.jsx's onMonsterMove: no budget clamp, no occupancy redirect).
+    // Hoisted out of onPick for its complexity ceiling (the handleWandPick
+    // precedent).
+    const selectCreatureOnCell = useCallback((cell) => {
+        const item = (placedItems || []).find((i) =>
+            (i.type === 'npc' || i.type === 'monster')
+            && i.gridX === cell.gridX && i.gridY === cell.gridY);
+        if (!item) return;
+        setSelection({ kind: 'item', itemId: item.id, cell, startX: item.gridX, startY: item.gridY });
+        sceneRef.current?.selectToken({ cell });
+    }, [placedItems]);
+
+    // The destination half of a move: the selected token commits through its
+    // lane (player → the shared tokenMoveCommit via onTokenMove; creature →
+    // the GM-free-move onMonsterMove) and the selection retires. A click on
+    // the selected token's own cell cancels. Hoisted for onPick's ceiling.
+    const commitSelectionDestination = useCallback((cell) => {
+        if (cell.gridX === selection.cell.gridX && cell.gridY === selection.cell.gridY) {
+            clearSelectionNow();
+            return;
+        }
+        if (selection.kind === 'item') {
+            const item = (placedItems || []).find((i) => i.id === selection.itemId);
+            if (item && onMonsterMove) {
+                onMonsterMove({
+                    item,
+                    requestedX: cell.gridX,
+                    requestedY: cell.gridY,
+                    startX: selection.startX,
+                    startY: selection.startY,
+                });
+            }
+            clearSelectionNow();
+            return;
+        }
+        const player = (mapData.players || []).find((p) => p.id === selection.playerId);
+        if (player) {
+            onTokenMove({
+                player,
+                requestedX: cell.gridX,
+                requestedY: cell.gridY,
+                startX: selection.startX,
+                startY: selection.startY,
+                unconstrained: selection.unconstrained,
+                reachable: selection.reachable,
+            });
+        }
+        clearSelectionNow();
+    }, [selection, placedItems, onMonsterMove, clearSelectionNow, mapData, onTokenMove]);
+
+    // The selection half of a click: the screen-space body hit wins over the
+    // cell pick (a body click is never a cell click — parallax) and covers
+    // creatures; then the cell pick resolves players and creatures alike (the
+    // 2D token click, in 3D). The player face keeps its press-time walkable
+    // region (computeMoveContext); the creature face carries none (GM free
+    // move — no budget, no reachability gate). Hoisted for onPick's ceiling.
+    const selectAtPick = useCallback((tokenPick, cell, e) => {
+        if (tokenPick && tokenPick.kind === 'item') {
+            const item = (placedItems || []).find((i) => i.id === tokenPick.id);
+            if (item) {
+                setSelection({ kind: 'item', itemId: item.id, cell: tokenPick.cell, startX: item.gridX, startY: item.gridY });
+                sceneRef.current?.selectToken({ cell: tokenPick.cell });
+                return;
+            }
+        }
+        const target = (mapData.players || []).find((p) => p.gridX === cell.gridX && p.gridY === cell.gridY);
+        if (!target) {
+            selectCreatureOnCell(cell);
+            return;
+        }
+        const unconstrained = Boolean(isLocalhost && e && e.shiftKey);
+        const ctx = computeMoveContext({
+            player: target,
+            mapData,
+            walls,
+            placedItems: placedItems || [],
+            gridSize,
+            unconstrained,
+            campaignName,
+            characters,
+            monsters,
+        });
+        setSelection({
+            kind: 'player',
+            playerId: target.id,
+            cell,
+            startX: target.gridX,
+            startY: target.gridY,
+            unconstrained,
+            reachable: ctx.reachable,
+            budgetReachable: ctx.budgetReachable,
+        });
+        sceneRef.current?.selectToken({
+            playerId: target.id,
+            cell,
+            reachable: ctx.reachable,
+            budgetReachable: ctx.budgetReachable,
+        });
+    }, [placedItems, selectCreatureOnCell, mapData, isLocalhost, walls, gridSize, campaignName, characters, monsters]);
 
     // Phase-3 wand lane: cone/line/cube pin their ORIGIN on the first click,
     // then the second click aims + commits (the 2D drag's two-point idiom
@@ -298,7 +401,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                 }
                 setHoverTip({ cell, x: clientX - rect.left, y: clientY - rect.top });
             },
-            onPick: (cell, e) => {
+            onPick: (cell, e, tokenPick) => {
                 if (!cell) return;
                 if (rulerMode) {
                     handleRulerPointerDown(
@@ -314,62 +417,16 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                     handleWandPick(cell);
                     return;
                 }
+                // A live selection commits the destination; a bare click selects
+                // (both halves hoisted — the complexity ratchet).
                 if (selection) {
-                    // Clicking the selected token's own cell cancels the move.
-                    if (cell.gridX === selection.cell.gridX && cell.gridY === selection.cell.gridY) {
-                        clearSelectionNow();
-                        return;
-                    }
-                    const player = (mapData.players || []).find((p) => p.id === selection.playerId);
-                    if (player) {
-                        onTokenMove({
-                            player,
-                            requestedX: cell.gridX,
-                            requestedY: cell.gridY,
-                            startX: selection.startX,
-                            startY: selection.startY,
-                            unconstrained: selection.unconstrained,
-                            reachable: selection.reachable,
-                        });
-                    }
-                    clearSelectionNow();
+                    commitSelectionDestination(cell);
                     return;
                 }
-                // No selection: a click on a token's cell selects it (the GM
-                // may Shift-click for the narrative-teleport lane, the 2D
-                // drag's Shift law verbatim).
-                const target = (mapData.players || []).find((p) => p.gridX === cell.gridX && p.gridY === cell.gridY);
-                if (!target) return;
-                const unconstrained = Boolean(isLocalhost && e && e.shiftKey);
-                const ctx = computeMoveContext({
-                    player: target,
-                    mapData,
-                    walls,
-                    placedItems: placedItems || [],
-                    gridSize,
-                    unconstrained,
-                    campaignName,
-                    characters,
-                    monsters,
-                });
-                setSelection({
-                    playerId: target.id,
-                    cell,
-                    startX: target.gridX,
-                    startY: target.gridY,
-                    unconstrained,
-                    reachable: ctx.reachable,
-                    budgetReachable: ctx.budgetReachable,
-                });
-                scene.selectToken({
-                    playerId: target.id,
-                    cell,
-                    reachable: ctx.reachable,
-                    budgetReachable: ctx.budgetReachable,
-                });
+                selectAtPick(tokenPick, cell, e);
             },
         });
-    }, [ready, rulerMode, rulerStart, rulerEnd, handleRulerPointerDown, selection, clearSelectionNow, mapData, isLocalhost, walls, placedItems, gridSize, campaignName, characters, monsters, onTokenMove, spellMode, handleWandPick]);
+    }, [ready, rulerMode, rulerStart, rulerEnd, handleRulerPointerDown, selection, commitSelectionDestination, selectAtPick, spellMode, handleWandPick]);
 
     // Spell overlays are an additive sub-layer patched in place. mapData is a
     // dep so a not-yet-built scene (overlays arriving before the map) repaints

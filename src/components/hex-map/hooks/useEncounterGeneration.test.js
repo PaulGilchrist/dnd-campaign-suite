@@ -4,8 +4,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useEncounterGeneration from './useEncounterGeneration.js';
 import { createMap, saveMapData, loadMapData } from '../../../services/maps/mapsService.js';
-import { generateOutdoorEncounter } from '../../../services/encounters/outdoorEncounterGenerator.js';
+import { generateOutdoorEncounter, generateShipDeckEncounter } from '../../../services/encounters/outdoorEncounterGenerator.js';
 import { stageEventEncounterMap } from '../../../services/encounters/encounterStagingService.js';
+import { placeShipDeckMonsters } from '../../../services/encounters/monsterTokenPlacement.js';
 
 // Use the REAL pure helpers (toKebabCase / formatMapName) so the display-name
 // and slug assertions match production bytes; only the fetch transport is mocked.
@@ -16,7 +17,19 @@ vi.mock('../../../services/maps/mapsService.js', async () => {
 
 vi.mock('../../../services/encounters/outdoorEncounterGenerator.js', () => ({
     generateOutdoorEncounter: vi.fn(),
+    generateShipDeckEncounter: vi.fn(),
 }));
+
+// Phase 3: the ship-deck zone placement lane (monsterTokenPlacement) is a
+// mocked seam HERE — its own behavioral owner is
+// monsterTokenPlacement.ship-deck-zones.test.js; this file pins only the hook
+// wiring (the scene lane calls it with the deck grid + the party's deck cells,
+// and appends its rows). The BIOME lane's generateMonsterPlacements stays the
+// REAL implementation (the comment above owns that rule's behavior).
+vi.mock('../../../services/encounters/monsterTokenPlacement.js', async () => {
+    const actual = await vi.importActual('../../../services/encounters/monsterTokenPlacement.js');
+    return { ...actual, placeShipDeckMonsters: vi.fn() };
+});
 
 // Staging lane (backlog 2026-10-26 run E): the accepted-event branch defers
 // entirely to encounterStagingService — that service's own test file owns
@@ -38,6 +51,7 @@ const setup = ({
     marchingOrder = ['Alice', 'Bob'],
     onEncounterCreated = vi.fn(),
     parentDisplayName = undefined,
+    boat = undefined,
 } = {}) => {
     generateOutdoorEncounter.mockReturnValue({
         placedItems: [],
@@ -54,6 +68,7 @@ const setup = ({
             mapName,
             terrain,
             marchingOrder,
+            boat,
             onEncounterCreated,
             parentDisplayName,
         })
@@ -239,6 +254,11 @@ describe('useEncounterGeneration', () => {
                 monsterItems: monsters,
                 players: generated.players,
                 bgFill: '#7A9B6A',
+                // Phase 3: every staging call carries the cover-layout switch
+                // (shipDeck skips it; biome/underwater keep it) and the
+                // sceneArt slot (undefined off the ship-deck lane).
+                sceneArt: undefined,
+                coverLayout: true,
             });
             expect(createMap).not.toHaveBeenCalled();
             expect(saveMapData).not.toHaveBeenCalled();
@@ -317,6 +337,88 @@ describe('useEncounterGeneration', () => {
 
             expect(createMap).toHaveBeenCalledTimes(1);
             expect(saveMapData).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    // Underwater-encounters Phase 3 — the ship-deck spawn lane. The scene kind
+    // is known ONLY at mintScene (the callers place rows on the 30-grid ring),
+    // so the hook swaps in the zone placement HERE: swimmers → water ring,
+    // boarders → deck, on the 50×50 board. The placement rule itself is owned
+    // by monsterTokenPlacement.ship-deck-zones.test.js; these pins own the
+    // wiring (grid, roster swap, sceneArt/cover staging args).
+    describe('ship-deck lane (Phase 3)', () => {
+        const WATER_TERRAIN = { '0,0': 'water' };
+        // A FACTORY, not a shared constant: mintScene reassigns
+        // encounterData.placedItems on the manual lane, and a shared object
+        // would leak that mutation into later tests' assertions.
+        const makeShipDeckData = () => ({
+            placedItems: [],
+            players: [{ id: 'alice', name: 'Alice', gridX: 22, gridY: 20 }],
+            bgFill: '#356090',
+            sceneKind: 'shipDeck',
+            sceneArt: { image: '/images/maps/ship-sloop.png', gridX: 1, gridY: 17, cellsW: 47, cellsH: 15 },
+        });
+        const zoneRows = [
+            { id: 'enc-monster-0', type: 'npc', name: 'Kraken', gridX: 44, gridY: 25, visible: true },
+        ];
+        let shipDeckData;
+
+        beforeEach(() => {
+            shipDeckData = makeShipDeckData();
+            generateShipDeckEncounter.mockReturnValue(shipDeckData);
+            placeShipDeckMonsters.mockResolvedValue(zoneRows);
+        });
+
+        it('a water hex aboard a vessel mints the 50×50 deck scene with the ZONE-placed roster', async () => {
+            const { result, onEncounterCreated } = setup({ terrain: WATER_TERRAIN, boat: true });
+            const callerRows = [{ id: 'x', type: 'npc', name: 'Kraken', gridX: 9, gridY: 9, visible: true }];
+            // Captured BEFORE the call: the manual lane reassigns
+            // encounterData.placedItems on the (shared) mock object.
+            const expectedPlaced = [...shipDeckData.placedItems, ...zoneRows];
+
+            const label = await result.current.handleStartEncounter(0, 0, callerRows);
+
+            expect(generateShipDeckEncounter).toHaveBeenCalledWith(50, ['Alice', 'Bob'], 0, 0);
+            // The scene lane owns placement: the caller's 30-grid rows are
+            // replaced by the zone-placed rows, seeded with the party's cells.
+            expect(placeShipDeckMonsters).toHaveBeenCalledWith(callerRows, 50, shipDeckData.players);
+            const createBody = createMap.mock.calls[0][2];
+            expect(createBody.sceneKind).toBe('shipDeck');
+            expect(createBody.gridSize).toBe(50);
+            expect(createBody.placedItems).toEqual(expectedPlaced);
+            // The PUT body carries the full document — sceneArt included (the
+            // sprite lane reads it off the map document).
+            expect(saveMapData.mock.calls[0][2].sceneArt).toEqual(shipDeckData.sceneArt);
+            expect(label).toBe('Test Map - Encounter at (0,0)');
+            expect(onEncounterCreated).toHaveBeenCalledWith('Test Map - Encounter at (0,0)');
+        });
+
+        it('stages an event-titled ship-deck spawn with the sceneArt hull and NO random cover layout', async () => {
+            const { result } = setup({ terrain: WATER_TERRAIN, boat: true });
+            await result.current.handleStartEncounter(0, 0, zoneRows, 'Something Beneath');
+
+            expect(stageEventEncounterMap).toHaveBeenCalledTimes(1);
+            const call = stageEventEncounterMap.mock.calls[0][0];
+            expect(call.sceneKind).toBe('shipDeck');
+            expect(call.gridSize).toBe(50);
+            expect(call.sceneArt).toEqual(shipDeckData.sceneArt);
+            // The ship's fittings are sprite art; random barrels/doors would
+            // double-render on the deck or float on the water ring.
+            expect(call.coverLayout).toBe(false);
+            expect(call.monsterItems).toEqual(zoneRows);
+        });
+
+        it('biome scenes keep the caller rows untouched and the random cover layout', async () => {
+            const { result } = setup(); // plains hex, no vessel
+            const callerRows = [{ id: 'w', type: 'npc', name: 'Wolf', gridX: 9, gridY: 15, visible: true }];
+
+            await result.current.handleStartEncounter(5, 5, callerRows, 'Ambush from the Brush');
+
+            expect(placeShipDeckMonsters).not.toHaveBeenCalled();
+            const call = stageEventEncounterMap.mock.calls[0][0];
+            expect(call.coverLayout).toBe(true);
+            expect(call.sceneArt).toBeUndefined();
+            expect(call.monsterItems).toBe(callerRows);
         });
     });
 

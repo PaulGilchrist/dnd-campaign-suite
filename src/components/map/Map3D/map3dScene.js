@@ -1,5 +1,5 @@
 import { CELL_SIZE, HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
-import { SHIP_ART_BOUNDS, SHIP_DECK_TOP_CELLS } from '../../../services/encounters/shipDeckLayout.js';
+import { SHIP_ART_BOUNDS, SHIP_DECK_TOP_CELLS, isShipDeckCellAt } from '../../../services/encounters/shipDeckLayout.js';
 import { knownFloorStyle } from '../../../config/floorStyles.js';
 import { knownWallStyle } from '../../../config/wallStyles.js';
 import { getAssetUrl } from './map3dAssets.js';
@@ -200,6 +200,17 @@ export class Map3DScene {
         // scenes. Initialized HERE because the token lanes read it before any
         // build (the altitude tests construct tokens directly).
         this.tokenBaseY = 0;
+        // Ship-deck lane (Phase 3): the hull's sceneArt box (the cell-zone
+        // predicate reads it) + the mounted ship mesh (the raycast pick hits
+        // it). Both null on every non-shipDeck board.
+        this._shipSceneArt = null;
+        this._shipMesh = null;
+        this._pickRaycaster = null;
+        // Creature token registry (Phase 3 GM monster movement in 3D): the
+        // _buildNpcs lane registers every npc/monster token here with its cell;
+        // the screen-space pick reads it (players ride _tokenGroups). Rebuilt
+        // with every buildMap — never a cross-generation reference.
+        this._creatureTokens = new Map();
         this.textureLoader = null;
         this.renderer = null;
         this.scene = null;
@@ -422,9 +433,23 @@ export class Map3DScene {
     _pickCellFromEvent(e) {
         if (!this.camera || !this.renderer || !this.gridSize) return null;
         const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
-        // Ship-deck scenes pick at the DECK plane: tokens and the tactical
-        // surface ride above the water-plane floor, and picking the y=0 plane
-        // would resolve a deck click to the cell BEHIND it (parallax).
+        // Ship-deck scenes pick against the ACTUAL ship mesh first (Phase 3):
+        // the deck is a hull floating on water, so a single picking plane is
+        // wrong in BOTH zones — the deck plane mis-resolves water-ring clicks
+        // (parallax lands them on the hull behind), the water plane mis-
+        // resolves deck clicks. A ray that hits the hull resolves to the cell
+        // under the hit point; a miss falls to the water plane (y=0). The
+        // raycaster is reused per scene (hover picks fire on every move).
+        if (this._shipMesh) {
+            if (!this._pickRaycaster) this._pickRaycaster = new this.THREE.Raycaster();
+            this._pickRaycaster.setFromCamera(ndc, this.camera);
+            const hits = this._pickRaycaster.intersectObject(this._shipMesh, true);
+            if (hits.length > 0) {
+                return cellFromWorld(hits[0].point, CELL_SIZE, this.half, this.gridSize);
+            }
+            const waterHit = floorHit(this.THREE, this.camera, ndc, 0);
+            return cellFromWorld(waterHit, CELL_SIZE, this.half, this.gridSize);
+        }
         const hit = floorHit(this.THREE, this.camera, ndc, this.tokenBaseY || 0);
         return cellFromWorld(hit, CELL_SIZE, this.half, this.gridSize);
     }
@@ -432,24 +457,30 @@ export class Map3DScene {
     // Ship-deck screen-space token pick: tokens ride ABOVE the pick plane, so a
     // click on a token's body resolves (by parallax) to a floor cell behind it —
     // the cell pick alone could never select one (owner 2026-12-31: "I can only
-    // move the avatars on the 2D map"). Project each player token's body to NDC
-    // and pick the nearest within a forgiving radius; null on grounded boards
-    // (the cell pick is exact there).
+    // move the avatars on the 2D map"). Covers PLAYERS and CREATURES alike
+    // (owner 2026-12-31: "monster should be movable in 3D by the GM"): players
+    // ride _tokenGroups, npc/monster rows ride _creatureTokens. The anchor is
+    // the avatar/monogram centre (46 × spanCells — the exact height
+    // _makeAvatar/_makeMonogram place the sprite at), never the puck top.
+    // Returns { cell, kind, id } or null (grounded boards: the cell pick is
+    // exact there, and no body floats above it).
     _tokenCellAtEvent(e) {
         if (!(this.tokenBaseY > 0) || !this.camera || !this.renderer) return null;
         const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
         let best = null;
         let bestD = 0.045;
-        for (const token of this._tokenGroups.values()) {
+        const consider = (token, kind, id) => {
             const v = token.position.clone();
-            v.y += 35;
+            v.y += 46 * (token.userData.spanCells || 1);
             v.project(this.camera);
             const d = Math.hypot(v.x - ndc.x, v.y - ndc.y);
             if (d < bestD) {
                 bestD = d;
-                best = token.userData.cell || null;
+                best = { cell: token.userData.cell, kind, id };
             }
-        }
+        };
+        for (const [id, token] of this._tokenGroups) consider(token, 'player', id);
+        for (const [id, token] of this._creatureTokens) consider(token, 'item', id);
         return best;
     }
 
@@ -481,7 +512,11 @@ export class Map3DScene {
         const dx = e.clientX - down.x;
         const dy = e.clientY - down.y;
         if (dx * dx + dy * dy > 36) return; // orbit/pan drag — not a click
-        if (this._onPick) this._onPick(this._tokenCellAtEvent(e) || this._pickCellFromEvent(e), e);
+        // The screen-space token hit wins over the cell pick (a body click is
+        // never a cell click — parallax); the descriptor rides as the third
+        // argument so Map3D can tell a player body from a creature body.
+        const tokenPick = this._tokenCellAtEvent(e);
+        if (this._onPick) this._onPick(tokenPick ? tokenPick.cell : this._pickCellFromEvent(e), e, tokenPick);
     }
 
     /** Grid line intensity: 'off' | 'normal' | 'strong' (GRID_LEVELS). */
@@ -999,6 +1034,7 @@ export class Map3DScene {
         // (owner 2026-12-31: avatars were below the deck). Grounded boards keep
         // y=0 byte-identical.
         this.tokenBaseY = sceneKind === 'shipDeck' ? SHIP_DECK_TOP_CELLS * CELL_SIZE : 0;
+        this._shipSceneArt = sceneKind === 'shipDeck' ? sceneArt : null;
         this.clearMap();
         await this._loadWallTextures();
         // P1-08: the authored floor/masonry kit loads with the rock triple so
@@ -1592,6 +1628,9 @@ export class Map3DScene {
     // on their board rows (tokens land ON the deck). X needs no flip (glTF x =
     // model x); the bow stays left.
     async _buildShipDeck(sceneKind, sceneArt, gen) {
+        // Cleared FIRST: a rebuild onto a non-ship board must not leave the
+        // previous scene's mesh pickable (_pickCellFromEvent raycasts it).
+        this._shipMesh = null;
         if (sceneKind !== 'shipDeck' || !sceneArt || !sceneArt.image) return;
         const proto = await this._loadAsset('ship-galleon');
         // Supersession re-check (buildGen law, twin of _buildPlacedItems).
@@ -1621,6 +1660,7 @@ export class Map3DScene {
         });
         mesh.userData.census = { kind: 'mapProp', type: 'ship-galleon' };
         this.mapGroup.add(mesh);
+        this._shipMesh = mesh;
     }
 
     async _buildPlacedItems(items, fog, isLocalhost, gen) {
@@ -1786,6 +1826,15 @@ export class Map3DScene {
      * altitude reads the ground band via getAltitudeFt — the body sits at y 0
      * and no drop-line exists (honest absence, never a fabricated height).
      */
+    // Per-cell token base height (Phase 3): on the ship-deck board a token on
+    // a hull cell rides the DECK, a token in the water ring (an aquatic
+    // monster spawned there) sits at the water plane. Grounded boards return 0
+    // for every cell (byte-identical to the pre-Phase-3 read).
+    tokenBaseYForCell(gridX, gridY) {
+        if (!this._shipSceneArt) return 0;
+        return isShipDeckCellAt(gridX, gridY, this._shipSceneArt) ? this.tokenBaseY : 0;
+    }
+
     _applyTokenAltitude(token, player) {
         const lift = ftToUnits(getAltitudeFt(player));
         const body = token.children.find((c) => c.userData.isTokenBody);
@@ -1837,7 +1886,7 @@ export class Map3DScene {
                     });
                 }
             }
-            token.position.set(this.cellX(p.gridX), this.tokenBaseY, this.cellZ(p.gridY));
+            token.position.set(this.cellX(p.gridX), this.tokenBaseYForCell(p.gridX, p.gridY), this.cellZ(p.gridY));
             token.userData.cell = { gridX: p.gridX, gridY: p.gridY };
             // Phase 6 flight: the altitude rides the patch lane (never a
             // rebuild) — the body lifts off the cell while the footprint stays.
@@ -1881,7 +1930,7 @@ export class Map3DScene {
         if (!sel || !this.gridSize) return;
         const THREE = this.THREE;
         const ring = this._makeCellFrame(0xffd166, 0.95, 1, 4);
-        ring.position.set(this.cellX(sel.cell.gridX), 0.7 + this.tokenBaseY, this.cellZ(sel.cell.gridY));
+        ring.position.set(this.cellX(sel.cell.gridX), 0.7 + this.tokenBaseYForCell(sel.cell.gridX, sel.cell.gridY), this.cellZ(sel.cell.gridY));
         ring.userData.census = { kind: 'selectionRing' };
         this.selectionGroup.add(ring);
         // The preview region: walkable cells ∩ the budget-pinned region when
@@ -1913,6 +1962,9 @@ export class Map3DScene {
     // bestiary-less build) feeds the size-aware footprint rule — a miss or an
     // empty bestiary answers the documented 1-cell default.
     _buildNpcs({ items, fog, isLocalhost, npcImages, gen, monsters }) {
+        // Rebuilt per buildMap — a stale registry would leave disposed tokens
+        // pickable (the buildGen law, registry edition).
+        this._creatureTokens.clear();
         for (const item of items || []) {
             if (!isCreatureToken(item)) continue;
             if (!isItemVisible(item, fog, isLocalhost)) continue;
@@ -1939,7 +1991,11 @@ export class Map3DScene {
             // (the 2D wide-prop idiom) — the group centre rides the same anchor
             // offset the 2D disc does (world units == 2D px).
             const off = tokenAnchorOffsetPx(span);
-            token.position.set(this.cellX(item.gridX) + off, this.tokenBaseY, this.cellZ(item.gridY) + off);
+            token.position.set(this.cellX(item.gridX) + off, this.tokenBaseYForCell(item.gridX, item.gridY), this.cellZ(item.gridY) + off);
+            // The screen-space pick registry (Phase 3 GM monster movement):
+            // id + cell so a body click resolves to this creature's row.
+            token.userData.cell = { gridX: item.gridX, gridY: item.gridY };
+            this._creatureTokens.set(item.id, token);
             if (isLocalhost && item.visible === false) this._setDimmed(token);
             this.mapGroup.add(token);
             const url = (npcImages && npcImages[item.name]) || item.imageUrl || null;
@@ -1992,7 +2048,7 @@ export class Map3DScene {
             // cell has re-fogged, where a ground mesh would be buried.
             const off = tokenAnchorOffsetPx(span);
             token.position.set(this.cellX(cell.gridX) + off,
-                fog.has(cellKey) ? LAST_KNOWN_LIFT : this.tokenBaseY,
+                fog.has(cellKey) ? LAST_KNOWN_LIFT : this.tokenBaseYForCell(cell.gridX, cell.gridY),
                 this.cellZ(cell.gridY) + off);
             this._setDimmed(token);
             this.mapGroup.add(token);

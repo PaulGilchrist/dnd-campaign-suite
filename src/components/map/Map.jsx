@@ -52,6 +52,7 @@ import usePlacedItems from './hooks/usePlacedItems.js';
 import { buildTokenStackOffsets } from '../../services/maps/tokenStackOffsets.js';
 import usePlayerDragging from './hooks/usePlayerDragging';
 import { commitTokenMove } from '../../services/maps/tokenMoveCommit.js';
+import { onTokenMoveLanded } from '../../services/combat/opportunityTrigger.js';
 import useItemDragging from './hooks/useItemDragging';
 import useNpcImageCache from './hooks/useNpcImageCache';
 import useSSESync from './hooks/useSSESync';
@@ -996,6 +997,29 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                         campaignName, characters, monsters: monstersLoaded, requestedX, requestedY, startX, startY,
                         unconstrained, reachable, setMapData, showSnapToast, setPopupHtml: showMapNotice,
                     })}
+                    // Phase-3 creature move lane (owner: "monster should be
+                    // movable in 3D by the GM"): the GM-free-move law verbatim —
+                    // clamp to the board, write the placedItems row, run the
+                    // opportunity trigger for the mover (moverIsPlayer false).
+                    // No budget clamp, no occupancy redirect (the settled 2D
+                    // useItemDragging law, owner decision 2026-11-10).
+                    onMonsterMove={({ item, requestedX, requestedY, startX, startY }) => {
+                        const clampedX = Math.max(0, Math.min(gridSize - 1, requestedX));
+                        const clampedY = Math.max(0, Math.min(gridSize - 1, requestedY));
+                        if (startX === clampedX && startY === clampedY) return;
+                        setPlacedItems((prev) => prev.map((i) => (
+                            i.id === item.id ? { ...i, gridX: clampedX, gridY: clampedY } : i
+                        )));
+                        onTokenMoveLanded({
+                            campaignName,
+                            moverName: item.name || item.id,
+                            moverIsPlayer: false,
+                            fromCell: { gridX: startX, gridY: startY },
+                            toCell: { gridX: clampedX, gridY: clampedY },
+                            mapData,
+                            setPopupHtml: showMapNotice,
+                        }).catch((err) => console.error('[Map:onMonsterMove opportunity-trigger]', err));
+                    }}
                     // Phase-3 wand lane (plan 3d-gameplay.md): the 3D chrome
                     // mounts the SAME wand card and commits through the SAME
                     // addOverlay handler; spellMode/shape state is SHARED with

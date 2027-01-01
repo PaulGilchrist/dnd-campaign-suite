@@ -163,8 +163,10 @@ export function resolveFlySpeedFeet(mover, characters) {
  * Parse ONE speed-mode value (bestiary `speed.swim` "40 ft.", a sheet
  * number, or a bare string) to feet, or null. Unlike monsterSpeedToFeet's
  * walk-first fallback chain this reads a SINGLE mode honestly — swim is swim.
+ * Exported (Phase 3) so the ship-deck zone placement reads the SAME swim
+ * capability the underwater movement rule reads — one parser, one source.
  */
-function speedModeToFeet(raw) {
+export function speedModeToFeet(raw) {
     if (raw == null) return null;
     const feet = typeof raw === 'number' ? raw : Number(String(raw).match(/(\d+(?:\.\d+)?)/)?.[1]);
     return Number.isFinite(feet) && feet > 0 ? feet : null;
