@@ -1,7 +1,8 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest';
-import { generateOutdoorEncounter } from './outdoorEncounterGenerator.js';
+import { generateOutdoorEncounter, generateShipDeckEncounter } from './outdoorEncounterGenerator.js';
+import { SHIP_DECK_GRID } from './shipDeckLayout.js';
 
 // LANE: HEX-ENCOUNTER GENERATION — deterministic hex-scene builder (terrain → biome props,
 // seeded scatter of placedItems, marchingOrder → grid players). Consumed by
@@ -48,6 +49,7 @@ describe('generateOutdoorEncounter', () => {
       type: 'indoor',
       parentTerrain: 'desert',
       parentHex: { col: -5, row: 2 },
+      sceneKind: 'biome',
       gridSize: 20,
       walls: [],
       placedItems: [
@@ -170,5 +172,32 @@ describe('generateOutdoorEncounter', () => {
       expect(coords.has(key)).toBe(false);
       coords.add(key);
     }
+  });
+});
+
+describe('generateShipDeckEncounter — ship-deck scene (Phase 2)', () => {
+  it('stamps sceneKind shipDeck + a centered ship sceneArt box + deck spawn cells', () => {
+    const scene = generateShipDeckEncounter(SHIP_DECK_GRID, ['Finn', 'Zariel'], 4, 6);
+    expect(scene.sceneKind).toBe('shipDeck');
+    expect(scene.parentTerrain).toBe('water');
+    expect(scene.bgFill).toBe('#356090');
+    // the ship is a sprite over the water board: no walls, no deckCells layer
+    expect(scene.walls).toEqual([]);
+    expect(scene.deckCells).toBeUndefined();
+    expect(scene.sceneArt).toEqual({
+      image: '/images/maps/ship-sloop.png',
+      gridX: 1,
+      gridY: 17,
+      cellsW: 47,
+      cellsH: 15,
+    });
+    // players spawn on the clear deck rows amidships (not the centerline masts)
+    expect(scene.players).toHaveLength(2);
+    expect(scene.players[0]).toMatchObject({ gridX: 22, gridY: 20 });
+  });
+
+  it('water hexes are sceneKind underwater; other biomes are biome', () => {
+    expect(generateOutdoorEncounter('water', 20, [], 0, 0).sceneKind).toBe('underwater');
+    expect(generateOutdoorEncounter('plains', 20, [], 0, 0).sceneKind).toBe('biome');
   });
 });

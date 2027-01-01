@@ -563,7 +563,9 @@ describe('HexMap', () => {
         // stages the descriptor through the generation hook's mint-confirm tier
         // and closes the marker menu.
         childProps.party.onEncounter(5, 3);
-        expect(eg.requestMint).toHaveBeenCalledWith(5, 3);
+        // The arm carries the hex's terrain so the confirm tier can show the
+        // water transport row (owner 2026-12-31).
+        expect(eg.requestMint).toHaveBeenCalledWith(5, 3, 'plains');
         // Single shared SSE connection: the container's sync handler must be
         // forwarded. The container now wraps it (maps-list events additionally
         // invalidate the linked-map probe), so pin identity via delegation.

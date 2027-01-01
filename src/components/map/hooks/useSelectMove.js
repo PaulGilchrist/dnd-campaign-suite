@@ -201,7 +201,7 @@ function useSelectMove({ isLocalhost, tool, getGridFromEvent, svgRef, campaignNa
         const selectedPlayers = (placedItemsRef.current || []).filter(
             it => selectedItemsRef.current.has(it.id) && it.type === 'player'
         );
-        const { dx, dy, costFeet, budgetActive } = clampSelectOffset(offset, selectedPlayers, campaignName, characters, { monsters, inWater: (mapDataRef.current || {}).parentTerrain === 'water' });
+        const { dx, dy, costFeet, budgetActive } = clampSelectOffset(offset, selectedPlayers, campaignName, characters, { monsters, inWater: (mapDataRef.current || {}).sceneKind === 'underwater' });
         if (budgetActive && dx === 0 && dy === 0) return; // nothing fits the budget — group stays put
 
         const curSelWalls = selectedWallsRef.current;

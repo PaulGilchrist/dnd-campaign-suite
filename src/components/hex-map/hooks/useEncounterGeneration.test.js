@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useEncounterGeneration from './useEncounterGeneration.js';
-import { createMap, saveMapData } from '../../../services/maps/mapsService.js';
+import { createMap, saveMapData, loadMapData } from '../../../services/maps/mapsService.js';
 import { generateOutdoorEncounter } from '../../../services/encounters/outdoorEncounterGenerator.js';
 import { stageEventEncounterMap } from '../../../services/encounters/encounterStagingService.js';
 
@@ -11,7 +11,7 @@ import { stageEventEncounterMap } from '../../../services/encounters/encounterSt
 // and slug assertions match production bytes; only the fetch transport is mocked.
 vi.mock('../../../services/maps/mapsService.js', async () => {
     const actual = await vi.importActual('../../../services/maps/mapsService.js');
-    return { ...actual, createMap: vi.fn(), saveMapData: vi.fn() };
+    return { ...actual, createMap: vi.fn(), saveMapData: vi.fn(), loadMapData: vi.fn().mockResolvedValue(null) };
 });
 
 vi.mock('../../../services/encounters/outdoorEncounterGenerator.js', () => ({
@@ -72,6 +72,10 @@ function seededRandom(seed) {
 describe('useEncounterGeneration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // clearAllMocks keeps implementations: the reuse-lane test overrides
+        // loadMapData mid-file, so every test re-arms the "no arena yet"
+        // default (clearAllMocks alone would leak the override forward).
+        loadMapData.mockResolvedValue(null);
     });
 
     afterEach(() => {
@@ -173,6 +177,7 @@ describe('useEncounterGeneration', () => {
                 walls: [],
                 parentTerrain: 'forest',
                 parentHex: { col: 1, row: 0 },
+                sceneKind: 'biome',
                 bgFill: '#2D5E37',
             });
             // The PUT route persists the body verbatim, so the authored display
@@ -190,6 +195,22 @@ describe('useEncounterGeneration', () => {
             expect(onEncounterCreated).toHaveBeenCalledWith(label);
             // Manual (event-less) spawns never touch the shared staging lane.
             expect(stageEventEncounterMap).not.toHaveBeenCalled();
+        });
+
+        it('reuses an already-minted arena instead of colliding on the duplicate-name 400', async () => {
+            // The create lane refuses duplicate names with a 400 by contract,
+            // so the door pre-checks and REUSES (owner 2026-12-31: water
+            // Start Encounter 400'd on Frostfall's already-minted hex).
+            const { result, onEncounterCreated } = setup({ mapName: 'qa-hex-2.json', parentDisplayName: 'QA Hex 2' });
+            generateOutdoorEncounter.mockReturnValue({ placedItems: [], players: [], bgFill: '#2D5E37' });
+            loadMapData.mockResolvedValue({ type: 'indoor' });
+
+            const label = await result.current.handleStartEncounter(1, 0);
+
+            expect(label).toBe('QA Hex 2 - Encounter at (1,0)');
+            expect(createMap).not.toHaveBeenCalled();
+            expect(saveMapData).not.toHaveBeenCalled();
+            expect(onEncounterCreated).toHaveBeenCalledWith('QA Hex 2 - Encounter at (1,0)');
         });
 
         it('routes an event-titled spawn to the shared staging map with the exact roster — no per-event arena', async () => {
@@ -210,6 +231,7 @@ describe('useEncounterGeneration', () => {
             expect(stageEventEncounterMap).toHaveBeenCalledWith({
                 campaignName: 'test-campaign',
                 terrainType: 'plains',
+                sceneKind: 'biome',
                 col: 5,
                 row: 5,
                 gridSize: 30,

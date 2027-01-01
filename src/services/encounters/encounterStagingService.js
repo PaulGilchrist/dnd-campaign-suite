@@ -188,6 +188,7 @@ function placeFullCover(ctx) {
 export async function stageEventEncounterMap({
     campaignName,
     terrainType = 'plains',
+    sceneKind = 'biome',
     col = 0,
     row = 0,
     gridSize = 30,
@@ -214,6 +215,7 @@ export async function stageEventEncounterMap({
         fog: [],
         parentTerrain: terrainType,
         parentHex: { col, row },
+        sceneKind,
         bgFill,
         displayName: STAGING_MAP_NAME,
         name: STAGING_MAP_SLUG,
@@ -231,6 +233,7 @@ export async function stageEventEncounterMap({
             walls: [],
             parentTerrain: terrainType,
             parentHex: { col, row },
+            sceneKind,
             bgFill,
         });
     }

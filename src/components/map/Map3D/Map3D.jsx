@@ -203,6 +203,8 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             isLocalhost,
             npcImages,
             bgFill,
+            sceneKind: mapData.sceneKind,
+            sceneArt: mapData.sceneArt,
             floorStyle,
             // Wall-style toggle (owner 2026-12-26): cavern mode jitters the
             // wall boxes per cell (seeded — map3dScene.js); built = the
@@ -232,7 +234,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                 setBuildGen((g) => g + 1);
             })
             .catch((e) => console.error('[Map3D] 3D scene build failed:', e));
-    }, [ready, gridSize, walls, placedItems, fog, isLocalhost, npcImages, bgFill, floorStyle, wallStyle, ghostCells, monsters]);
+    }, [ready, gridSize, walls, placedItems, fog, isLocalhost, npcImages, bgFill, floorStyle, wallStyle, ghostCells, monsters, mapData.sceneKind, mapData.sceneArt]);
 
     // Token patch lane (Phase 2): player moves DIFF in place (settlement's
     // updateTokens precedent). Gated on `built` — clearMap owns the graph

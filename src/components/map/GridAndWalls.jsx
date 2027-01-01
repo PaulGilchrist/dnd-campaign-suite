@@ -5,7 +5,7 @@ import { knownWallStyle } from '../../config/wallStyles.js';
 import { isWallRow } from '../../services/maps/effectiveWalls.js';
 import { buildCavernContourD } from '../../services/maps/cavernContours.js';
 
-const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill, floorStyle, wallStyle }) => {
+const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill, floorStyle, wallStyle, sceneArt }) => {
     const SVG_SIZE = gridSize * CELL_SIZE;
     const TILE = CELL_SIZE * 2;
     const STONE = CELL_SIZE - 4; // 2px mortar seam per side, as the 3D flagstones
@@ -134,6 +134,23 @@ const GridAndWalls = ({ gridSize, walls, isLocalhost, fog, bgFill, floorStyle, w
                     ? { fill: bgFill }
                     : authoredPattern ? { fill: `url(#${authoredPattern})` } : undefined}
             />
+
+            {/* Underwater-encounters Phase 2: the SHIP-DECK scene art layer. The
+                map's bgFill is the SEA (whole board water, like the Phase-1
+                underwater scene); the ship sprite (Blender-rendered, grid-free)
+                draws ABOVE it and BELOW the grid lines drawn next, so the grid
+                shows through the deck and tokens/measurement keep working on
+                deck cells (owner pivot 2026-12-31). */}
+            {sceneArt && sceneArt.image && (
+                <image
+                    href={sceneArt.image}
+                    x={sceneArt.gridX * CELL_SIZE}
+                    y={sceneArt.gridY * CELL_SIZE}
+                    width={sceneArt.cellsW * CELL_SIZE}
+                    height={sceneArt.cellsH * CELL_SIZE}
+                    className="map-scene-art"
+                />
+            )}
 
             {/* Machine-readable cell hitboxes: data-cell="gx,gy" lets automation
                 locate a cell by id instead of measuring grid-bg viewBox math.

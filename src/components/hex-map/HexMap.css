@@ -1038,6 +1038,12 @@
     gap: 8px;
 }
 
+/* The mint-confirm transport row (water-hex Start Encounter door): a span so it
+   stays valid inside the modal's paragraph, with breathing room under it. */
+.mint-water-mode {
+    margin-top: 10px;
+}
+
 .travel-horseback-btn {
     background: #333;
     border: 1px solid #555;

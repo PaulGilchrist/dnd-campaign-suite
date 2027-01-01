@@ -16,22 +16,24 @@ export default function useMintEncounterConfirm({ campaignName, mapName, parentD
     // { col, row, arenaName } | null — the staged arena-mint descriptor.
     const [pendingMint, setPendingMint] = useState(null);
 
-    const requestMint = useCallback((col, row) => {
+    const requestMint = useCallback((col, row, terrainType = null) => {
         // The arena label is built HERE (at arm time) so the confirm names the
         // exact arena the mint will create — the SAME builder the manual
         // branch runs (buildEncounterMapDisplayName, no eventTitle), so the
         // modal, the Maps list, and the audit row name it with identical bytes
         // (backlog 2026-10-25 pm: the Maps list and the log name the arena
-        // identically).
+        // identically). terrainType rides the descriptor so the confirm tier can
+        // show the water transport row (owner 2026-12-31: outside travel mode
+        // the door cannot know deck-vs-swim).
         const arenaName = buildEncounterMapDisplayName({ parentMapName: mapName, col, row, parentDisplayName });
-        setPendingMint({ col, row, arenaName });
+        setPendingMint({ col, row, arenaName, terrainType });
     }, [mapName, parentDisplayName]);
 
     // Cancel is inert: the arm is cleared and nothing else happens — no map,
     // no navigation, no log row.
     const cancelMint = useCallback(() => setPendingMint(null), []);
 
-    const confirmMint = useCallback(async () => {
+    const confirmMint = useCallback(async (waterMode = null) => {
         const pending = pendingMint;
         setPendingMint(null);
         if (!pending) return;
@@ -39,8 +41,9 @@ export default function useMintEncounterConfirm({ campaignName, mapName, parentD
         // (PartyMarkerLayer, test-maintain-backlog run2#3446), moved here with
         // the mint call: a rejected spawn (e.g. the outdoor generator throwing
         // before the generation hook's own try) is caught loudly and leaves NO
-        // audit row.
-        const arenaName = await Promise.resolve(mintEncounterMap(pending.col, pending.row)).catch((e) => {
+        // audit row. waterMode = the confirm door's declared transport ('boat'
+        // | 'swim' | null = fall back to the live travel flag).
+        const arenaName = await Promise.resolve(mintEncounterMap(pending.col, pending.row, [], null, waterMode)).catch((e) => {
             console.error('[useMintEncounterConfirm] manual encounter spawn failed:', e);
             return null;
         });

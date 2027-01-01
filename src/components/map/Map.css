@@ -283,6 +283,12 @@
     fill: none;
 }
 
+/* Underwater-encounters Phase 2: ship-deck scene art sits UNDER the grid lines
+   and hitboxes — clicks must reach the grid, never the sprite. */
+.map .map-scene-art {
+    pointer-events: none;
+}
+
 /* Grid lines */
 .map .grid-line {
     stroke: #333;

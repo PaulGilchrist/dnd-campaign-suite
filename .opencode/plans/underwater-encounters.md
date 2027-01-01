@@ -70,12 +70,66 @@ The #1-vs-#2 discriminator already exists: the `travel-boat` change-data key + `
 - [ ] Verify: lint + test:run + live Playwright (2D + 3D) — spawn a water-hex encounter, confirm sea items + blue scene render.
 - **Files:** `src/services/maps/propGeometry.js`, `src/services/maps/itemSprites.js`, `src/services/encounters/outdoorEncounterGenerator.js`, `public/images/items/*.png`.
 
-### Phase 2 — Ship-deck scene (scenario #1)
-- [ ] Flow `boat` into `useEncounterGeneration.handleStartEncounter` as a scene-kind discriminator (`terrain === 'water' && boat` → deck). HexMap has `travelMgmt.boat`.
-- [ ] Build a generic deck template on the 30×30 grid: centered deck region (plank floor), hull rails as `walls` (cover), 2–3 masts as obstacles, deck clutter (barrels/crates reuse existing art). Deterministic per hex.
-- [ ] Players + boarders spawn on deck.
-- [ ] Verify: lint + test:run + live Playwright (2D + 3D) — boat travel on water, spawn encounter, confirm deck scene.
-- **Files:** `src/components/hex-map/hooks/useEncounterGeneration.js`, `src/components/hex-map/HexMap.jsx`, `src/services/encounters/outdoorEncounterGenerator.js` (or a new deck-scene module), possibly `src/services/maps/propGeometry.js` (deck/mast species).
+### Phase 2 — Ship-deck scene (scenario #1) — DESIGN BRIEF (persisted for the large effort)
+
+**Goal (owner scenario #1):** party traveling by **BOAT**; a water monster boards (or attacks from the water). The encounter runs on a **ship deck** scene instead of an open seabed.
+
+**Discriminator (already exists):** the `travel-boat` change-data key + `TravelPanel`'s terrain-contextual [Swimming | Boat] row. `terrain === 'water' && boat === true` → deck; `terrain === 'water' && !boat` → underwater (Phase 1, done). The boat flag lives in `useTravelManagement` (`boat`, ~line 672) and is returned from the hook; it must flow into the spawn seam (`useEncounterGeneration.handleStartEncounter`) as a **scene-kind**.
+
+**What exists (reuse — do not rebuild):**
+- Scene generation: `outdoorEncounterGenerator.generateOutdoorEncounter(terrainType, gridSize, marchingOrder, col, row)` — deterministic per-hex; BIOME_FEATURES per terrain; bgFill; players centered; `walls: []`.
+- Water biome (Phase 1) = the underwater scene (`bgFill #1E4A6E` + sea scatter).
+- Walls/cover: scene doc `walls` ("x,y" strings) → `computeEffectiveWalls`; `coverService` object tiers. Hull rails can ride `walls`.
+- Placed-item art: existing sprites (`barrel`, `crate`, `pillar`, …) reusable for deck clutter; `PROP_SPECIES` procedural 3D; `itemSprites` registry.
+- Monster placement: `monsterTokenPlacement.generateMonsterPlacements` (polar ring 6–12 from center).
+- Movement rules (committed `71bf526f1`): in-water context = `parentTerrain === 'water'` via `moveModeCtx`. **A DECK scene is NOT "in water" for movement** (the party is aboard) — the deck scene-kind must make `moveModeCtx`/`resolveAltitudeStep` treat it as deck (full walk), which is exactly why the boat/scene-kind plumbing matters for movement too.
+
+**Build checklist:**
+- [x] Scene-kind discriminator: `'biome' | 'underwater' | 'shipDeck'`, derived at the spawn seam from terrain + boat; `boat` flows from `HexMap` (`travelMgmt.boat`) → `useEncounterGeneration`. DONE.
+- [x] Generic ship-deck template: `generateShipDeckEncounter` — centered deck rect, hull rails as `walls`, 2 masts (pillar) + seeded barrel/crate clutter, players centered, wood `bgFill #8A6F47`, `sceneKind 'shipDeck'`. DONE.
+- [x] Players + boarders on deck; deck movement = full walk (`moveModeCtx` reads `sceneKind`: shipDeck→onBoat full walk, underwater→swim/half). DONE.
+- [x] Verify: lint 0; generator 24 + useEncounterGeneration 12 + full affected suites 617 files/6958 tests; **server map-doc whitelist now accepts `sceneKind`** (`MAP_DOC_TOP_LEVEL_KEYS` + indoor create builder — the PUT had 400'd on it); live 2D+3D deck verified (`.playwright-mcp/phase2-shipdeck-2d/3d.png`). DONE.
+
+**Phase 3 (composite) interplay:** if the grid is large enough the deck sits in a **surrounding water ring** so water monsters (giant squid) attack from the water without boarding. Aquatic monsters place in the water ring, boarders on deck (zone-aware `monsterTokenPlacement`). Water ring uses surface blue `#356090`, distinct from submerged `#1E4A6E`.
+
+**Decisions LOCKED (owner 2026-12-31 — all four recommendations accepted):**
+1. **Deck fidelity = full tactical deck:** hull rails as `walls` (cover), 2–3 masts (obstacles), deck clutter (barrels/crates/pillars — reuse existing art). No new art pipeline for clutter.
+2. **Scene-kind = explicit `sceneKind` field** on the encounter doc (`'biome' | 'underwater' | 'shipDeck'`). `parentTerrain` stays `'water'` (the sea around); `sceneKind` distinguishes deck from submerged. ONE stored read shared by movement (deck = not-in-water, full walk), monster zoning, and rendering.
+3. **Stamp `sceneKind` at spawn** so the arena doc is self-describing (survives travel ending / reload / SSE re-adopt). The live `travel-boat` flag is NOT copied separately — `sceneKind` is the persisted identity.
+4. **Monster zones (Phase 3) = zone by capability:** aquatic monsters (bestiary `underwater`/`coastal` or a swim speed) → water ring; non-swimmers/boarders → deck. Phase 2 (deck-only) = all on deck.
+
+**Campaign-type-agnostic (owner clarification 2026-12-31):** the deck scene is NOT arena-specific — it spawns through the standard encounter lane (hex-crawl travel events + manual party-marker spawn) that exists in EVERY campaign type (full hex-crawl campaigns included, not just the arena quick-create variant). Never gate it to arena campaigns; the earlier "arena" wording in this plan was loose shorthand for "encounter map."
+
+**PIVOT (owner 2026-12-31) — wall-hull + per-cell deck layer ABANDONED; Blender ship on an all-water map:**
+Two attempts failed for a structural reason: (1) wall-based hulls read blocky/"a room" because **a wall always fills a full grid square** — you cannot draw a smooth ship-shaped hull outline with full-cell walls; (2) the per-cell `deckCells` wood layer compounded the blockiness and hit a save-persistence mismatch (PUT 200 but readback showed old bgFill / 0 deckCells — root cause unconfirmed). 
+**New direction:** generate the **ship in Blender** (a ship-shaped model / top-down sprite with a pointed bow + rounded stern), then **place it on an all-water map** (`bgFill` = water, exactly like the Phase-1 underwater scene). The ship asset sits above the water; **grid lines must stay visible** either drawn ON the ship or showing through it from the water map's grid below, so the GM can still measure and place tokens on deck cells.
+- Implications: the ship becomes a placed visual asset (2D sprite and/or 3D GLB) rather than walls+deckCells; the deck's WALKABLE cells still exist underneath (the overlay is visual; the grid/cells are the play surface). Decide sprite (2D) vs GLB (3D) vs both.
+- `sceneKind 'shipDeck'` + the movement rules (full walk aboard, `moveModeCtx` onBoat) stay as-is.
+- The abandoned `deckCells` render layer in `GridAndWalls.jsx` + the `deckCells` server-whitelist entry can be reverted OR kept dormant; the Blender-ship path does not need them.
+
+**SPRITE LANE (built 2026-12-31, owner-verified direction):**
+- Mechanism: new optional map-doc field `sceneArt { image, gridX, gridY, cellsW, cellsH }` (server whitelist + indoor create-builder passthrough) rendered by `GridAndWalls.jsx` as an SVG `<image>` BETWEEN the water `bgFill` and the grid lines — grid shows THROUGH the ship; `.map-scene-art { pointer-events: none }` so clicks reach the grid. Generator `generateShipDeckEncounter` stamps it from `shipDeckLayout.js` (the ONE source: hull half-beam columns, art bounds, fittings, spawn cells, `SHIP_DECK_GRID`).
+- **Scale (owner 2026-12-31: "2D ship is too small ... larger grid 40x40/50x50+ for a real sized ship"):** ship-deck encounters spawn on a **50×50** board (`SHIP_DECK_GRID`, selected at the spawn seam in `useEncounterGeneration`) with a **36-cell (180 ft) galleon, 13-cell beam** (bow-left pointed prow + bowsprit/figurehead, rounded transom stern, centerline y=6) — ~72% board width, ~350 walkable deck cells, water margins for the Phase-3 ring.
+- **Detail (owner: "Blender could make it look exactly like the image with much greater detail"):** `scripts/map-art/ship_deck.py` rewritten — procedural WOOD-GRAIN materials (Wave texture banded across the plank → dark→light ramp), plank-by-plank deck with seams, continuous bulwark rails + posts, rigging stays, segmented furled-sail bundles + rope straps, coaming-framed lattice hatch, helm ring + spokes, hooped barrels, banded crates, capstan, stern-cabin rail, ~7 guns/side, foam ring at the hull line. Straight top-down ortho, 96 px/cell, transparent film. NOT a pixel-copy of the reference (copyrighted painterly art) — a rich original in the same spirit.
+- **Verification state:** 2D sprite verified live on the 30×30 draft (ship read + grid-through confirmed, screenshot `.playwright-mcp/phase2-shipdeck-sprite-2d.png`); the 36-cell detail re-render + 50×50 live verify were BLOCKED on the Blender MCP disconnecting ("Not connected to Blender") — owner to restart live Blender, then re-render (`S.build()`), re-seed the fixture, screenshot 2D (+3D honest note: 3D shows water + tokens only; procedural/GLB ship in 3D = follow-up).
+- **Root cause of the earlier "save-persistence mismatch" (SOLVED — harness artifact, NOT an app defect):** a STALE verification tab (old map state + live SSE) re-saved its stale shape over a fresh PUT when the re-seed broadcast. With the stray tab closed, the doc is stable across the changeData debounce (polled 7s: bgFill/sceneArt/players intact). Same family as the Single-GM-Machine ruling's out-of-scope stale-second-tab writes; QA hygiene rule: close/navigate away stale map tabs before re-seeding fixtures.
+
+**Seams/files (expected):** `src/components/hex-map/hooks/useEncounterGeneration.js`, `src/components/hex-map/HexMap.jsx`, `src/services/encounters/outdoorEncounterGenerator.js` (or a new deck-scene module), `src/services/encounters/monsterTokenPlacement.js` (Phase 3 zones), `src/services/maps/propGeometry.js` (bespoke deck/mast species if wanted), `src/services/maps/tokenMoveCommit.js` (`moveModeCtx` deck = not-in-water).
+
+---
+
+## Committed state (as of this persist, 2026-12-31)
+
+| Piece | Commit |
+|---|---|
+| Phase 0 — water-hex monster matching | `5faf5ff18` |
+| Phase 1 — underwater scene (sprites + 3D + biome) | `a2aba2ad8` |
+| Saved underwater fixtures for e2e-explore | `8f1d955a6` |
+| Rename saved map to "Underwater Encounter Map" | `dee577743` |
+| Phase 4 — water travel events | `1d776b1d2` |
+| Movement rules A+B (monster swimming) | `71bf526f1` |
+
+**Still queued:** Phase 2 (ship deck — brief above), Phase 3 (composite deck+water), Phase 5 (cover for objects+POI, land+water — owner-deferred).
 
 ### Phase 3 — Composite deck + water ring (giant-squid bonus)
 - [ ] Deck centered in a water ring on the 30×30 grid (surface-water blue around it).
@@ -177,3 +231,11 @@ The app HAS a movement-budget enforcement lane (opt-in via `campaign.enforcement
 - **What changed:** 23 water-terrain rows appended to `public/data/travel-events.json` (combat 2 / discovery 8 / hazard 3 / npc 5 / weatherChange 2 / navigation 3 — mirrors the forest mix; challenges omitted, they'd need travel-challenges.json water terrains); `RESKIN_DETAILS.water` added to `travelEventPool.js`.
 - **Verification:** JSON valid (224 rows, unique ids); travelEventPool/dataLoader/route-bias 81 tests + travel-lane 91 tests pass; eslint 0. Live event-firing is frequency-gated (random roll), not deterministically screenshot-able headlessly — noted, not claimed.
 - **Movement-rules sequencing note:** investigation showed Rules A+B is a MULTI-LANE effort, not a quick add — the movement-budget clamp lives in `tokenMoveCommit`/`useSelectMove`/`usePlayerDragging` with only `characters` in scope (monster swim speeds are a documented carry, not a resolved lane, so aquatic monsters would be mis-halved without bestiary swim plumbing), and the boat-vs-underwater fork needs Phase 2's scene-kind. Sequenced AFTER Phase 2 (ship deck) unless the owner directs otherwise. Phase 4 (data, low-risk, unblocks travel reachability) was taken as the completable next step.
+
+### Phase 2 — Ship-deck scene: CLOSED state (2026-12-31)
+- **Status:** COMPLETE, all lanes live-verified on test-campaign; commit pending owner approval (Frostfall production changes EXCLUDED from the commit — owner's own delete/re-carve, left uncommitted for the owner).
+- **Ship model (v6):** `scripts/map-art/ship_deck.py` — smooth cosine sheer (concave bow to a point, blunt rounded stern), tapered hull loft (keel below waterline, 62%-beam waterline, full-beam wale at DOUBLE freeboard per owner), foam collar at the beam line, catwalk + plank seams + transverse frames, masts 11/14 cells with yards-under-sail + crow's nests, stern cabin + lanterns + tiller, guns, hatch, helm, capstan. Model once → top-down ortho render = 2D sprite (`public/images/maps/ship-sloop.png`); glTF export = `src/assets/3d-map/ship-galleon.glb` for the 3D lane. Layout single source: `src/services/encounters/shipDeckLayout.js` (42-cell/210 ft hull, 13-cell beam, `SHIP_DECK_GRID = 50`).
+- **Lanes:** `sceneArt` map-doc field (server whitelist + create-builder passthrough) rendered by `GridAndWalls.jsx` between the water `bgFill` and the grid lines (grid shows THROUGH the deck); `map3dScene._buildShipDeck` mounts the GLB bbox-recentred with the z-flip + DoubleSide and `SHIP_DECK_TOP_CELLS` token lift (avatars ride the DECK); 3D pick = deck plane + screen-space token pick (parallax fix); mint-confirm transport row (Swimming|Boat on water hexes) threads `waterMode` → sceneKind; re-mint on an occupied hex REUSES the arena (pre-check) instead of the create lane's duplicate-name 400; water combat travel-event weights rebalanced 15/10 → 45/40; `useNpcImageCache` resolves monster-type rows too (Ogre portrait fix) with per-item resilience; `findBestiaryMonster` honest-null guard.
+- **Verification:** suite 4232 files / 39121 tests, eslint 0; live: 2D sprite + grid-through, 3D GLB ship + tokens on deck, boat/swim door mints, drag-encounter-onto-ship (single controlled drop = single row), re-mint reuse (zero 400s). Screenshots in `.playwright-mcp/` (gitignored).
+- **Frostfall 400 (CLOSED by owner):** door 400'd on production Frostfall (duplicate-name create 400 on an already-minted hex + stale prod state); door now pre-checks and reuses; owner additionally deleted all Frostfall maps and re-carved the world map themselves (owner action). Read-only diagnosis: Frostfall-shaped create names replay 201 on test-campaign; Frostfall carried a past successful land mint.
+- **Follow-ups queued:** Phase 3 (composite deck + water ring, zone-aware monster placement), Phase 5 (cover for objects + POI, land AND water), optional 3D ship polish (baked grain textures for the GLB).

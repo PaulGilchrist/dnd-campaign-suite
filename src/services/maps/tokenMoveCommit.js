@@ -35,11 +35,13 @@ function findFreeSquare(startX, startY, occupiedSquares, gridSize) {
  * enforcement lane) the budget-pinned ghost region. null reachable/unconstrained
  * ⇒ GM Shift narrative-teleport lane, byte-identical to the pre-L5 drag.
  */
-// Underwater-encounters rule A context (owner 2026-12-31): a water-terrain
-// board IS an underwater encounter until a boat scene-kind exists (Phase 2),
-// so onBoat stays false and the boat exception is inert today.
+// Underwater-encounters rule A/B context (owner 2026-12-31): the scene-kind is
+// the ONE stored read. 'underwater' = swimming (swim or half-walk ceiling);
+// 'shipDeck' = aboard a vessel (full walk — the boat exception); 'biome'/absent
+// = normal ground movement.
 function moveModeCtx(mapData) {
-    return { inWater: mapData?.parentTerrain === 'water', onBoat: false };
+    const sceneKind = mapData?.sceneKind;
+    return { inWater: sceneKind === 'underwater', onBoat: sceneKind === 'shipDeck' };
 }
 
 export function computeMoveContext({ player, mapData, walls, placedItems, gridSize, unconstrained, campaignName, characters, monsters }) {

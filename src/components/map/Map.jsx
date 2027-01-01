@@ -982,7 +982,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // Phase 6 flight: the 3D selected-token altitude stepper
                     // writes through the SAME hook handler the 2D token-menu
                     // rows ride (setMapData autosave lane).
-                    onAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, monsters: monstersLoaded, inWater: mapData?.parentTerrain === 'water', setMapData })}
+                    onAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, monsters: monstersLoaded, inWater: mapData?.sceneKind === 'underwater', setMapData })}
                     // Hoisted last-known lane (Item 7): the exact ghostCells
                     // value the 2D PlacedItems receives — the 3D ghost face is
                     // the same derived memory, never a second tracker.
@@ -1170,6 +1170,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     isLocalhost={isLocalhost}
                     fog={fog}
                     bgFill={mapData.bgFill}
+                    sceneArt={mapData.sceneArt}
                     floorStyle={mapData.floorStyle}
                     wallStyle={mapData.wallStyle}
                 />
@@ -1336,7 +1337,7 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
                     // Phase 6 flight: inline bind of the module-scope commit
                     // seam (a component-scope const would spend Map's
                     // statement budget on the bind alone).
-                    handleAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, monsters: monstersLoaded, inWater: mapData?.parentTerrain === 'water', setMapData })}
+                    handleAltitudeStep={(player, direction) => commitAltitudeStep({ player, direction, campaignName, characters, monsters: monstersLoaded, inWater: mapData?.sceneKind === 'underwater', setMapData })}
                     setSelectedPlayer={setSelectedPlayer}
                     // Token cosmetics (Item 5): the menu gates its sections on
                     // the real origin (authoring rows GM-only; the visitor's

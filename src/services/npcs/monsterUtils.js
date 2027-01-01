@@ -32,7 +32,14 @@ function matchByName(npc, baseName) {
 async function findBestiaryMonster(npcName) {
     if (!monstersCache || !monstersCache.length) {
         monstersCache = await loadMonsters();
+        // Honest absence, never a throw: a load that resolves non-array (the
+        // failed-exit shapes dataLoader owns) leaves the cache null so the next
+        // call self-heals — `monstersCache.find` on null was an unhandled
+        // rejection in every portrait lane (vitest: 9 unhandled errors,
+        // owner console: monster portraits).
+        if (!Array.isArray(monstersCache)) monstersCache = null;
     }
+    if (!monstersCache) return null;
     const baseName = stripTrailingNumber(npcName);
     return monstersCache.find(m => m.name.toLowerCase() === baseName.toLowerCase()) || null;
 }

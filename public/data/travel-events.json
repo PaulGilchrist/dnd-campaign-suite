@@ -1579,7 +1579,7 @@
     "id": "water-combat-sahagin-raid",
     "terrain": "water",
     "type": "combat",
-    "weight": 15,
+    "weight": 45,
     "title": "Sahagin Raid",
     "description": "Sea devils breach the surface around the party, harpoons ready — they hunt anything that floats."
   },
@@ -1587,7 +1587,7 @@
     "id": "water-combat-something-beneath",
     "terrain": "water",
     "type": "combat",
-    "weight": 10,
+    "weight": 40,
     "title": "Something Beneath",
     "description": "A vast shadow rises from the deep, tentacles unspooling across the water. The sea itself attacks."
   },

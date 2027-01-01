@@ -1,4 +1,5 @@
 import { CELL_SIZE, HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
+import { SHIP_ART_BOUNDS, SHIP_DECK_TOP_CELLS } from '../../../services/encounters/shipDeckLayout.js';
 import { knownFloorStyle } from '../../../config/floorStyles.js';
 import { knownWallStyle } from '../../../config/wallStyles.js';
 import { getAssetUrl } from './map3dAssets.js';
@@ -194,6 +195,11 @@ export class Map3DScene {
         this.container = container;
         this.THREE = null;
         this.gltfLoader = null;
+        // Token base height: 0 on grounded boards (byte-identical to the
+        // pre-ship-deck read); buildMap lifts it to the deck on shipDeck
+        // scenes. Initialized HERE because the token lanes read it before any
+        // build (the altitude tests construct tokens directly).
+        this.tokenBaseY = 0;
         this.textureLoader = null;
         this.renderer = null;
         this.scene = null;
@@ -416,8 +422,35 @@ export class Map3DScene {
     _pickCellFromEvent(e) {
         if (!this.camera || !this.renderer || !this.gridSize) return null;
         const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
-        const hit = floorHit(this.THREE, this.camera, ndc, 0);
+        // Ship-deck scenes pick at the DECK plane: tokens and the tactical
+        // surface ride above the water-plane floor, and picking the y=0 plane
+        // would resolve a deck click to the cell BEHIND it (parallax).
+        const hit = floorHit(this.THREE, this.camera, ndc, this.tokenBaseY || 0);
         return cellFromWorld(hit, CELL_SIZE, this.half, this.gridSize);
+    }
+
+    // Ship-deck screen-space token pick: tokens ride ABOVE the pick plane, so a
+    // click on a token's body resolves (by parallax) to a floor cell behind it —
+    // the cell pick alone could never select one (owner 2026-12-31: "I can only
+    // move the avatars on the 2D map"). Project each player token's body to NDC
+    // and pick the nearest within a forgiving radius; null on grounded boards
+    // (the cell pick is exact there).
+    _tokenCellAtEvent(e) {
+        if (!(this.tokenBaseY > 0) || !this.camera || !this.renderer) return null;
+        const ndc = ndcFromClient(this.renderer.domElement, e.clientX, e.clientY);
+        let best = null;
+        let bestD = 0.045;
+        for (const token of this._tokenGroups.values()) {
+            const v = token.position.clone();
+            v.y += 35;
+            v.project(this.camera);
+            const d = Math.hypot(v.x - ndc.x, v.y - ndc.y);
+            if (d < bestD) {
+                bestD = d;
+                best = token.userData.cell || null;
+            }
+        }
+        return best;
     }
 
     _handlePointerMove(e) {
@@ -448,7 +481,7 @@ export class Map3DScene {
         const dx = e.clientX - down.x;
         const dy = e.clientY - down.y;
         if (dx * dx + dy * dy > 36) return; // orbit/pan drag — not a click
-        if (this._onPick) this._onPick(this._pickCellFromEvent(e), e);
+        if (this._onPick) this._onPick(this._tokenCellAtEvent(e) || this._pickCellFromEvent(e), e);
     }
 
     /** Grid line intensity: 'off' | 'normal' | 'strong' (GRID_LEVELS). */
@@ -958,9 +991,14 @@ export class Map3DScene {
         const {
             gridSize, walls, items, fog, isLocalhost,
             npcImages, bgFill, floorStyle, wallStyle, lastKnown, monsters,
+            sceneKind, sceneArt,
         } = data;
         this.gridSize = gridSize;
         this.half = (gridSize * CELL_SIZE) / 2;
+        // Ship-deck scenes: tokens ride the DECK, not the water-plane floor
+        // (owner 2026-12-31: avatars were below the deck). Grounded boards keep
+        // y=0 byte-identical.
+        this.tokenBaseY = sceneKind === 'shipDeck' ? SHIP_DECK_TOP_CELLS * CELL_SIZE : 0;
         this.clearMap();
         await this._loadWallTextures();
         // P1-08: the authored floor/masonry kit loads with the rock triple so
@@ -979,6 +1017,8 @@ export class Map3DScene {
         this._buildFloorAndGrid(gridSize, bgFill, floorStyle);
         const effectiveWalls = computeEffectiveWalls(walls, items);
         this._buildWalls(effectiveWalls, fog, isLocalhost, wallStyle);
+        await this._buildShipDeck(sceneKind, sceneArt, gen);
+        if (gen !== this.buildGen || this.disposed) return false;
         await this._buildPlacedItems(items, fog, isLocalhost, gen);
         if (gen !== this.buildGen || this.disposed) return false;
         this._buildNpcs({ items, fog, isLocalhost, npcImages, gen, monsters });
@@ -1541,6 +1581,48 @@ export class Map3DScene {
         this.mapGroup.add(mesh);
     }
 
+    // Underwater-encounters Phase 2: the SHIP-DECK map-level prop — the SAME
+    // Blender model that renders the 2D top-down sprite (scripts/map-art/
+    // ship_deck.py) exported as a GLB (model once, sprite for 2D, GLB for 3D).
+    // Mounted at the sceneArt box: the model is authored 1 unit = 1 cell, so
+    // the placed-items scale law (scale.setScalar(CELL_SIZE)) applies verbatim.
+    // glTF maps Blender +Y (the beam) to -Z, so the clone's Z scale is NEGATIVE
+    // (DoubleSide materials keep the flipped winding lit correctly) and the
+    // origin rides maxY cells up-board — together they put model beam rows back
+    // on their board rows (tokens land ON the deck). X needs no flip (glTF x =
+    // model x); the bow stays left.
+    async _buildShipDeck(sceneKind, sceneArt, gen) {
+        if (sceneKind !== 'shipDeck' || !sceneArt || !sceneArt.image) return;
+        const proto = await this._loadAsset('ship-galleon');
+        // Supersession re-check (buildGen law, twin of _buildPlacedItems).
+        if (gen !== this.buildGen || this.disposed) return;
+        if (!proto) return;
+        const mesh = this._cloneAsset(proto, 'ship-galleon');
+        const THREE = this.THREE;
+        mesh.scale.set(CELL_SIZE, CELL_SIZE, -CELL_SIZE);
+        mesh.position.set(
+            this.cellX(sceneArt.gridX - SHIP_ART_BOUNDS.minX) - CELL_SIZE / 2,
+            0,
+            this.cellZ(sceneArt.gridY) + SHIP_ART_BOUNDS.maxY * CELL_SIZE,
+        );
+        // Convention-independent centring (owner 2026-12-31: "centered on the
+        // grid map"): glTF's axis convention bit this lane once already, so the
+        // placement recentres from the MEASURED bounding box — the hull's
+        // world-space centre lands on the board centre whatever way the loader
+        // mapped the model's axes.
+        mesh.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(mesh);
+        mesh.position.x -= (box.min.x + box.max.x) / 2;
+        mesh.position.z -= (box.min.z + box.max.z) / 2;
+        mesh.traverse((o) => {
+            if (!o.isMesh) return;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of mats) if (m) m.side = THREE.DoubleSide;
+        });
+        mesh.userData.census = { kind: 'mapProp', type: 'ship-galleon' };
+        this.mapGroup.add(mesh);
+    }
+
     async _buildPlacedItems(items, fog, isLocalhost, gen) {
         for (const item of items || []) {
             if (!this._shouldBuildItem(item, fog, isLocalhost)) continue;
@@ -1755,7 +1837,8 @@ export class Map3DScene {
                     });
                 }
             }
-            token.position.set(this.cellX(p.gridX), 0, this.cellZ(p.gridY));
+            token.position.set(this.cellX(p.gridX), this.tokenBaseY, this.cellZ(p.gridY));
+            token.userData.cell = { gridX: p.gridX, gridY: p.gridY };
             // Phase 6 flight: the altitude rides the patch lane (never a
             // rebuild) — the body lifts off the cell while the footprint stays.
             this._applyTokenAltitude(token, p);
@@ -1798,7 +1881,7 @@ export class Map3DScene {
         if (!sel || !this.gridSize) return;
         const THREE = this.THREE;
         const ring = this._makeCellFrame(0xffd166, 0.95, 1, 4);
-        ring.position.set(this.cellX(sel.cell.gridX), 0.7, this.cellZ(sel.cell.gridY));
+        ring.position.set(this.cellX(sel.cell.gridX), 0.7 + this.tokenBaseY, this.cellZ(sel.cell.gridY));
         ring.userData.census = { kind: 'selectionRing' };
         this.selectionGroup.add(ring);
         // The preview region: walkable cells ∩ the budget-pinned region when
@@ -1856,7 +1939,7 @@ export class Map3DScene {
             // (the 2D wide-prop idiom) — the group centre rides the same anchor
             // offset the 2D disc does (world units == 2D px).
             const off = tokenAnchorOffsetPx(span);
-            token.position.set(this.cellX(item.gridX) + off, 0, this.cellZ(item.gridY) + off);
+            token.position.set(this.cellX(item.gridX) + off, this.tokenBaseY, this.cellZ(item.gridY) + off);
             if (isLocalhost && item.visible === false) this._setDimmed(token);
             this.mapGroup.add(token);
             const url = (npcImages && npcImages[item.name]) || item.imageUrl || null;
@@ -1909,7 +1992,7 @@ export class Map3DScene {
             // cell has re-fogged, where a ground mesh would be buried.
             const off = tokenAnchorOffsetPx(span);
             token.position.set(this.cellX(cell.gridX) + off,
-                fog.has(cellKey) ? LAST_KNOWN_LIFT : 0,
+                fog.has(cellKey) ? LAST_KNOWN_LIFT : this.tokenBaseY,
                 this.cellZ(cell.gridY) + off);
             this._setDimmed(token);
             this.mapGroup.add(token);

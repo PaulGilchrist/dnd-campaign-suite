@@ -654,7 +654,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
     // ceiling, so the tier is composed through the generation hook's return
     // instead of a second hook call (the usePlacedEncounterActions precedent).
     const { generateMonsterPlacements, handleStartEncounter, pendingMint, requestMint, cancelMint, confirmMint } = useEncounterGeneration({
-        campaignName, mapName, terrain, marchingOrder, onEncounterCreated, parentDisplayName
+        campaignName, mapName, terrain, marchingOrder, boat: travelMgmt.boat, onEncounterCreated, parentDisplayName
     });
 
     // ── Own-hex dead-click hint (display-only) ──
@@ -1513,7 +1513,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             // (unified confirm family) and closes the marker menu —
                             // the bare fire-and-forget mint door is gone; confirm
                             // mints + writes the audit row in useMintEncounterConfirm.
-                            onEncounter={(col, row) => { requestMint(col, row); setPartyContextMenu(null); }}
+                            onEncounter={(col, row) => { requestMint(col, row, terrain[hexKey(col, row)] || 'plains'); setPartyContextMenu(null); }}
                             contextMenuOpen={partyContextMenu !== null && partyContextMenu.col === (travelRenderPos(travelMgmt.believedPosition, partyPosition)?.col) && partyContextMenu.row === (travelRenderPos(travelMgmt.believedPosition, partyPosition)?.row)}
                             onContextMenu={(col, row) => setPartyContextMenu({ col, row })}
                             travelMode={travelMgmt.travelMode}
@@ -1858,6 +1858,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     pending={pendingMint}
                     onCancel={cancelMint}
                     onConfirm={confirmMint}
+                    boat={Boolean(travelMgmt.boat)}
                 />
 
                 <POIPopover

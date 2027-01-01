@@ -52,7 +52,7 @@ describe('useMintEncounterConfirm — arm', () => {
         // The SAME builder the manual branch runs (no eventTitle) — the modal,
         // the Maps list, and the audit row name the arena with identical bytes.
         expect(result.current.pendingMint).toEqual({
-            col: 5, row: 3, arenaName: 'Test Map - Encounter at (5,3)',
+            col: 5, row: 3, arenaName: 'Test Map - Encounter at (5,3)', terrainType: null,
         });
         expect(mintEncounterMap).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
@@ -95,9 +95,10 @@ describe('useMintEncounterConfirm — confirm', () => {
 
         await act(async () => { await result.current.confirmMint(); });
 
-        // The mint rides the SAME lane the bare door fired, at the armed hex.
+        // The mint rides the SAME lane the bare door fired, at the armed hex
+        // (no water-mode declaration on a non-water arm → nulls ride through).
         expect(mintEncounterMap).toHaveBeenCalledTimes(1);
-        expect(mintEncounterMap).toHaveBeenCalledWith(5, 3);
+        expect(mintEncounterMap).toHaveBeenCalledWith(5, 3, [], null, null);
         // The arm retires with the confirm.
         expect(result.current.pendingMint).toBe(null);
         // ONE row, mirroring the auto-encounter log copy's type/stamp/claim

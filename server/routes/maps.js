@@ -712,7 +712,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'generationOpts', 'generationMode', 'draft', 'revealed',
   'zoom', 'panX', 'panY',
   'walls', 'placedItems', 'paintCells', 'items', 'players', 'fog',
-  'parentHex', 'parentTerrain', 'bgFill', 'rooms', 'floorStyle', 'wallStyle',
+  'parentHex', 'parentTerrain', 'sceneKind', 'sceneArt', 'bgFill', 'rooms', 'floorStyle', 'wallStyle',
   'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'placedEncounters',
   'marchingOrder', 'partyPosition',
@@ -1613,6 +1613,8 @@ const buildIndoorMapData = (name, body) => dedupeWallsRows({
   panY: 0,
   parentHex: body.parentHex,
   parentTerrain: body.parentTerrain,
+  sceneKind: body.sceneKind,
+  sceneArt: body.sceneArt,
   bgFill: body.bgFill,
 });
 

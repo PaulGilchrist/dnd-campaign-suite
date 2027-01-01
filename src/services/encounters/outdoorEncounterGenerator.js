@@ -1,3 +1,5 @@
+import { shipSceneArt, shipSpawnCells, shipLocalToBoard } from './shipDeckLayout.js';
+
 function mulberry32(seed) {
   let t = seed + 0x6d2b79f5;
   return function () {
@@ -209,6 +211,11 @@ export function generateOutdoorEncounter(terrainType, gridSize, marchingOrder, c
     type: 'indoor',
     parentTerrain: terrainType,
     parentHex: { col, row },
+    // Underwater-encounters Phase 2: the scene-kind discriminator. 'water' hexes
+    // are 'underwater' (swimming); every other biome is a plain 'biome'. The
+    // boat/deck case is a SEPARATE generator (generateShipDeckEncounter) that
+    // stamps sceneKind 'shipDeck'. Movement + rendering read this one field.
+    sceneKind: terrainType === 'water' ? 'underwater' : 'biome',
     gridSize,
     walls: [],
     placedItems,
@@ -218,5 +225,44 @@ export function generateOutdoorEncounter(terrainType, gridSize, marchingOrder, c
     panX: 0,
     panY: 0,
     bgFill: biome.bgFill,
+  };
+}
+
+// Underwater-encounters Phase 2: the SHIP-DECK encounter scene (owner scenario
+// #1; decisions locked 2026-12-31, PIVOTED the same day: the ship is a
+// Blender-rendered top-down SPRITE (scripts/map-art/ship_deck.py) placed on an
+// all-water map. Wall-hulls were abandoned because a wall always fills a full
+// grid square — a smooth hull outline is impossible with them. The sprite draws
+// above the water bgFill and BELOW the app's grid lines, so measurement and
+// token placement keep working on the deck cells; sceneKind 'shipDeck' gives
+// full walk aboard (moveModeCtx onBoat). Layout single source:
+// services/encounters/shipDeckLayout.js. Phase 3 adds the surrounding water
+// ring + deck/water monster zoning.
+export function generateShipDeckEncounter(gridSize, marchingOrder, col, row) {
+  const sceneArt = shipSceneArt(gridSize);
+  const players = shipSpawnCells(marchingOrder.length).map((cell, i) => {
+    const at = shipLocalToBoard(cell.x, cell.y, sceneArt);
+    const name = marchingOrder[i];
+    return { id: name.toLowerCase().replace(/\s+/g, '-'), name, gridX: at.gridX, gridY: at.gridY };
+  });
+
+  return {
+    type: 'indoor',
+    parentTerrain: 'water',
+    parentHex: { col, row },
+    sceneKind: 'shipDeck',
+    gridSize,
+    walls: [],
+    sceneArt,
+    placedItems: [],
+    players,
+    fog: [],
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    // The sea the ship sails: the WHOLE board is water (the same one-uniform-
+    // bgFill mechanism as the Phase-1 underwater scene); the ship sprite carries
+    // the deck read above it, and the app grid lines draw on top of both.
+    bgFill: '#356090',
   };
 }
