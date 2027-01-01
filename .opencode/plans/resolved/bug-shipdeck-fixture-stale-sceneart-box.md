@@ -112,3 +112,58 @@ distortion, on one test fixture; the runtime mint lane is correct), but the cont
 objective, previously unnoticed, and will keep misrendering until re-stamped. Per the Defect Class
 Charter this is an internal-consistency defect (a stored record disagreeing with its source of
 truth) — orchestrator-decided, auto-dispatchable, NOT an owner short-list item.
+
+## Resolution
+
+**FIXED 2027-01-01.** The original diagnosis was confirmed exactly — no deviation.
+
+**Live repro (pre-fix, Playwright on `test-campaign`, dev pair on :5173):** opened the fixture in
+3D; the mounted scene read the stored stale box (`_shipSceneArt` = `{gridX:4, gridY:17, cellsW:41,
+cellsH:15}`); `tokenBaseYForCell(8,25)` = **0** (Pirate Captain WATER) while Ogre (34,26) and all 3
+PCs = **97.2** (deck); Kraken ×2 + Giant Shark = 0 (correct water ring). Token census: Pirate
+Captain group at world `(-660, 0, 20)` — water-level. 2D sprite drew the 4512×1440 (47:15) PNG into
+a 1640×600 (41:15) box at x=160. In-page control: `shipSceneArt(50)` = `{gridX:1, gridY:17,
+cellsW:47, cellsH:15}`; `isShipDeckCellAt(8,25, …)` true under the current box, false under the
+stored one. Provenance verified: `SHIP_ART_BOUNDS` was already `{minX:-3, maxX:43}` (width 47) at
+the fixture's OWN creating commit `adb96c88b` — the stored value never matched.
+
+**Fix (data re-stamp — the immediate scope; the "Robust design follow-up" was NOT implemented per
+dispatch):** `public/campaigns/test-campaign/maps/ship-deck-encounter-map.json` → `sceneArt`
+re-stamped to `shipSceneArt(50)`: `"gridX": 4 → 1`, `"cellsW": 41 → 47` (gridY 17 / cellsH 15 /
+image unchanged). Diff is exactly those 2 values (`git diff --stat`: 1 file, 2 insertions, 2
+deletions). No token positions changed (all 8 tokens classify to their intended zones under the
+current box — re-proved live). No source-code change: both producer lanes already stamp correctly,
+and the consumers (`isShipDeckCellAt` / `tokenBaseYForCell` / `GridAndWalls.jsx` sprite) correctly
+read the stored box — the defect was the stored bytes, not the read path.
+
+**Regression test:** NEW `src/services/encounters/shipDeckFixture.sceneArt-stamp.test.js`
+(co-located with the sibling ship-deck suites per the bug file's guidance — the fixed artifact is a
+JSON fixture, so co-location with it is impractical). Three pins: (1) the stored `sceneArt` equals
+`shipSceneArt(doc.gridSize)` (the single-source-of-truth lock); (2) the Pirate Captain (8,25)
+classifies DECK under the stored box (the exact flipped token); (3) every placed token zones to its
+documented intent (Ogre/Pirate Captain + all 3 players DECK; Kraken ×2/Giant Shark WATER).
+Red→Green proven: with the stale values temporarily restored the suite fails 3/3; with the fix
+applied it passes 3/3.
+
+**Verification (post-fix):**
+- `npx vitest run src/services/encounters/shipDeckFixture.sceneArt-stamp.test.js` → `Test Files 1
+  passed (1) / Tests 3 passed (3)`.
+- Sibling ship-deck suites (`shipDeckLayout.test.js`, `monsterTokenPlacement.ship-deck-zones.test.js`,
+  `map3dScene.ship-deck-tokens.test.js` + the new file) → `Test Files 4 passed (4) / Tests 29
+  passed (29)`.
+- `npm run lint` → clean (zero warnings, `--max-warnings 0`).
+- Live re-repro (same steps, `test-campaign`): 3D scene now reads `{gridX:1, gridY:17, cellsW:47,
+  cellsH:15}`; `tokenBaseYForCell(8,25)` = **97.2** (deck); Pirate Captain token at world
+  `(-660, 97.2, 20)` — ON the deck; Ogre + 3 PCs unchanged at 97.2; Kraken ×2 + Giant Shark
+  unchanged at 0 (water ring — no over-correction). 2D sprite now draws at x=40, width=1880,
+  height=600 — the 47:15 box, undistorted and aligned with the zone grid.
+- Adjacent sanity: the fix is data-only on this one fixture (no shared code touched); the
+  runtime-minted shipDeck map `audit-wilds---encounter-at-1012.json` (already-correct control box)
+  is byte-unchanged. `git status` shows ONLY the fixture + the new test file.
+- Cleanup: Admin `Clear Change Data` (`Yes, Clear Change Data`) + `Clear Campaign Log` (`Yes, Clear
+  Log`) run for test-campaign; GET-verified `{}` / `[]` + both store files ABSENT on disk; browser
+  closed after the final clear.
+
+**Files changed:**
+- `public/campaigns/test-campaign/maps/ship-deck-encounter-map.json` (modified — sceneArt re-stamp)
+- `src/services/encounters/shipDeckFixture.sceneArt-stamp.test.js` (NEW — regression test)

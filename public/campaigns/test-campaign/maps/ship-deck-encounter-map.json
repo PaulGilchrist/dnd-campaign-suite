@@ -10,9 +10,9 @@
   "walls": [],
   "sceneArt": {
     "image": "/images/maps/ship-sloop.png",
-    "gridX": 4,
+    "gridX": 1,
     "gridY": 17,
-    "cellsW": 41,
+    "cellsW": 47,
     "cellsH": 15
   },
   "placedItems": [
