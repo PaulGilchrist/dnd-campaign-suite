@@ -1252,6 +1252,12 @@ const WEATHER_ROW_FIELDS = [
   { field: 'description', legal: (value) => typeof value === 'string', kind: 'a string' },
 ];
 
+// Article-aware join for the refusal copy (improvement backlog 2027-01-01,
+// cycle 22): "a label" vs "an icon" — the kind strings keep their OWN articles
+// ('a string', 'a number — or null …') and are never doubled here; only the
+// article gluing the quoted field name is article-aware.
+const aOrAn = (word) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
+
 export function weatherRowShapeError(mapData) {
   const weather = mapData?.weather;
   if (weather === undefined || weather === null) return null;
@@ -1268,7 +1274,7 @@ export function weatherRowShapeError(mapData) {
   }
   for (const { field, legal, kind } of WEATHER_ROW_FIELDS) {
     if (!legal(weather[field])) {
-      return `Map save rejected: "weather" must carry a "${field}" of ${kind} — got ${describeValue(weather[field])}.`;
+      return `Map save rejected: "weather" must carry ${aOrAn(field)} "${field}" of ${kind} — got ${describeValue(weather[field])}.`;
     }
   }
   return null;

@@ -214,8 +214,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2027-01-01 (cycle 22): weather-guard refusal copy grammar — `must carry a "icon" of a string` reads "a icon"** (the `WEATHER_ROW_FIELDS` kind strings are article-prefixed and the message template glues `a "${field}" of ${kind}`; every non-vowel field reads fine, `icon` does not). Trivial polish in `server/routes/maps.js` (`weatherRowShapeError`): drop the article from the kind strings or use an article-aware join. Cosmetic only — the guard itself is verified CLEAN (20-probe matrix, cycle-22 Coverage row); the refusal names the field honestly either way.
-
 
 
 

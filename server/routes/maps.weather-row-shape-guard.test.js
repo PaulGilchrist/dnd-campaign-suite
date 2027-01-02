@@ -346,6 +346,40 @@ describe('maps whole-doc PUT — weather row-shape guard', () => {
             expect(JSON.parse(mockFsState.files.get(HEX_FILE))).not.toHaveProperty('weather');
         });
     });
+
+    describe('refusal-copy grammar — article-aware join (improvement backlog 2027-01-01, cycle 22)', () => {
+        it('reads "an" before the vowel-initial icon field — exact verbatim copy', async () => {
+            const res = await putHex({ ...STORED_HEX, weather: { ...FOG_ROW, icon: 42 } });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('Map save rejected: "weather" must carry an "icon" of a string — got number.');
+            expect(res.body.error).toContain('must carry an "icon"');
+            expect(fs.writeFileSync).not.toHaveBeenCalled();
+            expect(mockFsState.files.get(HEX_FILE)).toBe(JSON.stringify(STORED_HEX));
+        });
+
+        // The table covers the FIVE remaining fields verbatim (icon is the
+        // dedicated pin above). NOTE: encounterMod is ALSO vowel-initial — the
+        // article-aware join fixes it alongside icon (the backlog bullet only
+        // flagged icon); route-level values stay JSON-safe (NaN serializes to
+        // null — the pure probe below pins the NaN leg).
+        it('exact verbatim copy for every remaining field — "a" before consonants, "an" before encounterMod', async () => {
+            const cases = [
+                [{ ...FOG_ROW, label: 7 }, 'Map save rejected: "weather" must carry a "label" of a string — got number.'],
+                [{ ...FOG_ROW, moveCostMod: 'heavy' }, 'Map save rejected: "weather" must carry a "moveCostMod" of a number — or null when the condition blocks travel — got "heavy".'],
+                [{ ...FOG_ROW, budgetMod: '1' }, 'Map save rejected: "weather" must carry a "budgetMod" of a number — got "1".'],
+                [{ ...FOG_ROW, encounterMod: 'x' }, 'Map save rejected: "weather" must carry an "encounterMod" of a number — got "x".'],
+                [{ ...FOG_ROW, description: 9 }, 'Map save rejected: "weather" must carry a "description" of a string — got number.'],
+            ];
+            for (const [weather, expected] of cases) {
+                const res = await putHex({ ...STORED_HEX, weather });
+                expect(res.status).toBe(400);
+                expect(res.body.error).toBe(expected);
+            }
+            expect(fs.writeFileSync).not.toHaveBeenCalled();
+            expect(mockFsState.files.get(HEX_FILE)).toBe(JSON.stringify(STORED_HEX));
+        });
+    });
 });
 
 describe('weatherRowShapeError — pure row-shape probe', () => {
@@ -369,5 +403,12 @@ describe('weatherRowShapeError — pure row-shape probe', () => {
         expect(weatherRowShapeError({ weather: { condition: 'fog' } })).toMatch(/"label"/);
         expect(weatherRowShapeError({ weather: { ...FOG_ROW, budgetMod: '1' } })).toMatch(/"budgetMod"/);
         expect(weatherRowShapeError({ weather: { ...FOG_ROW, encounterMod: NaN } })).toMatch(/"encounterMod"/);
+    });
+
+    it('article-aware copy: "an" before icon, "a" elsewhere (pure probe)', () => {
+        expect(weatherRowShapeError({ weather: { ...FOG_ROW, icon: 42 } }))
+            .toBe('Map save rejected: "weather" must carry an "icon" of a string — got number.');
+        expect(weatherRowShapeError({ weather: { condition: 'fog' } }))
+            .toBe('Map save rejected: "weather" must carry a "label" of a string — got undefined.');
     });
 });
