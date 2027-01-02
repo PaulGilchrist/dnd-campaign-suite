@@ -477,7 +477,7 @@ function travelNarrationFacts(event) {
         case 'route':
             return `Event: route committed. Route: ${event.routeName}.`;
         case 'challenge':
-            return `Event: journey challenge ${event.phase}.${namedLeg('Title', event.title)}`;
+            return `Event: journey challenge ${event.phase}.${namedLeg('Title', event.title)}${namedLeg('Outcome', event.outcome)}`;
         case 'camp':
             return `Event: camp.${namedLeg('Terrain', event.terrain)}${namedLeg('Weather', event.weather)}`;
         case 'arrival':

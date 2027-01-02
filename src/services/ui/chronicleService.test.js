@@ -95,6 +95,10 @@ describe('chronicleBeatFor — the include list', () => {
     expect(chronicleBeatFor(travel())).toMatchObject({ kind: 'travel', label: 'Arrived at', hex: '(3, -7)', terrain: 'Hills', weather: 'Clear' });
     // the label map mirrors the Log view's TravelActionConfig phrasing
     expect(chronicleBeatFor(travel({ id: 't5', action: 'camp' }))).toMatchObject({ label: 'Camped at' });
+    // The camp night watch (owner ask 2027-01-02): the fired night encounter's
+    // own label — the chronicle mirrors the Log view's TravelActionConfig.
+    expect(chronicleBeatFor(travel({ id: 't6', action: 'camp_encounter', eventTitle: 'Wolves at Camp', eventType: 'combat' })))
+      .toMatchObject({ kind: 'travel', label: 'Night encounter at', eventTitle: 'Wolves at Camp', eventType: 'combat' });
     // Producers pass hex: null when the path ends (arrived-at-end bytes,
     // HexMap.travel.test) — the beat renders no coordinates, never invents them.
     expect(chronicleBeatFor(travel({ id: 't3', hex: null }))).toMatchObject({ kind: 'travel', hex: null });

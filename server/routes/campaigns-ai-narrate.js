@@ -36,8 +36,14 @@ const NARRATE_TYPES = [
     'advance', 'terrain', 'weather', 'event', 'route', 'challenge', 'camp', 'arrival',
 ];
 const DEATH_SAVE_RESULTS = new Set(['stable', 'dead', 'removed']);
-const TRAVEL_EVENT_PHASES = new Set(['triggered', 'accepted']);
+// Bug fix 2027-01-02: travel events speak ONLY after the GM's Accept — the
+// 'triggered' phase is retired (the trigger row is silent), so a descriptor
+// still carrying it is a client bug, refused here like any unknown shape.
+const TRAVEL_EVENT_PHASES = new Set(['accepted']);
 const CHALLENGE_PHASES = new Set(['opened', 'resolved']);
+// The resolved challenge's outcome (owner ask 2027-01-02 — success and failure
+// speak different sentences). Mirrored client-side in narrationService.js.
+const CHALLENGE_OUTCOMES = new Set(['success', 'partial', 'fail']);
 
 function nameField(v) {
     return typeof v === 'string' && v.trim().length > 0 && v.trim().length <= NARRATE_NAME_MAX ? v.trim() : null;
@@ -180,6 +186,10 @@ function challengeEvent(raw) {
     const event = { type: 'challenge', phase: raw.phase };
     const title = nameField(raw.title);
     if (title) event.title = title;
+    // The resolved row's outcome leg (owner ask 2027-01-02). An unknown
+    // outcome DROPS the leg (the house idiom — the template's neutral resolved
+    // line speaks); the opened phase never carries one from the client.
+    if (CHALLENGE_OUTCOMES.has(raw.outcome)) event.outcome = raw.outcome;
     return event;
 }
 

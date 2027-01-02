@@ -2409,6 +2409,64 @@
     border-color: #ba4a4a;
 }
 
+/* ── Travel challenge modal: the camp night watch row (owner clarification
+   2027-01-02) — the GM's force door lives ON the camp modal: while the
+   foraging waits, the GM may arm the owed night watch's forced encounter.
+   Same chrome family as the adjudicate row (the modal's footer lanes). ── */
+.travel-challenge-nightwatch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-top: 1px solid #333;
+    background: #242424;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+}
+
+.travel-challenge-nightwatch-label {
+    color: #999;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.travel-challenge-force-night {
+    padding: 6px 12px;
+    border-radius: 5px;
+    border: 1px solid #555;
+    background: #333;
+    color: #ddd;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s;
+}
+
+.travel-challenge-force-night:hover {
+    background: #3a3352;
+    border-color: #6a5a9a;
+}
+
+/* The armed face: a statement, not a button — the beat is armed on the
+   shared key (every device sees it) and fires on the adjudication. */
+.travel-challenge-nightwatch-forced {
+    color: #b388ff;
+    font-size: 12px;
+}
+
+.travel-challenge-nightwatch-forced span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
 /* ── Road Layer ──────────────────────────────────────────── */
 
 .road-layer {

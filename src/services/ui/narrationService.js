@@ -201,8 +201,13 @@ export const TRAVEL_ADVANCE_EVERY = 3;
 // last stood in; `sinceSpoken` = plain advances since the last spoken line.
 export const FRESH_TRAVEL_DENSITY = Object.freeze({ lastTerrain: null, sinceSpoken: 0 });
 
-function travelEventDescriptor(entry, phase) {
-    const descriptor = { type: 'event', phase };
+// The accepted-event descriptor (bug fix 2027-01-02: travel events speak ONLY
+// after the GM's Accept — the `advance_with_event` trigger row stays silent,
+// so the table never hears the same event twice, the first time before the
+// dialog is even resolved). The phase leg stays 'accepted' — the server
+// validator, the template and the AI facts all read it.
+function travelEventDescriptor(entry) {
+    const descriptor = { type: 'event', phase: 'accepted' };
     const eventType = trimmedName(entry.eventType);
     if (eventType) descriptor.eventType = eventType;
     const eventTitle = trimmedName(entry.eventTitle);
@@ -247,11 +252,16 @@ function routeCommittedStep(state, entry) {
 
 // The challenge lifecycle seam's step (travel-events-expansion plan): the
 // opened row speaks the challenge TITLE through the `challenge` stub's
-// template; the resolved row speaks the stub's resolved line. The density bag
-// is untouched (the march continues — only the interrupt changed).
+// template; the resolved row speaks the stub's resolved line. The resolved
+// row's OUTCOME leg rides the descriptor (owner ask 2027-01-02: a forage
+// success must NOT speak the same sentence as a forage failure — the enum is
+// validated HERE so a corrupt row can never send junk to the AI lane). The
+// density bag is untouched (the march continues — only the interrupt changed).
 // challenge_roll / event_provoke stay SILENT (the descriptor table is the
 // contract; the log rows still tell the table the truth). Hoisted to keep
 // travelNarrationStep under the complexity ceiling.
+const CHALLENGE_OUTCOMES = new Set(['success', 'partial', 'fail']);
+
 function challengeStep(state, entry) {
     const descriptor = {
         type: 'challenge',
@@ -259,6 +269,8 @@ function challengeStep(state, entry) {
     };
     const title = trimmedName(entry.title);
     if (title) descriptor.title = title;
+    const outcome = trimmedName(entry.outcome);
+    if (outcome && CHALLENGE_OUTCOMES.has(outcome)) descriptor.outcome = outcome;
     return { events: [descriptor], state };
 }
 
@@ -279,9 +291,11 @@ function campStep(state, entry, terrain) {
  *  - `advance` rows pass the density gate (advanceDensityStep): a terrain
  *    change under the party marker ALWAYS speaks (a `terrain` descriptor
  *    carrying from→to); plain advances speak every TRAVEL_ADVANCE_EVERY-th hex.
- *  - `advance_with_event` rows are event seams (always speak) — the hex still
- *    updates the terrain memory so the NEXT plain advance diffs against the
- *    hex the party actually stands on.
+ *  - `advance_with_event` rows are SILENT on the event (bug fix 2027-01-02:
+ *    the event's narration belongs to the Accept press — the `event_accept`
+ *    row speaks it once, after the adjudication — never before AND after).
+ *    The hex still updates the terrain memory so the NEXT plain advance diffs
+ *    against the hex the party actually stands on.
  *  - `camp` always speaks and restarts the march count (a camped day ends the
  *    every-Nth law); `arrived` always speaks and resets the bag FRESH (the
  *    next trip seeds its own terrain memory); `extreme_weather`/`event_accept`
@@ -289,9 +303,12 @@ function campStep(state, entry, terrain) {
  *    NAME through the `route` descriptor and leaves the bag alone (the march
  *    continues — only the road changed name).
  *  - Every other travel row (forced_march, event_skip, event_reroll,
- *    day_exhausted, enter_refused, knowledge_check, route_refused) is silence
- *    — the plan's descriptor table is the contract, and the log row still
- *    tells the table the truth.
+ *    camp_encounter, day_exhausted, enter_refused, knowledge_check,
+ *    route_refused, challenge_roll, event_provoke) is silence — the plan's
+ *    descriptor table is the contract, and the log row still tells the table
+ *    the truth. (camp_encounter: the fired night encounter rides the SAME
+ *    accept-only narration law as every other event — its adjudication row
+ *    speaks, the trigger row does not.)
  */
 export function travelNarrationStep(state, entry) {
     if (!entry || typeof entry !== 'object') return { events: [], state };
@@ -300,11 +317,14 @@ export function travelNarrationStep(state, entry) {
         case 'advance':
             return advanceDensityStep(state, terrain);
         case 'advance_with_event': {
+            // SILENT on the event itself (the Accept press owns the line) —
+            // but the terrain memory moves: the next plain advance diffs
+            // against the event hex.
             const next = terrain ? { ...state, lastTerrain: terrain.terrain } : { ...state };
-            return { events: [travelEventDescriptor(entry, 'triggered')], state: next };
+            return { events: [], state: next };
         }
         case 'event_accept':
-            return { events: [travelEventDescriptor(entry, 'accepted')], state };
+            return { events: [travelEventDescriptor(entry)], state };
         case 'camp':
             return campStep(state, entry, terrain);
         case 'arrived': {
@@ -363,6 +383,23 @@ function titled(prefix, title) {
     return title ? `${prefix}: ${title}.` : `${prefix}.`;
 }
 
+// The challenge line's builder (hoisted — the complexity-ceiling law, the
+// damageSentence/deathSaveSentence pattern): the opened seam speaks the title;
+// the RESOLVED seam is OUTCOME-DIFFERENTIATED (owner ask 2027-01-02: a forage
+// success and a forage failure must NOT speak the same sentence). The leg-less
+// neutral stem keeps the historical line for a descriptor that carries no
+// outcome (the "You press on." idiom — an honest face for an absent leg,
+// never a fabricated one).
+function challengeSentence(event) {
+    if (event.phase !== 'resolved') {
+        return titled('A challenge stands before the party', event.title);
+    }
+    if (event.outcome === 'success') return 'The challenge is resolved — the party prevails.';
+    if (event.outcome === 'partial') return 'The challenge is resolved — a partial success.';
+    if (event.outcome === 'fail') return 'The challenge is resolved — the party fails.';
+    return 'The challenge is resolved.';
+}
+
 function travelTemplateSentence(event) {
     switch (event.type) {
         case 'advance':
@@ -374,15 +411,13 @@ function travelTemplateSentence(event) {
         case 'weather':
             return event.weather ? `${event.weather} weather halts the journey.` : 'The weather halts the journey.';
         case 'event':
-            return event.phase === 'accepted'
-                ? titled('The party rises to meet it', event.eventTitle)
-                : titled('Something stirs on the road', event.eventTitle);
+            // Only the ACCEPTED phase reaches the lane (bug fix 2027-01-02 —
+            // the trigger seam is silent; the party has committed by now).
+            return titled('The party rises to meet it', event.eventTitle);
         case 'route':
             return `The party takes the ${event.routeName}.`;
         case 'challenge':
-            return event.phase === 'resolved'
-                ? 'The challenge is resolved.'
-                : titled('A challenge stands before the party', event.title);
+            return challengeSentence(event);
         case 'camp':
             return 'You make camp.';
         case 'arrival':

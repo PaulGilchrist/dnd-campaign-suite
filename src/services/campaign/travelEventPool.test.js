@@ -107,6 +107,31 @@ describe('pickTravelEvent — terrain filter + archetype weights', () => {
     expect(pickTravelEvent({ terrain: 'plains', eventRows: [] })).toBeNull();
   });
 
+  // The camp night watch's combat-only draw (owner ask 2027-01-02): the
+  // typeFilter restricts the pool BEFORE the dedupe/reskin/weight machinery.
+  // Three combat rows keep the filtered pool above the thin threshold (2), so
+  // the pick stays pristine and deterministic under the mocked roll.
+  it('typeFilter restricts the draw to one event type (the camp watch\'s combat draw)', () => {
+    const rows = [
+      LEGACY_ROW,
+      OTHER_ROW,
+      { ...OTHER_ROW, id: 'plains-combat-bandits', title: 'Bandits at the Fire', description: 'A cutpurse circles.' },
+      { ...OTHER_ROW, id: 'plains-combat-wargs', title: 'Wargs at the Treeline', description: 'Low growls.' },
+    ];
+    randomSpy.mockReturnValue(0); // the FIRST band — hazard without the filter; wolves with it
+    const picked = pickTravelEvent({ terrain: 'plains', eventRows: rows, typeFilter: 'combat' });
+    expect(picked.instance.type).toBe('combat');
+    expect(picked.instance.id).toBe('plains-combat-wolves');
+    expect(picked.reskinned).toBe(false);
+    // No rows of the type for the terrain → the honest decline (null).
+    expect(pickTravelEvent({ terrain: 'plains', eventRows: [LEGACY_ROW], typeFilter: 'combat' })).toBeNull();
+    // The filter composes with the terrain filter (a forest combat row never
+    // rides a plains draw).
+    expect(pickTravelEvent({
+      terrain: 'plains', eventRows: [{ ...OTHER_ROW, id: 'forest-wolves', terrain: 'forest' }], typeFilter: 'combat',
+    })).toBeNull();
+  });
+
   it('the archetype weight bias reshapes the pick (combat ×2 steals the band from hazard)', () => {
     // plains pool: [hazard 15, combat 20]. Unbiomed total 35 — a 0.35 roll is
     // 12.25, inside the hazard band (ends at 15) → hazard. Biased (combat ×2 →

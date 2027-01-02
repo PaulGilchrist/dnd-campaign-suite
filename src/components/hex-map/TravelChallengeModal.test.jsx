@@ -214,3 +214,60 @@ describe('TravelChallengeModal', () => {
         expect(screen.getByTestId('travel-challenge-resolve-success')).toBeInTheDocument();
     });
 });
+
+// The camp night watch's GM force row (owner clarification 2027-01-02): the
+// door lives ON the camp modal — the owed camp instance (source 'camp' +
+// nightWatch true) carries it on the GM face; the armed beat replaces the
+// button with a statement. Non-camp sources, visitors, and camps without the
+// owed watch never render it.
+describe('TravelChallengeModal — the camp night watch force row', () => {
+    const campChallenge = {
+        ...baseChallenge,
+        id: 'wilderness-forage', title: 'Forage for the Party', kind: 'hazard',
+        source: 'camp', nightWatch: true, nightForce: false,
+    };
+
+    const renderCampModal = (challenge, props = {}) =>
+        render(
+            <TravelChallengeModal
+                challenge={challenge}
+                characters={ROSTER}
+                localCharacterName="Thorn"
+                isLocalhost={false}
+                onRoll={vi.fn()}
+                onResolve={vi.fn()}
+                {...props}
+            />
+        );
+
+    it('rides the GM face of the owed camp instance; the press dispatches the arm', () => {
+        const onForceCampEncounter = vi.fn();
+        renderCampModal(campChallenge, { isLocalhost: true, onForceCampEncounter });
+        expect(screen.getByTestId('travel-challenge-nightwatch')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('travel-challenge-force-night'));
+        expect(onForceCampEncounter).toHaveBeenCalledTimes(1);
+    });
+
+    it('the armed face is a statement, not a button', () => {
+        renderCampModal({ ...campChallenge, nightForce: true }, { isLocalhost: true, onForceCampEncounter: vi.fn() });
+        expect(screen.getByTestId('travel-challenge-nightwatch-forced')).toBeInTheDocument();
+        expect(screen.getByText(/has forced the night encounter/)).toBeInTheDocument();
+        expect(screen.queryByTestId('travel-challenge-force-night')).not.toBeInTheDocument();
+    });
+
+    it('never rides a visitor face', () => {
+        renderCampModal(campChallenge, { isLocalhost: false, onForceCampEncounter: vi.fn() });
+        expect(screen.queryByTestId('travel-challenge-nightwatch')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('travel-challenge-force-night')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['a wander challenge', { ...baseChallenge, source: 'wander', nightWatch: true }],
+        ['a journey set-piece', { ...baseChallenge, source: 'journey', nightWatch: true }],
+        ['a camp without the owed watch', { ...campChallenge, nightWatch: false }],
+    ])('never rides %s (the door is the camp beat\'s lever alone)', (_label, challenge) => {
+        renderCampModal(challenge, { isLocalhost: true, onForceCampEncounter: vi.fn() });
+        expect(screen.queryByTestId('travel-challenge-nightwatch')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('travel-challenge-force-night')).not.toBeInTheDocument();
+    });
+});

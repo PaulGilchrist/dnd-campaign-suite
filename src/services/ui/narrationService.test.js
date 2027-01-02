@@ -235,16 +235,16 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
         expect(bare.state).toEqual({ lastTerrain: 'plains', sinceSpoken: 1 });
     });
 
-    it('advance_with_event always speaks the event AND updates the terrain memory (count NOT reset)', () => {
+    it('advance_with_event is SILENT on the event (Accept owns the line) and updates the terrain memory (count NOT reset)', () => {
+        // Bug fix 2027-01-02: the event's narration belongs to the Accept press
+        // — the trigger row never speaks (the table used to hear the same event
+        // before AND after the dialog resolved). The terrain memory still moves:
+        // the next plain advance diffs against the event hex.
         const step = travelNarrationStep(
             { lastTerrain: 'plains', sinceSpoken: 2 },
             { type: 'travel', action: 'advance_with_event', terrain: 'mountains', eventType: 'combat', eventTitle: 'Ambush from the Brush' },
         );
-        expect(step.events).toEqual([{
-            type: 'event', phase: 'triggered', eventType: 'combat', eventTitle: 'Ambush from the Brush', terrain: 'mountains',
-        }]);
-        // The event seam owns the line, so the count is NOT reset — but the
-        // terrain memory moves: the next plain advance diffs against the event hex.
+        expect(step.events).toEqual([]);
         expect(step.state).toEqual({ lastTerrain: 'mountains', sinceSpoken: 2 });
     });
 
@@ -269,12 +269,34 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
             [{ type: 'challenge', phase: 'opened', title: 'The Broken Wagon' }]],
         ['challenge_resolved',
             { type: 'travel', action: 'challenge_resolved', terrain: 'plains', title: 'The Broken Wagon', outcome: 'success' },
-            [{ type: 'challenge', phase: 'resolved', title: 'The Broken Wagon' }]],
+            [{ type: 'challenge', phase: 'resolved', title: 'The Broken Wagon', outcome: 'success' }]],
     ])('%s yields its descriptor and leaves the density bag untouched', (_label, entry, expectedEvents) => {
         const state = { lastTerrain: 'plains', sinceSpoken: 1 };
         const step = travelNarrationStep(state, entry);
         expect(step.events).toEqual(expectedEvents);
         expect(step.state).toEqual(state);
+    });
+
+    // The resolved row's outcome leg (owner ask 2027-01-02): carried when the
+    // enum knows it, DROPPED when the row is corrupt (the template's neutral
+    // resolved line then speaks — never junk on the AI lane).
+    it.each([
+        ['partial', 'partial'],
+        ['fail', 'fail'],
+    ])('the challenge_resolved row carries a %s outcome leg', (outcome) => {
+        const step = travelNarrationStep(fresh(), {
+            type: 'travel', action: 'challenge_resolved', terrain: 'plains', title: 'Forage for the Party', outcome,
+        });
+        expect(step.events).toEqual([{ type: 'challenge', phase: 'resolved', title: 'Forage for the Party', outcome }]);
+    });
+
+    it('a challenge_resolved row without a usable outcome drops the leg', () => {
+        for (const outcome of [undefined, 'victory', 42, '']) {
+            const step = travelNarrationStep(fresh(), {
+                type: 'travel', action: 'challenge_resolved', terrain: 'plains', title: 'Forage for the Party', outcome,
+            });
+            expect(step.events).toEqual([{ type: 'challenge', phase: 'resolved', title: 'Forage for the Party' }]);
+        }
     });
 
     it('camp always speaks, carries terrain+weather legs, and restarts the march count', () => {
@@ -294,7 +316,7 @@ describe('travelNarrationStep — the density law + travel descriptors', () => {
 
     it('every non-seam and malformed travel row is silence with the bag untouched', () => {
         const state = { lastTerrain: 'plains', sinceSpoken: 1 };
-        for (const action of ['forced_march', 'event_skip', 'event_reroll', 'day_exhausted', 'enter_refused', 'cancel', 'knowledge_check', 'route_refused', 'challenge_roll', 'event_provoke']) {
+        for (const action of ['forced_march', 'event_skip', 'event_reroll', 'day_exhausted', 'enter_refused', 'cancel', 'knowledge_check', 'route_refused', 'challenge_roll', 'event_provoke', 'camp_encounter']) {
             const step = travelNarrationStep(state, { type: 'travel', action, terrain: 'plains' });
             expect(step.events).toEqual([]);
             expect(step.state).toEqual(state);
@@ -323,10 +345,7 @@ describe('buildTemplateSentence — travel lines', () => {
         expect(buildTemplateSentence({ type: 'arrival' })).toBe('You reach your destination.');
     });
 
-    it('event lines split the triggered/accepted phases', () => {
-        expect(buildTemplateSentence({ type: 'event', phase: 'triggered', eventTitle: 'Wolves on the Hunt' }))
-            .toBe('Something stirs on the road: Wolves on the Hunt.');
-        expect(buildTemplateSentence({ type: 'event', phase: 'triggered' })).toBe('Something stirs on the road.');
+    it('event lines speak the ACCEPTED phase only (bug fix 2027-01-02 — the trigger seam is silent)', () => {
         expect(buildTemplateSentence({ type: 'event', phase: 'accepted', eventTitle: 'Travelling Merchant' }))
             .toBe('The party rises to meet it: Travelling Merchant.');
         expect(buildTemplateSentence({ type: 'event', phase: 'accepted' })).toBe('The party rises to meet it.');
@@ -338,6 +357,18 @@ describe('buildTemplateSentence — travel lines', () => {
             .toBe('A challenge stands before the party: The Door of Three Minds.');
         expect(buildTemplateSentence({ type: 'challenge', phase: 'opened' })).toBe('A challenge stands before the party.');
         expect(buildTemplateSentence({ type: 'challenge', phase: 'resolved' })).toBe('The challenge is resolved.');
+    });
+
+    it('the resolved challenge line is OUTCOME-DIFFERENTIATED (owner ask 2027-01-02 — a forage success never speaks like a forage failure)', () => {
+        expect(buildTemplateSentence({ type: 'challenge', phase: 'resolved', outcome: 'success' }))
+            .toBe('The challenge is resolved — the party prevails.');
+        expect(buildTemplateSentence({ type: 'challenge', phase: 'resolved', outcome: 'partial' }))
+            .toBe('The challenge is resolved — a partial success.');
+        expect(buildTemplateSentence({ type: 'challenge', phase: 'resolved', outcome: 'fail' }))
+            .toBe('The challenge is resolved — the party fails.');
+        // An unknown outcome falls to the neutral stem — never a fabricated face.
+        expect(buildTemplateSentence({ type: 'challenge', phase: 'resolved', outcome: 'victory' }))
+            .toBe('The challenge is resolved.');
     });
 });
 

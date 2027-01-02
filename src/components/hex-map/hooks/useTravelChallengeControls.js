@@ -107,6 +107,25 @@ export default function useTravelChallengeControls({
             outcome: result.outcome,
             message: challengeResolvedMessage(result.instance, result.outcome, result.effectsSummary),
         });
+        // The camp night watch's owed beat (owner clarification 2027-01-02:
+        // the encounter is a camp-night beat that fires AFTER the enforced
+        // foraging): a camp-forage instance with the watch owed rolls the night
+        // the moment its adjudication lands — the ambush gets its own row here
+        // (the camp row above is the day refresh + the foraging beat).
+        if (result.nightEncounter) {
+            addEntry({
+                type: 'travel', action: 'camp_encounter',
+                hex: pos ? { col: pos.col, row: pos.row } : null,
+                terrain: terrainAt(terrain, pos),
+                weather: weatherLabel,
+                weatherIcon,
+                eventType: result.nightEncounter.type || null,
+                eventTitle: result.nightEncounter.title || null,
+                ...(typeof result.nightEncounter.description === 'string' && result.nightEncounter.description
+                    ? { eventDescription: result.nightEncounter.description }
+                    : {}),
+            });
+        }
     }, [travelMgmt, partyPosition, terrain, weatherLabel, weatherIcon, addEntry]);
 
     const handleProvoke = useCallback(() => {

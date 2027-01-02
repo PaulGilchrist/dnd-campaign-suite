@@ -137,6 +137,7 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 });
 
 const { getRuntimeValue, setRuntimeValue } = await import('../runtime/useRuntimeState.js');
+const { loadTravelEvents, loadTravelChallenges } = await import('../../services/ui/dataLoader.js');
 
 const HERO = {
   name: 'Hero',
@@ -384,6 +385,170 @@ describe('useTravelChallengeLanes — the fire lane', () => {
     expect(fired.event.type).toBe('hazard');
     expect(ctx.setPendingEvent).toHaveBeenCalled();
     expect(shouldTriggerEvent).not.toHaveBeenCalled();
+  });
+});
+
+// The camp NIGHT WATCH (owner ask 2027-01-02): camping rolls for a possible
+// night-time COMBAT encounter. The shared EVENT_ROWS fixture carries NO combat
+// row (its weight bands are pinned by the fire-lane tests above), so this
+// suite serves its own fixture through the mocked loader and restores the
+// shared one at exit (the loader mock is module-level).
+describe('useTravelChallengeLanes — the camp night watch', () => {
+  const CAMP_EVENT_ROWS = [
+    // The hazard row FIRST: the typeFilter must skip it (the fire-lane tests
+    // would pick it at this band — its presence proves the filter runs).
+    { id: 'plains-hazard-sinkhole', terrain: 'plains', type: 'hazard', weight: 10, title: 'Hidden Sinkhole', description: 'The ground gives way.' },
+    { id: 'plains-combat-wolves', terrain: 'plains', type: 'combat', weight: 10, title: 'Wolves at Camp', description: 'Eyes in the dark.' },
+    { id: 'plains-combat-bandits', terrain: 'plains', type: 'combat', weight: 10, title: 'Bandits at the Fire', description: 'A cutpurse circles the camp.' },
+    { id: 'plains-combat-wargs', terrain: 'plains', type: 'combat', weight: 10, title: 'Wargs at the Treeline', description: 'Low growls in the dark.' },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    _stores.clear();
+    _listeners.clear();
+    getRuntimeValue.mockReturnValue(null);
+    shouldTriggerEvent.mockReturnValue(false);
+    loadTravelEvents.mockResolvedValue(CAMP_EVENT_ROWS);
+    randomSpy = vi.spyOn(Math, 'random');
+  });
+  afterEach(() => {
+    randomSpy.mockRestore();
+    loadTravelEvents.mockResolvedValue(EVENT_ROWS);
+    loadTravelChallenges.mockResolvedValue(CHALLENGE_DEFS);
+  });
+
+  it('the night watch draws a COMBAT row only — the hazard row at the front of the pool is filtered out', async () => {
+    shouldTriggerEvent.mockReturnValue(true);
+    randomSpy.mockReturnValue(0.05); // the FIRST weight band — hazard without the filter
+    const { result, ctx } = await mountLanes({ pressureCounter: 2 });
+    let fired;
+    act(() => { fired = result.current.rollCampEncounter({ terrain: 'plains' }); });
+
+    expect(fired.event.type).toBe('combat');
+    expect(fired.event.id).toBe('plains-combat-wolves');
+    // The fire rides the EXISTING pendingEvent lane, speaks the ambush line
+    // (the fireTravelInterrupt idiom), and pays the R6 pressure reset.
+    expect(ctx.setPendingEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 'plains-combat-wolves' }));
+    expect(ctx.setLastMessage).toHaveBeenCalledWith('⚡ Wolves at Camp');
+    expect(ctx.onEncounterFired).toHaveBeenCalledTimes(1);
+    expect(result.current.eventsUsed).toContain('plains-combat-wolves');
+    // The SAME frequency-gated formula as the wander roll (display/roll never diverge).
+    expect(shouldTriggerEvent).toHaveBeenCalledWith('plains', null, 'normal', expect.objectContaining({
+      pressureQuietHexes: 2,
+    }));
+  });
+
+  it('the night watch declines honestly when the terrain has no combat rows', async () => {
+    loadTravelEvents.mockResolvedValue(EVENT_ROWS); // the shared fixture — no combat row
+    shouldTriggerEvent.mockReturnValue(true); // would fire if a combat row stood in
+    const { result, ctx } = await mountLanes({});
+    let fired;
+    act(() => { fired = result.current.rollCampEncounter({ terrain: 'plains' }); });
+    expect(fired).toBeNull();
+    expect(ctx.setPendingEvent).not.toHaveBeenCalled();
+    expect(ctx.onEncounterFired).not.toHaveBeenCalled();
+  });
+
+  it('the frequency gate refuses the roll — the night passes quietly', async () => {
+    const { result, ctx } = await mountLanes({});
+    let fired;
+    act(() => { fired = result.current.rollCampEncounter({ terrain: 'plains' }); });
+    expect(fired).toBeNull(); // beforeEach pins shouldTriggerEvent → false
+    expect(shouldTriggerEvent).toHaveBeenCalledTimes(1);
+    expect(ctx.setPendingEvent).not.toHaveBeenCalled();
+  });
+
+  it('an OPEN challenge refuses the roll (one interrupt at a time)', async () => {
+    shouldTriggerEvent.mockReturnValue(true);
+    const { result, ctx } = await mountLanes({});
+    act(() => { result.current.openForageChallenge('plains'); }); // the fixture carries the forage row
+    expect(result.current.activeChallenge.id).toBe('wilderness-forage');
+
+    let out;
+    act(() => { out = result.current.rollCampEncounter({ terrain: 'plains' }); });
+    expect(out.refused).toContain('challenge owns the table');
+    expect(ctx.setPendingEvent).not.toHaveBeenCalled();
+    // The roll never reached the frequency gate or the pool.
+    expect(shouldTriggerEvent).not.toHaveBeenCalled();
+  });
+
+  // The owed beat rides the enforced forage instance (owner clarification
+  // 2027-01-02: the encounter is a camp-night beat that fires AFTER the
+  // foraging adjudication) — and the resolve lane rolls it the moment the
+  // adjudication lands, with the GM's force variant bypassing the roll.
+  it('resolving an owed camp-forage challenge rolls the night watch AFTER the foraging', async () => {
+    shouldTriggerEvent.mockReturnValue(true);
+    randomSpy.mockReturnValue(0.05); // the combat band
+    const { result, ctx } = await mountLanes({});
+    act(() => { result.current.openForageChallenge('plains', true); });
+    expect(result.current.activeChallenge.nightWatch).toBe(true);
+
+    let resolved;
+    act(() => { resolved = result.current.resolveChallenge('success'); });
+    // The foraging resolved AND the owed beat fired through the pendingEvent lane.
+    expect(resolved.outcome).toBe('success');
+    expect(resolved.nightEncounter).toMatchObject({ type: 'combat', id: 'plains-combat-wolves' });
+    expect(ctx.setPendingEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 'plains-combat-wolves' }));
+    expect(result.current.activeChallenge).toBeNull();
+  });
+
+  it('resolving a camp-forage challenge WITHOUT the owed beat rolls nothing', async () => {
+    shouldTriggerEvent.mockReturnValue(true);
+    randomSpy.mockReturnValue(0.05);
+    const { result, ctx } = await mountLanes({});
+    act(() => { result.current.openForageChallenge('plains', false); });
+    let resolved;
+    act(() => { resolved = result.current.resolveChallenge('success'); });
+    expect(resolved.nightEncounter).toBeNull();
+    expect(ctx.setPendingEvent).not.toHaveBeenCalled();
+  });
+
+  it('the owed beat\'s GM force arm fires bypassed at resolve time (the camp modal arms it)', async () => {
+    shouldTriggerEvent.mockReturnValue(false); // the roll would say no
+    randomSpy.mockReturnValue(0.05);
+    const { result, ctx } = await mountLanes({});
+    act(() => { result.current.openForageChallenge('plains', true); });
+    // The camp modal's GM force door arms the owed beat on the shared key.
+    act(() => { expect(result.current.forceCampNightWatch()).toBe(true); });
+    expect(result.current.activeChallenge.nightForce).toBe(true);
+    // Idempotent — a second press changes nothing.
+    act(() => { expect(result.current.forceCampNightWatch()).toBe(true); });
+    expect(result.current.activeChallenge.nightForce).toBe(true);
+    let resolved;
+    act(() => { resolved = result.current.resolveChallenge('success'); });
+    expect(resolved.nightEncounter).toMatchObject({ type: 'combat' });
+    expect(shouldTriggerEvent).not.toHaveBeenCalled();
+    expect(ctx.setPendingEvent).toHaveBeenCalled();
+  });
+
+  it('forceCampNightWatch refuses when no owed camp beat is open', async () => {
+    const { result } = await mountLanes({});
+    // No challenge open at all.
+    expect(result.current.forceCampNightWatch()).toBe(false);
+    // A wander challenge is not the camp beat.
+    loadTravelEvents.mockResolvedValue(EVENT_ROWS); // the challenge-bearing fixture
+    shouldTriggerEvent.mockReturnValue(true);
+    randomSpy.mockReturnValue(0.9);
+    const { result: r2 } = await mountLanes({});
+    act(() => { r2.current.fireTravelInterrupt({ terrain: 'plains' }); });
+    expect(r2.current.activeChallenge.source).toBe('wander');
+    expect(r2.current.forceCampNightWatch()).toBe(false);
+    // A camp challenge WITHOUT the owed watch (a healthy-day forage) is not
+    // forceable either.
+    const { result: r3 } = await mountLanes({});
+    act(() => { r3.current.openForageChallenge('plains', false); });
+    expect(r3.current.forceCampNightWatch()).toBe(false);
+  });
+
+  it('openForageChallenge reports whether it opened (the camp seam skips the watch when it did)', async () => {
+    const { result } = await mountLanes({});
+    expect(result.current.openForageChallenge('plains')).toBe(true);
+    loadTravelChallenges.mockResolvedValue([]); // a cold pool refuses loudly
+    const { result: r2 } = await mountLanes({});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(r2.current.openForageChallenge('plains')).toBe(false);
+    errorSpy.mockRestore();
   });
 });
 

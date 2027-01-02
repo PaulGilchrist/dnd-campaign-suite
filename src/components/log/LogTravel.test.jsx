@@ -70,6 +70,10 @@ describe('TravelEntry (Log)', () => {
     // R7 (hex-crawl-travel-rework Phase 3): the placed-encounter fire row
     // (HexMap mints `placed_fired` at the traveled hex).
     ['placed_fired', 'Placed encounter fired at', 'fa-crosshairs'],
+    // The camp night watch (owner ask 2027-01-02): the combat encounter the
+    // camp seam's roll fired (HexMap mints `camp_encounter` from forceCamp's
+    // return — the camp row is the day refresh, this row is the night's arrival).
+    ['camp_encounter', 'Night encounter at', 'fa-moon'],
     ['not_a_real_action', 'Advanced to', 'fa-person-walking'],
   ])('action %s renders exact label "%s" with icon .%s', (action, label, icon) => {
     setup(Log, [travel({ action })]);

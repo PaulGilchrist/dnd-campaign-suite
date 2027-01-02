@@ -502,11 +502,18 @@ function rationsSeedByte(characters, stashRationCount) {
 // PC, floored at 0 — applyCampRations' law), and an EMPTIED pool ENFORCES the
 // forage challenge at the camp seam (owner ruling R8: the GM adjudicates it
 // through the existing modal lane). An unknown party size (empty marching
-// order) consumes nothing and enforces nothing — honest absence.
-function resetCampSupplies({ partyRations, partySize, setPressureCounter, setPartyRations, challengeLanes }) {
+// order) consumes nothing and enforces nothing — honest absence. Returns
+// whether the enforced forage challenge OPENED — the camp seam stands the
+// immediate night watch down when it does (the owed beat rides the instance
+// and fires when the foraging adjudication lands). The camp hex's terrain and
+// the night watch's owed/force legs ride the enforced instance (owner
+// clarification 2027-01-02: the encounter is a camp-night beat that takes
+// place after the foraging, when the party is sleeping).
+function resetCampSupplies({ partyRations, partySize, setPressureCounter, setPartyRations, challengeLanes, campTerrain, nightWatch }) {
   setPressureCounter(resetPressureCounter());
   const after = applyCampRations(partyRations, partySize, setPartyRations);
-  if (after === 0 && partySize > 0) challengeLanes.openForageChallenge();
+  if (after === 0 && partySize > 0) return challengeLanes.openForageChallenge(campTerrain, nightWatch);
+  return false;
 }
 
 // The day-pool bake byte (module helper — the statement-ceiling law): the arm
@@ -1349,23 +1356,58 @@ export default function useTravelManagement({
 
   // weatherOverride: see changePace above — Camp regenerates weather in the
   // same tick, so the caller passes the NEW day's roll for the budget write.
+  // Returns the FIRED night encounter (or null), so the caller's log lane can
+  // mint the ambush row.
+  //
+  // The night watch's EXHAUSTION GATE (owner clarification 2027-01-02): the
+  // roll fires ONLY when the party camps an EXHAUSTED day — "chose camp
+  // instead of risking exhaustion" (the banner moment). A healthy-day camp
+  // (or a weather-blocked camp) refreshes the day with no night beat. When the
+  // watch is owed AND the enforced forage challenge opened, the beat rides the
+  // instance and fires when the foraging adjudication lands (the encounter is
+  // a camp-night beat that takes place after the foraging, while the party
+  // sleeps) — the GM's force arm (forceCampNightWatch, on the camp modal)
+  // marks that owed beat forced. Otherwise the watch rolls now at the camp hex
+  // (the roll is the app's SUGGESTION — the fired encounter's dialog carries
+  // the GM's Accept/Skip override).
   const forceCamp = useCallback((weatherOverride) => {
+    // The pre-reset face — the camp press reads the day state it is resolving.
+    const wasExhausted = dayExhausted;
     setAccruedCost(0);
     setDayExhausted(false);
     setDailyBudget(effectiveBudgetForPace(travelPace, weatherOverride ?? weather));
     setRerollsRemaining(3);
+    // The camp hex's terrain (the night watch's roll target AND the enforced
+    // forage instance's terrain face) — read ONCE at the camp seam.
+    const campTerrain = partyPosition ? terrainIdFor(terrain, partyPosition) : null;
     // R6/R8 (resetCampSupplies' law block): the pressure climb resets, the
-    // rations pool consumes, an emptied pool enforces the forage challenge.
-    resetCampSupplies({ partyRations, partySize, setPressureCounter, setPartyRations, challengeLanes });
+    // rations pool consumes, an emptied pool enforces the forage challenge —
+    // the owed night beat rides the enforced instance when the watch is owed.
+    const forageOpened = resetCampSupplies({
+      partyRations, partySize, setPressureCounter, setPartyRations,
+      challengeLanes, campTerrain, nightWatch: wasExhausted,
+    });
     setPendingEvent(null);
     setForcedMarchHours(0);
+    // The owed watch with no enforced forage between it and the night: roll
+    // now. The enforced-forage face leaves the beat on the instance (the
+    // resolve lane fires it). A non-exhausted camp rolls NOTHING.
+    const night = (wasExhausted && !forageOpened)
+      ? challengeLanes.rollCampEncounter({ terrain: campTerrain })
+      : null;
+    const nightEvent = night?.event ?? null;
     // An OPEN challenge holds the pause through the camp (travel-events-
     // expansion plan): the adjudication waits indefinitely — camping refreshes
     // the day, it does not resolve the challenge. The mode restore stays
-    // reserved for the no-challenge PAUSED face (the legacy event lane).
-    if (travelMode === MODES.PAUSED && !challengeLanes.activeChallenge) setTravelMode(MODES.PLANNING);
-    setLastMessage('A new day dawns. Travel budget refreshed.');
-  }, [travelPace, effectiveBudgetForPace, weather, travelMode, challengeLanes, partyRations, partySize, setPressureCounter, setPartyRations]); // eslint-disable-line react-hooks/exhaustive-deps
+    // reserved for the no-challenge PAUSED face (the legacy event lane) AND
+    // stands down when the night watch fired (pauseForEvent already parked the
+    // pause — one mode write per tick, the stepToHex law).
+    if (travelMode === MODES.PAUSED && !challengeLanes.activeChallenge && !nightEvent) setTravelMode(MODES.PLANNING);
+    // The watch's fire spoke the ambush line (the fire lane's idiom) — the
+    // day-dawns line is the DECLINED face only.
+    if (!nightEvent) setLastMessage('A new day dawns. Travel budget refreshed.');
+    return nightEvent;
+  }, [travelPace, effectiveBudgetForPace, weather, travelMode, challengeLanes, partyRations, partySize, setPressureCounter, setPartyRations, partyPosition, terrain, dayExhausted]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const partyHasMaxExhaustion = useCallback(() => {
     return characters.some(char => {
@@ -1544,6 +1586,9 @@ export default function useTravelManagement({
     eventModShift: challengeLanes.eventModShift,
     rollChallengeApproach: challengeLanes.rollChallengeApproach,
     resolveChallenge: challengeLanes.resolveChallenge,
+    // The camp modal's GM force door (owner clarification 2027-01-02): arm the
+    // owed night watch's forced encounter on the open camp instance.
+    forceCampNightWatch: challengeLanes.forceCampNightWatch,
     provokeEvent: challengeLanes.provokeEvent,
     proposedBy: tripStampLabel(tripOwnerStampValue),
     MODES,

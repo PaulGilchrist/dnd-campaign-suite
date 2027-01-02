@@ -923,9 +923,12 @@ describe('useTravelManagement', () => {
 
     it('camping from a spawned event dismisses it and resumes planning', () => {
       // Real lane: step into an event (paused + pendingEvent live), then
-      // camp — the day refresh doubles as the legacy-event dismissal.
+      // camp — the day refresh doubles as the legacy-event dismissal. The
+      // night watch (owner ask 2027-01-02) rolls at camp too: pin the
+      // declined face here (the fire face has its own test below).
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       stepIntoEvent(result);
+      shouldTriggerEvent.mockReturnValue(false);
 
       act(() => { result.current.forceCamp(); });
 
@@ -948,13 +951,143 @@ describe('useTravelManagement', () => {
       expect(result.current.travelMode).toBe('paused');
       expect(result.current.activeChallenge).toEqual({ type: 'challenge', id: 'storm', title: 'Storm' });
 
-      act(() => { result.current.forceCamp(); });
+      let returned;
+      act(() => { returned = result.current.forceCamp(); });
 
       // The day refreshes (the step's accrual clears)...
       expect(result.current.accruedCost).toBe(0);
       // ...but the open challenge keeps the pause — never auto-resolved.
       expect(result.current.travelMode).toBe('paused');
       expect(result.current.activeChallenge).toEqual({ type: 'challenge', id: 'storm', title: 'Storm' });
+      // The night watch (owner ask 2027-01-02) STANDS DOWN while the challenge
+      // owns the table — one interrupt at a time (the roll refuses, fires
+      // nothing, and the camp returns no event).
+      expect(returned).toBeNull();
+      expect(result.current.pendingEvent).toBeNull();
+    });
+
+    // ── The camp night watch (owner asks 2027-01-02) ──
+    // The EXHAUSTION GATE (owner clarification): the roll fires ONLY when the
+    // party camps an exhausted day ("chose camp instead of risking
+    // exhaustion"). These tests arm that face via initialTravelState.
+    it('camp rolls the night watch — a fired combat encounter parks the pendingEvent lane and returns the event', () => {
+      const { result } = renderHook(() => useTravelManagement({
+        ...baseArgs,
+        initialTravelState: { dayExhausted: true },
+      }));
+      act(() => { result.current.startPlanning(); });
+      // A quiet step climbs the pressure — the night watch reads the climb as
+      // it stands at the camp seam, and the fire pays the R6 reset.
+      act(() => { result.current.stepToHex({ col: 1, row: 0 }); });
+      expect(result.current.pressureCounter).toBe(1);
+      shouldTriggerEvent.mockReturnValue(true);
+      pickTravelEvent.mockReturnValue({
+        instance: { type: 'combat', id: 'plains-combat-wolves', title: 'Wolves at Camp', description: 'Eyes in the dark.' },
+        reskinned: false,
+      });
+
+      let returned;
+      act(() => { returned = result.current.forceCamp(); });
+
+      // The fired encounter rides the EXISTING pendingEvent lane (the
+      // EventDialog face — Accept spawns it exactly like a wander combat event).
+      expect(returned).toEqual({ type: 'combat', id: 'plains-combat-wolves', title: 'Wolves at Camp', description: 'Eyes in the dark.' });
+      expect(result.current.pendingEvent).toEqual(returned);
+      expect(result.current.travelMode).toBe('paused');
+      expect(result.current.lastMessage).toBe('⚡ Wolves at Camp');
+      // The ledger recorded the fire + the pressure climb reset was paid.
+      expect(result.current.eventsUsed).toContain('plains-combat-wolves');
+      expect(result.current.pressureCounter).toBe(0);
+    });
+
+    it('a HEALTHY-day camp rolls no night watch — the beat is the exhausted camp alone', () => {
+      shouldTriggerEvent.mockReturnValue(true); // would fire if the watch ran
+      pickTravelEvent.mockReturnValue({
+        instance: { type: 'combat', id: 'plains-combat-wolves', title: 'Wolves at Camp', description: 'Eyes in the dark.' },
+        reskinned: false,
+      });
+      const { result } = renderHook(() => useTravelManagement(baseArgs));
+      act(() => { result.current.startPlanning(); });
+
+      let returned;
+      act(() => { returned = result.current.forceCamp(); });
+
+      expect(returned).toBeNull();
+      expect(result.current.pendingEvent).toBeNull();
+      expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
+      expect(pickTravelEvent).not.toHaveBeenCalled();
+    });
+
+    it('the night watch declining returns null and keeps the day-dawns message', () => {
+      shouldTriggerEvent.mockReturnValue(false);
+      const { result } = renderHook(() => useTravelManagement({
+        ...baseArgs,
+        initialTravelState: { dayExhausted: true },
+      }));
+      act(() => { result.current.startPlanning(); });
+
+      let returned;
+      act(() => { returned = result.current.forceCamp(); });
+
+      expect(returned).toBeNull();
+      expect(result.current.pendingEvent).toBeNull();
+      expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
+    });
+
+    it('the GM force arm lives on the camp modal, not the camp press — forceCamp takes no force flag', () => {
+      // Owner clarification 2027-01-02: the roll is the app's suggestion; the
+      // GM's force door rides the camp modal (forceCampNightWatch arms the
+      // owed beat there). The camp press itself never carries a force flag.
+      shouldTriggerEvent.mockReturnValue(false);
+      const { result } = renderHook(() => useTravelManagement({
+        ...baseArgs,
+        initialTravelState: { dayExhausted: true },
+      }));
+      act(() => { result.current.startPlanning(); });
+
+      let returned;
+      act(() => { returned = result.current.forceCamp(); });
+
+      expect(returned).toBeNull();
+      expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
+      expect(result.current.forceCampNightWatch).toBeTypeOf('function');
+    });
+
+    it('the ENFORCED forage challenge OWNS the camp — the watch rides the instance and fires when the foraging lands', async () => {
+      getStore('campaign').set('travel-partyRations', 1);
+      shouldTriggerEvent.mockReturnValue(true); // would fire if the watch rolled at camp
+      pickTravelEvent.mockReturnValue({
+        instance: { type: 'combat', id: 'plains-combat-wolves', title: 'Wolves at Camp', description: 'Eyes in the dark.' },
+        reskinned: false,
+      });
+      const { result } = renderHook(() => useTravelManagement({
+        ...baseArgs,
+        initialTravelState: { dayExhausted: true },
+        marchingOrder: [{ name: 'Hero' }],
+      }));
+      await act(async () => { await Promise.resolve(); });
+
+      let returned;
+      act(() => { returned = result.current.forceCamp(); });
+
+      // The empty pool enforces the forage challenge (the modal lane opens)
+      // and the IMMEDIATE watch stands down — the owed beat rides the instance
+      // (the camp was exhausted) and fires when the adjudication lands.
+      expect(result.current.partyRations).toBe(0);
+      expect(result.current.activeChallenge?.id).toBe('wilderness-forage');
+      expect(result.current.activeChallenge?.nightWatch).toBe(true);
+      expect(result.current.activeChallenge?.terrain).toBe('plains');
+      expect(returned).toBeNull();
+      expect(result.current.pendingEvent).toBeNull();
+      expect(pickTravelEvent).not.toHaveBeenCalled();
+
+      // The foraging adjudication lands → the owed beat fires through the
+      // pendingEvent lane (the encounter is a camp-night beat that takes place
+      // after the foraging, when the party is sleeping).
+      let resolved;
+      act(() => { resolved = result.current.resolveChallenge('success'); });
+      expect(resolved.nightEncounter).toMatchObject({ id: 'plains-combat-wolves' });
+      expect(result.current.pendingEvent).toMatchObject({ id: 'plains-combat-wolves' });
     });
   });
 

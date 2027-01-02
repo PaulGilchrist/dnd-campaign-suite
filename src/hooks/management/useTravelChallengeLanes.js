@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSyncedState } from '../runtime/useSyncedState.js';
-import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
+import { getRuntimeValue, getStore, setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { EXHAUSTION_LEVELS } from '../../services/campaign/travelService.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
 import { shouldTriggerEvent } from '../../services/campaign/randomEventService.js';
@@ -413,12 +413,99 @@ export default function useTravelChallengeLanes({
   }, [activeChallenge, characters, setActiveChallenge]);
 
   /**
+   * The camp NIGHT WATCH (owner asks 2027-01-02): camping rolls for a possible
+   * night-time COMBAT encounter — the SAME frequency-gated formula as the
+   * wander roll (frequency die + terrain/weather/route/shift mods + the
+   * pressure climb as it stands), but the pick is restricted to COMBAT rows
+   * (typeFilter) so the camp seam never fires a discovery or a challenge. The
+   * roll is the app's SUGGESTION — the fired encounter rides the EXISTING
+   * pendingEvent lane (EventDialog): the GM's Accept forces the encounter,
+   * the GM's Skip forces none (the dialog's two buttons ARE the override).
+   * `bypassFrequency` is the GM's force variant (force an encounter even when
+   * the roll would say no).
+   *
+   * Returns `{ event }` when one FIRES, `{ refused: reason }` when a gate
+   * blocks the roll (an open challenge owns the table — the one-interrupt-at-
+   * a-time seam), or `null` when the roll or the pool simply declined (the
+   * night passes quietly; nothing is wrong).
+   */
+  const rollCampEncounter = useCallback(({ terrain, bypassFrequency = false } = {}) => {
+    if (!terrain) return { refused: 'No terrain at the camp hex — the night watch cannot roll.' };
+    // The open-challenge gate reads the STORE synchronously (the stepToHex
+    // idiom), not the synced closure: the resolve lane's owed-beat roll runs in
+    // the SAME tick that cleared the challenge (setActiveChallenge(null) writes
+    // the store synchronously) — a closure read would see the just-resolved
+    // instance and refuse the night that was owed.
+    if (getStore('campaign').get(TRAVEL_ACTIVE_CHALLENGE_KEY)) {
+      return { refused: 'The journey challenge owns the table — resolve it before the night watch.' };
+    }
+    const routeArchetype = routeArchetypeOf(travelRoute);
+    const fires = bypassFrequency
+      || shouldTriggerEvent(terrain, weather, eventFrequency, {
+        routeArchetype,
+        eventModShift: eventModShiftValue(eventModShift),
+        pressureQuietHexes: pressureCounter,
+      });
+    if (!fires) return null;
+    const picked = pickTravelEvent({
+      terrain,
+      routeArchetype,
+      eventRows: eventPools.events,
+      challengeRows: eventPools.challenges,
+      usedIds: eventsUsed,
+      typeFilter: 'combat',
+    });
+    if (!picked) return null;
+    const event = enhanceCombatEvent(picked.instance, terrain);
+    recordEventUsed(picked.instance.id);
+    pauseForEvent(event);
+    // The fire lane owns the ambush line wherever it fires — the
+    // fireTravelInterrupt idiom. The narration law: the trigger row stays
+    // SILENT; only the GM's Accept press speaks (the event_accept row).
+    setLastMessage(`⚡ ${event.title}`);
+    // R6 law: any encounter firing resets the pressure climb to the opening face.
+    onEncounterFired();
+    return { event };
+  }, [
+    travelRoute, weather, eventFrequency, eventModShift,
+    pressureCounter, eventPools, eventsUsed, enhanceCombatEvent, pauseForEvent,
+    recordEventUsed, setLastMessage, onEncounterFired,
+  ]);
+
+  /**
+   * The GM's camp-night FORCE arm (owner clarification 2027-01-02: the roll is
+   * the app's suggestion — the GM may force the combat encounter instead, and
+   * the door lives ON the camp modal). Arms the owed beat on the OPEN camp
+   * instance: `nightForce: true` rides the shared key (every device sees the
+   * armed face), and the resolve lane fires the night watch with the frequency
+   * bypassed the moment the foraging adjudication lands. Returns false when no
+   * owed camp beat is open (the modal's door is gated on the same predicate —
+   * this is the validate-first belt).
+   */
+  const forceCampNightWatch = useCallback(() => {
+    const instance = activeChallenge;
+    if (!instance || typeof instance !== 'object') return false;
+    if (instance.source !== 'camp' || instance.nightWatch !== true) return false;
+    if (instance.nightForce === true) return true; // already armed — idempotent
+    setActiveChallenge({ ...instance, nightForce: true });
+    return true;
+  }, [activeChallenge, setActiveChallenge]);
+
+  /**
    * Resolve the open challenge (Phase 1: the GM's adjudicate/confirm press —
    * plan §1 "GM confirms the outcome"; the GM may also override the determined
    * outcome with any of the three). Applies the outcome's effects, clears the
    * shared key, and resumes the interrupted mode (the party rejoins the road).
    * Returns { instance, outcome, effects, effectsSummary } for the caller's
    * audit row, or null when there is nothing to resolve.
+   *
+   * The camp night watch's owed beat (owner clarification 2027-01-02: the
+   * encounter is a camp-night beat that fires AFTER the enforced foraging
+   * phase): a camp-forage instance carrying `nightWatch` rolls the watch the
+   * moment its adjudication lands — the night comes once the food is settled.
+   * `nightForce` is the GM's force variant (bypasses the frequency roll). The
+   * fired encounter rides the returned `nightEncounter` leg for the caller's
+   * ambush row.
    */
   const resolveChallenge = useCallback((outcome) => {
     const instance = activeChallenge;
@@ -430,8 +517,17 @@ export default function useTravelChallengeLanes({
     if (travelMode === MODES.PAUSED) {
       setTravelMode(modeBeforePauseRef.current || MODES.PLANNING);
     }
-    return { instance, outcome, effects, effectsSummary: summarizeEffects(effects) };
-  }, [activeChallenge, travelMode, MODES, modeBeforePauseRef, applyChallengeEffects, setActiveChallenge, setTravelMode]);
+    const nightWatch = instance.nightWatch === true
+      ? rollCampEncounter({ terrain: instance.terrain, bypassFrequency: instance.nightForce === true })
+      : null;
+    return {
+      instance,
+      outcome,
+      effects,
+      effectsSummary: summarizeEffects(effects),
+      nightEncounter: nightWatch?.event ?? null,
+    };
+  }, [activeChallenge, travelMode, MODES, modeBeforePauseRef, applyChallengeEffects, setActiveChallenge, setTravelMode, rollCampEncounter]);
 
   /**
    * The GM's Provoke Event (plan §4): force one event roll NOW on the party's
@@ -454,14 +550,22 @@ export default function useTravelChallengeLanes({
    * modal, the attempts tally, the adjudicate/confirm press — it waits
    * indefinitely like every prompt). Loud refusal when the pool is not warm or
    * the row is gone: a fabricated challenge is never minted (no-fallback law).
+   * `tileTerrain` rides the instance (the camp hex's terrain — the modal's
+   * terrain face reads it). The camp night watch's owed leg rides too (owner
+   * clarification 2027-01-02: the encounter is a camp-night beat that fires
+   * AFTER this foraging phase resolves — `nightWatch` owed; the GM's force
+   * arm later marks it `nightForce` on the shared key). Returns whether the
+   * challenge OPENED — the camp seam stands the immediate watch down when the
+   * enforced challenge owns the camp.
    */
-  const openForageChallenge = useCallback(() => {
+  const openForageChallenge = useCallback((tileTerrain, nightWatch = false) => {
     const row = (eventPools.challenges || []).find((r) => r && r.id === FORAGE_CHALLENGE_ID);
     if (!row) {
       console.error('[useTravelChallengeLanes] forage challenge refused — the travel-challenges pool carries no wilderness-forage row (or is still warming).');
-      return;
+      return false;
     }
-    openChallenge(buildChallengeInstance(row, { source: 'camp' }));
+    openChallenge(buildChallengeInstance(row, { source: 'camp', terrain: tileTerrain, nightWatch }));
+    return true;
   }, [eventPools, openChallenge]);
 
   return {
@@ -474,5 +578,7 @@ export default function useTravelChallengeLanes({
     resolveChallenge,
     provokeEvent,
     openForageChallenge,
+    rollCampEncounter,
+    forceCampNightWatch,
   };
 }

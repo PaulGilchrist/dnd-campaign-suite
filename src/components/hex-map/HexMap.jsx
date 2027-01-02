@@ -734,14 +734,19 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         travelMgmt, addEntry, showMapToast,
     });
 
+    // The camp seam (owner asks 2027-01-02): the camp beat — the exhausted-day
+    // camp refresh (the night watch's owed beat rides the enforced forage
+    // instance when the watch is owed; the GM's force door lives ON that camp
+    // modal, not here). Roll the new day's weather FIRST and hand it to
+    // forceCamp explicitly — setWeather above is not visible to the hook's
+    // weather closure in this tick, and a budget computed from the pre-roll
+    // weather lands one weather generation stale (camp-reroll-stale-weather-
+    // budget bug).
     const handleForceCamp = useCallback(() => {
-        // Roll the new day's weather FIRST and hand it to forceCamp explicitly
-        // — setWeather above is not visible to the hook's weather closure in
-        // this tick, and a budget computed from the pre-roll weather lands one
-        // weather generation stale (camp-reroll-stale-weather-budget bug).
         const newWeather = handleGenerateWeather();
-        travelMgmt.forceCamp(newWeather);
+        const nightEvent = travelMgmt.forceCamp(newWeather);
         const pos = travelMgmt.currentPosition || partyPosition;
+        const tileTerrain = hexTerrainAt(terrain, pos);
         // R8 (Phase 4): the camp row carries the ration warning when the pool
         // crossed into the very-low/out-of faces (the banners are the panel's;
         // the LOG names them once per camp — automation-must-log). The post-
@@ -755,9 +760,39 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
             : (daysLeft !== null && daysLeft <= 3)
                 ? `Very low rations — ${daysLeft} day${daysLeft === 1 ? '' : 's'} left.`
                 : null;
-        logTravel('camp', pos, hexTerrainAt(terrain, pos), weather,
+        logTravel('camp', pos, tileTerrain, weather,
             { ...(rationNote ? { note: rationNote } : {}) });
-    }, [travelMgmt, handleGenerateWeather, partyPosition, terrain, weather, logTravel]);
+        // The enforced forage challenge's opened row (log honesty — EVERY other
+        // challenge seam mints challenge_opened; the camp enforcement is a
+        // challenge opening too). The store read is synchronous (the camp
+        // opened it this tick); only a source:'camp' instance counts — a
+        // wander/journey challenge left open from an earlier tick is not this
+        // camp's doing.
+        const forageChallenge = getRuntimeValue('campaign', 'travel-activeChallenge');
+        if (forageChallenge && forageChallenge.source === 'camp') {
+            logChallengeOpened(forageChallenge, pos, tileTerrain);
+        }
+        // The night watch row (placed_fired precedent — the camp row is the day
+        // refresh, THIS row is the night's arrival): the fired encounter's own
+        // title/description prose rides the row (Chronicle-as-story law). Only
+        // the IMMEDIATE watch lands here — an owed beat behind the enforced
+        // forage fires when the adjudication lands (the resolve lane's row).
+        if (nightEvent) {
+            logTravel('camp_encounter', pos, tileTerrain, weather, { evt: nightEvent });
+        }
+    }, [travelMgmt, handleGenerateWeather, partyPosition, terrain, weather, logTravel, logChallengeOpened]);
+
+    // The camp modal's GM force door (owner clarification 2027-01-02): arm the
+    // owed night watch's forced encounter on the open camp instance — the beat
+    // fires, forced, when the foraging adjudication lands. The door itself is
+    // gated on the owed camp face inside the modal (CampNightWatchRow); this
+    // handler is the validate-first belt.
+    const handleForceCampEncounter = useCallback(() => {
+        const armed = travelMgmt.forceCampNightWatch();
+        if (!armed) {
+            showMapToast('The camp night watch has no owed beat to force.', 4000);
+        }
+    }, [travelMgmt, showMapToast]);
 
     const handleReRollWeather = useCallback(() => {
         const previousWeather = weather;
@@ -1888,6 +1923,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     isLocalhost={isLocalhost}
                     onRoll={handleChallengeRoll}
                     onResolve={handleChallengeResolve}
+                    // The camp night watch's GM force door (owner clarification
+                    // 2027-01-02) rides the camp modal: while the foraging
+                    // waits, the GM may arm the owed night beat's forced
+                    // encounter (the row itself is gated on the owed camp face).
+                    onForceCampEncounter={handleForceCampEncounter}
                 />
 
                 {/* The party-marker Start Encounter door's mint confirm — the

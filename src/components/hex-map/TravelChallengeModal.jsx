@@ -219,6 +219,42 @@ function ChallengeAdjudicateRow({ challenge, isLocalhost, onResolve }) {
   );
 }
 
+// The GM's camp-night FORCE row (owner clarification 2027-01-02: the roll is
+// the app's suggestion — on the camp modal the GM may force the night combat
+// encounter instead of the roll). Rendered ONLY on the camp's owed instance
+// (source 'camp' + nightWatch true) on the GM face: while the foraging waits,
+// the GM arms the beat (`nightForce` rides the shared key — every device sees
+// the armed face); the encounter fires, forced, when the adjudication lands.
+// Camps stay every-origin; the force lever is GM agency.
+function CampNightWatchRow({ challenge, isLocalhost, onForceCampEncounter }) {
+  if (!isLocalhost || typeof onForceCampEncounter !== 'function') return null;
+  if (challenge.source !== 'camp' || challenge.nightWatch !== true) return null;
+  if (challenge.nightForce === true) {
+    return (
+      <div className="travel-challenge-nightwatch travel-challenge-nightwatch-forced" data-testid="travel-challenge-nightwatch-forced">
+        <i className="fa-solid fa-moon"></i>
+        <span>The GM has forced the night encounter — it fires when this foraging is adjudicated.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="travel-challenge-nightwatch" data-testid="travel-challenge-nightwatch">
+      <span className="travel-challenge-nightwatch-label">
+        <i className="fa-solid fa-moon"></i> Night watch:
+      </span>
+      <button
+        type="button"
+        className="travel-challenge-force-night"
+        data-testid="travel-challenge-force-night"
+        onClick={onForceCampEncounter}
+        title="Force a night combat encounter when the foraging is adjudicated — instead of the app's suggested roll (the roll is the suggestion; the GM does what is most appropriate for the story)"
+      >
+        <i className="fa-solid fa-moon"></i> Provoke Camp Encounter
+      </button>
+    </div>
+  );
+}
+
 // The roster derivation (validate-first, the no-fallback law — family #2's
 // proven shape): the roster IS the pick-identity lane, so every pick option
 // must be a usable non-empty string name. The old `c?.name || c` fallback
@@ -238,7 +274,7 @@ function rosterNames(characters) {
   return names;
 }
 
-function TravelChallengeModal({ challenge, characters, localCharacterName, isLocalhost, onRoll, onResolve }) {
+function TravelChallengeModal({ challenge, characters, localCharacterName, isLocalhost, onRoll, onResolve, onForceCampEncounter }) {
   // The roster-pick fallback state (per-client UI, never game state): only
   // used when this device's selected character is not in the roster — and
   // only while the pick itself is still in the roster (validate-first at the
@@ -286,6 +322,14 @@ function TravelChallengeModal({ challenge, characters, localCharacterName, isLoc
           />
           <span className="travel-challenge-terrain">Terrain: {challenge.terrain}</span>
         </div>
+        {/* The camp night watch's GM force door (owner clarification 2027-01-02)
+            rides the camp modal: the foraging resolves first, then the owed
+            night beat (forced or rolled) fires on this adjudication. */}
+        <CampNightWatchRow
+          challenge={challenge}
+          isLocalhost={isLocalhost}
+          onForceCampEncounter={onForceCampEncounter}
+        />
         <ChallengeAdjudicateRow challenge={challenge} isLocalhost={isLocalhost} onResolve={onResolve} />
       </div>
     </div>

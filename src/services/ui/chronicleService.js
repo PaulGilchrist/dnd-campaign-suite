@@ -67,6 +67,7 @@ const TRAVEL_ACTION_LABELS = {
   advance_with_event: 'Event triggered at',
   arrived: 'Arrived at',
   camp: 'Camped at',
+  camp_encounter: 'Night encounter at',
   forced_march: 'Forced march at',
   extreme_weather: 'Weather halted travel at',
   day_exhausted: 'Budget exhausted at',

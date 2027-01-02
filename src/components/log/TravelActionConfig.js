@@ -38,4 +38,7 @@ export const TRAVEL_ACTION_CONFIG = {
   // R7 (hex-crawl-travel-rework Phase 3): a placed encounter fired at the
   // traveled hex — the ambush row (the march row is the step's advance).
   placed_fired:      { icon: 'fa-crosshairs',         label: 'Placed encounter fired at', color: '#e87040' },
+  // The camp night watch (owner ask 2027-01-02): a combat encounter the camp
+  // seam's roll fired — the ambush row (the camp row is the day refresh).
+  camp_encounter:    { icon: 'fa-moon',               label: 'Night encounter at',  color: '#e87040' },
 };

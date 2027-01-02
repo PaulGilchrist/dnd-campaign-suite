@@ -308,6 +308,9 @@ describe('HexMap event & command wiring', () => {
         // getStore pattern from useTravelManagement.test.js) — clear the key
         // before EVERY test so a mid-test failure can never leak it forward.
         getStore('campaign').delete('travel-partyRations');
+        // Same for the enforced-forage opened-row probe key (the camp seam's
+        // synchronous store read).
+        getStore('campaign').delete('travel-activeChallenge');
         setupDefaultMocks();
     });
 
@@ -315,7 +318,11 @@ describe('HexMap event & command wiring', () => {
         // handlerReturn mirrors the real hook contract the gated log reads:
         // forcedMarch() returns true on a successful march (its false-refusal
         // side — zero log rows — is owned by HexMap.forced-march-refusal.test
-        // .jsx); forceCamp returns nothing and handleForceCamp ignores it.
+        // .jsx); forceCamp returns the FIRED night encounter or null (owner ask
+        // 2027-01-02 — the camp night watch) and handleForceCamp mints the
+        // camp_encounter ambush row from it (pinned below). The matrix rows
+        // below mock forceCamp to undefined (the declined watch) — the camp
+        // row stands alone, exactly as before the night watch shipped.
         // Banner-row terrain parity (owner ruling 2026-12-08): both rows stamp
         // the current hex's REAL terrain via the hexTerrainAt seam (unknown
         // in-bounds hex plays 'plains', mirroring the engine); a genuinely
@@ -382,6 +389,108 @@ describe('HexMap event & command wiring', () => {
                 weather: 'Clear', weatherIcon: null, eventType: null, eventTitle: null,
                 ...(message ? { message } : {}),
             });
+        });
+
+        // The camp night watch (owner ask 2027-01-02): the hook RETURNS the
+        // fired night encounter — handleForceCamp mints the camp_encounter
+        // ambush row (placed_fired precedent: the camp row is the day refresh,
+        // this row is the night's arrival) with the event's own type/title/
+        // description prose riding it (Chronicle-as-story law).
+        it('a fired night encounter mints the camp_encounter ambush row beside the camp row', () => {
+            const nightEvent = {
+                type: 'combat', id: 'plains-combat-wolves',
+                title: 'Wolves at Camp', description: 'Eyes in the dark.',
+            };
+            const addEntry = vi.fn();
+            const tm = makeTravelMgmt({
+                isTravelActive: true,
+                currentPosition: { col: 10, row: 5 },
+                forceCamp: vi.fn(() => nightEvent),
+            });
+            useTravelManagement.mockReturnValue(tm);
+            useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
+            useMapLoader.mockReturnValue(makeMapLoader({
+                partyPosition: { col: 10, row: 5 },
+                terrain: { '10,5': 'forest' },
+                weather: { label: 'Clear' },
+            }));
+            render(<HexMap campaignName="test" mapName="test-map" />);
+            fireEvent.click(screen.getByTestId('btn-camp'));
+            expect(tm.forceCamp).toHaveBeenCalledTimes(1);
+            // Exactly two rows: the camp (day refresh) + the night's arrival.
+            expect(addEntry).toHaveBeenCalledTimes(2);
+            expect(addEntry).toHaveBeenCalledWith({
+                type: 'travel', action: 'camp_encounter', hex: { col: 10, row: 5 }, terrain: 'forest',
+                weather: 'Clear', weatherIcon: null,
+                eventType: 'combat', eventTitle: 'Wolves at Camp',
+                eventDescription: 'Eyes in the dark.',
+            });
+        });
+
+        it('a declined night watch (null return) mints the camp row alone', () => {
+            const addEntry = vi.fn();
+            const tm = makeTravelMgmt({
+                isTravelActive: true,
+                currentPosition: { col: 10, row: 5 },
+                forceCamp: vi.fn(() => null),
+            });
+            useTravelManagement.mockReturnValue(tm);
+            useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
+            useMapLoader.mockReturnValue(makeMapLoader({
+                partyPosition: { col: 10, row: 5 },
+                terrain: { '10,5': 'forest' },
+                weather: { label: 'Clear' },
+            }));
+            render(<HexMap campaignName="test" mapName="test-map" />);
+            fireEvent.click(screen.getByTestId('btn-camp'));
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry.mock.calls[0][0].action).toBe('camp');
+        });
+
+        // Log honesty (the enforced forage challenge's opened row): EVERY other
+        // challenge seam mints challenge_opened — the camp enforcement is a
+        // challenge opening too. The store read is synchronous (the camp opened
+        // it this tick); only a source:'camp' instance counts.
+        it('the enforced forage challenge opening mints its challenge_opened row', () => {
+            getStore('campaign').set('travel-activeChallenge', {
+                id: 'wilderness-forage', source: 'camp', title: 'Forage for the Party', kind: 'hazard',
+            });
+            const addEntry = vi.fn();
+            const tm = makeTravelMgmt({ isTravelActive: true, currentPosition: { col: 10, row: 5 } });
+            useTravelManagement.mockReturnValue(tm);
+            useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
+            useMapLoader.mockReturnValue(makeMapLoader({
+                partyPosition: { col: 10, row: 5 },
+                terrain: { '10,5': 'forest' },
+                weather: { label: 'Clear' },
+            }));
+            render(<HexMap campaignName="test" mapName="test-map" />);
+            fireEvent.click(screen.getByTestId('btn-camp'));
+            const opened = addEntry.mock.calls.map(([e]) => e).filter((e) => e.action === 'challenge_opened');
+            expect(opened).toHaveLength(1);
+            expect(opened[0]).toMatchObject({
+                challengeId: 'wilderness-forage', title: 'Forage for the Party', terrain: 'forest',
+            });
+        });
+
+        it('a wander/journey challenge left open from an earlier tick mints NO opened row', () => {
+            getStore('campaign').set('travel-activeChallenge', {
+                id: 'plains-puzzle-wagon', source: 'wander', title: 'The Broken Wagon', kind: 'puzzle',
+            });
+            const addEntry = vi.fn();
+            const tm = makeTravelMgmt({ isTravelActive: true, currentPosition: { col: 10, row: 5 } });
+            useTravelManagement.mockReturnValue(tm);
+            useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
+            useMapLoader.mockReturnValue(makeMapLoader({
+                partyPosition: { col: 10, row: 5 },
+                terrain: { '10,5': 'forest' },
+                weather: { label: 'Clear' },
+            }));
+            render(<HexMap campaignName="test" mapName="test-map" />);
+            fireEvent.click(screen.getByTestId('btn-camp'));
+            const opened = addEntry.mock.calls.map(([e]) => e).filter((e) => e.action === 'challenge_opened');
+            expect(opened).toHaveLength(0);
+            expect(addEntry).toHaveBeenCalledTimes(1); // the camp row alone
         });
     });
 

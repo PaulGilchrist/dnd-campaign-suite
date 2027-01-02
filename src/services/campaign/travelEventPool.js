@@ -238,14 +238,20 @@ function applyReskin(instance, terrain, ledgerSize) {
  * @param {Array} args.eventRows - /data/travel-events.json rows
  * @param {Array} args.challengeRows - /data/travel-challenges.json defs
  * @param {Array<string>} args.usedIds - the travel-eventsUsed ledger
+ * @param {string|null} [args.typeFilter] - restricts the draw to one event type
+ *   (the camp night watch's 'combat' draw — owner ask 2027-01-02). The filter
+ *   runs BEFORE the dedupe/reskin/archetype machinery, so every downstream
+ *   law is unchanged; a terrain with no rows of the type declines the roll.
  * @returns {{ instance: object, reskinned: boolean } | null} null when the
  *   pool is unusable/empty or a challenge row's def is missing (content error
  *   — declined loudly, never as a junk instance)
  */
 export function pickTravelEvent({
   terrain, routeArchetype = null, eventRows = [], challengeRows = [], usedIds = [],
+  typeFilter = null,
 }) {
-  const rows = shapeReadEventRows(eventRows).filter((row) => row.terrain === terrain);
+  let rows = shapeReadEventRows(eventRows).filter((row) => row.terrain === terrain);
+  if (typeFilter) rows = rows.filter((row) => row.type === typeFilter);
   if (rows.length === 0) return null;
   const defs = shapeReadChallenges(challengeRows);
   const defFor = (id) => defs.find((d) => d.id === id);
@@ -341,9 +347,12 @@ export function pickJourneyChallenge({ terrain, challengeRows = [], usedIds = []
  * 'wander' (event pool) or 'journey' (the route's set-piece slot). The
  * OPTIONAL onPartial content field is normalized HERE — the one builder — so
  * every instance carries the canonical three-block shape (no `?? []` branches
- * downstream).
+ * downstream). The camp night watch's owed legs (owner clarification 2027-01-02:
+ * the encounter is a camp-night beat that fires AFTER the enforced foraging
+ * phase, and the GM's force variant replaces the roll) are normalized HERE too
+ * — every instance carries them, non-camp sources default both to false.
  */
-export function buildChallengeInstance(def, { source = 'wander', terrain, startSuccesses = 0 } = {}) {
+export function buildChallengeInstance(def, { source = 'wander', terrain, startSuccesses = 0, nightWatch = false, nightForce = false } = {}) {
   return {
     // The event-pool discriminator: a challenge instance is ALWAYS type
     // 'challenge' (the fire lane routes on it; `kind` below is the challenge's
@@ -355,6 +364,9 @@ export function buildChallengeInstance(def, { source = 'wander', terrain, startS
     kind: def.kind,
     terrain,
     source,
+    // The camp night watch's owed beat (canonical legs — see the doc block).
+    nightWatch,
+    nightForce,
     approaches: def.approaches.map((a) => ({
       label: a.label,
       ability: a.ability,

@@ -394,12 +394,18 @@ describe('buildNarratorMessages — travel facts, byte-exact', () => {
 
     it('event/route/challenge legs — every namedLeg clause empty when its leg is absent', () => {
         expect(userOf({ type: 'event', phase: 'accepted' })).toBe('Event: travel event accepted.');
-        expect(userOf({ type: 'event', phase: 'triggered', eventType: 'combat', eventTitle: 'Wolves on the Hunt', terrain: 'forest' }))
-            .toBe('Event: travel event triggered. Type: combat. Title: Wolves on the Hunt. Terrain: forest.');
+        // Bug fix 2027-01-02: 'accepted' is the ONLY phase the lane carries —
+        // the trigger seam is silent, so its facts shape is gone with it.
+        expect(userOf({ type: 'event', phase: 'accepted', eventType: 'combat', eventTitle: 'Wolves on the Hunt', terrain: 'forest' }))
+            .toBe('Event: travel event accepted. Type: combat. Title: Wolves on the Hunt. Terrain: forest.');
         expect(userOf({ type: 'route', routeName: 'High Pass' })).toBe('Event: route committed. Route: High Pass.');
         expect(userOf({ type: 'challenge', phase: 'resolved' })).toBe('Event: journey challenge resolved.');
         expect(userOf({ type: 'challenge', phase: 'opened', title: 'The Door of Three Minds' }))
             .toBe('Event: journey challenge opened. Title: The Door of Three Minds.');
+        // The resolved outcome leg (owner ask 2027-01-02 — success and failure
+        // speak different sentences).
+        expect(userOf({ type: 'challenge', phase: 'resolved', title: 'Forage for the Party', outcome: 'success' }))
+            .toBe('Event: journey challenge resolved. Title: Forage for the Party. Outcome: success.');
     });
 
     it('camp/arrival legs — a bare beat carries no trailing clause', () => {

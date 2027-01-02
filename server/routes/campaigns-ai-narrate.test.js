@@ -244,11 +244,10 @@ describe('POST /ai/narrate — the travel family (validation + facts)', () => {
             { type: 'advance' },
             { type: 'terrain', terrain: 'forest', fromTerrain: 'plains' },
             { type: 'weather', weather: 'Extreme' },
-            { type: 'event', phase: 'triggered', eventType: 'combat', eventTitle: 'Wolves on the Hunt', terrain: 'forest' },
-            { type: 'event', phase: 'accepted', eventTitle: 'Travelling Merchant' },
+            { type: 'event', phase: 'accepted', eventType: 'combat', eventTitle: 'Wolves on the Hunt', terrain: 'forest' },
             { type: 'route', routeName: 'High Pass' },
             { type: 'challenge', phase: 'opened', title: 'The Door of Three Minds' },
-            { type: 'challenge', phase: 'resolved' },
+            { type: 'challenge', phase: 'resolved', title: 'Forage for the Party', outcome: 'success' },
             { type: 'camp', terrain: 'plains', weather: 'Clear' },
             { type: 'arrival', terrain: 'plains' },
         ];
@@ -261,10 +260,11 @@ describe('POST /ai/narrate — the travel family (validation + facts)', () => {
         // Spot-check the facts legs the chronicler receives.
         expect(userMessageOf(fetchFn, 2).user).toContain('New terrain: forest');
         expect(userMessageOf(fetchFn, 2).user).toContain('Previous terrain: plains');
-        expect(userMessageOf(fetchFn, 4).user).toContain('travel event triggered');
+        expect(userMessageOf(fetchFn, 4).user).toContain('travel event accepted');
         expect(userMessageOf(fetchFn, 4).user).toContain('Title: Wolves on the Hunt');
-        expect(userMessageOf(fetchFn, 6).user).toContain('Route: High Pass');
-        expect(userMessageOf(fetchFn, 9).user).toContain('Event: camp');
+        expect(userMessageOf(fetchFn, 5).user).toContain('Route: High Pass');
+        expect(userMessageOf(fetchFn, 7).user).toContain('Outcome: success');
+        expect(userMessageOf(fetchFn, 8).user).toContain('Event: camp');
     });
 
     it('travel events get the road-worn chronicler system; combat keeps the Phase 1 narrator', async () => {
@@ -282,14 +282,30 @@ describe('POST /ai/narrate — the travel family (validation + facts)', () => {
         expect(res.status).toBe(400);
     });
 
-    it('event with a phase outside triggered/accepted ⇒ 400', async () => {
-        const res = await post(createTestApp(), { event: { type: 'event', phase: 'resolved' } });
+    it('event with a phase outside accepted ⇒ 400 (the trigger phase is retired — bug fix 2027-01-02)', async () => {
+        // 'triggered' is the pinned regression face: the client used to narrate
+        // the event BEFORE the Accept press; the validator now refuses it.
+        const res = await post(createTestApp(), { event: { type: 'event', phase: 'triggered' } });
         expect(res.status).toBe(400);
+        const resolved = await post(createTestApp(), { event: { type: 'event', phase: 'resolved' } });
+        expect(resolved.status).toBe(400);
     });
 
     it('challenge with a phase outside opened/resolved ⇒ 400', async () => {
         const res = await post(createTestApp(), { event: { type: 'challenge', phase: 'skipped' } });
         expect(res.status).toBe(400);
+    });
+
+    it('challenge with an unknown outcome DROPS the leg (the neutral resolved line speaks)', async () => {
+        const fetchFn = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ message: { content: 'x' } }) }));
+        vi.stubGlobal('fetch', fetchFn);
+        const res = await post(createTestApp(), {
+            event: { type: 'challenge', phase: 'resolved', title: 'Forage for the Party', outcome: 'victory' },
+        });
+        expect(res.status).toBe(200);
+        const user = userMessageOf(fetchFn).user;
+        expect(user).toContain('journey challenge resolved');
+        expect(user).not.toContain('Outcome');
     });
 
     it('route without routeName ⇒ 400', async () => {
