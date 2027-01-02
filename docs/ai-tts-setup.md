@@ -158,6 +158,11 @@ the app console.
   (`api/src/models/v1_0/kokoro-v1_0.pth`) exist. Otherwise the server logs one plain-English
   line saying the engine is not installed (pointing at this guide) and continues.
 - An engine already listening on :8880 is **reused**, never double-started.
+- **Boot order:** the engine auto-start runs BEFORE the Express server binds its
+  port, so the startup banner (the Dungeon Master / Player URLs) is the last
+  thing the app itself logs at boot and stays visible in the terminal. A
+  cold-started engine's warm-up output still streams into the console after the
+  banner (engine logs are forwarded straight through).
 - A failed spawn (missing `uv`, broken venv) is logged honestly to the console; narration
   falls back to the per-line OS voice in every failure mode — the fallback IS the product.
 
