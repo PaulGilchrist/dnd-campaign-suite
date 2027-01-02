@@ -6,8 +6,12 @@
 // idiom, NEVER the runtime store): the cue lane in services/ui/audioCues.js
 // reads them directly, so no campaign data is involved and other tabs are
 // deliberately untouched — sound is per-seat, unlike the shared ambience
-// volume beside it. Flipping ON previews the cue lane (the click itself is
-// the browser's unlock gesture, so the preview is honest, not guaranteed
+// volume beside it. The toggle is IMMEDIATE like the volume setters (QA
+// backlog 2027-01-01): setSfxEnabled silences live pooled beds on OFF and
+// resumes the current surface's wanted bed on ON (services/ui/audioCues.js
+// owns that law — both toggle doors ride the same service, so behavior can
+// never fork). Flipping ON previews the cue lane (the click itself is the
+// browser's unlock gesture, so the preview is honest, not guaranteed
 // silent-play).
 
 import { useState } from 'react';

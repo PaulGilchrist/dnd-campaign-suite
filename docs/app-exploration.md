@@ -194,7 +194,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2027-01-01 (explore cycle 19) — SFX ON/OFF toggle is deferred for live beds while volume is immediate (asymmetry).** The `MusicSfxControls` toggle (hosted in both the Music view and the new `MapAudioChip` popover) writes `sfx-enabled` and gates FUTURE starts (`startLoop`/`gate` check `isSfxEnabled()` at entry — `audioCues.js:265,303`), but does NOT stop an already-playing loop: toggling OFF mid-bed leaves the bed audibly playing until the surface changes (live-witnessed on audit-haven — toggle OFF, zero pause calls, bed kept looping). The VOLUME setters ARE immediate (live re-stamp of pooled elements, proven both directions this run), so the two controls on the same popover have different immediacy semantics; and with SFX off, leaving + re-entering a board starts NO bed (start gated) and toggling back ON does not resume one either (no resume lane — the bed only starts at a surface mount). Candidate fix (implement workflow): on toggle-OFF, `stopLoop` every live pooled bed (and on toggle-ON, restart the CURRENT surface's wanted bed — the host's mount effect already knows the wanted key); OR keep the law and re-scope the toggle copy ("Mute sound effects" → the cue lane is what it mutes). One-line-ish in `MusicSfxControls.jsx`/`audioCues.js`; per-seat law unchanged (localStorage pref, zero server).
 
 
 

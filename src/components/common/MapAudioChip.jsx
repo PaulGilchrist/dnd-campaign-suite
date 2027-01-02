@@ -16,9 +16,11 @@
 // Per-seat law (the MusicSfxControls precedent): every control here is a
 // localStorage UI pref (theme-toggle idiom) — the chip renders for GM and
 // LAN visitors alike (NO localhost gate; sound is per-seat), with ZERO
-// runtime-store writes, ZERO server traffic, ZERO new EventSource. Volume
-// re-application is immediate via the media APIs (the audioCues setters
-// stamp live pooled elements) — no timers anywhere.
+// runtime-store writes, ZERO server traffic, ZERO new EventSource. Re-
+// application is immediate via the media APIs (the audioCues setters stamp
+// live pooled elements — the bed volume AND, since the 2027-01-01 QA fix,
+// the SFX toggle: OFF silences the live bed, ON resumes the current
+// surface's wanted bed) — no timers anywhere.
 //
 // Popover chrome: the narration-settings-popover card idiom (dark theme-
 // agnostic card + field rows — the poi-popover/travel-panel family),

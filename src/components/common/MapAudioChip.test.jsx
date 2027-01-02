@@ -5,7 +5,9 @@
 // MusicSfxControls.test.jsx idiom): the contract is the face it mounts, the
 // portaled popover it opens, the localStorage pref bytes the three controls
 // write (sfx-enabled / sfx-volume / bed-volume — the theme-toggle pref idiom,
-// zero fetch), and the immediate live re-application law for the bed channel.
+// zero fetch), and the immediate live re-application law — the bed channel
+// AND the SFX toggle (QA backlog 2027-01-01: OFF silences the live bed at the
+// flip, ON resumes the wanted bed).
 // The SFX toggle/slider BEHAVIOR itself is MusicSfxControls' own pinned
 // contract (reused as-is here, never forked) — pinned at this face only to
 // prove the embedding.
@@ -95,6 +97,20 @@ describe('MapAudioChip', () => {
         fireEvent.click(chip());
         fireEvent.change(bedSlider(), { target: { value: '20' } });
         expect(bed.volume).toBe(0.2); // immediate — not on the bed's next start
+    });
+
+    it('the chip door\'s SFX toggle is IMMEDIATE too: OFF silences the live bed, ON resumes it (one behavior, two doors)', () => {
+        render(<MapAudioChip />);
+        unlock();
+        startLoop('surface-dungeon'); // the board's wanted bed, live under the popover
+        const bed = MockAudio.instances[0];
+        fireEvent.click(chip()); // open the popover
+        fireEvent.click(sfxToggle()); // OFF
+        expect(localStorage.getItem('sfx-enabled')).toBe('0');
+        expect(bed.paused).toBe(true); // the live bed stops AT THE FLIP — behind the chip
+        fireEvent.click(sfxToggle()); // ON
+        expect(bed.paused).toBe(false); // the wanted bed resumes — no surface remount
+        expect(bed.play).toHaveBeenCalledTimes(2);
     });
 
     it('anchors the portaled card at the chip\'s computed viewport position — below when it fits, flipped above at the bottom edge, clamped right', () => {

@@ -19,6 +19,19 @@
 // weather); nothing here runs a timer — Audio.loop and element
 // .play()/.pause() are browser media APIs, not scheduled game logic.
 //
+// TOGGLE IMMEDIACY (QA backlog 2027-01-01 — the asymmetry fix): the
+// ON/OFF toggle now carries the SAME immediacy as both volume setters.
+// OFF silences EVERY live pooled bed in place (no "keeps playing until the
+// surface changes" residual); ON resumes the CURRENT wanted bed — the key
+// `startLoop` last recorded (`currentBedKey`, the ambience lane's single
+// wanted-bed slot, cleared by that key's `stopLoop`) — through the FULL gate
+// chain, so no surface remount/navigation is needed and the Sound Owner /
+// unlock / pending-want laws re-run verbatim at resume time. The wanted-bed
+// record SURVIVES the OFF flip (the host lifecycle owns it: the surface's
+// unmount `stopLoop` still clears it, so a bed never resurrects after the
+// board is left), and it records even while disabled/locked so a wanted-bed
+// change made WHILE muted still resumes on the ON flip.
+//
 // Unlock model: browsers refuse media playback until the user has interacted
 // with the page. The service settles `unlocked` two ways: a one-time `pointerdown` listener armed EAGERLY at module load, and — because SPA
 // lazy-loading can make the module EVALUATE after the session's clicks — a
@@ -139,8 +152,26 @@ export function isSfxEnabled() {
     try { return localStorage.getItem(ENABLED_KEY) !== '0'; } catch { return true; }
 }
 
+/** Persist the per-client SFX gate AND apply it IMMEDIATELY to the live
+ *  ambience lane — the toggle's immediacy now matches the two volume setters
+ *  (QA backlog 2027-01-01, the asymmetry fix). OFF silences EVERY pooled bed
+ *  in place (the same stop shape stopLoop uses, minus the wanted-bed record —
+ *  the record SURVIVES OFF so the ON flip can resume it; the host lifecycle's
+ *  later stopLoop still clears it, so a bed never resurrects after the board
+ *  is left). ON resumes the CURRENT wanted bed through startLoop — the FULL
+ *  gate chain re-runs at resume time (Sound Owner, unlock, pending-want), so
+ *  no surface remount is needed and no law is bypassed. One-shots are never
+ *  touched here: OFF's future-start gate (gate()/startLoop entry) already
+ *  covers them, and ON's hit-cue preview is the component's own playCue. */
 export function setSfxEnabled(on) {
     try { localStorage.setItem(ENABLED_KEY, on ? '1' : '0'); } catch { /* ignore */ }
+    if (on) {
+        if (currentBedKey) startLoop(currentBedKey);
+        return;
+    }
+    for (const [key, el] of pool.entries()) {
+        if (isBedKey(key)) silence(el);
+    }
 }
 
 export function getSfxVolume() {
@@ -187,6 +218,12 @@ export function setBedVolume(volume) {
 let unlocked = false;
 let unlockListener = null;
 let pendingLoop = null; // loop key wanted while still locked (see header)
+// The ambience lane's CURRENT wanted bed (the toggle-ON resume slot — see the
+// header's toggle-immediacy law): the key `startLoop` last recorded for a bed,
+// cleared when that key's `stopLoop` runs (the host lifecycle owns it). One
+// slot, not a list — exactly ONE bed plays at a time (the SurfaceAmbience
+// FLOOR mixing law), so the newest wanted bed IS the wanted bed.
+let currentBedKey = null;
 
 function unlockOnFirstGesture() {
     if (unlockListener || typeof document === 'undefined') return;
@@ -234,6 +271,7 @@ export function resetAudioCues() {
     unlockListener = null;
     unlocked = false;
     pendingLoop = null;
+    currentBedKey = null;
     unlockOnFirstGesture(); // cold module state = eagerly armed, mirror load
 }
 
@@ -294,12 +332,17 @@ export function playCue(key) {
 /** Start a looping bed (weather ambience). Already-playing loops are left
  *  untouched — starting is idempotent, there is no clock-based fade. While
  *  still gesture-locked the wanted key is remembered (CURRENT truth, not an
- *  event) and started at unlock; see the unlock model in the header. */
+ *  event) and started at unlock; see the unlock model in the header. The bed
+ *  is ALSO recorded as the lane's CURRENT wanted bed (`currentBedKey`) BEFORE
+ *  the gates run — the toggle-ON resume slot (header: toggle immediacy) — so
+ *  a wanted-bed change made while muted/locked/non-owner still resumes on the
+ *  ON flip, which re-enters startLoop and re-runs every gate verbatim. */
 export function startLoop(key) {
     if (!CUE_URLS[key]) {
         console.error(`[audioCues] unknown cue "${key}"`);
         return;
     }
+    if (isBedKey(key)) currentBedKey = key;
     if (!isSfxEnabled() || typeof Audio === 'undefined') return;
     if (!isSoundOwnerHere()) return;
     refreshUnlock();
@@ -314,16 +357,26 @@ export function startLoop(key) {
     if (el.paused) attemptPlay(el);
 }
 
-/** Stop a looping bed immediately (instant stop, simplest honest thing).
- *  Also drops a not-yet-unlocked pending want, so a bed the user already
- *  left can never start late. */
-export function stopLoop(key) {
-    if (pendingLoop === key) pendingLoop = null;
-    const el = pool.get(key);
-    if (!el) return;
+/** The ONE instant-stop shape for a pooled element (loop off, position
+ *  reset) — shared by stopLoop and the toggle-OFF pool walk, so both doors
+ *  silence a bed identically. */
+function silence(el) {
     el.pause();
     el.loop = false;
     el.currentTime = 0;
+}
+
+/** Stop a looping bed immediately (instant stop, simplest honest thing).
+ *  Also drops a not-yet-unlocked pending want, so a bed the user already
+ *  left can never start late — and clears the wanted-bed record when it is
+ *  THIS key's, so the toggle-ON resume lane never resurrects a bed whose
+ *  surface has been left. */
+export function stopLoop(key) {
+    if (pendingLoop === key) pendingLoop = null;
+    if (currentBedKey === key) currentBedKey = null;
+    const el = pool.get(key);
+    if (!el) return;
+    silence(el);
 }
 
 // roll-entry branch of the decoder: attack outcomes + raw save results.

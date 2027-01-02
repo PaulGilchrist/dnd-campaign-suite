@@ -10,7 +10,7 @@
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MusicSfxControls from './MusicSfxControls.jsx';
-import { DEFAULT_SFX_VOLUME, resetAudioCues } from '../../services/ui/audioCues.js';
+import { DEFAULT_SFX_VOLUME, resetAudioCues, startLoop } from '../../services/ui/audioCues.js';
 
 const MockAudio = globalThis.Audio;
 const unlock = () => document.dispatchEvent(new Event('pointerdown'));
@@ -60,6 +60,21 @@ describe('MusicSfxControls', () => {
         expect(played).toHaveLength(1);
         expect(played[0].play).toHaveBeenCalledTimes(1);
         expect(localStorage.getItem('sfx-enabled')).toBe('1');
+    });
+
+    it('the toggle is IMMEDIATE: OFF silences a live bed, ON resumes it (no surface remount needed)', () => {
+        unlock(); // the browser-gesture unlock the service's gate demands
+        startLoop('surface-dungeon'); // the board's wanted bed, live
+        const bed = MockAudio.instances[0];
+        expect(bed.paused).toBe(false);
+        fireEvent.click(toggleBtn()); // OFF
+        expect(localStorage.getItem('sfx-enabled')).toBe('0');
+        expect(bed.paused).toBe(true); // the live bed stops AT THE FLIP
+        fireEvent.click(toggleBtn()); // ON
+        expect(bed.paused).toBe(false); // the wanted bed resumes — no remount/navigation
+        expect(bed.play).toHaveBeenCalledTimes(2);
+        expect(MockAudio.instances).toHaveLength(2); // bed + the hit preview only
+        expect(MockAudio.instances[1].src).toBe('/audio/hit.wav');
     });
 
     it('the slider writes the per-client volume pref (and never the shared store)', () => {

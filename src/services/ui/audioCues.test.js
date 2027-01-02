@@ -9,7 +9,10 @@
 // silence), the per-client localStorage prefs (enabled default ON; the TWO
 // volume channels — sfx-volume one-shots vs bed-volume looping beds, the
 // isBedKey predicate as the single source of truth — each clamped +
-// live-applied to its own elements), the single-element pool (same-cue restart = the
+// live-applied to its own elements), the SFX-TOGGLE IMMEDIACY lane (QA
+// backlog 2027-01-01: OFF silences every live pooled bed at the flip; ON
+// resumes the current wanted bed through the full gate chain — no remount,
+// no law bypassed), the single-element pool (same-cue restart = the
 // only machine-gun dedupe; distinct cues layer), the weather loop
 // lifecycle incl. the pending-want laws while locked, and the surface-bed
 // lifecycle (owner ruling 2027-01-01: the same loop/gate/pending-want laws
@@ -507,5 +510,124 @@ describe('surface bed lifecycle (owner ruling 2027-01-01)', () => {
         startLoop('surface-dungeon');
         document.dispatchEvent(new Event('pointerdown'));
         expect(elements()).toHaveLength(0);
+    });
+});
+
+// The SFX toggle's IMMEDIACY lane (QA backlog 2027-01-01 — the asymmetry fix):
+// the toggle used to gate only FUTURE starts while both volume setters re-
+// stamped live pooled elements, so an OFF flip mid-bed left the bed audibly
+// playing and an ON flip never resumed it. setSfxEnabled now mirrors the
+// volume setters' live law: OFF silences every pooled bed in place; ON resumes
+// the CURRENT wanted bed (the startLoop-recorded key) through the FULL gate
+// chain — no surface remount, no law bypassed. The wanted-bed record survives
+// OFF (the host lifecycle's stopLoop still clears it) and records even while
+// muted, so the ON flip resumes whatever the ambience lane wants NOW.
+describe('SFX toggle immediacy (QA backlog 2027-01-01)', () => {
+    it('OFF silences a live surface bed AT THE FLIP — the exact stop shape, no residual looping', () => {
+        unlock();
+        startLoop('surface-dungeon');
+        const bed = elements()[0];
+        expect(bed.paused).toBe(false);
+        expect(bed.loop).toBe(true);
+
+        setSfxEnabled(false);
+
+        expect(bed.pause).toHaveBeenCalledTimes(1);
+        expect(bed.paused).toBe(true);
+        expect(bed.loop).toBe(false);
+        expect(bed.currentTime).toBe(0);
+        expect(bed.play).toHaveBeenCalledTimes(1); // no re-start, no late play
+        expect(localStorage.getItem('sfx-enabled')).toBe('0');
+    });
+
+    it('OFF silences a live weather bed too — isBedKey routes BOTH bed namespaces through the one walk', () => {
+        unlock();
+        startLoop('weather-rain');
+        const bed = elements()[0];
+        setSfxEnabled(false);
+        expect(bed.paused).toBe(true);
+        expect(bed.loop).toBe(false);
+    });
+
+    it('ON resumes the wanted bed on the SAME pooled element — no remount, no new element', () => {
+        unlock();
+        startLoop('surface-dungeon');
+        const bed = elements()[0];
+        setSfxEnabled(false);
+        expect(bed.paused).toBe(true);
+
+        setSfxEnabled(true);
+
+        expect(elements()).toHaveLength(1); // the pool reuses the bed element
+        expect(bed.paused).toBe(false);
+        expect(bed.loop).toBe(true);
+        expect(bed.play).toHaveBeenCalledTimes(2); // the resume re-play
+        expect(localStorage.getItem('sfx-enabled')).toBe('1');
+    });
+
+    it('ON with NO wanted bed is a no-op — nothing to resume, nothing created', () => {
+        unlock();
+        setSfxEnabled(false);
+        setSfxEnabled(true);
+        expect(elements()).toHaveLength(0); // no bed was ever wanted
+    });
+
+    it('a bed LEFT while OFF stays left — the host lifecycle\'s stopLoop clears the wanted record', () => {
+        unlock();
+        startLoop('surface-dungeon');
+        const bed = elements()[0];
+        stopLoop('surface-dungeon'); // the surface unmounts (board left)
+        setSfxEnabled(false);
+        setSfxEnabled(true);
+        expect(elements()).toHaveLength(1);
+        expect(bed.play).toHaveBeenCalledTimes(1); // the single start — NO resurrection
+        expect(bed.paused).toBe(true);
+    });
+
+    it('a wanted-bed change made WHILE OFF is recorded — ON resumes the NEWEST want', () => {
+        unlock();
+        setSfxEnabled(false);
+        startLoop('surface-overland'); // the hex floor, wanted while muted
+        startLoop('weather-wind');     // the weather bed takes the floor — newest want
+        expect(elements()).toHaveLength(0); // muted: still silent
+        setSfxEnabled(true);
+        const el = elements()[0];
+        expect(el.src).toContain('/audio/weather-wind.wav'); // the newest want resumes
+        expect(el.loop).toBe(true);
+    });
+
+    it('locked: an OFF/ON round trip keeps the pending want — the bed still starts AT unlock', () => {
+        // Cold module = gesture-locked (beforeEach's resetAudioCues re-arms it).
+        startLoop('weather-wind'); // locked → pending want + wanted-bed record, silent
+        expect(elements()).toHaveLength(0);
+        setSfxEnabled(false); // OFF — the pool is empty (nothing was ever created)
+        setSfxEnabled(true);  // ON — re-arms the pending want through startLoop
+        expect(elements()).toHaveLength(0); // still locked → still silent
+        document.dispatchEvent(new Event('pointerdown'));
+        const el = elements()[0];
+        expect(el.src).toContain('/audio/weather-wind.wav');
+        expect(el.play).toHaveBeenCalledTimes(1);
+    });
+
+    it('the ON resume re-runs the Sound Owner gate — a non-owner tab stays silent', () => {
+        unlock();
+        startLoop('surface-dungeon');
+        const bed = elements()[0];
+        setSfxEnabled(false);
+        localStorage.setItem('initiative-tv', '1'); // sound now lives on the TV screen
+        setSfxEnabled(true);
+        expect(bed.play).toHaveBeenCalledTimes(1); // the resume attempt is gate-refused
+        expect(bed.paused).toBe(true);
+    });
+
+    it('the OFF walk never touches one-shots — the cue lane\'s future-start gate is theirs', () => {
+        unlock();
+        playCue('hit');
+        const oneShot = elements().find(el => el.src.includes('/audio/hit.wav'));
+        startLoop('surface-dungeon');
+        setSfxEnabled(false); // the walk silences the bed only
+        expect(oneShot.volume).toBe(DEFAULT_SFX_VOLUME); // volume untouched…
+        playCue('crit'); // …and the one-shot lane stays gated OFF (future-start law)
+        expect(elements().some(el => el.src.includes('/audio/crit.wav'))).toBe(false);
     });
 });
