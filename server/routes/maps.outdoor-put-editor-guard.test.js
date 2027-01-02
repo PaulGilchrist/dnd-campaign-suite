@@ -165,7 +165,17 @@ describe('maps PUT outdoor — editor-scope differential', () => {
                     partyPosition: { col: 9, row: 4 },
                     marchingOrder: ['AasimarTest'],
                     travelState: { travelMode: 'planning', path: ['9,4', '10,4'] },
-                    weather: { label: 'Clear', budgetMod: 1 },
+                    // A canonical weather ROW (the PUT's weather row-shape
+                    // guard refuses any non-row shape; null/absent still pass).
+                    weather: {
+                        condition: 'clear',
+                        label: 'Clear',
+                        icon: 'sun',
+                        moveCostMod: 1,
+                        budgetMod: 1,
+                        encounterMod: 0,
+                        description: 'Clear skies — no effect on travel',
+                    },
                 }));
 
             expect(res.status).toBe(200);

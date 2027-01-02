@@ -69,7 +69,17 @@ const STORED_HEX = {
     panY: 30,
     marchingOrder: ['AasimarTest'],
     partyPosition: { col: 8, row: 4 },
-    weather: { label: 'Clear', budgetMod: 1 },
+    // A canonical weather ROW (the whole-doc PUT's weather row-shape guard
+    // refuses any non-row shape — the picker/roll write exactly this shape).
+    weather: {
+        condition: 'clear',
+        label: 'Clear',
+        icon: 'sun',
+        moveCostMod: 1,
+        budgetMod: 1,
+        encounterMod: 0,
+        description: 'Clear skies — no effect on travel',
+    },
     travelState: null,
     fitVersion: 1,
 };

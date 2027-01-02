@@ -205,8 +205,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2027-01-01 (cycle 21): map-doc PUT lanes accept ANY JSON shape for `weather` — a bare-string condition saves 200 and is then inert on every read face with zero feedback** (the picker select reads `weather?.condition`, the 2D overlay and the 3D scene look the condition up by key, so a string reads as "unset" everywhere). The authored write lane validates (`weatherRowFor` refuses unknown conditions loudly) but the whole-doc PUT lane does not shape-guard the field, so a hand-forged or foreign writer can poison the doc silently. Candidate: a shape guard on the map-doc save lane in the `bindingFieldsError`/`buildingOptionsError` idiom (server/routes/maps.js) rejecting a non-row `weather` with plain-English copy; read faces stay as-is (honest unset). Witness: this cycle's rig wrote `'fog'` (string) and read "weather adoption dead" on both 2D and 3D before the row shape (`{condition:'fog', label, icon, moveCostMod, budgetMod, encounterMod, description}`) converged instantly — the false-negative cost ~40 minutes. Likely files: `server/routes/maps.js` (whole-doc guard), `src/components/hex-map/weatherConditions.js` (`weatherRowFor`), read faces `src/components/hex-map/{WeatherPicker.jsx,WeatherOverlay.jsx}`, `src/components/hex-map/HexMap3D/hex3dScene.js` (`setWeather`).
-
 
 
 

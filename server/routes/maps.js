@@ -46,6 +46,12 @@ import {
 // enforce (the settlementConfig import above is the precedent) — occupancy
 // rasterization can never drift between the write seam and the board.
 import { occupiedCells } from '../../src/services/maps/settlementGeometry.js';
+// Weather row law (improvement backlog 2027-01-01): the hex doc's `weather`
+// field IS a row of this authoritative table — the write seam refuses exactly
+// what the picker/roll write and every read face consumes (the tokenAltitude
+// and settlementConfig imports above are the precedent: pure client modules
+// the server may import — weatherService.js has no browser dependencies).
+import { WEATHER_EFFECTS } from '../../src/services/campaign/weatherService.js';
 
 const { isEqual } = lodash;
 
@@ -1215,6 +1221,69 @@ export function dungeonLinkError(mapData) {
     return 'Map save rejected: "dungeonId" must be a non-empty dungeon name — or omit the key entirely for an unbound map.';
   }
   return null;
+}
+
+// ─── Weather row-shape guard (improvement backlog 2027-01-01, cycle 21) ────
+// The hex doc's `weather` field is a ROW: {condition, label, icon,
+// moveCostMod, budgetMod, encounterMod, description} — the exact shape
+// weatherRowFor (src/components/hex-map/weatherConditions.js) writes on a GM
+// pick and generateWeather (weatherService.js) rolls from WEATHER_EFFECTS,
+// the ONE authoritative table. Every read face keys off `weather.condition`
+// (the picker select, the 2D overlay, the 3D scene) and the travel lane reads
+// the mods — a non-row value (a bare string like 'fog', an object with an
+// unknown or missing condition, a half-row) stored 200 and then read as
+// "unset" on EVERY face: silent doc poison the whole-doc PUT used to
+// tolerate. Same register as the rows/binding guards: plain-English
+// "Map save rejected: …" 400 naming the field, zero writes, one audit row,
+// BOTH origins (the visitor party-travel lane may change weather — it is not
+// editor scope) and EVERY kind (the top-level allowlist accepts the key on
+// any doc). Absent/null passes untouched — weather is not an erasure-guarded
+// field, the omission protocol stands. EXTRA fields ride a valid row: legacy
+// stored rows carry the retired `visibility` field (docs predate its removal)
+// and a GET→PUT round-trip of those must never 400.
+const WEATHER_ROW_FIELDS = [
+  { field: 'label', legal: (value) => typeof value === 'string', kind: 'a string' },
+  { field: 'icon', legal: (value) => typeof value === 'string', kind: 'a string' },
+  // moveCostMod is the ONE nullable field: the extreme row blocks travel
+  // with null (weatherService.js ground truth).
+  { field: 'moveCostMod', legal: (value) => value === null || (typeof value === 'number' && Number.isFinite(value)), kind: 'a number — or null when the condition blocks travel' },
+  { field: 'budgetMod', legal: (value) => typeof value === 'number' && Number.isFinite(value), kind: 'a number' },
+  { field: 'encounterMod', legal: (value) => typeof value === 'number' && Number.isFinite(value), kind: 'a number' },
+  { field: 'description', legal: (value) => typeof value === 'string', kind: 'a string' },
+];
+
+export function weatherRowShapeError(mapData) {
+  const weather = mapData?.weather;
+  if (weather === undefined || weather === null) return null;
+  if (!weather || typeof weather !== 'object' || Array.isArray(weather)) {
+    return 'Map save rejected: "weather" must be a weather row object {condition, label, icon, moveCostMod, budgetMod, encounterMod, description} — got '
+      + rowKind(weather) + '.';
+  }
+  // Object.hasOwn gate (owner ticket #265, the spell-overlay law): a bare
+  // bracket lookup resolves inherited keys — "toString"/"constructor" would
+  // pass a truthiness test and poison the row with a function.
+  if (typeof weather.condition !== 'string' || !Object.hasOwn(WEATHER_EFFECTS, weather.condition)) {
+    return 'Map save rejected: "weather" must carry a "condition" — one of: '
+      + `${Object.keys(WEATHER_EFFECTS).join(', ')} — got ${describeValue(weather.condition)}.`;
+  }
+  for (const { field, legal, kind } of WEATHER_ROW_FIELDS) {
+    if (!legal(weather[field])) {
+      return `Map save rejected: "weather" must carry a "${field}" of ${kind} — got ${describeValue(weather[field])}.`;
+    }
+  }
+  return null;
+}
+
+// The raw-body row-shape fold for the whole-doc PUT lane (the handler sits at
+// its complexity ceiling — a fold helper is the file's own seam law, the
+// refusePutBoundsError/refuseCreateRowsError precedent): the weather row
+// rides EVERY kind FIRST (the top-level allowlist accepts `weather` on any
+// doc, and both origins may write it — the visitor party-travel lane), then
+// the hex rows register for outdoor/indoor (the pre-settlement law). First
+// offender wins, the handler's existing 400 + audit block answers.
+function rawBodyRowsShapeError(kind, body) {
+  return weatherRowShapeError(body)
+    || (kind === 'settlement' ? null : outdoorRowsShapeError(body));
 }
 
 // ONE fold for the settlement lanes (the refuseCreateRowsError precedent):
@@ -2551,12 +2620,18 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // lane keeps the erasure guard's players arm byte-identical.
   if (refuseCreatePlayersShape(req, res, storedData, req.body, audit)) return;
 
-  // Kind-aware row-shape register: outdoor AND indoor docs keep the hex
-  // register on the raw body (the pre-settlement law — roads/rivers shape).
-  // Settlement docs run the settlement register AFTER the grid clamp below,
-  // so the bounds arm sees the EFFECTIVE grid (the walls/terrain post-clamp
-  // precedent — a body can never persist rows the stored grid cannot render).
-  const rowsError = kind === 'settlement' ? null : outdoorRowsShapeError(req.body);
+  // Kind-aware row-shape register (folded through rawBodyRowsShapeError — the
+  // handler's complexity-ceiling law): the weather row rides EVERY kind FIRST
+  // (improvement backlog 2027-01-01, cycle 21 — every read face keys off
+  // `weather.condition`, so a non-row value stored 200 reads as "unset"
+  // everywhere; the top-level allowlist accepts the key on ANY doc and BOTH
+  // origins may write it — the visitor party-travel lane), then outdoor AND
+  // indoor docs keep the hex register on the raw body (the pre-settlement law
+  // — roads/rivers shape). Settlement docs run the settlement register AFTER
+  // the grid clamp below, so the bounds arm sees the EFFECTIVE grid (the
+  // walls/terrain post-clamp precedent — a body can never persist rows the
+  // stored grid cannot render).
+  const rowsError = rawBodyRowsShapeError(kind, req.body);
   if (rowsError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${rowsError}`);
     auditWriteRejected(audit, rowsError);
