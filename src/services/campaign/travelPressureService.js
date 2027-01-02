@@ -30,6 +30,22 @@ export function pressureDieSize(frequencyKey) {
 }
 
 /**
+ * The pressure leg's current FACE numerator (real-dice display form):
+ * quietHexes + 1, capped at the die — the integer twin of pressureBaseChance's
+ * (quiet+1)/die, so the display face and the rolled leg can never name
+ * different faces (display-and-roll-never-diverge; the TravelPanel Events row
+ * reads this for its climbing base label — bug-travel-events-row-pressure-leg-
+ * never-rises). A null die (frequency `none` or an unknown key) answers 0 —
+ * no roll, never a fabricated face.
+ */
+export function pressureFaceCount(quietHexes, frequencyKey) {
+  const die = pressureDieSize(frequencyKey);
+  if (!die) return 0;
+  const quiet = Number.isFinite(quietHexes) && quietHexes > 0 ? Math.floor(quietHexes) : 0;
+  return Math.min(die, quiet + 1);
+}
+
+/**
  * The pressure leg's chance: (quietHexes + 1) / dieSize, capped at 1 (the
  * climb reaches certainty on the die's last face and the next quiet hex
  * holds there until an encounter resets it). A null die (frequency `none` or
@@ -38,8 +54,7 @@ export function pressureDieSize(frequencyKey) {
 export function pressureBaseChance(quietHexes, frequencyKey) {
   const die = pressureDieSize(frequencyKey);
   if (!die) return 0;
-  const quiet = Number.isFinite(quietHexes) && quietHexes > 0 ? Math.floor(quietHexes) : 0;
-  return Math.min(1, (quiet + 1) / die);
+  return Math.min(1, pressureFaceCount(quietHexes, frequencyKey) / die);
 }
 
 /**

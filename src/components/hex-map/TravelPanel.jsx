@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { TRAVEL_PACES, formatTravelTime, formatMoveCost, getHexTravelTime } from '../../services/campaign/travelService.js';
 import { EVENT_FREQUENCIES, eventChanceBreakdown } from '../../services/campaign/randomEventService.js';
-import { pressureDieSize } from '../../services/campaign/travelPressureService.js';
+import { pressureDieSize, pressureFaceCount } from '../../services/campaign/travelPressureService.js';
 import { eventModShiftValue } from '../../services/campaign/travelEventPool.js';
 import { FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 import { hexKey, offsetNeighbors } from '../../services/maps/hexMapUtils.js';
@@ -159,12 +159,17 @@ const FM_MAX_EXHAUSTION_TITLE = 'Cannot forced march — a party member has reac
 // R6 (hex-crawl-travel-rework): the BASE leg is now the pressure die — the
 // frequency picks the die, the quiet-hex counter climbs it one face at a time
 // ((quiet+1)/dieSize). The row shows every leg including the pressure leg in
-// real-dice form (owner: real dice only); the chip tooltips carry the same die
-// copy (the frequency is stable; the terrain leg is not).
-const pressureDieCopy = (key) => {
+// real-dice form (owner: real dice only) — the base face RISES with the
+// counter (bug-travel-events-row-pressure-leg-never-rises: a hardcoded
+// "1-in-N" left the climbed leg unattributed under a total that already
+// included it). The chip tooltips deliberately name each die's OPENING face
+// (the frequency is stable; the counter belongs to the ACTIVE frequency's die,
+// so a tooltip for any die speaks only that die's first face).
+const pressureDieCopy = (key, pressureCounter) => {
   const die = pressureDieSize(key);
   if (!die) return 'no rolls';
-  return `1-in-${die} climbing (d${die})`;
+  const face = pressureFaceCount(pressureCounter, key);
+  return `${face}-in-${die} climbing (d${die})`;
 };
 const lookupFrequency = (key) => EVENT_FREQUENCIES[key] || EVENT_FREQUENCIES.none;
 const modPart = (value, label) =>
@@ -193,7 +198,10 @@ const activeFrequencyChance = (opts) => {
   // routeArchetype/modShift/counter to its own zeros, and the guards short-
   // circuit the undetermined/poisoned lanes.
   const { frequencyKey, terrainType, weather, routeArchetype, eventModShift, pressureCounter } = opts;
-  const dieCopy = pressureDieCopy(frequencyKey);
+  // The fallback face is the LIVE Events row's base leg — it climbs with the
+  // counter exactly like the attributed form below (pressureDieCopy's
+  // counter-less call sites — the chip tooltips — keep the opening face).
+  const dieCopy = pressureDieCopy(frequencyKey, pressureCounter);
   if (!terrainType) return dieCopy;
   const breakdown = eventChanceBreakdown(terrainType, weather, frequencyKey, {
     routeArchetype,
@@ -207,7 +215,13 @@ const activeFrequencyChance = (opts) => {
   // Negative totals (fog on Sparse) never fire the roll — read them honestly as 0%.
   const shown = Math.max(0, Math.round(total * 100));
   const die = pressureDieSize(frequencyKey);
-  return `${shown}% chance per hex (1-in-${die} climbing, ${mods.join(', ')})`;
+  // The base face climbs with the counter — the SAME integer the rolled
+  // pressure leg rides (pressureFaceCount is pressureBaseChance's numerator),
+  // so the shown legs sum to the shown total (bug-travel-events-row-pressure-
+  // leg-never-rises: the attributed form must rise or the pressure leg is
+  // attributed to NOTHING under a total that already includes it).
+  const face = pressureFaceCount(pressureCounter, frequencyKey);
+  return `${shown}% chance per hex (${face}-in-${die} climbing, ${mods.join(', ')})`;
 };
 
 // Step-hint copy (owner ruling R1, hex-crawl-travel-rework): the manual-travel

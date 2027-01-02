@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   pressureDieSize,
   pressureBaseChance,
+  pressureFaceCount,
   paceCounterRate,
   advancePressureCounter,
 } from './travelPressureService.js';
@@ -47,6 +48,36 @@ describe('pressureBaseChance', () => {
     expect(pressureBaseChance(-4, 'normal')).toBeCloseTo(1 / 6, 10);
     expect(pressureBaseChance(NaN, 'normal')).toBeCloseTo(1 / 6, 10);
     expect(pressureBaseChance(2.7, 'normal')).toBeCloseTo(3 / 6, 10); // floors to 2
+  });
+});
+
+describe('pressureFaceCount', () => {
+  // The display twin (bug-travel-events-row-pressure-leg-never-rises): the
+  // Events row's climbing base label reads this integer so the shown face and
+  // the rolled leg can never name different faces.
+  it('names the integer face the rolled leg rides and caps at the die', () => {
+    expect(pressureFaceCount(0, 'normal')).toBe(1);
+    expect(pressureFaceCount(1, 'normal')).toBe(2);
+    expect(pressureFaceCount(4, 'normal')).toBe(5);
+    expect(pressureFaceCount(5, 'normal')).toBe(6); // certainty face
+    expect(pressureFaceCount(9, 'normal')).toBe(6); // holds at the die's last face
+    expect(pressureFaceCount(0, 'sparse')).toBe(1);
+    expect(pressureFaceCount(0, 'frequent')).toBe(1);
+    expect(pressureFaceCount(3, 'frequent')).toBe(4); // d4 certain
+  });
+
+  it('is the exact numerator of pressureBaseChance and coerces junk like it', () => {
+    for (const key of ['sparse', 'normal', 'frequent']) {
+      for (const counter of [0, 1, 2, 3, 5, 9, -4, NaN, 2.7, undefined]) {
+        const chance = pressureBaseChance(counter, key);
+        if (chance > 0) {
+          expect(pressureFaceCount(counter, key), `${counter}/${key}`)
+            .toBeCloseTo(chance * pressureDieSize(key), 10);
+        }
+      }
+    }
+    expect(pressureFaceCount(3, 'none')).toBe(0);
+    expect(pressureFaceCount(3, 'unknown')).toBe(0);
   });
 });
 
