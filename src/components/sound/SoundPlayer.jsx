@@ -563,7 +563,7 @@ function SoundPlayer({ campaignName, visible = true }) {
   }, [music.overrides, seedDraft, setLocalTracks, draftUploadsRef]);
 
   // Master mute refusal (owner ask 2027-01-02): the transport's honest gate —
-  // a muted device must never arm the table's ambience. The predicate lives in
+  // a muted device must never arm the table's music. The predicate lives in
   // useMasterMuteRefusal for the complexity budget.
   const refuseIfMasterMuted = useMasterMuteRefusal(showToast);
   // The transport commands live in useMusicTransport (owner ask 2027-01-02
@@ -576,7 +576,7 @@ function SoundPlayer({ campaignName, visible = true }) {
 
   const selectMood = useCallback((moodKey) => {
     // Master mute (owner ask 2027-01-02): a muted device must never arm the
-    // table's ambience — honest refusal, named.
+    // table's music — honest refusal, named.
     if (refuseIfMasterMuted()) return;
     // improve 2026-11-20 backlog: re-clicking the chip of an ALREADY-PLAYING
     // mood used to pay a full arm again — an identical POST /sound, a second

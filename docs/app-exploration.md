@@ -223,8 +223,6 @@
 
 <!-- Open items only. e2e-explore appends dated bullets here; e2e-implement-improvements consumes and REMOVES them. -->
 
-- **2027-01-02 (cycle 23) — master-mute refusal toast violates the COPY LAW (music ≠ ambience).** `src/hooks/ui/useMasterMuteRefusal.js:14` shows "Sound is muted on this device — unmute to play **ambience**" when the user presses a MUSIC mood chip while the device is muted — but the chip it refuses is titled "Play Dungeon **music**" and the owner's 2027-01-02 COPY LAW is explicit that "UI copy must not call music 'ambience'" (the moods are MUSIC playlists; the ambience BED is the separate looping layer). The toast is the ONE music-facing copy string in the SOUND-VIEW build that still says "ambience" (the stop face "No music playing", the chips "Play X music", the slider "Music volume" all obey it; the LOG-row "Set ambience:" wording is the deliberate historical-vocabulary exemption and is NOT this toast). Suggested fix: change the refusal string to "…unmute to play **music**" (one-word change in `useMasterMuteRefusal.js`; the hook is shared by the mood-arm + transport Stop/Pause/Play paths, so the single string covers all of them). Non-blocking — the refusal itself is correct (named toast + ZERO shared writes, live-proven cycle 23). Likely files: `src/hooks/ui/useMasterMuteRefusal.js`.
-
 
 
 

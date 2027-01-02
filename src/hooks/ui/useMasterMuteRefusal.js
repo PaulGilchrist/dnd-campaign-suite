@@ -6,12 +6,12 @@ import { isMasterMuted } from '../../services/ui/soundMaster.js';
 // muted, FALSE when sound is on. Hoisted out of SoundPlayer for its
 // complexity/statement budget so the transport callbacks stay lean
 // (`if (refuseIfMasterMuted()) return;`). A muted device must never arm the
-// table's ambience: it holds the only frame, so arming here would put sound
+// table's music: it holds the only frame, so arming here would put sound
 // on a device the user just silenced (or none, silently).
 export default function useMasterMuteRefusal(showToast) {
     return useCallback(() => {
         if (!isMasterMuted()) return false;
-        showToast('Sound is muted on this device — unmute to play ambience', true);
+        showToast('Sound is muted on this device — unmute to play music', true);
         return true;
     }, [showToast]);
 }

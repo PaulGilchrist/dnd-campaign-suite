@@ -69,7 +69,7 @@ describe('SoundPlayer — master mute (owner ask 2027-01-02)', () => {
 
         fireEvent.click(screen.getByTitle('Play Town music'));
 
-        expect(screen.getByText('Sound is muted on this device — unmute to play ambience')).toBeInTheDocument();
+        expect(screen.getByText('Sound is muted on this device — unmute to play music')).toBeInTheDocument();
         expect(global.fetch).not.toHaveBeenCalled();
         expect(mockAddEntry).not.toHaveBeenCalled();
     });
@@ -78,7 +78,7 @@ describe('SoundPlayer — master mute (owner ask 2027-01-02)', () => {
         renderPlayer();
         fireEvent.click(screen.getByTitle('Play Town music'));
         expect(global.fetch).toHaveBeenCalled();
-        expect(screen.queryByText('Sound is muted on this device — unmute to play ambience')).not.toBeInTheDocument();
+        expect(screen.queryByText('Sound is muted on this device — unmute to play music')).not.toBeInTheDocument();
     });
 
     it('the track editor rides the MUSIC row — DOM order: transport row → editor → settings card', () => {
