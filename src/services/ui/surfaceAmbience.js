@@ -17,14 +17,16 @@
 // re-entry restarts it (gates permitting), and a same-surface doc swap keeps
 // the bed running (the wanted key never changes).
 //
-// SCENE-AWARE INDOOR BEDS (owner feedback 2027-01-01, cycle 18): the indoor
-// surface is not always a dungeon. An indoor board whose doc carries
-// sceneKind 'shipDeck' or 'underwater' (the canonical signal the encounter
-// generators stamp — useEncounterGeneration.js / outdoorEncounterGenerator.js)
-// plays INDOOR_SCENE_BED_KEYS' sea/underwater bed instead; every other
-// sceneKind value (null / 'biome' / unknown) keeps the plain-dungeon floor.
-// sceneKind redirects the INDOOR bed only — settlement + hex keep their
-// surface-only beds and never read the field.
+// SCENE-AWARE INDOOR BEDS (owner feedback 2027-01-01, cycle 18 + the
+// outdoor-sound ruling 2027-01-01): the indoor surface is not always a
+// dungeon. An indoor board whose doc carries a generator-stamped sceneKind
+// (useEncounterGeneration.js / outdoorEncounterGenerator.js) plays
+// INDOOR_SCENE_BED_KEYS' scene bed instead of the dungeon floor: 'shipDeck'
+// → sea, 'underwater' → underwater, 'biome' (a LAND mint — the party is
+// still OUTSIDE) → the overland bed the hex surface plays. Only null /
+// unknown values keep the plain-dungeon floor. sceneKind redirects the
+// INDOOR bed only — settlement + hex keep their surface-only beds and never
+// read the field.
 //
 // MIXING LAW with the weather beds (owner ruling): surface ambience is the
 // FLOOR. An ACTIVE weather bed takes precedence on its surface — no
@@ -41,15 +43,20 @@ export const SURFACE_BED_KEYS = {
     hex: 'surface-overland',
 };
 
-// Indoor scene-kind → bed overlay (owner feedback 2027-01-01, cycle 18).
-// sceneKind is the ONE canonical detection signal (stamped by the encounter
-// generators: 'biome' | 'underwater' | 'shipDeck') — never a bgFill color
-// heuristic, no second reader. A value absent from this table (null,
-// 'biome', any unknown string) leaves the indoor surface on its plain-
-// dungeon floor. Settlement + hex never consult sceneKind.
+// Indoor scene-kind → bed overlay (owner feedback 2027-01-01, cycle 18;
+// 'biome' → overland added by the outdoor-sound ruling 2027-01-01: a
+// land-minted arena is an indoor DOC but the party is still OUTSIDE, so it
+// sounds the same overland bed the hex surface plays — no new sceneKind
+// value, no new doc field, weather stays hex-only). sceneKind is the ONE
+// canonical detection signal (stamped by the encounter generators: 'biome' |
+// 'underwater' | 'shipDeck') — never a bgFill color heuristic, no second
+// reader. A value ABSENT from this table (null, any unknown string) leaves
+// the indoor surface on its plain-dungeon floor. Settlement + hex never
+// consult sceneKind.
 export const INDOOR_SCENE_BED_KEYS = {
     shipDeck: 'surface-sea',
     underwater: 'surface-underwater',
+    biome: 'surface-overland',
 };
 
 /** Which bed (audioCues key) this surface owns, or null for an unknown

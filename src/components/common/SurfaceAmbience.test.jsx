@@ -8,13 +8,15 @@
 //     bed; the three keys are pairwise distinct — the structural floor of
 //     "exactly ONE surface bed at a time", the Map dispatcher mounting one
 //     board at a time being the runtime half);
-//   - the SCENE-AWARE INDOOR overlay (owner feedback 2027-01-01, cycle 18):
-//     the INDOOR_SCENE_BED_KEYS census (shipDeck→sea, underwater→
-//     underwater; both REAL beds, pairwise distinct), the selection truth
-//     table (null/'biome'/unknown sceneKind keep the plain-dungeon floor;
-//     settlement/hex never read sceneKind), the weather-floor law unchanged
-//     under a sceneKind, and the host lifecycle: a sceneKind board starts
-//     its scene's bed and a sceneKind change swaps beds live;
+//   - the SCENE-AWARE INDOOR overlay (owner feedback 2027-01-01, cycle 18 +
+//     the outdoor-sound ruling): the INDOOR_SCENE_BED_KEYS census
+//     (shipDeck→sea, underwater→underwater, biome→overland; all REAL beds),
+//     the selection truth table (biome — a LAND arena the party is still
+//     outside on — plays the overland bed; null/unknown sceneKind keep the
+//     plain-dungeon floor; settlement/hex never read sceneKind), the
+//     weather-floor law unchanged under a sceneKind, and the host lifecycle:
+//     a sceneKind board starts its scene's bed and a sceneKind change swaps
+//     beds live;
 //   - the FLOOR mixing law with the weather beds: on hex, an ACTIVE weather
 //     bed (weather-sound ON + a condition that resolves to a bed key)
 //     suppresses the overland bed — no double-bed stacking; every other
@@ -66,35 +68,44 @@ describe('surface bed table (audio lane)', () => {
     });
 });
 
-// Scene-aware indoor beds (owner feedback 2027-01-01, cycle 18): an indoor
-// board is not always a dungeon — the doc's sceneKind (the ONE canonical
-// detection signal the encounter generators stamp) redirects the indoor bed
-// to the sea/underwater scene beds.
+// Scene-aware indoor beds (owner feedback 2027-01-01, cycle 18 + the
+// outdoor-sound ruling): an indoor board is not always a dungeon — the doc's
+// sceneKind (the ONE canonical detection signal the encounter generators
+// stamp) redirects the indoor bed to the scene's bed: sea/underwater for the
+// water scenes, and the hex surface's OVERLAND bed for a land ('biome')
+// arena — the party is still outside, so the arena sounds outdoors.
 describe('indoor scene-kind overlay (scene-aware beds)', () => {
-    it('the scene table is exactly shipDeck→sea + underwater→underwater, both real beds', () => {
+    it('the scene table is exactly shipDeck→sea + underwater→underwater + biome→overland, all real beds', () => {
         expect(INDOOR_SCENE_BED_KEYS).toEqual({
             shipDeck: 'surface-sea',
             underwater: 'surface-underwater',
+            biome: 'surface-overland',
         });
         for (const [sceneKind, bed] of Object.entries(INDOOR_SCENE_BED_KEYS)) {
             expect(CUE_URLS[bed], sceneKind).toBeTruthy();
         }
-        // Distinct from each other AND from the plain-dungeon floor — the
-        // scene beds are their own pooled elements, never the cave bed.
+        // Distinct from each other AND from the plain-dungeon floor — a
+        // scene board is never on the cave bed. biome deliberately SHARES
+        // the hex surface's overland bed (the outdoor-sound ruling: the
+        // arena doc is indoor but the party is outside — the same wind-and-
+        // birds sound; the boards are mutually exclusive in the Map
+        // dispatcher, so the shared key never double-plays).
         const sceneBeds = Object.values(INDOOR_SCENE_BED_KEYS);
         expect(new Set(sceneBeds).size).toBe(sceneBeds.length);
         expect(sceneBeds).not.toContain(SURFACE_BED_KEYS.indoor);
     });
 
-    it('shipDeck indoor boards want the sea bed, underwater boards the underwater bed', () => {
+    it('shipDeck boards want the sea bed, underwater the underwater bed, biome the overland bed', () => {
         expect(surfaceBedKey('indoor', 'shipDeck')).toBe('surface-sea');
         expect(surfaceBedKey('indoor', 'underwater')).toBe('surface-underwater');
+        expect(surfaceBedKey('indoor', 'biome')).toBe('surface-overland');
         expect(surfaceBedWant({ surface: 'indoor', sceneKind: 'shipDeck' })).toBe('surface-sea');
         expect(surfaceBedWant({ surface: 'indoor', sceneKind: 'underwater' })).toBe('surface-underwater');
+        expect(surfaceBedWant({ surface: 'indoor', sceneKind: 'biome' })).toBe('surface-overland');
     });
 
-    it('null / biome / unknown sceneKind keep the plain-dungeon floor (behavior preserved)', () => {
-        for (const sceneKind of [null, undefined, 'biome', 'dungeon-campaign']) {
+    it('null / unknown sceneKind keep the plain-dungeon floor (behavior preserved)', () => {
+        for (const sceneKind of [null, undefined, 'dungeon-campaign']) {
             expect(surfaceBedKey('indoor', sceneKind), String(sceneKind)).toBe('surface-dungeon');
             expect(surfaceBedWant({ surface: 'indoor', sceneKind }), String(sceneKind)).toBe('surface-dungeon');
         }
@@ -229,6 +240,15 @@ describe('SurfaceAmbience lifecycle', () => {
         under.unmount();
         expect(stopLoop).toHaveBeenCalledTimes(2);
         expect(stopLoop).toHaveBeenLastCalledWith('surface-underwater');
+
+        // The outdoor-sound ruling: a LAND arena (sceneKind 'biome') sounds
+        // the overland bed — never the dungeon floor.
+        const biome = render(<SurfaceAmbience surface="indoor" sceneKind="biome" />);
+        expect(startLoop).toHaveBeenCalledTimes(3);
+        expect(startLoop).toHaveBeenLastCalledWith('surface-overland');
+        biome.unmount();
+        expect(stopLoop).toHaveBeenCalledTimes(3);
+        expect(stopLoop).toHaveBeenLastCalledWith('surface-overland');
     });
 
     it('a sceneKind change on a live indoor board swaps the bed (the wanted-key-change law)', () => {

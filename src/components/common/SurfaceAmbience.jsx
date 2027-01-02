@@ -18,11 +18,12 @@
 // clock-based fades (AGENTS No Game Timers; Audio.loop itself is a browser
 // media API, not a scheduled callback).
 //
-// `sceneKind` (owner feedback 2027-01-01, cycle 18) is the indoor board's
-// doc field — Map.jsx passes mapData.sceneKind, the settlement/hex hosts
-// pass nothing: it redirects the INDOOR bed to the sea/underwater bed for
-// the generator-stamped shipDeck/underwater scenes (surfaceBedWant owns
-// that law); a plain dungeon doc keeps the dungeon floor.
+// `sceneKind` (owner feedback 2027-01-01, cycle 18 + the outdoor-sound
+// ruling) is the indoor board's doc field — Map.jsx passes mapData.sceneKind,
+// the settlement/hex hosts pass nothing: it redirects the INDOOR bed to the
+// generator-stamped scene's bed (shipDeck → sea, underwater → underwater,
+// biome — a land arena the party is still outside on — → the overland bed;
+// surfaceBedWant owns that law); a plain dungeon doc keeps the dungeon floor.
 import { useEffect } from 'react';
 import { startLoop, stopLoop } from '../../services/ui/audioCues.js';
 import { surfaceBedWant } from '../../services/ui/surfaceAmbience.js';
