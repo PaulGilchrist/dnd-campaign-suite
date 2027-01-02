@@ -593,14 +593,18 @@ describe('HexMap event & command wiring', () => {
 
     describe('Event skip and reroll', () => {
         it.each([
-            { handler: 'skipEvent', action: 'event_skip', btnTestId: 'event-skip', eventType: 'skirmish', eventTitle: 'Goblin Ambush', weather: 'Cloudy', description: 'Shapes move among the rocks a hundred yards ahead.' },
-            { handler: 'rerollEvent', action: 'event_reroll', btnTestId: 'event-reroll', eventType: 'wild-magic', eventTitle: 'Wild Surge', weather: 'Fog', description: 'Magic crackles out of pattern around the camp.' },
-        ])('handles $handler and logs the exact travel entry', ({ handler, action, btnTestId, eventType, eventTitle, weather, description }) => {
+            { handler: 'skipEvent', action: 'event_skip', btnTestId: 'event-skip', eventType: 'skirmish', eventTitle: 'Goblin Ambush', weather: 'Cloudy', description: 'Shapes move among the rocks a hundred yards ahead.', fired: undefined },
+            { handler: 'rerollEvent', action: 'event_reroll', btnTestId: 'event-reroll', eventType: 'wild-magic', eventTitle: 'Wild Surge', weather: 'Fog', description: 'Magic crackles out of pattern around the camp.', fired: { event: { type: 'wild-magic', title: 'Wild Surge' } } },
+        ])('handles $handler and logs the exact travel entry', ({ handler, action, btnTestId, eventType, eventTitle, weather, description, fired }) => {
             const addEntry = vi.fn();
             const tm = makeTravelMgmt({
                 isTravelActive: true,
                 pendingEvent: { type: eventType, title: eventTitle, description },
-                [handler]: vi.fn(),
+                // skipEvent always logs (no fired gate); rerollEvent mints the
+                // event_reroll row ONLY on a fired descriptor (the refusal gate —
+                // a null/undefined return changed no state and logs nothing), so
+                // the fired side supplies a non-challenge descriptor here.
+                [handler]: vi.fn(() => fired),
                 currentPosition: { col: 12, row: 6 },
             });
             useTravelManagement.mockReturnValue(tm);

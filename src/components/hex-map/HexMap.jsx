@@ -1149,12 +1149,21 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         handleEventReroll = useCallback(() => {
             const evt = travelMgmt.pendingEvent;
             const fired = travelMgmt.rerollEvent();
+            // A refused press (no charge left, no position, or the pool declined)
+            // changed NO game state — the hook returns null on every refusal path
+            // and keeps the charge honest. A refused press must not mint an
+            // event_reroll row: the Log view and Chronicle read that action as
+            // "the party re-rolled", so logging the refusal would have the log
+            // claim a re-roll the dialog simultaneously reports as a no-op (same
+            // event on screen, charge untouched). Same gate shape as
+            // handleForcedMarch's marched check and handleProvoke's fired check.
+            if (!fired) return;
             const pos = travelMgmt.currentPosition || partyPosition;
             logTravel('event_reroll', pos, hexTerrainAt(terrain, pos), weather, { evt });
             // A re-roll that lands on a CHALLENGE opens the modal (the legacy
             // pending event it replaces is consumed by the lane) — the opened row
             // speaks through the narration stub like every other challenge seam.
-            if (fired?.challenge) logChallengeOpened(fired.challenge, pos, hexTerrainAt(terrain, pos));
+            if (fired.challenge) logChallengeOpened(fired.challenge, pos, hexTerrainAt(terrain, pos));
         }, [travelMgmt, partyPosition, terrain, weather, logTravel, logChallengeOpened]);
 
     const handleForcedMarch = useCallback(() => {

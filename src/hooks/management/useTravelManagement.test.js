@@ -1077,6 +1077,25 @@ describe('useTravelManagement', () => {
       expect(pickTravelEvent).toHaveBeenCalledTimes(4);
     });
 
+    it('rerollEvent bypasses the frequency roll — a deliberate re-roll fires even when shouldTriggerEvent refuses', () => {
+      // The re-roll IS the trigger (the seam's own contract: "no frequency roll
+      // involved"), so it passes bypassFrequency like the provoke lane. With the
+      // frequency roll forced to REFUSE, a pre-fix re-roll would return null (the
+      // charge kept, nothing fired); the bypassed re-roll must still fire and spend
+      // a charge. This locks the bypass against a regression back to the frequency
+      // roll (the internal-contradiction face of bug-travel-reroll-refusal).
+      shouldTriggerEvent.mockReturnValue(false);
+      const { result } = renderHook(() => useTravelManagement(baseArgs));
+      let fired;
+      act(() => { fired = result.current.rerollEvent(); });
+      // The frequency roll was NOT consulted for the re-roll, and the pool pick
+      // ran: the re-roll fired (a non-null descriptor) and spent one charge.
+      expect(shouldTriggerEvent).not.toHaveBeenCalled();
+      expect(pickTravelEvent).toHaveBeenCalledTimes(1);
+      expect(fired).not.toBeNull();
+      expect(result.current.rerollsRemaining).toBe(2);
+    });
+
     it('hands the suggestion generator the terrain-mapped environments and the party roster', () => {
       // The roster-driven prose rewrite AND the encounter payload riding the
       // event/pendingEvent bytes are owned by combat-event-prose.test.js; the

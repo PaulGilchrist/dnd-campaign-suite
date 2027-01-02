@@ -1472,9 +1472,11 @@ export default function useTravelManagement({
     const key = `${pos.col},${pos.row}`;
     const tileTerrain = terrain[key] || 'plains';
     // The SAME one-fire lane as advance/provoke (the re-roll IS the trigger —
-    // no frequency roll involved). The re-roll charge is consumed ONLY when
-    // something fired (an empty/declined pool keeps the charge honest).
-    const fired = challengeLanes.fireTravelInterrupt({ terrain: tileTerrain });
+    // no frequency roll involved, so it passes bypassFrequency like the
+    // provoke lane does; a deliberate re-roll always fires when the pool is
+    // non-empty). The re-roll charge is consumed ONLY when something fired
+    // (an empty/declined pool keeps the charge honest).
+    const fired = challengeLanes.fireTravelInterrupt({ terrain: tileTerrain, bypassFrequency: true });
     if (!fired) return null;
     setRerollsRemaining(prev => prev - 1);
     // A re-roll that lands on a CHALLENGE opens the modal: the legacy pending
