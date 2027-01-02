@@ -176,12 +176,17 @@ describe('useNarration', () => {
             expect(result.current.aiReady).toBe(false);
         });
 
-        it('never promotes over an explicit stored choice (off wins)', () => {
+        it('never promotes over an explicit stored choice (off wins) — the probe still runs as face truth', async () => {
             localStorage.setItem('narration-mode', 'off');
             getAiStatus.mockResolvedValue(AI_AVAILABLE);
             const { result } = renderHook(() => useNarration(CAMPAIGN));
             expect(result.current.mode).toBe('off');
-            expect(getAiStatus).not.toHaveBeenCalled(); // the probe never fires for a stored choice
+            // The mount probe runs for EVERY user (face truth for any mode —
+            // the down-face must survive reload), but the promotion branch
+            // stays chooser-gated: an explicit choice is never overridden.
+            await act(async () => { await Promise.resolve(); });
+            expect(result.current.mode).toBe('off');
+            expect(localStorage.getItem('narration-mode')).toBe('off');
         });
 
         it('an explicit in-session click before the probe lands wins the race', async () => {
@@ -199,7 +204,7 @@ describe('useNarration', () => {
             const { result } = renderHook(() => useNarration(CAMPAIGN));
             await act(async () => { d.reject(new Error('network')); });
             expect(result.current.mode).toBe('os');
-            expect(errorSpy).toHaveBeenCalledWith('[narration] AI availability probe failed — OS-voice default stands:', 'network');
+            expect(errorSpy).toHaveBeenCalledWith('[narration] AI availability probe failed — current face stands:', 'network');
         });
     });
 

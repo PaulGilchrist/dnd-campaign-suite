@@ -227,31 +227,38 @@ export default function useNarration(campaignName) {
         aiConfigRef.current = aiConfig;
     }, [aiConfig]);
 
-    // AI-preferred default (owner directive 2027-01-02 — "use AI if a model is
-    // available and selected"): for a user who has NEVER chosen a mode, a
-    // one-shot status probe promotes the session to 'ai' iff the campaign's AI
-    // is configured AND reachable. The promotion is session-level — it NEVER
-    // writes localStorage (faking a choice would strand the mode after the
-    // config changes). Pre-gesture Kokoro playback degrades to the OS voice
-    // per line through the existing speakLine lane, so the promotion is honest
-    // before the first click; the words lane (askAiNarrate) is a plain fetch
-    // and runs from any state. A probe failure keeps the OS-voice default and
-    // logs — never silent, never a fabricated face.
+    // AI availability probe + AI-preferred default (owner directive 2027-01-02
+    // — "use AI if a model is available and selected"). The ONE-SHOT status
+    // probe runs for EVERY user on campaign entry — its verdict is the
+    // control's face truth for ANY mode, so an explicit stored 'ai' chooser
+    // who reloads into an AI-off campaign keeps the honest "AI unreachable,
+    // template lines will speak" down-face (the probe used to be
+    // userChosenRef-gated, which lost the face on reload —
+    // bug-narration-ai-down-indicator-lost-on-reload-for-explicit-choosers).
+    // The MODE PROMOTION stays gated to users who have NEVER chosen: it
+    // promotes the session to 'ai' iff the campaign's AI is configured AND
+    // reachable. The promotion is session-level — it NEVER writes localStorage
+    // (faking a choice would strand the mode after the config changes).
+    // Pre-gesture Kokoro playback degrades to the OS voice per line through
+    // the existing speakLine lane, so the promotion is honest before the first
+    // click; the words lane (askAiNarrate) is a plain fetch and runs from any
+    // state. A probe failure keeps the current face and logs — never silent,
+    // never a fabricated face.
     useEffect(() => {
-        if (!campaignName || userChosenRef.current) return undefined;
+        if (!campaignName) return undefined;
         let cancelled = false;
         getAiStatus(campaignName)
             .then((status) => {
-                if (cancelled || userChosenRef.current) return;
+                if (cancelled) return;
                 const aiAvailable = !!(status.configured && status.reachable?.reachable);
-                setAiReady(aiAvailable);
-                if (aiAvailable && modeRef.current === 'os') {
-                    modeRef.current = 'ai'; // immediate: mirrors setNarrationMode's ref law
+                setAiReady(aiAvailable); // face truth for ANY mode
+                if (!userChosenRef.current && aiAvailable && modeRef.current === 'os') {
+                    modeRef.current = 'ai'; // promotion stays chooser-gated; immediate: mirrors setNarrationMode's ref law
                     setMode('ai');
                 }
             })
             .catch((e) => {
-                console.error('[narration] AI availability probe failed — OS-voice default stands:', e?.message || e);
+                console.error('[narration] AI availability probe failed — current face stands:', e?.message || e);
             });
         return () => { cancelled = true; };
     }, [campaignName]);
