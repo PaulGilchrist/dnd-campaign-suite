@@ -187,13 +187,14 @@ stale bundle from an older <code>npm run build</code>.</p>
 app.use(sseRoutes);
 
 // Optional Kokoro TTS engine (docs/ai-tts-setup.md, owner 2026-12-28):
-// start it BEFORE the server listens so its status lines land above the
-// startup banner — the GM/player URLs are then the last thing the app logs
-// at boot and stay visible in the terminal. When not installed, log the
-// missing install and continue — the engine is optional and narration falls
-// back to the OS voice either way. Never fails the app over it. Awaited so
-// its lines are emitted before the banner; the startup it performs is
-// bounded (filesystem checks + a port probe capped at 750ms + spawn).
+// start it BEFORE the server listens AND wait for its boot logging to settle
+// (engine serving, spawn failed, engine exited, or a bounded 180s give-up) —
+// the cold-start warm-up log flood (~30s) used to scroll the GM/player URLs
+// off screen, so the banner must only print once the engine is done talking.
+// The URLs are then the LAST thing the app logs at boot. The engine is
+// optional: when not installed or stuck, one honest line is logged and the
+// server continues — narration falls back to the OS voice either way. Never
+// fails the app over it.
 await startKokoroEngine();
 
 // Start server. The banner is bound to 'listening' directly, NOT passed to

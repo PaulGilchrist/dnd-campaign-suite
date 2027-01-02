@@ -159,10 +159,11 @@ the app console.
   line saying the engine is not installed (pointing at this guide) and continues.
 - An engine already listening on :8880 is **reused**, never double-started.
 - **Boot order:** the engine auto-start runs BEFORE the Express server binds its
-  port, so the startup banner (the Dungeon Master / Player URLs) is the last
-  thing the app itself logs at boot and stays visible in the terminal. A
-  cold-started engine's warm-up output still streams into the console after the
-  banner (engine logs are forwarded straight through).
+  port AND waits for the engine's startup logging to settle (serving, failed
+  spawn, exited engine, or a bounded 180s give-up with one honest line), so the
+  startup banner (the Dungeon Master / Player URLs) is the LAST thing logged at
+  boot — even on a cold start, where the warm-up log flood used to scroll the
+  URLs off screen.
 - A failed spawn (missing `uv`, broken venv) is logged honestly to the console; narration
   falls back to the per-line OS voice in every failure mode — the fallback IS the product.
 

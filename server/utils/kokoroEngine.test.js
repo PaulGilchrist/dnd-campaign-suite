@@ -6,11 +6,16 @@
  * install guide, no spawn, no throw; already listening ⇒ reuse, no spawn;
  * spawn/child failures ⇒ honest console lines. The app must NEVER fail over
  * the optional engine (narration degrades to the OS voice either way).
+ *
+ * Owner 2027-01-02: startKokoroEngine does not resolve until the engine's
+ * startup logging has SETTLED — serving (/health answers), spawn failed,
+ * child exited, or the bounded give-up timeout — so the caller's GM/player
+ * URL banner prints LAST in the console even on a cold start.
  */
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
-import { startKokoroEngine } from './kokoroEngine.js';
+import { startKokoroEngine, ENGINE_STARTUP_TIMEOUT_MS } from './kokoroEngine.js';
 import { spawn } from 'child_process';
 
 // ---------------------------------------------------------------------------
@@ -49,8 +54,14 @@ vi.mock('child_process', () => ({
     spawn: vi.fn(() => {
         const handlers = {};
         return {
-            once: vi.fn((event, fn) => { handlers[event] = fn; }),
-            emitEvent: (event, ...args) => handlers[event]?.(...args),
+            // Model Node's EventEmitter: MANY listeners per event — the module
+            // registers its logging handlers AND the boot-wait settle handlers
+            // for 'error'/'exit', and emit must run them all in order.
+            once: vi.fn((event, fn) => {
+                handlers[event] = handlers[event] || [];
+                handlers[event].push(fn);
+            }),
+            emitEvent: (event, ...args) => (handlers[event] || []).forEach((fn) => fn(...args)),
         };
     }),
 }));
@@ -78,6 +89,8 @@ beforeEach(() => {
 afterEach(() => {
     logSpy.mockRestore();
     errorSpy.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
 });
 
 function installed() {
@@ -123,8 +136,8 @@ describe('startKokoroEngine — engine already running', () => {
 describe('startKokoroEngine — installed and port free', () => {
     it('spawns uvicorn with the guide Run-section environment', async () => {
         installed();
-        await expect(startKokoroEngine()).resolves.toBeUndefined();
-        expect(spawn).toHaveBeenCalledTimes(1);
+        const promise = startKokoroEngine();
+        await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
         const [cmd, args, opts] = vi.mocked(spawn).mock.calls[0];
         expect(cmd).toBe('uv');
         expect(args).toEqual(['run', '--no-sync', 'uvicorn', 'api.src.main:app', '--host', '127.0.0.1', '--port', '8880']);
@@ -139,26 +152,68 @@ describe('startKokoroEngine — installed and port free', () => {
         expect(opts.env.PYTHONPATH).toBe(`${DIR}:${path.join(DIR, 'api')}`);
         expect(opts.env.WEB_PLAYER_PATH).toBe(path.join(DIR, 'web'));
         expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Starting TTS engine'));
+        // Settle the boot wait through the child's exit so the promise
+        // resolves; the serving path is pinned in the boot-wait suite below.
+        const child = vi.mocked(spawn).mock.results[0].value;
+        child.emitEvent('exit', 0, null);
+        await promise;
+    });
+});
+
+describe('startKokoroEngine — boot wait: the URL banner must be last (owner 2027-01-02)', () => {
+    it('holds the promise until the engine serves, then a short settle — never before', async () => {
+        installed();
+        const fetchMock = vi.fn(async () => ({}));
+        vi.stubGlobal('fetch', fetchMock);
+        const promise = startKokoroEngine();
+        await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
+        // No probe can succeed before the first poll; the promise must still
+        // be pending right after spawn.
+        await Promise.resolve();
+        expect(fetchMock).not.toHaveBeenCalled();
+        await promise; // first poll ≈1s later → serving → settle → resolve
+        expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1);
+        expect(String(fetchMock.mock.calls[0][0])).toBe('http://127.0.0.1:8880/health');
+    });
+
+    it('gives up after the bounded timeout with ONE honest line — never holds the banner hostage', async () => {
+        vi.useFakeTimers();
+        installed();
+        vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
+        const promise = startKokoroEngine();
+        // One async advance: yields to the port-probe microtask (spawn + the
+        // wait timers arm at t≈0), fires every failing probe, and reaches the
+        // give-up timeout at ENGINE_STARTUP_TIMEOUT_MS.
+        await vi.advanceTimersByTimeAsync(ENGINE_STARTUP_TIMEOUT_MS + 5_000);
+        await promise;
+        expect(spawn).toHaveBeenCalledTimes(1);
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('still not serving'));
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('docs/ai-tts-setup.md'));
     });
 });
 
 describe('startKokoroEngine — child failures never fail the app', () => {
     it('logs a failed start when the child errors (e.g. uv missing) without a duplicate exit line', async () => {
         installed();
-        await startKokoroEngine();
+        const promise = startKokoroEngine();
+        await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
         const child = vi.mocked(spawn).mock.results[0].value;
         child.emitEvent('error', new Error('spawn ENOENT'));
+        await promise; // the error settles the boot wait
+        child.emitEvent('exit', -1, null);
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to start'));
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('docs/ai-tts-setup.md'));
-        child.emitEvent('exit', -1, null);
         expect(errorSpy).toHaveBeenCalledTimes(1); // the exit line is suppressed after an error
     });
 
     it('logs honestly when the engine exits on its own', async () => {
         installed();
-        await startKokoroEngine();
+        const promise = startKokoroEngine();
+        await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
         const child = vi.mocked(spawn).mock.results[0].value;
         child.emitEvent('exit', 0, null);
+        await promise; // the exit settles the boot wait
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('exited'));
         expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('OS voice'));
     });
