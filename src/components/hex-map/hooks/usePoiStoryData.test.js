@@ -23,7 +23,7 @@ vi.mock('../../../services/campaign/questsService.js', () => ({
 vi.mock('../../../services/campaign/factionsService.js', () => ({
     loadFactionStandings: vi.fn(() => Promise.resolve([{ id: 'f-1', name: 'Consortium' }])),
 }));
-// GM-origin predicate (MusicPlayer.local-tracks.test.jsx idiom): the dungeons
+// GM-origin predicate (SoundPlayer.local-tracks.test.jsx idiom): the dungeons
 // and encounters lanes are GM-only (dungeons-lane plan Phase 2;
 // encounter-map-bindings Phase 2) — their story loaders gate on
 // isLocalhostBrowser and unwrap { dungeons|encounters: [...] }. The holder

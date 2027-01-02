@@ -9,6 +9,7 @@ import { loadQuests, saveQuests, deleteQuest } from '../../services/campaign/que
 import { applyListFrame } from '../../services/ui/listFrameAdoption.js';
 import { QUEST_STATUSES, questStatusLabel } from '../../services/campaign/questStatusDisplay.js';
 import utils from '../../services/ui/utils.js';
+import { playCue } from '../../services/ui/audioCues.js';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import MarkdownPreview from '../common/MarkdownPreview.jsx';
 import QuestStatusPill from '../common/QuestStatusPill.jsx';
@@ -440,12 +441,18 @@ function Quests({ campaignName, isLocalhost }) {
       showError(DUPLICATE_NAME_ERROR);
       return;
     }
+    // Owner pick 2027-01-02 (G9): the milestone cue rides the save seam —
+    // a quest crossing INTO 'completed' (edit or create) voices once after
+    // the write lands.
+    const completing = formData.status === 'completed'
+      && (editingQuest ? editingQuest.status !== 'completed' : true);
     setSaving(true);
     try {
       const questsArray = editingQuest
         ? quests.map(q => q.id === editingQuest.id ? { ...formData } : q)
         : [...quests, { id: utils.safeUuid(), ...formData }];
       await saveQuestsList(questsArray);
+      if (completing) playCue('quest-complete');
       showError(null);
       missedListBroadcast.current = false;
       handleCloseModal();

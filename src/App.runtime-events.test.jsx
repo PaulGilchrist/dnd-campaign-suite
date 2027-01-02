@@ -229,9 +229,9 @@ vi.mock('./components/log/Log.jsx', async () => {
   const { MockLog } = await import('./test/mockComponents.jsx');
   return { default: MockLog };
 });
-vi.mock('./components/music/MusicPlayer.jsx', async () => {
-  const { MockMusicPlayer } = await import('./test/mockComponents.jsx');
-  return { default: MockMusicPlayer };
+vi.mock('./components/sound/SoundPlayer.jsx', async () => {
+  const { MockSoundPlayer } = await import('./test/mockComponents.jsx');
+  return { default: MockSoundPlayer };
 });
 vi.mock('./components/campaign-admin/CampaignAdmin.jsx', async () => {
   const { MockCampaignAdmin } = await import('./test/mockComponents.jsx');

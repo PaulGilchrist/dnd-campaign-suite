@@ -51,9 +51,9 @@ import {
   MockSettlements,
   MockLog,
   MockFactions,
-  MockMusicPlayer,
+  MockSoundPlayer,
   MockCampaignAdmin,
-  musicPlayerLifecycle,
+  soundPlayerLifecycle,
 } from './mockComponents';
 import { mockState } from './appTestState.js';
 
@@ -76,7 +76,7 @@ const ROOT_TESTIDS = [
   ['MockSettlements', MockSettlements, 'settlements-view'],
   ['MockLog', MockLog, 'campaign-log-view'],
   ['MockFactions', MockFactions, 'factions-view'],
-  ['MockMusicPlayer', MockMusicPlayer, 'music-player'],
+  ['MockSoundPlayer', MockSoundPlayer, 'sound-player'],
   ['MockCampaignAdmin', MockCampaignAdmin, 'campaign-admin'],
 ];
 
@@ -215,7 +215,7 @@ const SIDEBAR_NAV_BUTTONS = [
   ['quests-btn', 'onQuestsClick'],
   ['settlements-btn', 'onSettlementsClick'],
   ['log-btn', 'onLogClick'],
-  ['music-btn', 'onMusicClick'],
+  ['sound-btn', 'onSoundClick'],
 ];
 
 function allSidebarHandlers() {
@@ -398,21 +398,21 @@ describe('MockMap', () => {
 // so the counter mechanism itself is part of the consumed contract.
 // Counters are module state — assert DELTAS so test order inside this file
 // cannot matter.
-describe('MockMusicPlayer', () => {
+describe('MockSoundPlayer', () => {
   it('mirrors visible as a data attribute and counts exactly one mount/unmount lifecycle', () => {
-    const before = { ...musicPlayerLifecycle };
-    const { rerender, unmount } = render(<MockMusicPlayer campaignName="my-campaign" visible={false} />);
-    expect(screen.getByTestId('music-player')).toHaveAttribute('data-visible', 'false');
-    expect(musicPlayerLifecycle.mounts - before.mounts).toBe(1);
+    const before = { ...soundPlayerLifecycle };
+    const { rerender, unmount } = render(<MockSoundPlayer campaignName="my-campaign" visible={false} />);
+    expect(screen.getByTestId('sound-player')).toHaveAttribute('data-visible', 'false');
+    expect(soundPlayerLifecycle.mounts - before.mounts).toBe(1);
 
     // Visible flips: the panel attribute tracks it, the player NEVER remounts.
-    rerender(<MockMusicPlayer campaignName="my-campaign" visible />);
-    expect(screen.getByTestId('music-player')).toHaveAttribute('data-visible', 'true');
-    expect(musicPlayerLifecycle.mounts - before.mounts).toBe(1);
-    expect(musicPlayerLifecycle.unmounts - before.unmounts).toBe(0);
+    rerender(<MockSoundPlayer campaignName="my-campaign" visible />);
+    expect(screen.getByTestId('sound-player')).toHaveAttribute('data-visible', 'true');
+    expect(soundPlayerLifecycle.mounts - before.mounts).toBe(1);
+    expect(soundPlayerLifecycle.unmounts - before.unmounts).toBe(0);
 
     unmount();
-    expect(musicPlayerLifecycle.unmounts - before.unmounts).toBe(1);
+    expect(soundPlayerLifecycle.unmounts - before.unmounts).toBe(1);
   });
 });
 

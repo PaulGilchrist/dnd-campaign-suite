@@ -51,6 +51,7 @@
 // duplicate-delivery guard). No wall-clock throttle anywhere.
 
 import { isSoundOwnerHere } from './soundOwner.js';
+import { isMasterMuted } from './soundMaster.js';
 
 // cue key → served URL. public/ is served statically in dev (express + Vite)
 // and copied into dist/ by the build, so these paths resolve in both modes.
@@ -67,6 +68,20 @@ export const CUE_URLS = {
     'monster-death': '/audio/monster-death.wav',
     'player-down': '/audio/player-down.wav',
     'player-death': '/audio/player-death.wav',
+    // G1–G9 cue pack (owner pick 2027-01-02 — the SOUND-VIEW build; see
+    // .opencode/plans/sound-audit.md). Deterministically synthesized by
+    // scripts/generate-audio-cues.mjs; the relative loudness is the
+    // generator's normalize target per cue (damage-taken/condition sit under
+    // the hit tier by doctrine — frequent moments mark, never shout).
+    'combat-start': '/audio/combat-start.wav',
+    'damage-taken': '/audio/damage-taken.wav',
+    'spell-cast': '/audio/spell-cast.wav',
+    'concentration-break': '/audio/concentration-break.wav',
+    'victory': '/audio/victory.wav',
+    'summon': '/audio/summon.wav',
+    'condition': '/audio/condition.wav',
+    'rest': '/audio/rest.wav',
+    'quest-complete': '/audio/quest-complete.wav',
     // Weather ambience beds — one looping bed per weather condition (owner
     // ruling 2026-12-10); WEATHER_SOUND_KEYS in weatherConditions.js maps
     // each condition to its bed. All 6 s seamless loops.
@@ -172,6 +187,15 @@ export function setSfxEnabled(on) {
     for (const [key, el] of pool.entries()) {
         if (isBedKey(key)) silence(el);
     }
+}
+
+/** Resume the CURRENT wanted bed after the master mute lifts (owner ask
+ *  2027-01-02) — the setSfxEnabled ON-resume law verbatim: the wanted-bed
+ *  record survived the mute (stamped before the gates), so unmute re-enters
+ *  startLoop and the FULL gate chain re-runs (Sound Owner, unlock, sfx
+ *  enabled). No wanted bed → honest no-op. */
+export function resumeWantedBed() {
+    if (currentBedKey) startLoop(currentBedKey);
 }
 
 export function getSfxVolume() {
@@ -301,6 +325,9 @@ function gate(key) {
         return false;
     }
     if (!isSfxEnabled()) return false;
+    // Master mute (owner ask 2027-01-02): the per-device "no sound from this
+    // machine" gate — one-shots are DISCARDED while muted, never queued.
+    if (isMasterMuted()) return false;
     if (!isSoundOwnerHere()) return false;
     refreshUnlock();
     if (!unlocked) {
@@ -343,7 +370,7 @@ export function startLoop(key) {
         return;
     }
     if (isBedKey(key)) currentBedKey = key;
-    if (!isSfxEnabled() || typeof Audio === 'undefined') return;
+    if (!isSfxEnabled() || isMasterMuted() || typeof Audio === 'undefined') return;
     if (!isSoundOwnerHere()) return;
     refreshUnlock();
     if (!unlocked) {
@@ -442,6 +469,40 @@ export function alreadyCued(id) {
  *   death — the serious 'player-death' knell. Rolls/stabilize/clear stay
  *   silent; the table already hears the dice.
  */
+// G1–G9 (owner pick 2027-01-02): the encounter/cast/rest/condition moments
+// the log lane already records get their audio twin here — every branch
+// rides the SAME row class the log/TV panels already render. Hoisted out of
+// cueForLogEntry for the complexity cap (cueForRollEntry precedent).
+function cueForCampaignMoment(entry) {
+    if (entry.type === 'encounter') {
+        // G1: the board fills (initiative rolled / encounter started).
+        if (entry.action === 'started') return 'combat-start';
+        // G6: a creature joins (EB join, quick-spawn, map-door start,
+        // summons) — a whole war-band joining in one batch collapses to ONE
+        // audible hit through the pool's same-key guard.
+        if (entry.action === 'joined') return 'summon';
+        return null;
+    }
+    // G3: any cast lane stamps a spell row (the narration words lane reads
+    // the same rows).
+    if (entry.type === 'spell') return 'spell-cast';
+    // G4: concentrationService's generic break-name emitter (SP-011 byte
+    // shape) — the one row that names the spell whose focus actually broke.
+    if (entry.type === 'ability_use' && typeof entry.description === 'string'
+        && entry.description.startsWith('Concentration broken')) return 'concentration-break';
+    if (entry.type === 'condition') {
+        // G7: condition events (applied/removed/broken/manual). The
+        // concentration lane's own removals ride the dc "Concentration lost
+        // by …" and ALREADY voice the break through the ability_use emitter
+        // above — skipped here so one moment is never double-voiced.
+        if (typeof entry.dc === 'string' && entry.dc.startsWith('Concentration lost')) return null;
+        return 'condition';
+    }
+    // G8: short OR long rest completion rows.
+    if (entry.type === 'short_rest' || entry.type === 'long_rest') return 'rest';
+    return null;
+}
+
 export function cueForLogEntry(entry) {
     if (!entry) return null;
     if (entry.type === 'roll') return cueForRollEntry(entry);
@@ -449,5 +510,5 @@ export function cueForLogEntry(entry) {
         return entry.isPlayer ? 'player-down' : 'monster-death';
     }
     if (entry.type === 'death_save' && entry.result === 'dead') return 'player-death';
-    return null;
+    return cueForCampaignMoment(entry);
 }

@@ -18,7 +18,7 @@ const RULES_URL = 'https://paulgilchrist.github.io/dnd-tools/rules/general';
 // click otherwise silent. One short sentence naming the failure and the fix.
 const RULES_POPUP_BLOCKED_MESSAGE =
     'Popup blocked — allow popups for this site to open the Rules reference';
-// Mirrors the .sessions-toast/.encounter-toast/.music-toast auto-hide window.
+// Mirrors the .sessions-toast/.encounter-toast/.sound-toast auto-hide window.
 const RULES_TOAST_AUTO_HIDE_MS = 2500;
 
 function openRules(showBlockedToast) {
@@ -79,7 +79,7 @@ function NavButton({ item, activeView, handlers, isLocalhost, hiddenViews = [], 
                     <i className={`fa-solid ${icon}`}></i> {displayLabel} <i className="fa-solid fa-external-link-alt fa-xs"></i>
                 </button>
                 {/* Popup-blocked feedback rides the app's toast lane (role=status,
-                    local state + auto-hide — mirrors MusicToast/SessionsToast). */}
+                    local state + auto-hide — mirrors SoundToast/SessionsToast). */}
                 {rulesToast && (
                     <div className="sidebar-toast" role="status">
                         <i className="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
@@ -189,7 +189,7 @@ function SidebarFooter({ isLocalhost, activeView, onRepairClick }) {
     );
 }
 
-function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns, onAddCharacter, onCharacterClick, onInitiativeClick, onEncounterClick, onFactionsClick, onGMScreenClick, onMapsClick, onMusicClick, onNotesClick, onQuestsClick, onQuestBoardClick, onNPCsClick, onSessionsClick, onInventoryClick, onSettlementsClick, onDungeonsClick, onCampaignBuilderClick, onLogClick, onChronicleClick, onRepairClick, onHelpClick, onRenameCampaign: _onRenameCampaign, onDeleteCampaign: _onDeleteCampaign, isLocalhost, activeView, deleteErrorName, onDismissDeleteError, campaignType = 'standard', hiddenViews }) {
+function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns, onAddCharacter, onCharacterClick, onInitiativeClick, onEncounterClick, onFactionsClick, onGMScreenClick, onMapsClick, onSoundClick, onNotesClick, onQuestsClick, onQuestBoardClick, onNPCsClick, onSessionsClick, onInventoryClick, onSettlementsClick, onDungeonsClick, onCampaignBuilderClick, onLogClick, onChronicleClick, onRepairClick, onHelpClick, onRenameCampaign: _onRenameCampaign, onDeleteCampaign: _onDeleteCampaign, isLocalhost, activeView, deleteErrorName, onDismissDeleteError, campaignType = 'standard', hiddenViews }) {
     // The die currently on stage (null = no die). The 3D stage rolls the face
     // itself and reports the settled value; there is NO auto-hide — the die
     // stays until the player clicks it (dnd-tools' DiceStage law). Pure
@@ -233,7 +233,7 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
         if (!smallScreen) setNavOpen(false);
     }, [smallScreen]);
     // Display-only Rules-launchpad feedback (popup blocked) — mirrors the
-    // sessions/encounter/music toast idiom (auto-hide timer is a benign UI
+    // sessions/encounter/sound toast idiom (auto-hide timer is a benign UI
     // category, display only, no game state).
     const [rulesToast, setRulesToast] = useState(null);
     const showRulesToast = (message) => {
@@ -273,7 +273,7 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
     const selectAndClose = (fn) => (...args) => { fn(...args); closeNav(); };
     const navHandlers = {
         onEncounterClick, onFactionsClick, onGMScreenClick, onInitiativeClick, onLogClick,
-        onMapsClick, onMusicClick, onNPCsClick, onNotesClick, onQuestsClick, onQuestBoardClick,
+        onMapsClick, onSoundClick, onNPCsClick, onNotesClick, onQuestsClick, onQuestBoardClick,
         onSessionsClick, onInventoryClick, onSettlementsClick, onDungeonsClick, onCampaignBuilderClick,
         onChronicleClick, onHelpClick,
     };

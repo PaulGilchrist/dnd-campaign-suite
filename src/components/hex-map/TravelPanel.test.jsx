@@ -70,10 +70,9 @@ const renderPanel = (overrides = {}) => {
 };
 
 describe('TravelPanel', () => {
-  it('renders nothing until travel is active (header chrome and narration control included)', () => {
+  it('renders nothing until travel is active (header chrome included)', () => {
     renderPanel({ isTravelActive: false });
     expect(screen.queryByText('Travel Mode')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('travel-narration-control')).not.toBeInTheDocument();
   });
 
   describe('own-hex dead-click hint', () => {
@@ -486,21 +485,5 @@ describe('TravelPanel', () => {
       expect(screen.queryByText(CHIP)).not.toBeInTheDocument();
       expect(document.querySelector('.travel-panel-exhaustion')).toBeNull();
     });
-  });
-});
-
-describe('TravelPanel — travel narration control (travel-narration plan §4)', () => {
-  // The SAME shared NarrationControl the initiative tracker renders — one
-  // global mode. Zero module mocks (the file's law): outside a provider the
-  // control is the inert OFF face — the testid + header placement are owned
-  // here (its disappearance with an inactive panel is pinned by the file's
-  // first test); the mode behavior lives in NarrationControl.test.jsx /
-  // useNarration.
-  it('renders the travel-scope narration control in the panel header', () => {
-    renderPanel();
-    const control = screen.getByTestId('travel-narration-control');
-    expect(control.closest('.travel-panel-header')).not.toBeNull();
-    // Inert default face (no provider mounted in this leaf lane).
-    expect(screen.getByTestId('travel-narration-mode-off')).toHaveAttribute('aria-pressed', 'false');
   });
 });

@@ -382,7 +382,7 @@ function validateActiveConditionsArray(value, label) {
  * Shape validity only, never authority: honest players ride this lane from
  * ANY origin by design (players write their own character keys), so the
  * refusal copy names the offending value, mirroring the activeConditions and
- * music-row idiom. Absent/null is the honest unset (the canonical default
+ * sound-row idiom. Absent/null is the honest unset (the canonical default
  * look); a present row must be a plain object carrying only the known
  * fields: ringColor null or a palette id, hideLabel null or boolean.
  */

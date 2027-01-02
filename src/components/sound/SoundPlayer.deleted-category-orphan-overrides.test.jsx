@@ -1,0 +1,195 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-13
+// Regression lock for bug-sound-deleted-category-orphan-overrides: deleting a
+// custom category while its editor lane held `editMood` never reset the mood,
+// so reopening the editor re-seeded the dangling key — the controlled mood
+// select silently rendered its FIRST option (displayed `Combat`) while Save
+// wrote overrides under the invisible `custom-…` key, persisting an orphan
+// track list for a deleted category. The fix resets editMood to the catalogue
+// default in the delete commit and refuses Save/Reset whenever the editor mood
+// is missing from the merged catalogue (covers remote deletes from another
+// tab). Harness mirrors SoundPlayer.custom-categories.test.jsx; remote echoes
+// ride setRuntimeObject(skipSync) like the remote-adoption test.
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import SoundPlayer from './SoundPlayer.jsx';
+import { getStore, setRuntimeObject } from '../../hooks/runtime/useRuntimeState.js';
+
+vi.mock('../../services/ui/ambiencePlayer.js', () => ({
+  ensurePlayer: vi.fn(),
+  playTracks: vi.fn(),
+  pause: vi.fn(),
+  resume: vi.fn(),
+  stop: vi.fn(),
+  setVolume: vi.fn(),
+  dispose: vi.fn(),
+}));
+
+const mockAddEntry = vi.fn().mockResolvedValue({});
+vi.mock('../../services/ui/logService.js', () => ({
+  getLog: vi.fn().mockResolvedValue([]),
+  addEntry: (...args) => mockAddEntry(...args),
+}));
+
+// Server-truth stub: merge-only (like campaigns-changedata), echo { sound }.
+function stubMusicServer(initialMusic) {
+  let server = {
+    mood: null, playing: false, volume: 0.6, overrides: {}, customCategories: {},
+    ...(initialMusic || {}),
+  };
+  const posts = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, opts = {}) => {
+    if (opts.method === 'POST' && String(url).endsWith('/sound')) {
+      const body = JSON.parse(opts.body);
+      const incoming = 'value' in body ? body.value : body;
+      posts.push(incoming);
+      server = { ...server, ...incoming };
+      return { ok: true, status: 200, json: async () => ({ sound: server, message: 'Sound saved successfully' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+  });
+  return { posts, server: () => server };
+}
+
+const soundState = () => getStore('campaign').get('sound');
+const textarea = () => screen.getByPlaceholderText('One YouTube URL or video ID per line');
+const moodSelect = () => screen.getByLabelText('Tracks mood');
+const deleteDialog = () => screen.getByRole('dialog', { name: 'Delete Music Category' });
+
+function mount(initialMusic) {
+  const stub = stubMusicServer(initialMusic);
+  getStore('campaign').set('sound', {
+    mood: null, playing: false, volume: 0.6, overrides: {}, customCategories: {},
+    ...(initialMusic || {}),
+  });
+  render(<SoundPlayer campaignName="test-campaign" />);
+  return stub;
+}
+
+// Empty-category shortcut: chip click opens the editor seeded on that mood.
+const openEditorOnCrypt = () => fireEvent.click(screen.getByTitle('Add Crypt tracks'));
+
+const confirmCategoryDelete = async (trigger) => {
+  fireEvent.click(trigger());
+  fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Yes, Delete Category' }));
+  await waitFor(() => expect(soundState().customCategories['custom-crypt']).toBeUndefined());
+};
+
+const chipDelete = () => screen.getByLabelText('Delete Crypt category');
+const editorDelete = () => document.querySelector('.sound-editor-actions [title="Delete Crypt category"]');
+
+// Tracks typed into the reopened editor must land under the mood the select
+// DISPLAYS (catalogue default 'town'), never the deleted category's key.
+const typeAndSave = async (videoId) => {
+  fireEvent.change(textarea(), { target: { value: videoId } });
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(document.querySelector('.sound-toast'))
+    .toHaveTextContent('tracks saved'));
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  getStore('campaign').delete('sound');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('SoundPlayer deleted-category editor-mood reset', () => {
+  it('reopened editor after in-editor delete seeds a real mood and saves there — no orphan override', async () => {
+    const { posts, server } = mount({ customCategories: { 'custom-crypt': { label: 'Crypt' } } });
+
+    openEditorOnCrypt();
+    expect(moodSelect().value).toBe('custom-crypt');
+    fireEvent.change(textarea(), { target: { value: 'dQw4w9WgXcQ' } }); // typed, NOT saved
+    await confirmCategoryDelete(editorDelete);
+
+    // Editor closed with the delete.
+    expect(screen.queryByPlaceholderText('One YouTube URL or video ID per line')).toBeNull();
+
+    // Reopen: the select must show a mood that exists (no dangling value
+    // rendering the first option while the state stays on the deleted key).
+    fireEvent.click(screen.getByTitle('Edit tracks for this mood'));
+    const select = moodSelect();
+    expect(select.value).toBe('town');
+    expect(select.querySelector('option[value="custom-crypt"]')).toBeNull();
+
+    await typeAndSave('dQw4w9WgXcQ');
+
+    // Write lands under the DISPLAYED mood only; the deleted key never appears.
+    // The whole draft saves — the pasted row plus Town's two seeded beds
+    // (src order pinned as in the sibling save-lane tests).
+    expect(document.querySelector('.sound-toast').textContent).toContain('Town tracks saved');
+    const savePatch = posts[posts.length - 1];
+    expect(Object.keys(savePatch.overrides)).toEqual(['town']);
+    expect(savePatch.overrides.town.map(t => t.src)).toEqual([
+      'dQw4w9WgXcQ',
+      '/audio/town-theme.mp3',
+      '/audio/fishing-village.mp3',
+    ]);
+    expect(server().overrides['custom-crypt']).toBeUndefined();
+    expect(soundState().overrides['custom-crypt']).toBeUndefined();
+  });
+
+  it('chip-× delete with the editor CLOSED still resets a previously selected mood', async () => {
+    mount({
+      overrides: { 'custom-crypt': [{ kind: 'youtube', src: 'aAAAAAAAAAA', title: 'a' }] },
+      customCategories: { 'custom-crypt': { label: 'Crypt' } },
+    });
+
+    // Select the category in the editor, leave cleanly (clean draft = silent close).
+    fireEvent.click(screen.getByTitle('Edit tracks for this mood'));
+    fireEvent.change(moodSelect(), { target: { value: 'custom-crypt' } });
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(screen.queryByPlaceholderText('One YouTube URL or video ID per line')).toBeNull();
+
+    await confirmCategoryDelete(chipDelete);
+
+    // Reopen: falls back to the reset catalogue default, not the dangling key.
+    fireEvent.click(screen.getByTitle('Edit tracks for this mood'));
+    expect(moodSelect().value).toBe('town');
+    expect(textarea().value).toBe('q9yaKpYS9qc\no-b5nMCj5hI'); // Town starter seed
+  });
+
+  describe('defense-in-depth: writes refused for a mood missing from the catalogue', () => {
+    // The delete happened in ANOTHER tab — this tab's editMood stays on the
+    // gone key because only THIS tab's delete lane resets it.
+    const dangleCrypt = () => {
+      const stub = mount({ customCategories: { 'custom-crypt': { label: 'Crypt' } } });
+      openEditorOnCrypt();
+      expect(moodSelect().value).toBe('custom-crypt');
+      act(() => {
+        setRuntimeObject('campaign', {
+          sound: { mood: null, playing: false, volume: 0.6, overrides: {}, customCategories: {} },
+        }, 'test-campaign', true);
+      });
+      return stub;
+    };
+
+    it('Save AND Reset each refuse with inline copy and write zero — no orphan override row', async () => {
+      const { posts, server } = dangleCrypt();
+      const postsBefore = posts.length;
+      const refusal = 'Mood "custom-crypt" no longer exists — pick a mood before saving';
+
+      fireEvent.change(textarea(), { target: { value: 'dQw4w9WgXcQ' } });
+      fireEvent.click(screen.getByText('Save'));
+
+      expect(await screen.findByText(refusal)).toBeInTheDocument();
+      expect(posts).toHaveLength(postsBefore); // zero PATCHes left the tab
+      expect(document.querySelector('.sound-toast')).toBeNull();
+
+      // A keystroke clears the inline error, so Reset's refusal below is
+      // provable rather than a stale copy from the Save leg.
+      fireEvent.change(textarea(), { target: { value: 'dQw4w9WgXcQz' } });
+      expect(screen.queryByText(refusal)).toBeNull();
+
+      fireEvent.click(screen.getByTitle('Restore starter tracks'));
+
+      expect(await screen.findByText(refusal)).toBeInTheDocument();
+      expect(posts).toHaveLength(postsBefore);
+      expect(server().overrides['custom-crypt']).toBeUndefined();
+      expect(soundState().overrides['custom-crypt']).toBeUndefined();
+    });
+  });
+});

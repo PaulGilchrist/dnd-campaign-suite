@@ -107,7 +107,7 @@ export const CAMPAIGN_KEYS = new Set([
     // Improve 2026-10-29: GM loot-draft scratch state (panel text + generated
     // lootData) — survives Initiative view-switches like the travel keys.
     'loot-draft',
-    'music',
+    'sound',
     // Level 5 (L5-001): enforcement foundation — off-by-default flags and the
     // per-creature turn economy (see src/services/combat/turnState.js +
     // canTakeAction.js). (The assignable 'referee' key was removed

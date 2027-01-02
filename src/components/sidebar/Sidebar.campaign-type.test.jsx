@@ -15,7 +15,7 @@ const ARENA_HIDDEN = ['Chronicle', 'Drafts', 'Factions', 'Inventory', 'Notes', '
 // The surfaces an arena keeps — gmScreen is the deliberate in-combat lookup
 // (party saves/status, not campaign planning); Rules/Help are openers and
 // Admin the GM footer row.
-const ARENA_KEPT = ['Encounters', 'GM Screen', 'Initiative', 'Log', 'Maps', 'Music', 'NPCs', 'Rules', 'Admin'];
+const ARENA_KEPT = ['Encounters', 'GM Screen', 'Initiative', 'Log', 'Maps', 'Sound', 'NPCs', 'Rules', 'Admin'];
 
 function createProps(overrides = {}) {
   return {
@@ -31,7 +31,7 @@ function createProps(overrides = {}) {
     onGMScreenClick: vi.fn(),
     onInitiativeClick: vi.fn(),
     onMapsClick: vi.fn(),
-    onMusicClick: vi.fn(),
+    onSoundClick: vi.fn(),
     onNotesClick: vi.fn(),
     onNPCsClick: vi.fn(),
     onQuestsClick: vi.fn(),

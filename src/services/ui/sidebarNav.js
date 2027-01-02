@@ -27,13 +27,13 @@ export const VIEW_LABELS = {
     partyInventory: { label: 'Inventory', icon: 'fa-boxes-stacked' },
     campaignLog: { label: 'Log', icon: 'fa-book-journal-whills' },
     mapsManager: { label: 'Maps', icon: 'fa-map' },
-    music: { label: 'Music', icon: 'fa-music' },
     notes: { label: 'Notes', icon: 'fa-book' },
     npcs: { label: 'NPCs', icon: 'fa-users' },
     quests: { label: 'Quests', icon: 'fa-scroll' },
     questBoard: { label: 'Quest Board', icon: 'fa-list-check' },
     sessions: { label: 'Sessions', icon: 'fa-calendar-check' },
     settlements: { label: 'Settlements', icon: 'fa-city' },
+    sound: { label: 'Sound', icon: 'fa-volume-high' },
     campaignBuilder: { label: 'Drafts', icon: 'fa-wand-magic-sparkles' },
     campaignRepair: { label: 'Admin', icon: 'fa-gears' },
 };
@@ -82,9 +82,6 @@ export const NAV_ITEMS = [
     { view: 'partyInventory', onClick: 'onInventoryClick', arenaHidden: true },
     { view: 'campaignLog', onClick: 'onLogClick' },
     { view: 'mapsManager', onClick: 'onMapsClick', playerLabel: 'Map' },
-    // Ambience duty is delegable, so the music panel is open to players too
-    // (main content area, activeView 'music').
-    { view: 'music', onClick: 'onMusicClick' },
     { view: 'notes', onClick: 'onNotesClick', localhostOnly: true, arenaHidden: true },
     { view: 'npcs', onClick: 'onNPCsClick', localhostOnly: true },
     // Player chrome (Item 9): the read-only quest board is open to visitors —
@@ -97,6 +94,12 @@ export const NAV_ITEMS = [
     { external: true, icon: 'fa-book', label: 'Rules' },
     { view: 'sessions', onClick: 'onSessionsClick', localhostOnly: true, arenaHidden: true },
     { view: 'settlements', onClick: 'onSettlementsClick', localhostOnly: true, arenaHidden: true },
+    // Sound (owner directive 2027-01-02 — the renamed Music view): the ONE
+    // home for every audio control (ambience music, SFX, beds, narration,
+    // Sound Owner claim). Ambience duty is delegable, so the panel is open to
+    // players too (main content area, activeView 'sound'). Slotted after
+    // Settlements so the nav stays alphabetical by label.
+    { view: 'sound', onClick: 'onSoundClick' },
 ];
 
 // Views the toolbelt dialog offers a checkbox for: every sidebar nav
@@ -125,7 +128,7 @@ export const TOOLBELT_PRESETS = [
         id: 'print-dice',
         label: 'Print & real dice',
         hint: 'Sheets on paper, dice in hand — the app stays your reference bench: prep, maps and monster lookups, without the live-table surfaces.',
-        hidden: ['initiative', 'campaignLog', 'partyInventory', 'music'],
+        hidden: ['initiative', 'campaignLog', 'partyInventory', 'sound'],
     },
     {
         id: 'theater',

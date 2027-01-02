@@ -1,5 +1,5 @@
 /* Sheet HP over-max clamp advisory (backlog 2026-12-06 BG owner ruling).
-   Mirrors the .music-toast / .travel-toast token block — scoped to this
+   Mirrors the .sound-toast / .travel-toast token block — scoped to this
    component to prevent global bleed; the display-only auto-hide timer and
    role=status live in CharHitPoints.jsx. Warning-toned since it reports a
    corrected edit, not a completed action. */

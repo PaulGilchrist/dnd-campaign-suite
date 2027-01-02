@@ -54,7 +54,7 @@ import Log from './components/log/Log.jsx';
 import Chronicle from './components/chronicle/Chronicle.jsx';
 import Atlas from './components/atlas/Atlas.jsx';
 import GMScreen from './components/gm-screen/GMScreen.jsx';
-import MusicPlayer from './components/music/MusicPlayer.jsx';
+import SoundPlayer from './components/sound/SoundPlayer.jsx';
 import { NarrationProvider } from './components/narration/NarrationProvider.jsx';
 import CampaignAdmin from './components/campaign-admin/CampaignAdmin.jsx';
 import SavePromptModal from './components/common/SavePromptModal.jsx';
@@ -1439,7 +1439,7 @@ function App() {
           onCharacterClick={handleCharacterClick}
           onInitiativeClick={handleInitiativeClick}
           onMapsClick={handleMapsClick}
-          onMusicClick={() => setActiveView('music')}
+          onSoundClick={() => setActiveView('sound')}
           onNotesClick={handleNotesClick}
           onQuestsClick={handleQuestsClick}
           onQuestBoardClick={() => setActiveView('questBoard')}
@@ -1464,14 +1464,14 @@ function App() {
           onHelpClick={() => setHelpOpen(true)}
            />
         {/* Combat narration host (owner decision 2026-12-07): the audio lane
-            outlives EVERY view — the MusicPlayer persistence law below applies
+            outlives EVERY view — the SoundPlayer persistence law below applies
             to sound ("the view outlet unmounts views on switch, which used to
             destroy the player and cut audio"): the provider mounts the
             narration hook ONCE per campaign session, so damage rolled from a
             monster card, a character sheet, or any other view still speaks.
             The header button (NarrationControl) is a pure context consumer.
             Mounted OUTSIDE the ErrorBoundary so a crash in another view
-            cannot kill narration — mirror of the MusicPlayer law. */}
+            cannot kill narration — mirror of the SoundPlayer law. */}
         <NarrationProvider campaignName={campaignName}>
         <ErrorBoundary resetKey={`${campaignName}|${activeView}`}>
         {/* onNavigate forwards the step's optional intent + target name (see the
@@ -1605,15 +1605,19 @@ function App() {
           onCreateDungeonMap={handleCreateDungeonMap}
         />
         </ErrorBoundary>
-        </NarrationProvider>
-        {/* Persistent music player: mounted once per campaign and kept alive
+        {/* Persistent sound player: mounted once per campaign and kept alive
             across view navigation (the view outlet above unmounts views on
             switch, which used to destroy the player and cut audio). The
-            panel only renders on the Music view; the hidden iframe survives
+            panel only renders on the Sound view; the hidden iframe survives
             everywhere else. Audio stops solely via the player's Pause/Stop
             buttons (or leaving the campaign entirely). Mounted OUTSIDE the
-            ErrorBoundary so a crash in another view cannot kill playback. */}
-        <MusicPlayer campaignName={campaignName} visible={activeView === 'music'} />
+            ErrorBoundary so a crash in another view cannot kill playback, and
+            INSIDE the NarrationProvider since owner directive 2027-01-02 made
+            the Sound view the home of the narration control (the control
+            consumes the provider's context — outside it, it renders the inert
+            OFF face). */}
+        <SoundPlayer campaignName={campaignName} visible={activeView === 'sound'} />
+        </NarrationProvider>
         {/* TV escape hatch: while the per-client TV pref is ON this corner
             button renders on EVERY view (outside the view outlet), so a cold
             tab restored into tracker-TV — sidebar fully unmounted by

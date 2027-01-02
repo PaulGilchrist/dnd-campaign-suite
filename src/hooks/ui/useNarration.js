@@ -22,7 +22,10 @@
 //    autoplay policy for speechSynthesis AND Web Audio).
 //  - The mode is a per-client UI pref (localStorage, theme/initiative-tv
 //    precedent) — NOT game state; nothing here is written to the runtime
-//    store or mirrored to other clients.
+//    store or mirrored to other clients. DEFAULT POLICY (owner directive
+//    2027-01-02 — sound is ON by default): no stored choice resolves to 'os'
+//    and a one-shot probe promotes the session to 'ai' when the campaign's
+//    model is available AND selected; any explicit choice (incl. 'off') wins.
 //  - OS TTS mode never touches the TTS engine (zero Kokoro traffic — the
 //    mode stays deterministic; pinned by tests).
 
@@ -30,6 +33,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import { askAiNarrate, getAiStatus } from '../../services/ai/aiClient.js';
 import { useRuntimeValue } from '../runtime/useRuntimeState.js';
+import { isMasterMuted, subscribeMasterMute } from '../../services/ui/soundMaster.js';
 import {
     readTtsPrefs,
     synthesizeSpeech,
@@ -52,12 +56,17 @@ import {
 
 const MODE_STORAGE_KEY = 'narration-mode';
 
+// NULL when the user has NEVER chosen (the honest unset) — the default policy
+// (owner directive 2027-01-02: sound is ON by default) resolves an unset mode
+// to 'os' and lets the AI-availability probe in useNarration promote the
+// session to 'ai' when the campaign's model is available AND selected. An
+// explicit stored choice — 'off' included — always wins.
 function readStoredMode() {
     try {
         const stored = localStorage.getItem(MODE_STORAGE_KEY);
-        return NARRATION_MODES.includes(stored) ? stored : 'off';
+        return NARRATION_MODES.includes(stored) ? stored : null;
     } catch {
-        return 'off';
+        return null;
     }
 }
 
@@ -170,13 +179,26 @@ function createCombatSummarySeams(queue) {
 }
 
 export default function useNarration(campaignName) {
-    const [mode, setMode] = useState(readStoredMode);
+    // Default policy (owner directive 2027-01-02 — sound is ON by default):
+    // no stored choice ⇒ 'os' (the OS voice speaks), promoted to 'ai' by the
+    // availability probe below when the campaign's model is available AND
+    // selected. userChosenRef marks ANY explicit choice (stored at mount or
+    // clicked later) — the promotion never overrides one.
+    const [mode, setMode] = useState(() => readStoredMode() ?? 'os');
+    const userChosenRef = useRef(readStoredMode() !== null);
     // null = not checked this session; true/false = last getAiStatus verdict.
     const [aiReady, setAiReady] = useState(null);
     // Phase 2 engine face: null = not probed this session; true/false = last
     // Kokoro verdict (probed on the enabling click + on every popover Save +
     // refreshed after every synthesis — never a polling timer).
     const [ttsReady, setTtsReady] = useState(null);
+    // Master mute (owner ask 2027-01-02): the per-device "no sound from THIS
+    // machine" gate. Reactive here because the voice lanes must CANCEL pending
+    // lines and drop the SSE subscription the moment it flips (the delay-echo
+    // remedy), and re-subscribe on unmute — a bare localStorage read could not
+    // notify this hook. audioCues/SoundPlayer read the pref synchronously.
+    const [masterMuted, setMasterMutedLive] = useState(isMasterMuted);
+    useEffect(() => subscribeMasterMute((muted) => setMasterMutedLive(muted)), []);
     const modeRef = useRef(mode);
     // One-shot ENGINE probe (no timers): synthesizes a throwaway sentence to
     // drive the control's honest engine face. The buffer is discarded, never
@@ -204,6 +226,35 @@ export default function useNarration(campaignName) {
     useEffect(() => {
         aiConfigRef.current = aiConfig;
     }, [aiConfig]);
+
+    // AI-preferred default (owner directive 2027-01-02 — "use AI if a model is
+    // available and selected"): for a user who has NEVER chosen a mode, a
+    // one-shot status probe promotes the session to 'ai' iff the campaign's AI
+    // is configured AND reachable. The promotion is session-level — it NEVER
+    // writes localStorage (faking a choice would strand the mode after the
+    // config changes). Pre-gesture Kokoro playback degrades to the OS voice
+    // per line through the existing speakLine lane, so the promotion is honest
+    // before the first click; the words lane (askAiNarrate) is a plain fetch
+    // and runs from any state. A probe failure keeps the OS-voice default and
+    // logs — never silent, never a fabricated face.
+    useEffect(() => {
+        if (!campaignName || userChosenRef.current) return undefined;
+        let cancelled = false;
+        getAiStatus(campaignName)
+            .then((status) => {
+                if (cancelled || userChosenRef.current) return;
+                const aiAvailable = !!(status.configured && status.reachable?.reachable);
+                setAiReady(aiAvailable);
+                if (aiAvailable && modeRef.current === 'os') {
+                    modeRef.current = 'ai'; // immediate: mirrors setNarrationMode's ref law
+                    setMode('ai');
+                }
+            })
+            .catch((e) => {
+                console.error('[narration] AI availability probe failed — OS-voice default stands:', e?.message || e);
+            });
+        return () => { cancelled = true; };
+    }, [campaignName]);
 
     const queue = useMemo(() => createNarrationQueue({
         resolveLine: async (event) => {
@@ -257,8 +308,17 @@ export default function useNarration(campaignName) {
         if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
     }, [queue]);
 
+    // Master mute cancels pending speech AND stops both voice lanes the moment
+    // it flips (placed after the queue declaration — the dep array reads it).
     useEffect(() => {
-        if (!campaignName || mode === 'off') return undefined;
+        if (!masterMuted) return;
+        queue.cancelAll();
+        stopCurrentSpeech();
+        if (typeof window !== 'undefined' && window.speechSynthesis) window.speechSynthesis.cancel();
+    }, [masterMuted, queue]);
+
+    useEffect(() => {
+        if (!campaignName || mode === 'off' || masterMuted) return undefined;
         const combatSummarySeams = createCombatSummarySeams(queue);
         const travelSeams = createTravelSeams(queue);
         return subscribeToSSE(campaignName, (event) => {
@@ -277,10 +337,11 @@ export default function useNarration(campaignName) {
                 travelSeams.reset();
             }
         });
-    }, [campaignName, mode, queue]);
+    }, [campaignName, mode, masterMuted, queue]);
 
     const setNarrationMode = useCallback((next) => {
         if (!NARRATION_MODES.includes(next) || next === modeRef.current) return;
+        userChosenRef.current = true; // the AI-default promotion never overrides an explicit choice
         try {
             localStorage.setItem(MODE_STORAGE_KEY, next);
         } catch { /* storage full/blocked — the session mode still flips */ }

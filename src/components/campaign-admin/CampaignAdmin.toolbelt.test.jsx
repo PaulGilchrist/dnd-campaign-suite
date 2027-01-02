@@ -34,16 +34,16 @@ afterEach(() => vi.unstubAllGlobals());
 describe('CampaignAdmin — toolbelt opener (P3-04)', () => {
     it('the Sidebar Views button opens the toolbelt dialog seeded from the stored hidden set', async () => {
         stubFetch();
-        render(<CampaignAdmin campaignName={CAMPAIGN} hiddenViews={['music']} onSaveHiddenViews={vi.fn()} />);
+        render(<CampaignAdmin campaignName={CAMPAIGN} hiddenViews={['sound']} onSaveHiddenViews={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: /Sidebar Views/ }));
-        // The dialog mounts (portal) with the stored set: hidden Music unticked.
-        expect(await screen.findByLabelText(/^Music$/)).not.toBeChecked();
+        // The dialog mounts (portal) with the stored set: hidden Sound unticked.
+        expect(await screen.findByLabelText(/^Sound$/)).not.toBeChecked();
         expect(screen.getByLabelText(/^Log$/)).toBeChecked();
     });
 
     it('the dialog is absent until the button is pressed (a closed toolbelt mounts no lane)', () => {
         stubFetch();
         render(<CampaignAdmin campaignName={CAMPAIGN} hiddenViews={[]} onSaveHiddenViews={vi.fn()} />);
-        expect(screen.queryByLabelText(/^Music$/)).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(/^Sound$/)).not.toBeInTheDocument();
     });
 });

@@ -9,7 +9,9 @@
 // The card also rides an upper band of the viewport (never centered) so it
 // visually clears the .combat-controls row.
 
+import { useEffect } from 'react'
 import { buildVictoryLines } from './victoryLines.js'
+import { playCue } from '../../services/ui/audioCues.js'
 
 const THEMES = {
     win: { icon: 'fa-trophy', label: 'Victory!', titleClass: '', cardClass: '' },
@@ -17,6 +19,13 @@ const THEMES = {
 }
 
 export default function VictoryBanner({ visible, result, onDismiss }) {
+    // Owner pick 2027-01-02 (G5): the victory fanfare rides the banner's own
+    // mount seam — the combat-clear moment every client already renders.
+    // DEFEAT (wipe) stays silent here: the player-death knell already voices
+    // that moment at the log seam; a fanfare over a TPK would be wrong.
+    useEffect(() => {
+        if (visible && result && !result.wipe) playCue('victory')
+    }, [visible, result])
     if (!visible || !result) return null
     const theme = result.wipe ? THEMES.defeat : THEMES.win
     return (

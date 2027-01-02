@@ -27,6 +27,16 @@
 //   monster-death.wav collapsing drop — saw growl 180→35 Hz + noise wash
 //   player-down.wav   soft falling minor-fourth bells (D5→A4, quiet/sad)
 //   player-death.wav  slow funeral knell — A3/C4 minor-third bell tolls
+//   combat-start.wav  two-note horn call (D4→A4) into a sustained tail (G1)
+//   damage-taken.wav  soft dull body-thud, QUIETER than hit (G2)
+//   spell-cast.wav    airy filtered-noise swell + high sparkle pair (G3)
+//   concentration-break.wav glassy descending detuned pair, E6→B5 wobble (G4)
+//   victory.wav       C5-E5-G5-C6 run into a sustained vibrato'd chord (G5,
+//                     ceremonial tier)
+//   summon.wav        rising mystical sweep 120→480 Hz + shimmer (G6)
+//   condition.wav     soft single mid bell, A5 slight bend (G7, quiet tier)
+//   rest.wav          gentle F4→C5 calm cadence (G8)
+//   quest-complete.wav bright confirming C6-E6 arpeggio sparkle (G9)
 //   weather-wind.wav    high-wind bed (harmonics of exactly 6 s)
 //   weather-birds.wav   clear-sky bed — bird chirps over a hushed wind floor
 //   weather-soft.wav    soft-wind bed (cloudy/fog/mist) — dark, gentle wind
@@ -612,6 +622,201 @@ function buildExtremeBed() {
         (out) => addThunderRumbles(out, makeRng(0x3e7a4), 4));
 }
 
+// ── G1–G9 cue pack (owner pick 2027-01-02 — the SOUND-VIEW build) ──────────
+// combat-start: a two-note horn call (D4→A4) into a sustained tail — the
+// table's biggest moment; loud but under the ceremonial tier.
+function buildCombatStart() {
+    const notes = [293.66, 440.0];
+    const n = seconds(0.9);
+    const out = new Float64Array(n);
+    notes.forEach((freq, idx) => {
+        const start = idx * 0.16;
+        for (let i = Math.floor(start * SAMPLE_RATE); i < n; i++) {
+            const t = i / SAMPLE_RATE - start;
+            const hold = idx === 1 ? 0.6 : 0.22;
+            if (t > hold) break;
+            const env = Math.exp(-t * 3.2) * (1 - Math.exp(-t * 300));
+            out[i] += (Math.sin(2 * Math.PI * freq * t)
+                + 0.35 * Math.sin(2 * Math.PI * freq * 2 * t) * Math.exp(-t * 8)
+                + 0.18 * Math.sin(2 * Math.PI * freq * 3.01 * t) * Math.exp(-t * 12)) * env * 0.55;
+        }
+    });
+    return normalize(out, 0.72);
+}
+
+// damage-taken: a soft dull body-thud (95→58 Hz slide + one noise tap) —
+// QUIETER than hit by doctrine: the attacker already heard the outcome cue;
+// this is the target-side acknowledgment only.
+function buildDamageTaken() {
+    const n = seconds(0.22);
+    const out = new Float64Array(n);
+    const rng = makeRng(0x51a01);
+    for (let i = 0; i < n; i++) {
+        const t = i / SAMPLE_RATE;
+        const f = 95 - 37 * Math.min(1, t / 0.16);
+        const env = Math.exp(-t * 14) * (1 - Math.exp(-t * 400));
+        out[i] = Math.sin(2 * Math.PI * f * t) * env * 0.8 + (rng() * 2 - 1) * Math.exp(-t * 60) * 0.12;
+    }
+    return normalize(out, 0.42);
+}
+
+// spell-cast: an airy filtered-noise swell with a high sparkle pair (G5/B5) —
+// the cast moment without shouting over the dice that follow.
+function buildSpellCast() {
+    const n = seconds(0.45);
+    const out = new Float64Array(n);
+    const rng = makeRng(0x51a02);
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+        const t = i / SAMPLE_RATE;
+        const swell = Math.sin(Math.PI * Math.min(1, t / 0.3));
+        lp += ((rng() * 2 - 1) - lp) * 0.12;
+        out[i] = lp * swell * 0.5;
+    }
+    [784, 987.77].forEach((freq, idx) => {
+        const start = 0.1 + idx * 0.08;
+        for (let i = Math.floor(start * SAMPLE_RATE); i < n; i++) {
+            const t = i / SAMPLE_RATE - start;
+            if (t > 0.24) break;
+            const env = Math.exp(-t * 13) * (1 - Math.exp(-t * 400));
+            out[i] += Math.sin(2 * Math.PI * freq * t) * env * 0.3;
+        }
+    });
+    return normalize(out, 0.5);
+}
+
+// concentration-break: a glassy descending detuned pair (E6→B5 wobble) — the
+// snap of a focus lost; mid-loud, unmistakable against the bed.
+function buildConcentrationBreak() {
+    const notes = [1318.5, 987.77];
+    const n = seconds(0.5);
+    const out = new Float64Array(n);
+    notes.forEach((freq, idx) => {
+        const start = idx * 0.12;
+        for (let i = Math.floor(start * SAMPLE_RATE); i < n; i++) {
+            const t = i / SAMPLE_RATE - start;
+            if (t > 0.3) break;
+            const wobble = 1 + 0.02 * Math.sin(2 * Math.PI * 9 * t);
+            const env = Math.exp(-t * 10) * (1 - Math.exp(-t * 350));
+            out[i] += (Math.sin(2 * Math.PI * freq * wobble * t)
+                + 0.4 * Math.sin(2 * Math.PI * freq * 1.414 * t) * Math.exp(-t * 18)) * env * 0.5;
+        }
+    });
+    return normalize(out, 0.62);
+}
+
+// victory: the ceremonial tier — a C5-E5-G5-C6 run into a sustained vibrato'd
+// C-major chord with a sparkle tail (the levelup family's sibling).
+function buildVictory() {
+    const n = seconds(1.4);
+    const out = new Float64Array(n);
+    const run = [523.25, 659.25, 783.99, 1046.5];
+    run.forEach((freq, idx) => {
+        const start = idx * 0.11;
+        for (let i = Math.floor(start * SAMPLE_RATE); i < n; i++) {
+            const t = i / SAMPLE_RATE - start;
+            if (t > 0.3) break;
+            const env = Math.exp(-t * 9) * (1 - Math.exp(-t * 300));
+            out[i] += (Math.sin(2 * Math.PI * freq * t) + 0.3 * Math.sin(2 * Math.PI * freq * 2 * t)) * env * 0.5;
+        }
+    });
+    const chordStart = 0.44;
+    [523.25, 659.25, 783.99].forEach((freq) => {
+        for (let i = Math.floor(chordStart * SAMPLE_RATE); i < n; i++) {
+            const t = i / SAMPLE_RATE - chordStart;
+            const env = Math.exp(-t * 1.6) * (1 - Math.exp(-t * 60));
+            const vib = 1 + 0.004 * Math.sin(2 * Math.PI * 5.5 * t);
+            out[i] += Math.sin(2 * Math.PI * freq * vib * t) * env * 0.3;
+        }
+    });
+    const rng = makeRng(0x51a03);
+    for (let k = 0; k < 5; k++) {
+        const start = 0.6 + rng() * 0.5;
+        const freq = 2093 + rng() * 800;
+        for (let i = Math.floor(start * SAMPLE_RATE); i < n; i++) {
+            const t = i / SAMPLE_RATE - start;
+            if (t > 0.12) break;
+            out[i] += Math.sin(2 * Math.PI * freq * t) * Math.exp(-t * 30) * 0.08;
+        }
+    }
+    return normalize(out, 0.75);
+}
+
+// summon: a rising mystical sweep (120→480 Hz saw-ish growl) with a shimmer —
+// something arrives; mid-loud, collapsed to one hit by the pool guard when a
+// whole war-band joins in one batch.
+function buildSummon() {
+    const n = seconds(0.6);
+    const out = new Float64Array(n);
+    const rng = makeRng(0x51a04);
+    for (let i = 0; i < n; i++) {
+        const t = i / SAMPLE_RATE;
+        const f = 120 + 360 * Math.min(1, t / 0.45);
+        const env = Math.sin(Math.PI * Math.min(1, t / 0.55)) * (1 - Math.exp(-t * 40));
+        const saw = 2 * ((f * t) % 1) - 1;
+        out[i] = (saw * 0.5 + Math.sin(2 * Math.PI * f * t) * 0.5) * env * 0.6
+            + (rng() * 2 - 1) * Math.exp(-t * 6) * 0.06;
+    }
+    for (let i = Math.floor(0.4 * SAMPLE_RATE); i < n; i++) {
+        const t = i / SAMPLE_RATE - 0.4;
+        out[i] += Math.sin(2 * Math.PI * 1568 * t) * Math.exp(-t * 12) * 0.18;
+    }
+    return normalize(out, 0.6);
+}
+
+// condition: a soft single mid bell (A5, slight downward bend) — the QUIET
+// cue of the pack by doctrine: condition events are frequent and must mark
+// without machine-gunning the table.
+function buildCondition() {
+    const n = seconds(0.3);
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+        const t = i / SAMPLE_RATE;
+        const f = 880 - 60 * Math.min(1, t / 0.22);
+        const env = Math.exp(-t * 11) * (1 - Math.exp(-t * 400));
+        out[i] = (Math.sin(2 * Math.PI * f * t)
+            + 0.25 * Math.sin(2 * Math.PI * f * 2.76 * t) * Math.exp(-t * 22)) * env * 0.55;
+    }
+    return normalize(out, 0.45);
+}
+
+// rest: a gentle calm cadence (F4→C5 soft bells) — the exhale of a rest taken.
+function buildRest() {
+    const notes = [349.23, 523.25];
+    const n = seconds(0.7);
+    const out = new Float64Array(n);
+    notes.forEach((freq, idx) => {
+        const start = idx * 0.2;
+        for (let i = Math.floor(start * SAMPLE_RATE); i < n; i++) {
+            const t = i / SAMPLE_RATE - start;
+            if (t > 0.42) break;
+            const env = Math.exp(-t * 5) * (1 - Math.exp(-t * 200));
+            out[i] += (Math.sin(2 * Math.PI * freq * t)
+                + 0.2 * Math.sin(2 * Math.PI * freq * 2.76 * t) * Math.exp(-t * 12)) * env * 0.5;
+        }
+    });
+    return normalize(out, 0.5);
+}
+
+// quest-complete: a bright confirming arpeggio sparkle (C6-E6) — a milestone
+// landed; short and clean, above the quiet tier but not ceremonial.
+function buildQuestComplete() {
+    const notes = [1046.5, 1318.5];
+    const n = seconds(0.5);
+    const out = new Float64Array(n);
+    notes.forEach((freq, idx) => {
+        const start = idx * 0.09;
+        for (let i = Math.floor(start * SAMPLE_RATE); i < n; i++) {
+            const t = i / SAMPLE_RATE - start;
+            if (t > 0.3) break;
+            const env = Math.exp(-t * 10) * (1 - Math.exp(-t * 400));
+            out[i] += (Math.sin(2 * Math.PI * freq * t)
+                + 0.28 * Math.sin(2 * Math.PI * freq * 2.76 * t) * Math.exp(-t * 20)) * env * 0.55;
+        }
+    });
+    return normalize(out, 0.6);
+}
+
 // ── Emit ───────────────────────────────────────────────────────────────────
 const CUES = [
     ['hit.wav', buildHit()],
@@ -625,6 +830,15 @@ const CUES = [
     ['monster-death.wav', buildMonsterDeath()],
     ['player-down.wav', buildPlayerDown()],
     ['player-death.wav', buildPlayerDeath()],
+    ['combat-start.wav', buildCombatStart()],
+    ['damage-taken.wav', buildDamageTaken()],
+    ['spell-cast.wav', buildSpellCast()],
+    ['concentration-break.wav', buildConcentrationBreak()],
+    ['victory.wav', buildVictory()],
+    ['summon.wav', buildSummon()],
+    ['condition.wav', buildCondition()],
+    ['rest.wav', buildRest()],
+    ['quest-complete.wav', buildQuestComplete()],
     ['weather-wind.wav', buildWeatherLoop()],
     ['weather-birds.wav', buildBirdsBed()],
     ['weather-soft.wav', buildSoftWindBed()],

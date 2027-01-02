@@ -121,7 +121,7 @@
 
 /* Rules-launchpad popup-blocked toast (backlog 2026-11-12 TE) — same token
    block as .sidebar-delete-error above; role=status + 2.5s auto-hide live in
-   Sidebar.jsx (the sessions/encounter/music toast idiom). */
+   Sidebar.jsx (the sessions/encounter/sound toast idiom). */
 .sidebar-toast {
   display: flex;
   align-items: center;

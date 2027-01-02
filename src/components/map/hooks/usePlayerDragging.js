@@ -51,7 +51,7 @@ export default function usePlayerDragging({
     // Enforcement snap-back visibility (backlog 2026-10-25): the drop-side clamp
     // repositions the token onto the snapped cell — silent reverts read as the
     // drag "sticking", so surface a plain-English toast naming the creature and
-    // the budget it landed on. Display-only: mirrors the MusicPlayer toast
+    // the budget it landed on. Display-only: mirrors the SoundPlayer toast
     // pattern (state + auto-hide timer, no game state on the clock).
     const [snapToast, setSnapToast] = useState(null);
 

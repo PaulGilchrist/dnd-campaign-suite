@@ -21,7 +21,7 @@ import { isLocalhostBrowser } from './isLocalhostBrowser.js';
  * from the Music view — same shared-table authoring spirit as the overlay
  * lane — and the choice is logged in nothing but the synced key itself.
  *
- * Ambience already keeps the single-speaker law via MusicPlayer's
+ * Ambience already keeps the single-speaker law via SoundPlayer's
  * remote-adoption rule ("only the acting tab mounts the frame"); this service
  * extends the same discipline to the cue lane (services/ui/audioCues.js),
  * whose per-seat ON/OFF toggle now governs the OWNER screen's volume, not
@@ -68,7 +68,7 @@ export function soundScreenLabel(screen = readSoundScreen()) {
  * exist. A tab that WOULD self-claim (TV pref on while the claim says 'tv')
  * marks its per-page token in an additive `tvScreens` sub-field of the SAME
  * soundOwner key, and strips it on `pagehide` with a keepalive POST — the
- * savePrompt OWNER_TAB_TOKEN / MusicPlayer pagehide-release precedent, event
+ * savePrompt OWNER_TAB_TOKEN / SoundPlayer pagehide-release precedent, event
  * driven with zero wall-clock timers. The claim itself is NEVER auto-reverted
  * and no origin gating is added (shared-table authoring posture): this lane
  * only makes the note truthful. A hard crash skips pagehide and leaves a

@@ -8,7 +8,7 @@
  *   • the canonical track-row `src` shapes for local tracks:
  *     ('audio/amb-…', campaign-relative upload) or ('/audio/<kebab>.mp3',
  *     root-absolute bundled bed under public/audio/ — Item 3b);
- *   • the supersede prune: when a POST /music save replaces the overrides
+ *   • the supersede prune: when a POST /sound save replaces the overrides
  *     map, local rows that VANISHED (save minus track, Reset, category
  *     delete) have their files unlinked — the maps.js token-art prune
  *     discipline, disk-hygiene after the write, never silent, never throwing.
@@ -56,7 +56,7 @@ export function localTrackSrcs(overrides) {
 
 /**
  * Unlink stored-but-now-unreferenced audio uploads (runs AFTER the merged
- * music doc persisted — a missed unlink is a disk-hygiene miss, not data
+ * sound doc persisted — a missed unlink is a disk-hygiene miss, not data
  * loss). Only the upload-name pattern inside the campaign's own audio/ dir
  * is ever touched; every error is console.error'd, never silent.
  */
@@ -71,16 +71,16 @@ export function pruneUnreferencedAudio(campaign, storedOverrides, mergedOverride
     const file = src.slice('audio/'.length);
     const filePath = path.resolve(audioDir, file);
     if (path.dirname(filePath) !== audioDir || !AUDIO_FILE_PATTERN.test(file)) {
-      console.error(`[music] audio prune REFUSED (outside audio dir or foreign name): ${JSON.stringify(src)}`);
+      console.error(`[sound] audio prune REFUSED (outside audio dir or foreign name): ${JSON.stringify(src)}`);
       continue;
     }
     try {
       if (fs.existsSync(filePath)) {
         fs.unlinkSync(filePath);
-        console.error(`[music] pruned superseded audio upload: ${src}`);
+        console.error(`[sound] pruned superseded audio upload: ${src}`);
       }
     } catch (e) {
-      console.error(`[music] audio prune failed for ${src}:`, e);
+      console.error(`[sound] audio prune failed for ${src}:`, e);
     }
   }
 }

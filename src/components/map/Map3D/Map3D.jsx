@@ -548,7 +548,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                 <span className="map3d-counts">{counts}</span>
                 <div className="toolbar no-print">
                     {/* aria-labels (backlog 2026-11-01 AZ2, a11y parity with the
-                        8b8897db3 MusicPlayer pattern): the visible text ("2D",
+                        8b8897db3 SoundPlayer pattern): the visible text ("2D",
                         "Top-down") is a poor accessible name, so mirror the
                         title; titles stay for hover tooltips and the legacy
                         getByTitle locators. */}

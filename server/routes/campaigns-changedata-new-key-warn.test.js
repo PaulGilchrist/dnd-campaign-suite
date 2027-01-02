@@ -127,7 +127,7 @@ describe('changeData new-top-level-key warn (wildcard POST lane)', () => {
         expect(consoleWarn).not.toHaveBeenCalled();
     });
 
-    it('positioning and music lanes warn when their rig key is new on a cleared campaign', async () => {
+    it('positioning and sound lanes warn when their rig key is new on a cleared campaign', async () => {
         characterChangeData.set('test-campaign', {});
         const app = createTestApp();
 
@@ -137,17 +137,17 @@ describe('changeData new-top-level-key warn (wildcard POST lane)', () => {
         expect(positioning.status).toBe(200);
         expect(consoleWarn).toHaveBeenCalledWith('[changeData] new top-level key "positioning"');
 
-        const music = await request(app)
-            .post('/api/campaigns/test-campaign/music')
+        const sound = await request(app)
+            .post('/api/campaigns/test-campaign/sound')
             .send({ value: { playing: false } });
-        expect(music.status).toBe(200);
-        expect(consoleWarn).toHaveBeenCalledWith('[changeData] new top-level key "music"');
+        expect(sound.status).toBe(200);
+        expect(consoleWarn).toHaveBeenCalledWith('[changeData] new top-level key "sound"');
         expect(consoleWarn).toHaveBeenCalledTimes(2);
 
         // Second round-trip on both now-existing keys: silent
         consoleWarn.mockClear();
         await request(app).post('/api/campaigns/test-campaign/positioning').send({ positioning: {} });
-        await request(app).post('/api/campaigns/test-campaign/music').send({ value: { playing: false } });
+        await request(app).post('/api/campaigns/test-campaign/sound').send({ value: { playing: false } });
         expect(consoleWarn).not.toHaveBeenCalled();
     });
 });

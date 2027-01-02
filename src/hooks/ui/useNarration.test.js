@@ -44,6 +44,7 @@ vi.mock('../../services/ui/ttsEngine.js', async (importOriginal) => {
 
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import { askAiNarrate, getAiStatus } from '../../services/ai/aiClient.js';
+import { setMasterMuted, resetMasterMute } from '../../services/ui/soundMaster.js';
 import { synthesizeSpeech, playWav, stopCurrentSpeech, primeAudioContext, writeTtsPrefs } from '../../services/ui/ttsEngine.js';
 import useNarration from './useNarration.js';
 
@@ -87,13 +88,16 @@ describe('useNarration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         localStorage.clear();
+        resetMasterMute();
         runtime.aiConfig = null;
         stubSpeech();
         errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         askAiNarrate.mockResolvedValue({ ok: true, text: 'AI line.' });
-        // REAL /ai/status shape: `reachable` is the nested probe object
-        // (server/routes/campaigns-ai.js), never a boolean.
-        getAiStatus.mockResolvedValue({ configured: true, mode: 'suggest', endpoint: 'http://localhost:8000/v1', model: 'x', reachable: { reachable: true, models: ['x'], dialect: 'openai' } });
+        // Test-campaign default: AI NOT configured — the sound-on default
+        // ('os') stays put and the promotion probe never fires unless a test
+        // mocks availability itself. REAL /ai/status shape when unconfigured:
+        // configured:false carries no reachable object at all.
+        getAiStatus.mockResolvedValue({ configured: false, mode: null, endpoint: null, model: null });
         // Phase 2 default: engine DOWN — the AI-mode lines ride the OS-voice
         // fallback (the Phase 1 behavior the existing tests pin).
         synthesizeSpeech.mockResolvedValue({ ok: false, code: 'TTS_ERROR', error: 'engine down' });
@@ -104,7 +108,14 @@ describe('useNarration', () => {
         vi.unstubAllGlobals();
     });
 
-    it('defaults to off and subscribes to NOTHING while off', () => {
+    it('defaults to the OS voice with no stored mode (sound-on default, owner directive 2027-01-02) and subscribes', () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        expect(result.current.mode).toBe('os');
+        expect(subscribeToSSE).toHaveBeenCalledWith(CAMPAIGN, expect.any(Function));
+    });
+
+    it('an explicit stored off subscribes to NOTHING', () => {
+        localStorage.setItem('narration-mode', 'off');
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         expect(result.current.mode).toBe('off');
         expect(subscribeToSSE).not.toHaveBeenCalled();
@@ -112,17 +123,84 @@ describe('useNarration', () => {
 
     it('the stored mode survives a remount (per-client UI pref)', () => {
         const first = renderHook(() => useNarration(CAMPAIGN));
-        act(() => first.result.current.setNarrationMode('os'));
-        expect(localStorage.getItem('narration-mode')).toBe('os');
+        act(() => first.result.current.setNarrationMode('ai'));
+        expect(localStorage.getItem('narration-mode')).toBe('ai');
         first.unmount();
         const second = renderHook(() => useNarration(CAMPAIGN));
-        expect(second.result.current.mode).toBe('os');
+        expect(second.result.current.mode).toBe('ai');
     });
 
-    it('an invalid stored mode falls back to off (one canonical enum)', () => {
+    it('an invalid stored mode falls back to the default policy — os, sound ON (one canonical enum)', () => {
         localStorage.setItem('narration-mode', 'telepathy');
         const { result } = renderHook(() => useNarration(CAMPAIGN));
-        expect(result.current.mode).toBe('off');
+        expect(result.current.mode).toBe('os');
+        expect(subscribeToSSE).toHaveBeenCalledWith(CAMPAIGN, expect.any(Function));
+    });
+
+    describe('AI-preferred default (owner directive 2027-01-02 — "use AI if a model is available and selected")', () => {
+        // REAL /ai/status shape when available: `reachable` is the nested
+        // probe object (server/routes/campaigns-ai.js), never a boolean.
+        const AI_AVAILABLE = { configured: true, mode: 'suggest', endpoint: 'http://localhost:8000/v1', model: 'x', reachable: { reachable: true, models: ['x'], dialect: 'openai' } };
+        const deferred = () => {
+            let resolve; let reject;
+            const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+            return { promise, resolve, reject };
+        };
+
+        it('promotes the session to ai when no mode was ever chosen and the model is available AND selected — never persisted', async () => {
+            const d = deferred();
+            getAiStatus.mockReturnValue(d.promise);
+            const { result } = renderHook(() => useNarration(CAMPAIGN));
+            expect(result.current.mode).toBe('os'); // provisional until the probe lands
+            await act(async () => { d.resolve(AI_AVAILABLE); });
+            expect(result.current.mode).toBe('ai');
+            expect(result.current.aiReady).toBe(true);
+            expect(localStorage.getItem('narration-mode')).toBeNull(); // session-level — never fakes a choice
+        });
+
+        it('stays on the OS voice when the campaign has no AI configured', async () => {
+            const d = deferred();
+            getAiStatus.mockReturnValue(d.promise);
+            const { result } = renderHook(() => useNarration(CAMPAIGN));
+            await act(async () => { d.resolve({ configured: false, mode: null, endpoint: null, model: null }); });
+            expect(result.current.mode).toBe('os');
+            expect(result.current.aiReady).toBe(false);
+        });
+
+        it('stays on the OS voice when a model is configured but unreachable', async () => {
+            const d = deferred();
+            getAiStatus.mockReturnValue(d.promise);
+            const { result } = renderHook(() => useNarration(CAMPAIGN));
+            await act(async () => { d.resolve({ configured: true, mode: 'suggest', endpoint: 'http://localhost:9/v1', model: 'x', reachable: { reachable: false, reason: 'fetch failed' } }); });
+            expect(result.current.mode).toBe('os');
+            expect(result.current.aiReady).toBe(false);
+        });
+
+        it('never promotes over an explicit stored choice (off wins)', () => {
+            localStorage.setItem('narration-mode', 'off');
+            getAiStatus.mockResolvedValue(AI_AVAILABLE);
+            const { result } = renderHook(() => useNarration(CAMPAIGN));
+            expect(result.current.mode).toBe('off');
+            expect(getAiStatus).not.toHaveBeenCalled(); // the probe never fires for a stored choice
+        });
+
+        it('an explicit in-session click before the probe lands wins the race', async () => {
+            const d = deferred();
+            getAiStatus.mockReturnValue(d.promise);
+            const { result } = renderHook(() => useNarration(CAMPAIGN));
+            act(() => result.current.setNarrationMode('off'));
+            await act(async () => { d.resolve(AI_AVAILABLE); });
+            expect(result.current.mode).toBe('off');
+        });
+
+        it('a failing probe keeps the OS-voice default and logs (never silent)', async () => {
+            const d = deferred();
+            getAiStatus.mockReturnValue(d.promise);
+            const { result } = renderHook(() => useNarration(CAMPAIGN));
+            await act(async () => { d.reject(new Error('network')); });
+            expect(result.current.mode).toBe('os');
+            expect(errorSpy).toHaveBeenCalledWith('[narration] AI availability probe failed — OS-voice default stands:', 'network');
+        });
     });
 
     it('OS mode speaks template lines from log frames — and NEVER touches the AI lane', async () => {
@@ -191,6 +269,7 @@ describe('useNarration', () => {
     });
 
     it('AI mode: the enabling click fires exactly one warm-up + a status check', async () => {
+        getAiStatus.mockResolvedValue({ configured: true, mode: 'suggest', endpoint: 'http://localhost:8000/v1', model: 'x', reachable: { reachable: true, models: ['x'], dialect: 'openai' } });
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('ai'));
         expect(askAiNarrate).toHaveBeenCalledTimes(1);
@@ -588,5 +667,18 @@ describe('useNarration', () => {
         // Reseeded after the table reset: same terrain speaks the entry line.
         act(() => handler()(travelRow(3, { action: 'advance' })));
         await vi.waitFor(() => expect(spokenLines()).toEqual(['You cross into the plains.']));
+    });
+    describe('master mute (owner ask 2027-01-02)', () => {
+        it('mute cancels both voice lanes and drops the subscription; unmute re-subscribes', () => {
+            localStorage.setItem('narration-mode', 'os'); // explicit choice — no promotion noise
+            renderHook(() => useNarration(CAMPAIGN));
+            expect(subscribeToSSE).toHaveBeenCalledTimes(1);
+
+            act(() => { setMasterMuted(true); });
+            expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+
+            act(() => { setMasterMuted(false); });
+            expect(subscribeToSSE).toHaveBeenCalledTimes(2); // the lane re-joins on unmute
+        });
     });
 });

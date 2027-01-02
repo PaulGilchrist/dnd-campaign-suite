@@ -15,7 +15,7 @@
  *
  * GM-only (gmGuard.isLocalhost — the canonical new-gate home, NOT a copied
  * predicate): this lane writes files into the GM machine's disk. Track-list
- * editing stays delegable to players through the shared /music lane; the
+ * editing stays delegable to players through the shared /sound lane; the
  * FILES are a GM-machine capability. LAN-origin requests get the same 403
  * copy every sibling image lane uses.
  *

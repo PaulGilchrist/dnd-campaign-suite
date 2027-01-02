@@ -1575,23 +1575,23 @@
 }
 
 /* TV-mode music transport (improve 2026-11-08 EM backlog): minimal Pause/Stop
-   row on the full-screen tracker header — the sidebar MusicPlayer is hidden
+   row on the full-screen tracker header — the sidebar SoundPlayer is hidden
    there, so the table needs one-hand ambience control. Buttons reuse the
-   sidebar .music-btn skin (MusicPlayer.css global class), scaled up for
-   across-the-room taps; the visitor chip reuses the .music-remote-note idiom. */
-.initiative--tv .tv-music-transport {
+   sidebar .sound-btn skin (SoundPlayer.css global class), scaled up for
+   across-the-room taps; the visitor chip reuses the .sound-remote-note idiom. */
+.initiative--tv .tv-sound-transport {
     display: inline-flex;
     align-items: center;
     gap: 10px;
 }
 
-.initiative--tv .tv-music-transport .music-btn {
+.initiative--tv .tv-sound-transport .sound-btn {
     width: 38px;
     height: 38px;
     font-size: 1.1em;
 }
 
-.initiative--tv .tv-music-chip {
+.initiative--tv .tv-sound-chip {
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -1600,7 +1600,7 @@
     white-space: nowrap;
 }
 
-.initiative--tv .tv-music-transport .music-remote-note {
+.initiative--tv .tv-sound-transport .sound-remote-note {
     font-size: 1em;
 }
 

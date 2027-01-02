@@ -45,11 +45,11 @@ export const SPECIAL_TOP_LEVEL_KEYS = new Set([
     'warCasterReactions',
     'quivering_palm',
     'pendingSaveListenerPrompts',
-    // Server write lanes outside the wildcard: POST /:campaign/music
+    // Server write lanes outside the wildcard: POST /:campaign/sound
     // (campaigns-changedata.js), the active-map pointer (maps.js), the
     // presence stamp (MapContextSync.jsx), the reserved legacy overlay key
     // (keyValidators.js 'spell-overlay' guard).
-    'music',
+    'sound',
     '__map__',
     '__campaign__',
     'spell-overlay',

@@ -10,7 +10,7 @@
  *  - the campaign-select screen is cue-silent (the lane exists only on the
  *    campaign-selected shell);
  *  - selecting the campaign mounts exactly ONE cue-lane subscription — the
- *    shell count may only be 2 (cue lane + campaign-meta live lane), never 3;
+ *    shell count may only be 3 (cue lane + campaign-meta live lane + narration default-on lane), never 4;
  *  - navigating to the Initiative view never re-subscribes the lane (the
  *    historical regression target: the lane once lived inside Initiative);
  *  - live log appends voice end-to-end through the shell seam.
@@ -153,9 +153,9 @@ vi.mock('./components/log/Log.jsx', async () => {
   const { MockLog } = await import('./test/mockComponents.jsx');
   return { default: MockLog };
 });
-vi.mock('./components/music/MusicPlayer.jsx', async () => {
-  const { MockMusicPlayer } = await import('./test/mockComponents.jsx');
-  return { default: MockMusicPlayer };
+vi.mock('./components/sound/SoundPlayer.jsx', async () => {
+  const { MockSoundPlayer } = await import('./test/mockComponents.jsx');
+  return { default: MockSoundPlayer };
 });
 
 // Subscriber/CampaignReloadNotice/FirstSessionChecklist also ride
@@ -271,11 +271,13 @@ describe('App - combat cue lane (App-level mount, owner ruling 2026-11-20)', () 
     expect(subscribeToSSE).not.toHaveBeenCalled();
 
     await selectCampaign();
-    // Two campaign-level subscribers share the ONE sseClient singleton: the
-    // cue lane (this suite's subject) and the campaign-meta/toolbelt live
-    // lane (Item 1). The cue law is that the CUE subscriber is singular —
-    // the count may only be 2, never 3. Both name the selected campaign.
-    expect(subscribeToSSE).toHaveBeenCalledTimes(2);
+    // Three campaign-level subscribers share the ONE sseClient singleton: the
+    // cue lane (this suite's subject), the campaign-meta/toolbelt live lane
+    // (Item 1), and the narration lane — which now joins by DEFAULT (sound-on
+    // default, owner directive 2027-01-02; it sat idle at 'off' before). The
+    // cue law is that the CUE subscriber is singular — the count may only be
+    // 3, never 4. All name the selected campaign.
+    expect(subscribeToSSE).toHaveBeenCalledTimes(3);
     for (const [campaign] of subscribeToSSE.mock.calls) {
       expect(campaign).toBe('test-campaign');
     }
@@ -291,9 +293,9 @@ describe('App - combat cue lane (App-level mount, owner ruling 2026-11-20)', () 
       expect(screen.getByTestId('initiative')).toBeInTheDocument();
     });
     // The tracker mounted, yet the lane was NOT re-subscribed by it (still
-    // exactly the cue + meta pair from the shell — the historical bug was
-    // the lane living inside Initiative itself).
-    expect(subscribeToSSE).toHaveBeenCalledTimes(2);
+    // exactly the shell's cue + meta + narration triple — the historical bug
+    // was the lane living inside Initiative itself).
+    expect(subscribeToSSE).toHaveBeenCalledTimes(3);
 
     await emitLogAppend({ id: 'app-2', type: 'hp_change', threshold: 'dead', targetName: 'Goblin', message: 'probe' });
     expect(cuesPlayed()).toEqual(['monster-death']);

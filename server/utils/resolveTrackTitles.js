@@ -4,7 +4,7 @@
  * (backlog 2026-10-24: editor parseTrackList stamps title = raw video ID;
  * Item 3 2026-11-25 canonicalized rows to { kind, src, title }).
  *
- * Runs server-side in the POST /api/campaigns/:campaign/music save path —
+ * Runs server-side in the POST /api/campaigns/:campaign/sound save path —
  * the browser cannot CORS-hit YouTube oEmbed. Each lookup is a bounded
  * network fetch (AbortSignal, 5s/video — the permitted timer category, same
  * idiom as server/services/ai/providers/localProvider.js) and all lookups

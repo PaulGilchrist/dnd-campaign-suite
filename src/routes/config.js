@@ -139,12 +139,12 @@ export const VIEWS = {
     component: 'Atlas',
     description: 'Story Atlas — every story bind in the campaign in one navigable view; reached as a door from the GM Screen, not a nav slot'
   },
-  MUSIC: {
-    name: 'music',
+  SOUND: {
+    name: 'sound',
     stateVar: 'activeView',
     type: 'string',
-    component: 'MusicPlayer',
-    description: 'Ambience player — mood playback, transport, volume, and track editor (delegable to players)'
+    component: 'SoundPlayer',
+    description: 'Sound hub — ambience music moods/transport/track editor (delegable to players), sound-effects + ambience-bed volumes, narration controls, and the one-speaker Sound Owner claim'
   },
   CAMPAIGN_BUILDER: {
     name: 'campaignBuilder',
@@ -201,7 +201,7 @@ export const VIEWS = {
  * ruling 2026-12-31, it is reached as a door from the GM Screen (the sidebar
  * was getting crowded), so it never enters NAV_ITEMS.
  */
-export const SIDEBAR_VIEWS = ['charSheet', 'initiative', 'mapsManager', 'encounter', 'factions', 'notes', 'quests', 'questBoard', 'npcs', 'sessions', 'settlements', 'dungeons', 'partyInventory', 'campaignBuilder', 'campaignLog', 'chronicle', 'gmScreen', 'music', 'campaignRepair', 'atlas'];
+export const SIDEBAR_VIEWS = ['charSheet', 'initiative', 'mapsManager', 'encounter', 'factions', 'notes', 'quests', 'questBoard', 'npcs', 'sessions', 'settlements', 'dungeons', 'partyInventory', 'campaignBuilder', 'campaignLog', 'chronicle', 'gmScreen', 'sound', 'campaignRepair', 'atlas'];
 
 /**
  * Neutral app name — matches index.html's static <title> so the

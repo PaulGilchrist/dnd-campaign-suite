@@ -84,7 +84,7 @@ export function useTvPresentation({ campaignName, displayCreatures, activeCreatu
             const prev = prevHpRef.current.get(c.name)
             if (prev !== undefined && prev !== hp) {
                 hpEventSeqRef.current += 1
-                fresh[c.name] = { delta: hp - prev, id: hpEventSeqRef.current, max: c.maxHp || 1 }
+                fresh[c.name] = { delta: hp - prev, id: hpEventSeqRef.current, max: c.maxHp || 1, currentHp: hp }
             }
             prevHpRef.current.set(c.name, hp)
         }

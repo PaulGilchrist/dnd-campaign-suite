@@ -10,8 +10,8 @@ import { characterFileDeletePointer } from '../utils/characterName.js';
 import { addEntry as addLogEntry, validateLogEntryRequest } from './log.js';
 // Built-in mood catalogue: same shared-module pattern as maps.js importing
 // src/config/outdoorConfig.js — one source of truth, the server reads the
-// client's MOODS keys directly (musicConfig.js is pure ESM, browser-free).
-import { MOODS } from '../../src/services/ui/musicConfig.js';
+// client's MOODS keys directly (soundConfig.js is pure ESM, browser-free).
+import { MOODS } from '../../src/services/ui/soundConfig.js';
 
 const router = express.Router();
 
@@ -111,7 +111,7 @@ router.get('/api/campaigns/:campaign/:key', asyncHandler((req, res, next) => {
     res.json({ [key]: data[key] });
 }));
 
-// Campaign-specific music categories (improve 2026-11-07): the shared 'music'
+// Campaign-specific music categories (improve 2026-11-07): the shared 'sound'
 // key gains a customCategories map ({ [key]: {label, icon} }) alongside
 // overrides. Keys must carry the `custom-` prefix the client slugger produces
 // — this makes built-in mood shadowing impossible at the API boundary too —
@@ -122,28 +122,28 @@ const MAX_CUSTOM_CATEGORIES = 20;
 
 function validateCategoryEntry(key, entry) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-        return `music.customCategories.${key} must be an object`;
+        return `sound.customCategories.${key} must be an object`;
     }
     if (typeof entry.label !== 'string' || entry.label.trim() === '' || entry.label.length > 40) {
-        return `music.customCategories.${key}.label must be a non-empty string (max 40 chars)`;
+        return `sound.customCategories.${key}.label must be a non-empty string (max 40 chars)`;
     }
     if ('icon' in entry && (typeof entry.icon !== 'string' || entry.icon.length > 40)) {
-        return `music.customCategories.${key}.icon must be a string (max 40 chars)`;
+        return `sound.customCategories.${key}.icon must be a string (max 40 chars)`;
     }
     return null;
 }
 
 function validateCustomCategories(customCategories) {
     if (!customCategories || typeof customCategories !== 'object' || Array.isArray(customCategories)) {
-        return 'music.customCategories must be an object';
+        return 'sound.customCategories must be an object';
     }
     const keys = Object.keys(customCategories);
     if (keys.length > MAX_CUSTOM_CATEGORIES) {
-        return `music.customCategories supports at most ${MAX_CUSTOM_CATEGORIES} categories`;
+        return `sound.customCategories supports at most ${MAX_CUSTOM_CATEGORIES} categories`;
     }
     for (const key of keys) {
         if (!CUSTOM_CATEGORY_KEY.test(key)) {
-            return `music.customCategories key "${key}" must match the custom-<slug> shape`;
+            return `sound.customCategories key "${key}" must match the custom-<slug> shape`;
         }
         const entryError = validateCategoryEntry(key, customCategories[key]);
         if (entryError) return entryError;
@@ -151,18 +151,18 @@ function validateCustomCategories(customCategories) {
     return null;
 }
 
-// Whole-payload shape guard for the POST /music route (both PATCH intents).
+// Whole-payload shape guard for the POST /sound route (both PATCH intents).
 // Transport fields (mood/playing/volume) are validated only WHEN PRESENT —
 // their absence is the editor PATCH intent (see the route comment below).
 // `customCategories` is the mood's validity map (the payload's own wholesale
 // replacement when it carries one, else the stored doc's), so a custom mood
 // may only name a `custom-<slug>` key that actually exists in the campaign.
 const BUILTIN_MOOD_KEYS = new Set(MOODS.map(m => m.key));
-const MOOD_ERROR = 'music.mood must be null or a mood key from the campaign catalogue (built-in or a stored custom-<slug> category)';
+const MOOD_ERROR = 'sound.mood must be null or a mood key from the campaign catalogue (built-in or a stored custom-<slug> category)';
 
 function validateVolume(volume) {
     if (typeof volume !== 'number' || !Number.isFinite(volume) || volume < 0 || volume > 1) {
-        return 'music.volume must be a number between 0 and 1';
+        return 'sound.volume must be a number between 0 and 1';
     }
     return null;
 }
@@ -187,7 +187,7 @@ function validateTransportFields(incoming, customCategories) {
         if (error) return error;
     }
     if ('playing' in incoming && typeof incoming.playing !== 'boolean') {
-        return 'music.playing must be a boolean';
+        return 'sound.playing must be a boolean';
     }
     return null;
 }
@@ -224,22 +224,22 @@ function validateTrackRow(where, row) {
 function validateOverrides(overrides) {
     for (const [mood, tracks] of Object.entries(overrides)) {
         if (!Array.isArray(tracks)) {
-            return `music.overrides.${mood} must be an array of track rows`;
+            return `sound.overrides.${mood} must be an array of track rows`;
         }
         for (let i = 0; i < tracks.length; i += 1) {
-            const error = validateTrackRow(`music.overrides.${mood}[${i}]`, tracks[i]);
+            const error = validateTrackRow(`sound.overrides.${mood}[${i}]`, tracks[i]);
             if (error) return error;
         }
     }
     return null;
 }
 
-function validateMusicPayload(incoming, customCategories) {
+function validateSoundPayload(incoming, customCategories) {
     if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
-        return 'music payload must be an object';
+        return 'sound payload must be an object';
     }
     if ('overrides' in incoming && (!incoming.overrides || typeof incoming.overrides !== 'object' || Array.isArray(incoming.overrides))) {
-        return 'music.overrides must be an object';
+        return 'sound.overrides must be an object';
     }
     if ('overrides' in incoming) {
         const overridesError = validateOverrides(incoming.overrides);
@@ -252,10 +252,10 @@ function validateMusicPayload(incoming, customCategories) {
     return validateTransportFields(incoming, customCategories);
 }
 
-// POST /api/campaigns/:campaign/music - Shared ambience state (GM or delegated
+// POST /api/campaigns/:campaign/sound - Shared ambience state (GM or delegated
 // player), intent-split merge.
 // Transport writes (play/pause/stop/mood/volume via useSyncedState) POST the full
-// music object and overwrite every field, exactly as the generic wildcard did before.
+// sound object and overwrite every field, exactly as the generic wildcard did before.
 // The track EDITOR save/reset PATCH sends { overrides } only: playing/mood/volume are
 // absent from that payload, so server truth survives the merge — saving a track list
 // while stopped must never resurrect playing:true and surprise-autoplay other tabs
@@ -268,16 +268,16 @@ function validateMusicPayload(incoming, customCategories) {
 // back to the raw ID and NEVER blocks the save. Transport writes echo back
 // already-resolved overrides, so the stampede guard (reuse stored titles)
 // keeps play/pause instant — only new/changed videos cost a lookup.
-router.post('/api/campaigns/:campaign/music', asyncHandler(async (req, res) => {
+router.post('/api/campaigns/:campaign/sound', asyncHandler(async (req, res) => {
     const { campaign } = req.params;
     let incoming = ('value' in req.body ? req.body.value : req.body);
-    const current = characterChangeData.get(campaign)?.music;
+    const current = characterChangeData.get(campaign)?.sound;
     const base = (current && typeof current === 'object' && !Array.isArray(current))
         ? current
         : { mood: null, playing: false, volume: 0.6, overrides: {}, customCategories: {} };
     // Mood validity rides the SAME map the merge will land: the payload's own
     // wholesale customCategories replacement when it carries one, else stored truth.
-    const payloadError = validateMusicPayload(
+    const payloadError = validateSoundPayload(
         incoming,
         'customCategories' in incoming ? incoming.customCategories : base.customCategories
     );
@@ -292,12 +292,12 @@ router.post('/api/campaigns/:campaign/music', asyncHandler(async (req, res) => {
     if (!characterChangeData.has(campaign)) {
         characterChangeData.set(campaign, {});
     }
-    warnIfNewTopLevelKey(campaign, 'music');
-    characterChangeData.get(campaign).music = merged;
+    warnIfNewTopLevelKey(campaign, 'sound');
+    characterChangeData.get(campaign).sound = merged;
     markDirty(campaign);
 
     // Broadcast merged truth
-    publish(`change-${campaign}-music`, merged, campaign);
+    publish(`change-${campaign}-sound`, merged, campaign);
 
     // Superseded-audio prune (offline-ambience Item 3, token-art prune
     // discipline): local rows that VANISHED from the overrides map (editor
@@ -307,7 +307,7 @@ router.post('/api/campaigns/:campaign/music', asyncHandler(async (req, res) => {
         pruneUnreferencedAudio(campaign, base.overrides, merged.overrides);
     }
 
-    res.json({ music: merged, message: 'Music saved successfully' });
+    res.json({ sound: merged, message: 'Sound saved successfully' });
 }));
 
 // value may be the full store object { targetEffects: [...], hitPoints: 123, ... }
@@ -544,7 +544,7 @@ function commitCompanionLogEntries(campaign, entries) {
  * unchanged, only the request count drops.
  *
  * Lane-guarded keys are refused by NAME so a batch can never bypass a
- * key-specific transaction: positioning/music/spell-overlay/log have dedicated
+ * key-specific transaction: positioning/sound/spell-overlay/log have dedicated
  * transports, combatSummary carries the stale-base + companion + version-chain
  * ceremony, the adjudicated saveResult/prompt families answer only on their
  * own POST, and the deprecated `campaign` key + the .json-suffix trap 400
@@ -553,7 +553,7 @@ function commitCompanionLogEntries(campaign, entries) {
  * the whole request commits.
  */
 const BATCH_REFUSED_KEYS = new Set([
-    'campaign', 'log', 'positioning', 'music', 'combatSummary', 'spell-overlay',
+    'campaign', 'log', 'positioning', 'sound', 'combatSummary', 'spell-overlay',
 ]);
 const BATCH_REFUSED_PREFIXES = [
     ...SAVE_RESULT_KEY_PREFIXES,

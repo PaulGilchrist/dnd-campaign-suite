@@ -1,0 +1,368 @@
+/* Shared Sound view (main content area — opened from the sidebar's Sound
+   nav item; owner directive 2027-01-02 renamed the Music view and made it
+   the ONE home for every audio control). .ct-* kit convergence (tranche 4):
+   the root is the kit container itself (JSX adds .ct-container) — its former
+   flex/padding/width rule was a byte-twin of the kit's .ct-container tier and
+   is retired with it (the responsive @600px padding from the kit now applies
+   here too). The .sound-player class stays as the scope anchor for the toast
+   lane below and a locator. The track editor itself keeps its bespoke
+   internals (pinned shell); only its action buttons rode the kit tiers. */
+
+.sound-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 640px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: var(--background-color-card);
+}
+
+.sound-moods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sound-mood-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  font-size: 0.9em;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.sound-mood-btn:hover {
+  background-color: var(--background-color-card-hover);
+  color: var(--color-hover);
+}
+
+.sound-mood-btn.active {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+  font-weight: 600;
+}
+
+.sound-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Bespoke icon-button tier — SURVIVES after the tranche-4 kit convergence as
+   the skin of the PINNED audio-settings controls only: SoundSfxControls' mute
+   toggle (aria-pressed state law) and SoundOwnerControl's speaker button
+   (pinned DOM contract), plus the category form's icon-picker grid (editor
+   internals tier). TvSoundTransport re-anchors this class in Initiative.css
+   too — it must stay a global lane rule. Toolbar/action buttons rode
+   .ct-btn/.ct-btn-sm instead. */
+.sound-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.sound-btn:hover {
+  background-color: var(--background-color-card-hover);
+  color: var(--color-hover);
+}
+
+.sound-volume {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  /* F14 light-face note (Item 7): green-primary thumb instead of the
+     browser-default blue. */
+  accent-color: var(--color-primary);
+}
+
+.sound-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.sound-editor label {
+  font-size: 0.8em;
+  color: var(--color-text-secondary);
+}
+
+.sound-editor select,
+.sound-editor-urls {
+  width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background-color: var(--background-color-card);
+  color: var(--color-text);
+  font-size: 0.8em;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+.sound-editor-urls {
+  resize: vertical;
+  font-family: monospace;
+}
+
+/* Inline error message (mirrors .quests-form-error / .npcs-form-error) */
+.sound-editor-error {
+  padding: 4px 8px;
+  border: 1px solid var(--color-error-border);
+  border-radius: 4px;
+  background-color: var(--background-color-error);
+  color: var(--color-error-light);
+  font-size: 0.8em;
+}
+
+/* Live-validation hint (improve 2026-10-29-AF) — derived from the same
+   parseTrackList Save uses. Valid state: muted confirmation line
+   (.sound-remote-note idiom). Zero-valid state: warning-styled banner
+   (.sound-editor-error tokens, swapped to --color-warning) so a wiped or
+   garbled draft is visibly distinct while typing, before Save. */
+.sound-editor-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-success-light);
+  font-size: 0.8em;
+  padding: 0 2px;
+}
+
+.sound-editor-hint-warn {
+  padding: 4px 8px;
+  border: 1px solid var(--color-warning);
+  border-radius: 4px;
+  color: var(--color-warning);
+}
+
+.sound-editor-actions {
+  display: flex;
+  gap: 4px;
+}
+
+/* .sound-editor-actions .sound-btn sizing rule retired with the tranche-4 kit
+   convergence: the editor/form action buttons ride the kit tiers (base /
+   -primary / -danger), which own their own footprint. */
+
+/* Save/Reset confirmation toast — display-only (mirrors .encounter-toast /
+   .sessions-toast tokens; survives the editor closing so the mood lingers) */
+.sound-player .sound-toast {
+  align-self: flex-start;
+  background: var(--color-primary-lighter);
+  border: 1px solid var(--color-success);
+  color: var(--color-success);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+
+.sound-player .sound-toast-error {
+  background: rgba(244, 67, 54, 0.15);
+  border-color: var(--color-error-border);
+  color: var(--color-error-light);
+}
+
+/* Remote-ownership chip (backlog 2026-10-29-AF) — .travel-panel-hint idiom:
+   muted icon+text line shown while ambience plays but this tab holds no
+   local player (the audio lives in another window). */
+.sound-remote-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-style: italic;
+  text-align: center;
+  padding: 2px 0;
+}
+
+/* Custom-category × affordance: .ct-* kit convergence (tranche 4) retired its
+   bespoke 20px square skin (plus error-tint hover) — the button now rides
+   .ct-btn .ct-btn-danger .ct-btn-sm, whose disabled/hover canon the kit owns.
+   The chip tier itself (.sound-mood-btn) is a PINNED DOM contract — untouched.
+   The wrapper below stays layout-inert beside the kit button. */
+.sound-mood-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Add-category (+) button: bespoke square + width override retired with the
+   tranche-4 kit convergence — it rides .ct-btn .ct-btn-sm like the row's
+   other icon actions. */
+
+/* Create-category form — reuses the .sound-editor card tokens, adds only
+   the icon-picker row layout. */
+.sound-category-form .sound-icon-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sound-category-form .sound-icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.sound-category-form .sound-icon-btn.active {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+
+.sound-category-form input[type='text'] {
+  width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background-color: var(--background-color-card);
+  color: var(--color-text);
+  font-size: 0.8em;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+/* Locally-hosted ambience editor lane (offline-ambience Item 3, 2026-11-25):
+   upload row (kit button + visually-hidden file input + muted hint, the
+   .sound-remote-note idiom) and the draft's local-track list, each row a kit
+   danger button for removal — same family chrome as the mood-chip ×. */
+.sound-editor-upload {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sound-editor-upload .sound-upload-input {
+  display: none;
+}
+
+.sound-editor-upload-note {
+  color: var(--color-text-secondary);
+  font-size: 0.75em;
+  font-style: italic;
+}
+
+.sound-editor-local-tracks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sound-editor-local-tracks li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 0.8em;
+}
+
+.sound-editor-local-tracks .sound-editor-local-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Hidden YouTube iframe — kept tiny but rendered so playback works */
+.yt-sound-frame {
+  position: fixed;
+  bottom: 0;
+  right: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0.01;
+  overflow: hidden;
+  pointer-events: none;
+  border: 0;
+}
+
+/* Audio settings section (owner directive 2027-01-02 — ONE home for every
+   audio control; the MapAudioChip toolbars popover and the inline
+   NarrationControl doors were retired into it). Labeled field rows sharing
+   the editor card's tokens (border token, 0.8em secondary label); the shared
+   .sound-volume slider fills the rest of its row. */
+.sound-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.sound-settings-title {
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.sound-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sound-setting-label {
+  flex: 0 0 108px;
+  font-size: 0.8em;
+  color: var(--color-text-secondary);
+}
+
+.sound-setting-row .sound-volume {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Master mute toggle (owner ask 2027-01-02) — the per-device "no sound from
+   THIS machine" switch: a labeled chip in the .sound-mood-btn family (the
+   app's chip skin), icon + visible state text so the face reads at a glance;
+   the OFF face wears the error tint like the narration chip's down face. */
+.sound-master-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  font-size: 0.9em;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.sound-master-toggle:hover {
+  background-color: var(--background-color-card-hover);
+  color: var(--color-hover);
+}
+
+.sound-master-toggle.sound-master-off {
+  border-color: var(--color-error-border);
+  color: var(--color-error-light);
+}

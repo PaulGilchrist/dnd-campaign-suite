@@ -211,7 +211,7 @@ export const saveOverlayFiles = () => {
  * (backlog 2026-11-03 CN): a typo'd top-level key (e.g. "WingedKobold" for
  * "Winged Kobold") used to be silently promoted to a phantom bucket, swept
  * only by admin clear. Every accepting write lane (wildcard per-key/full-store
- * POST, positioning, music, active-map stamp, pipeline event) calls this with
+ * POST, positioning, sound, active-map stamp, pipeline event) calls this with
  * the key immediately BEFORE the assignment — if the campaign's in-memory
  * store has never held the key, surface it in the server log at creation
  * time. Warn-only by design: an allowlist/400 would break legitimate first

@@ -157,7 +157,7 @@ describe('useSyncedState', () => {
     });
 
     it('returns the server write promise for campaign-key writes so callers can serialize a follow-up write behind it', async () => {
-      // Contract (improve 2026-11-20, MusicPlayer evict order): campaign-key
+      // Contract (improve 2026-11-20, SoundPlayer evict order): campaign-key
       // writes hand back setRuntimeValue's POST promise so a second write to
       // the same key can await the first. Character-bucket lanes now hand back
       // their own write-lane receipt promise too (migrated with bug-symbol-

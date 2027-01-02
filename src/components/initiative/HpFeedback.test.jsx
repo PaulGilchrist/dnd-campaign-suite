@@ -95,8 +95,13 @@ describe('heal cue at the floater seam', () => {
         expect(cues()).toEqual(['heal', 'heal']);
     });
 
-    it('damage stays SILENT here — the attack cue already fired at the log seam', () => {
-        render(<HpFeedback creatureName='Goblin' hpEvent={{ delta: -12, id: 1, max: 40 }} onDone={vi.fn()} />);
+    it('non-fatal damage voices damage-taken at the floater seam (owner pick 2027-01-02, G2)', () => {
+        render(<HpFeedback creatureName='Goblin' hpEvent={{ delta: -12, id: 1, max: 40, currentHp: 10 }} onDone={vi.fn()} />);
+        expect(cues()).toEqual(['damage-taken']);
+    });
+
+    it('LETHAL damage stays with the death knell — the floater adds no second voice (owner pick 2027-01-02, G2)', () => {
+        render(<HpFeedback creatureName='Goblin' hpEvent={{ delta: -40, id: 2, max: 40, currentHp: 0 }} onDone={vi.fn()} />);
         expect(cues()).toEqual([]);
     });
 });

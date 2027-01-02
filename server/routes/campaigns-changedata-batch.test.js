@@ -7,7 +7,7 @@ import { request } from '../test-utils/localhostSupertest.js';
 // key BEFORE storing ANY (all-or-nothing), stores the named top-level keys,
 // and publishes the same per-key change-<campaign>-<key> frames the POST
 // sequence broadcast — key set + SSE law unchanged, only the request count
-// drops. Lane-guarded keys (combatSummary ceremony, music/positioning/
+// drops. Lane-guarded keys (combatSummary ceremony, sound/positioning/
 // overlay/log transports, adjudicated prompt families, the deprecated
 // `campaign` key, .json-suffixed keys, key === campaign) are refused 400.
 vi.mock('../utils/changeData.js', () => ({
@@ -71,7 +71,7 @@ describe('batch-change-data lane', () => {
     });
 
     it('refuses lane-guarded keys 400 without touching the store', async () => {
-        const guarded = ['combatSummary', 'log', 'campaign', 'test-campaign', 'music', 'positioning', 'spell-overlay', 'concentrationPrompt-Hero-1'];
+        const guarded = ['combatSummary', 'log', 'campaign', 'test-campaign', 'sound', 'positioning', 'spell-overlay', 'concentrationPrompt-Hero-1'];
         for (const key of guarded) {
             const res = await request(createTestApp())
                 .post('/api/campaigns/test-campaign/batch-change-data')

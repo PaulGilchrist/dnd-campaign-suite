@@ -1,6 +1,6 @@
 // Combat narration provider (Phase 1, owner decision 2026-12-07) — mounts
 // useNarration ONCE per campaign session, ABOVE the view outlet in App.jsx,
-// so the spoken-narration lane outlives every view switch (the MusicPlayer
+// so the spoken-narration lane outlives every view switch (the SoundPlayer
 // persistence law: "the view outlet unmounts views on switch, which used to
 // destroy the player and cut audio"). Damage rolled from a monster card, a
 // character sheet, or any other view still speaks. The header button

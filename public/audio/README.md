@@ -9,8 +9,8 @@ node scripts/generate-audio-cues.mjs
 
 The generator is deterministic (seeded PRNG, pure math, no `Math.random`):
 reruns reproduce **byte-identical** files. Recipe: mono, 16-bit PCM, 22050 Hz,
-peak-normalized per cue; one-shots ≤ 1 s except the two ceremonial cues
-(`levelup`, `player-death`) which run ≤ 1.5 s; the weather beds are the only
+peak-normalized per cue; one-shots ≤ 1 s except the three ceremonial cues
+(`levelup`, `player-death`, `victory`) which run ≤ 1.5 s; the weather beds are the only
 loops (6 s each, seam-free by construction — harmonic beds sum sinusoids at
 integer harmonics of 1/6 s, noise beds tail-fold, event layers fit inside the
 loop). All synthesis, no samples, no licensing/network dependency (owner
@@ -29,6 +29,15 @@ ruling 2026-11-19; the per-condition bed family is owner ruling 2026-12-10).
 | `monster-death.wav` | 0.60 s | monster reduced to 0 HP — collapsing drop | harmonically-rich growl slide 180→35 Hz + low-passed noise wash |
 | `player-down.wav` | 0.70 s | player reduced to 0 HP (dying) — soft, sad bells (quiet) | two gentle slow-attack bells falling a fourth, D5→A4 |
 | `player-death.wav` | 1.40 s | third failed death save — funeral knell | slow A3/C4 minor-third bell tolls (inharmonic partials) + low drone |
+| `combat-start.wav` | 0.90 s | G1 — board fills (encounter started) — horn call | two-note brass-voiced D4→A4 into a sustained vibrato-free tail |
+| `damage-taken.wav` | 0.22 s | G2 — non-fatal wound floater (quiet, under hit) | 95→58 Hz body-thud slide + one noise tap |
+| `spell-cast.wav` | 0.45 s | G3 — any cast lane's spell row | low-passed noise swell + G5/B5 sparkle pair |
+| `concentration-break.wav` | 0.50 s | G4 — concentrationService break-name emitter | glassy descending E6→B5 detuned pair with 9 Hz wobble |
+| `victory.wav` | 1.40 s | G5 — victory banner mount (ceremonial tier) | C5-E5-G5-C6 run into a sustained vibrato'd C-major chord + sparkle tail |
+| `summon.wav` | 0.60 s | G6 — creature joins (EB join / spawn / summons) | rising 120→480 Hz saw-ish sweep + high shimmer |
+| `condition.wav` | 0.30 s | G7 — condition events (quiet tier) | single A5 bell with slight downward bend |
+| `rest.wav` | 0.70 s | G8 — short OR long rest completion | gentle F4→C5 slow-attack bell cadence |
+| `quest-complete.wav` | 0.50 s | G9 — quest save crossing into 'completed' | bright C6-E6 confirming arpeggio sparkle |
 | `weather-wind.wav` | 6.00 s | High Wind condition (loops) | sum of sinusoids at integer harmonics of 1/6 s → exactly periodic, seamless loop, no crossfade needed; 1/f^0.9 pink tilt + T-periodic gust modulation |
 | `weather-birds.wav` | 6.00 s | Clear condition — birds/animal bed (loops) | hushed wind floor (1/f^1.3, ≤240 Hz + air noise) under 18 seeded bird chirps (2–4 note sin²-enveloped frequency sweeps, 2.1–6.5 kHz) |
 | `weather-soft.wav` | 6.00 s | Cloudy/Fog/Mist conditions — soft wind (loops) | dark wind harmonics (1/f^1.25, ≤300 Hz) + faint air noise, gentle gusts; no events |

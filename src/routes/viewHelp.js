@@ -24,7 +24,7 @@ export const VIEW_HELP = {
   campaignLog: 'The campaign’s shared memory: every roll, hit, save, spell, rest, travel event, and audit entry, timestamped and filterable. If someone asks “what number came up?” — it’s in here.',
   chronicle: 'Your campaign’s story, retold. The Chronicle reads the log and lays the story out forward in time — narrative prose, session recaps, encounters, loot, and rests — grouped by session, with one-click Markdown export and a print-ready face.',
   gmScreen: 'The GM’s at-a-glance panel for a running game: party AC, saves, skills and passives in one lookup table, an In-Play summary of conditions and combat, and a conditions/actions quick reference. Pure read-only — it never writes to the game.',
-  music: 'Table ambience: five moods with auto-play, transport controls, and custom categories. The DJ role is delegable to a player, and every change syncs to all screens.',
+  sound: 'The table\'s sound hub: ambience music moods with auto-play and a custom track editor, sound-effects and ambience-bed volumes, spoken-narration controls, and the Sound Owner claim that keeps ONE machine speaking for the whole table. The DJ role is delegable to a player, and every change syncs to all screens.',
   campaignRepair: 'Campaign admin: rename, snapshots and rollback, scoped clears, typed delete — plus the optional Enforcement & Referee console and the local AI settings. Everything here is confirmed and logged.',
   atlas: 'The Story Atlas: every story bind in the campaign in one navigable view — settlements, dungeons, encounters, quests, NPCs, factions and session links, with the map story-bindings that weave them together. Click any name to jump to its editor. Reached from the GM Screen.',
 };

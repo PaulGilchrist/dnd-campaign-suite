@@ -1,0 +1,99 @@
+// The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
+// @maintained-by-ai 2026-12-13
+/* Lane: continuous playback across view navigation (owner ruling 2026-11-06).
+ * Music must NOT stop when the user leaves the Music view — the component is
+ * persistent-mounted in App and only the PANEL hides (visible=false). Leaving
+ * the view must never command the transport: no stop/dispose, no disarm POST,
+ * no log row; returning must not replay either. Only the Pause/Stop buttons
+ * (Stop is pinned byte-exact in SoundPlayer.local-stop-unmount.test.jsx; a
+ * real unmount in SoundPlayer.queue-exhausted.test.jsx) silence the audio.
+ * The fetch stub mirrors the server sound route's merge like the sibling
+ * lanes. */
+import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import SoundPlayer from './SoundPlayer.jsx';
+import { getStore } from '../../hooks/runtime/useRuntimeState.js';
+import * as ambiencePlayer from '../../services/ui/ambiencePlayer.js';
+
+vi.mock('../../services/ui/ambiencePlayer.js', () => ({
+  ensurePlayer: vi.fn(),
+  playTracks: vi.fn(),
+  pause: vi.fn(),
+  resume: vi.fn(),
+  stop: vi.fn(),
+  setVolume: vi.fn(),
+  dispose: vi.fn(),
+}));
+
+const mockAddEntry = vi.fn().mockResolvedValue({});
+vi.mock('../../services/ui/logService.js', () => ({
+  getLog: vi.fn().mockResolvedValue([]),
+  addEntry: (...args) => mockAddEntry(...args),
+}));
+
+function stubMusicServer() {
+  let server = { mood: null, playing: false, volume: 0.6, overrides: {} };
+  const posts = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, opts = {}) => {
+    if (opts.method === 'POST' && String(url).endsWith('/sound')) {
+      const body = JSON.parse(opts.body);
+      const incoming = 'value' in body ? body.value : body;
+      posts.push(incoming);
+      server = { ...server, ...incoming };
+      return { ok: true, status: 200, json: async () => ({ sound: server, message: 'Sound saved successfully' }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+  });
+  return { posts };
+}
+
+function soundState() {
+  return getStore('campaign').get('sound');
+}
+
+const townButton = () => screen.queryByTitle('Play Town music');
+const frame = (container) => container.querySelector('.yt-sound-frame');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  getStore('campaign').delete('sound');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('SoundPlayer continuous playback across views', () => {
+  it('leaving the view neither commands nor disarms the transport, and returning does not replay', () => {
+    const stub = stubMusicServer();
+    const { rerender } = render(<SoundPlayer campaignName="test-campaign" visible />);
+    fireEvent.click(townButton());
+    expect(soundState()).toMatchObject({ mood: 'town', playing: true });
+    const postsAfterPlay = stub.posts.length;
+
+    // Navigate to another view: App keeps the component mounted and only
+    // flips visible=false. The panel unmounts; the player must not.
+    rerender(<SoundPlayer campaignName="test-campaign" visible={false} />);
+
+    expect(townButton()).toBeNull(); // panel hidden
+    expect(frame(document.body)).not.toBeNull(); // iframe survives
+    expect(ambiencePlayer.stop).not.toHaveBeenCalled();
+    expect(ambiencePlayer.dispose).not.toHaveBeenCalled();
+    expect(stub.posts).toHaveLength(postsAfterPlay); // no disarm POST
+    expect(soundState()).toMatchObject({ mood: 'town', playing: true }); // still armed
+    expect(mockAddEntry).not.toHaveBeenCalledWith(
+      'test-campaign',
+      expect.objectContaining({ type: 'music', action: 'stop' })
+    );
+
+    // Navigate back: honest live state, no replay command.
+    rerender(<SoundPlayer campaignName="test-campaign" visible />);
+
+    expect(townButton()).toHaveClass('active');
+    expect(frame(document.body)).not.toBeNull();
+    expect(ambiencePlayer.playTracks).toHaveBeenCalledTimes(1); // no replay on return
+    expect(ambiencePlayer.stop).not.toHaveBeenCalled();
+    expect(ambiencePlayer.dispose).not.toHaveBeenCalled();
+    expect(stub.posts).toHaveLength(postsAfterPlay);
+  });
+});

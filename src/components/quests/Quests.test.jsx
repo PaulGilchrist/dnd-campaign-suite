@@ -23,11 +23,18 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Quests from './Quests.jsx';
+import { playCue } from '../../services/ui/audioCues.js';
 
 const mockUseQuestsManagement = vi.fn();
 
 vi.mock('../../hooks/useEntityManagement.js', () => ({
   useEntityManagement: (...args) => mockUseQuestsManagement(...args),
+}));
+
+// G9 (owner pick 2027-01-02): the completion milestone cue rides the save
+// seam — mocked here so the cue census is observable.
+vi.mock('../../services/ui/audioCues.js', () => ({
+  playCue: vi.fn(),
 }));
 
 vi.mock('../common/PreviewToggle.jsx', () => ({
@@ -346,5 +353,39 @@ describe('Quests', () => {
       notes: 'Updated notes',
     });
     expect(savedQuests.find((q) => q.id === 'quest-2').name).toBe('Untouched Quest');
+  });
+});
+describe('Quests — completion milestone cue (owner pick 2027-01-02, G9)', () => {
+  beforeEach(() => {
+    playCue.mockClear();
+  });
+
+  it('saving a quest that crosses INTO completed voices quest-complete once', async () => {
+    const { mockSave } = renderWithQuests([]);
+    openNewModal();
+    fillQuestForm({ name: 'New Quest', status: 'completed' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
+    expect(playCue).toHaveBeenCalledTimes(1);
+    expect(playCue).toHaveBeenCalledWith('quest-complete');
+  });
+
+  it('saving an ACTIVE quest voices nothing — the milestone is the crossing', async () => {
+    const { mockSave } = renderWithQuests([]);
+    openNewModal();
+    fillQuestForm({ name: 'New Quest', status: 'active' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
+    expect(playCue).not.toHaveBeenCalled();
+  });
+
+  it('re-saving an ALREADY completed quest does not re-voice', async () => {
+    const done = quest({ id: 'quest-done', name: 'Done Deal', status: 'completed' });
+    const { mockSave } = renderWithQuests([done]);
+    // Open the existing quest for edit via its row, keep status completed, save.
+    fireEvent.click(screen.getByRole('button', { name: /Done Deal/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
+    expect(playCue).not.toHaveBeenCalled();
   });
 });

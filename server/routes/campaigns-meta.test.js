@@ -131,15 +131,15 @@ describe('campaign meta toolbelt lane', () => {
     it('GET passes a stored toolbelt through', async () => {
         mockFsState.files.set(META_FILE, JSON.stringify({
             type: 'standard',
-            toolbelt: { hiddenViews: ['music', 'partyInventory'] },
+            toolbelt: { hiddenViews: ['sound', 'partyInventory'] },
         }));
         const res = await request(createTestApp()).get('/api/campaigns/test-campaign/meta');
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: ['music', 'partyInventory'] }, journeyChoices: true });
+        expect(res.body).toEqual({ type: 'standard', toolbelt: { hiddenViews: ['sound', 'partyInventory'] }, journeyChoices: true });
     });
 
     it('a corrupt stored toolbelt degrades to the all-visible default (never 500)', async () => {
-        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', toolbelt: { hiddenViews: 'music' } }));
+        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', toolbelt: { hiddenViews: 'sound' } }));
         const res = await request(createTestApp()).get('/api/campaigns/test-campaign/meta');
         expect(res.status).toBe(200);
         expect(res.body.toolbelt).toEqual({ hiddenViews: [] });
@@ -149,22 +149,22 @@ describe('campaign meta toolbelt lane', () => {
         mockFsState.files.set(META_FILE, JSON.stringify({ type: 'starter' }));
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/meta')
-            .send({ toolbelt: { hiddenViews: ['music', 'music', 'campaignLog'] } });
+            .send({ toolbelt: { hiddenViews: ['sound', 'sound', 'campaignLog'] } });
         expect(res.status).toBe(200);
         expect(res.body).toEqual({
             message: 'Campaign meta saved successfully',
             type: 'starter',
-            toolbelt: { hiddenViews: ['music', 'campaignLog'] },
+            toolbelt: { hiddenViews: ['sound', 'campaignLog'] },
             journeyChoices: true,
         });
         expect(JSON.parse(mockFsState.files.get(META_FILE))).toEqual({
             type: 'starter',
-            toolbelt: { hiddenViews: ['music', 'campaignLog'] },
+            toolbelt: { hiddenViews: ['sound', 'campaignLog'] },
         });
     });
 
     it('an empty hiddenViews array is the canonical all-visible write', async () => {
-        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', toolbelt: { hiddenViews: ['music'] } }));
+        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', toolbelt: { hiddenViews: ['sound'] } }));
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/meta')
             .send({ toolbelt: { hiddenViews: [] } });
@@ -173,23 +173,23 @@ describe('campaign meta toolbelt lane', () => {
     });
 
     it('a type-only PUT keeps a stored toolbelt intact', async () => {
-        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', toolbelt: { hiddenViews: ['music'] } }));
+        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', toolbelt: { hiddenViews: ['sound'] } }));
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/meta')
             .send({ type: 'arena' });
         expect(res.status).toBe(200);
         expect(JSON.parse(mockFsState.files.get(META_FILE))).toEqual({
             type: 'arena',
-            toolbelt: { hiddenViews: ['music'] },
+            toolbelt: { hiddenViews: ['sound'] },
         });
     });
 
     it.each([
         ['missing hiddenViews', { toolbelt: {} }],
-        ['non-array hiddenViews', { toolbelt: { hiddenViews: 'music' } }],
+        ['non-array hiddenViews', { toolbelt: { hiddenViews: 'sound' } }],
         ['non-string entry', { toolbelt: { hiddenViews: [7] } }],
         ['blank entry', { toolbelt: { hiddenViews: ['  '] } }],
-        ['non-object toolbelt', { toolbelt: ['music'] }],
+        ['non-object toolbelt', { toolbelt: ['sound'] }],
     ])('refuses a %s toolbelt payload with 400 and leaves disk untouched', async (_label, body) => {
         const res = await request(createTestApp()).put('/api/campaigns/test-campaign/meta').send(body);
         expect(res.status).toBe(400);
@@ -205,7 +205,7 @@ describe('campaign meta toolbelt lane', () => {
         ['unknown-only', ['bogusView']],
         ['mixed known + unknown', ['bogusView', 'mapsManager']],
     ])('refuses a %s hiddenViews payload with 400 and leaves disk untouched', async (_label, hiddenViews) => {
-        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', toolbelt: { hiddenViews: ['music'] } }));
+        mockFsState.files.set(META_FILE, JSON.stringify({ type: 'standard', toolbelt: { hiddenViews: ['sound'] } }));
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/meta')
             .send({ toolbelt: { hiddenViews } });
@@ -214,7 +214,7 @@ describe('campaign meta toolbelt lane', () => {
         expect(res.body.error).toContain('mapsManager');
         expect(JSON.parse(mockFsState.files.get(META_FILE))).toEqual({
             type: 'standard',
-            toolbelt: { hiddenViews: ['music'] },
+            toolbelt: { hiddenViews: ['sound'] },
         });
         expect(publishSpy).not.toHaveBeenCalled();
     });
@@ -240,7 +240,7 @@ describe('campaign meta toolbelt lane', () => {
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/meta')
             .set('Host', FOREIGN_HOST)
-            .send({ toolbelt: { hiddenViews: ['music'] } });
+            .send({ toolbelt: { hiddenViews: ['sound'] } });
         expect(res.status).toBe(403);
         expect(fs.writeFileSync).not.toHaveBeenCalled();
     });
@@ -248,7 +248,7 @@ describe('campaign meta toolbelt lane', () => {
     it('publishes campaigns-list (updated) on a toolbelt write so mounted tabs converge live', async () => {
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/meta')
-            .send({ toolbelt: { hiddenViews: ['music'] } });
+            .send({ toolbelt: { hiddenViews: ['sound'] } });
         expect(res.status).toBe(200);
         expect(publishSpy).toHaveBeenCalledWith(
             'campaigns-list',
@@ -275,7 +275,7 @@ describe('campaign meta journey-choices lane', () => {
     it('PUT journeyChoices writes the boolean and keeps the stored type + toolbelt', async () => {
         mockFsState.files.set(META_FILE, JSON.stringify({
             type: 'starter',
-            toolbelt: { hiddenViews: ['music'] },
+            toolbelt: { hiddenViews: ['sound'] },
         }));
         const res = await request(createTestApp())
             .put('/api/campaigns/test-campaign/meta')
@@ -284,7 +284,7 @@ describe('campaign meta journey-choices lane', () => {
         expect(res.body.journeyChoices).toBe(false);
         expect(JSON.parse(mockFsState.files.get(META_FILE))).toEqual({
             type: 'starter',
-            toolbelt: { hiddenViews: ['music'] },
+            toolbelt: { hiddenViews: ['sound'] },
             journeyChoices: false,
         });
         expect(publishSpy).toHaveBeenCalledWith(

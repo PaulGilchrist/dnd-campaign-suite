@@ -46,7 +46,7 @@ function CharHitPoints({ playerStats, campaignName, isLocalhost }) {
      // Over-max clamp advisory (backlog 2026-12-06 BG owner ruling): an
      // absurd over-max commit (143120 against 143) used to land verbatim.
      // The commit now clamps to effectiveMaxHp and names the clamp on a
-     // display-only toast — the 2500 ms auto-hide mirrors the .music-toast /
+     // display-only toast — the 2500 ms auto-hide mirrors the .sound-toast /
      // .travel-toast idiom (benign UI category in the no-timers guard; the
      // clamped game-state write lands immediately, only the toast face
      // outlives it). The GM initiative-card override lane stays raw.

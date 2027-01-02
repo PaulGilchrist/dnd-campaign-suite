@@ -154,7 +154,7 @@ export function addEntry(campaign, entry) {
 //
 // ALLOWED_LOG_TYPES — derived by enumerating every producer of this lane:
 //   - client logService.addEntry/useLog callers and direct POST /log fetches
-//     (MusicPlayer keepalive lane, npcCombatService) — grep `addEntry(` with
+//     (SoundPlayer keepalive lane, npcCombatService) — grep `addEntry(` with
 //     the entry literal across src/ (non-test);
 //   - server-side addEntry callers: routes/campaigns-roll.js (roll),
 //     routes/campaigns-changedata.js (write_rejected), routes/inventory.js

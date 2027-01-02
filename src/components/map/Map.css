@@ -1445,7 +1445,7 @@
 }
 
 /* Enforcement snap-back toast — display-only visibility for the movement-budget
-   clamp (mirrors the .sessions-toast / .encounter-toast / .music-toast tokens;
+   clamp (mirrors the .sessions-toast / .encounter-toast / .sound-toast tokens;
    amber = enforcement notice, not a success). Fixed + centered so it reads
    beside the token wherever the board is scrolled; pointer-events:none keeps
    the map fully clickable while it shows (auto-hides ~2.5s). */

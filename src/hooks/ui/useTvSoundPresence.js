@@ -16,7 +16,7 @@ import {
  * a tab that WOULD self-claim the sound screen (per-client TV pref on while
  * the shared claim says 'tv') marks its per-page token in the shared
  * `soundOwner.tvScreens` sub-field so every OTHER tab's remote note can state
- * honestly whether any TV screen exists right now. Mounted once by MusicPlayer
+ * honestly whether any TV screen exists right now. Mounted once by SoundPlayer
  * (which stays mounted across view navigation for the whole campaign session),
  * so presence rides the campaign for every tab, GM or visitor.
  *
@@ -53,7 +53,7 @@ export function useTvSoundPresence(campaignName) {
   latestRef.current = { campaignName };
 
   useEffect(() => {
-    // Reload/tab-close teardown twin of MusicPlayer's pagehide release:
+    // Reload/tab-close teardown twin of SoundPlayer's pagehide release:
     // keepalive carries the strip past navigation so peers stop seeing this
     // screen the moment it is gone. Attempted even when the beacon is not
     // self-claiming: a marker HELD under a non-'tv' claim (above) must still

@@ -40,9 +40,9 @@ afterEach(() => vi.useRealTimers());
 
 describe('ToolbeltSettings — the checkbox list', () => {
   it('renders exactly one checkbox per sidebar view; a TICK means SHOWN, so stored-hidden boxes start unticked', () => {
-    open({ hiddenViews: ['music', 'initiative'] });
+    open({ hiddenViews: ['sound', 'initiative'] });
     expect(screen.getAllByRole('checkbox').length).toBe(TOOLBELT_VIEWS.length);
-    expect(checkbox('Music')).not.toBeChecked();
+    expect(checkbox('Sound')).not.toBeChecked();
     expect(checkbox('Initiative')).not.toBeChecked();
     expect(checkbox('Log')).toBeChecked();
     // Admin is NEVER hideable (owner standing law 2026-12-31) — it has no
@@ -52,19 +52,19 @@ describe('ToolbeltSettings — the checkbox list', () => {
 
   it('un-ticking a view saves the grown hidden set once the debounce lands, with plain-English success copy', async () => {
     open({ hiddenViews: [] });
-    fireEvent.click(checkbox('Music'));
+    fireEvent.click(checkbox('Sound'));
     expect(onSave).not.toHaveBeenCalled(); // optimistic draft first
     await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave).toHaveBeenCalledWith(['music']);
+    expect(onSave).toHaveBeenCalledWith(['sound']);
     expect(document.querySelector('.toolbelt-status--success')).toHaveTextContent('everyone at this table');
   });
 
   it('a click BURST coalesces into ONE save carrying the FINAL set', async () => {
     open({ hiddenViews: [] });
-    fireEvent.click(checkbox('Music'));
+    fireEvent.click(checkbox('Sound'));
     fireEvent.click(checkbox('Log'));
-    fireEvent.click(checkbox('Music')); // re-show Music → only Log left hidden
+    fireEvent.click(checkbox('Sound')); // re-show Sound → only Log left hidden
     await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith(['campaignLog']);
@@ -87,7 +87,7 @@ describe('ToolbeltSettings — the checkbox list', () => {
       hiddenViews: [],
       onSave: vi.fn().mockRejectedValue(new Error('Only the GM (localhost) can set the campaign meta')),
     });
-    fireEvent.click(checkbox('Music'));
+    fireEvent.click(checkbox('Sound'));
     await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(document.querySelector('.toolbelt-status--error')).toHaveTextContent(
       'Save failed: Only the GM (localhost) can set the campaign meta',
@@ -96,7 +96,7 @@ describe('ToolbeltSettings — the checkbox list', () => {
   });
 
   it('opening and touching NOTHING writes NOTHING (an absent field stays an absent field)', async () => {
-    open({ hiddenViews: ['music'] });
+    open({ hiddenViews: ['sound'] });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(onSave).not.toHaveBeenCalled();
@@ -129,10 +129,10 @@ describe('ToolbeltSettings — starting-point pills (batch-set, never a mode)', 
     fireEvent.click(theaterBtn);
     expect(theaterBtn).toHaveAttribute('aria-pressed', 'true');
     // Manual move off the preset batch-set → Custom chip appears, pill dims.
-    fireEvent.click(checkbox('Music'));
+    fireEvent.click(checkbox('Sound'));
     expect(theaterBtn).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByText('Custom')).toBeInTheDocument();
-    expect(checkbox('Music')).not.toBeChecked();
+    expect(checkbox('Sound')).not.toBeChecked();
     expect(checkbox('Maps')).not.toBeChecked();
   });
 

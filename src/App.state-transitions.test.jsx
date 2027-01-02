@@ -158,9 +158,9 @@ vi.mock('./components/log/Log.jsx', async () => {
   const { MockLog } = await import('./test/mockComponents.jsx');
   return { default: MockLog };
 });
-vi.mock('./components/music/MusicPlayer.jsx', async () => {
-  const { MockMusicPlayer } = await import('./test/mockComponents.jsx');
-  return { default: MockMusicPlayer };
+vi.mock('./components/sound/SoundPlayer.jsx', async () => {
+  const { MockSoundPlayer } = await import('./test/mockComponents.jsx');
+  return { default: MockSoundPlayer };
 });
 vi.mock('./components/campaign-admin/CampaignAdmin.jsx', async () => {
   const { MockCampaignAdmin } = await import('./test/mockComponents.jsx');
@@ -324,34 +324,34 @@ describe('App - State Transitions', () => {
     });
   });
 
-  describe('Music player survives view navigation', () => {
+  describe('Sound player survives view navigation', () => {
     // Owner ruling 2026-11-06: ambience plays continuously across the app —
     // it silences ONLY via the player's Pause/Stop (component lane:
-    // MusicPlayer.continuous-playback.test.jsx). App keeps MusicPlayer
+    // SoundPlayer.continuous-playback.test.jsx). App keeps SoundPlayer
     // persistent-mounted outside the view outlet; navigation only flips the
     // `visible` prop (panel display), never unmounts the player.
-    it('stays mounted while visible tracks the Music view', async () => {
-      const { musicPlayerLifecycle } = await import('./test/mockComponents.jsx');
-      musicPlayerLifecycle.mounts = 0;
-      musicPlayerLifecycle.unmounts = 0;
+    it('stays mounted while visible tracks the Sound view', async () => {
+      const { soundPlayerLifecycle } = await import('./test/mockComponents.jsx');
+      soundPlayerLifecycle.mounts = 0;
+      soundPlayerLifecycle.unmounts = 0;
 
       await renderInCampaign();
       // Mounted alongside the sheet, panel hidden.
-      expect(screen.getByTestId('music-player')).toHaveAttribute('data-visible', 'false');
+      expect(screen.getByTestId('sound-player')).toHaveAttribute('data-visible', 'false');
 
-      // Open the Music view: panel shows.
-      await openView('music-btn', 'music-player');
-      expect(screen.getByTestId('music-player')).toHaveAttribute('data-visible', 'true');
+      // Open the Sound view: panel shows.
+      await openView('sound-btn', 'sound-player');
+      expect(screen.getByTestId('sound-player')).toHaveAttribute('data-visible', 'true');
 
       // Navigate away to another view: panel hides, player NEVER unmounts.
       fireEvent.click(screen.getByTestId('notes-btn'));
       await waitFor(() => {
         expect(screen.getByTestId('notes-view')).toBeInTheDocument();
       });
-      expect(screen.getByTestId('music-player')).toHaveAttribute('data-visible', 'false');
+      expect(screen.getByTestId('sound-player')).toHaveAttribute('data-visible', 'false');
 
-      expect(musicPlayerLifecycle.mounts).toBe(1);
-      expect(musicPlayerLifecycle.unmounts).toBe(0);
+      expect(soundPlayerLifecycle.mounts).toBe(1);
+      expect(soundPlayerLifecycle.unmounts).toBe(0);
     });
   });
 

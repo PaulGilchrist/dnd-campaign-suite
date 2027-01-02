@@ -8,7 +8,7 @@
  * stopped — exactly one arm ever produces sound on this tab, so a mood mixing
  * YouTube videos with locally-hosted files still never double-voices.
  *
- * YouTube arm: a single hidden <iframe> (mounted by MusicPlayer) driven by the
+ * YouTube arm: a single hidden <iframe> (mounted by SoundPlayer) driven by the
  * IFrame API. The API rejects commands (PlayerProxy errors) until its internal
  * ready event fires, so YouTube playbacks requested pre-ready buffer behind
  * `ready` and flush in onReady (volume before first load). The API is booted
@@ -20,7 +20,7 @@
  * uploads or the repo-owned bundled CC0 beds under public/audio/ (Item 3b).
  *
  * Unplayable rows are skipped, but a full queue-pass of back-to-back failures
- * (any mix of arms) stops the loop and dispatches the 'music-queue-exhausted'
+ * (any mix of arms) stops the loop and dispatches the 'sound-queue-exhausted'
  * window event (detail { srcs }) so the UI can un-arm the mood honestly — no
  * infinite load → error → skip → wrap loop.
  */
@@ -28,7 +28,7 @@
 const API_URL = 'https://www.youtube.com/iframe_api';
 
 let player = null;
-let elementId = null;      // frame element registered by MusicPlayer's mount effect
+let elementId = null;      // frame element registered by SoundPlayer's mount effect
 let apiLoading = false;
 let bootRequested = false; // a youtube row wanted playback before the frame existed
 let ready = false;
@@ -46,7 +46,7 @@ let consecutiveFailures = 0; // unplayable rows hit back-to-back since the last 
 
 // ---- local-arm helpers -----------------------------------------------------
 
-// Two honest src shapes share the 'local' kind (musicConfig.js canonical row):
+// Two honest src shapes share the 'local' kind (soundConfig.js canonical row):
 // a CAMPAIGN-RELATIVE upload path ('audio/amb-….mp3') served under the
 // campaign folder, and a root-ABSOLUTE bundled bed ('/audio/town-theme.mp3')
 // served straight from public/ (Item 3b — repo-owned CC0 pack, offline on
@@ -177,7 +177,7 @@ function playYoutubeRow(row) {
   arm = 'youtube';
   stopAudio();
   if (!player) {
-    // No player yet: the frame element may not be mounted either (MusicPlayer's
+    // No player yet: the frame element may not be mounted either (SoundPlayer's
     // mount effect calls ensurePlayer right after the click that armed play).
     // Request the boot; the ready flush plays the CURRENT row.
     pendingPlay = true;
@@ -229,7 +229,7 @@ function reportFailure(reason) {
     console.error(`${reason}. No playable tracks left — stopping.`);
     const failedSrcs = queue.map(row => row.src);
     stop();
-    window.dispatchEvent(new CustomEvent('music-queue-exhausted', { detail: { srcs: failedSrcs } }));
+    window.dispatchEvent(new CustomEvent('sound-queue-exhausted', { detail: { srcs: failedSrcs } }));
   } else {
     console.error(`${reason}. Skipping to next track.`);
     advanceQueue();
@@ -250,7 +250,7 @@ function flushPending() {
 
 /**
  * Register the hidden frame element that hosts the YouTube arm (the mount
- * effect lane MusicPlayer runs whenever a player is armed). Booting the IFrame
+ * effect lane SoundPlayer runs whenever a player is armed). Booting the IFrame
  * API is LAZY: nothing contacts youtube.com until the queue actually reaches a
  * 'youtube' row, so a local-files-only (offline) mood never loads the SDK.
  */
@@ -265,7 +265,7 @@ export function ensurePlayer(id) {
 /**
  * Replace the queue with these track rows and start playing immediately.
  * Rows: [{ kind: 'youtube'|'local', src, title }] — the canonical music track
- * shape (musicConfig.js). campaignName names the campaign whose audio/ folder
+ * shape (soundConfig.js). campaignName names the campaign whose audio/ folder
  * serves the 'local' rows.
  */
 export function playTracks(tracks, campaign) {

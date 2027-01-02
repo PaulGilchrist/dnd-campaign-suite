@@ -126,7 +126,7 @@ describe('campaignsAdmin - GET /api/campaigns/:campaign/admin/change-data-census
             combatSummary: { round: 1, creatures: [{ name: 'Goblin' }] },
             __map__: { activeMapName: 'battle-arena' },
             __campaign__: { campaignName: 'test-campaign' },
-            music: { mood: 'tavern', playing: false },
+            sound: { mood: 'tavern', playing: false },
             aiConfig: { mode: 'off' },
             enforcement: { mode: 'off' },
             turnState: {},

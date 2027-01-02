@@ -37,7 +37,7 @@ function createProps(overrides = {}) {
     onEncounterClick: vi.fn(),
     onMapsClick: vi.fn(),
     onLogClick: vi.fn(),
-    onMusicClick: vi.fn(),
+    onSoundClick: vi.fn(),
     onInventoryClick: vi.fn(),
     onQuestBoardClick: vi.fn(),
     onRepairClick: vi.fn(),

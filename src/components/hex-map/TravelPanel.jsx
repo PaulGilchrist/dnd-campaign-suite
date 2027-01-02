@@ -5,7 +5,6 @@ import { pressureDieSize, pressureFaceCount } from '../../services/campaign/trav
 import { eventModShiftValue } from '../../services/campaign/travelEventPool.js';
 import { FM_ZERO_BUDGET_MESSAGE } from '../../services/maps/travelSession.js';
 import { hexKey, offsetNeighbors } from '../../services/maps/hexMapUtils.js';
-import NarrationControl from '../initiative/NarrationControl.jsx';
 import TravelRouteCard from './TravelRouteCard.jsx';
 
 // Stale zero-budget FM refusal gate (improve 2026-12-09 run CI): the FM
@@ -687,12 +686,10 @@ function TravelPanel({
           <i className="fa-solid fa-route"></i> Travel Mode
         </span>
         <TravelHeaderMessage lastMessage={lastMessage} dailyBudget={dailyBudget} />
-        {/* Travel narration control (travel-narration plan §4): the SAME shared
-            component the initiative tracker renders — one global mode, one place
-            to set it (the plan's recommended ruling), same Kokoro voice prefs,
-            same per-client persistence. Travel speech survives view switches
-            because the audio lane lives above the outlet (NarrationProvider). */}
-        <NarrationControl scope='travel' />
+        {/* Travel narration lives in the Sound view now (owner directive
+            2027-01-02 — one home for every audio control); travel speech
+            survives view switches because the audio lane lives above the
+            outlet (NarrationProvider). */}
         <button className="travel-panel-close" onClick={onCancel} title="End travel">
           <i className="fa-solid fa-xmark"></i>
         </button>

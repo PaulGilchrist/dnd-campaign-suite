@@ -9,17 +9,17 @@
  * disabled — live-repro id Me9VLOSaJkg; locally-hosted files: media error /
  * blocked play()) must STOP after one full queue-pass of consecutive failures
  * — never the old infinite load → error → skip → modulo-wrap loop — and
- * dispatch 'music-queue-exhausted' exactly once (detail { srcs }) so
- * MusicPlayer can un-arm the mood.
+ * dispatch 'sound-queue-exhausted' exactly once (detail { srcs }) so
+ * SoundPlayer can un-arm the mood.
  *
  * Stub rig mirrors ambiencePlayer.test.js: documented YT IFrame API boundary
  * stubs (pure recorders) + FakeAudio for the local arm, manual deferreds, NO
  * timers (repo no-game-timers mandate untouched). Catalog fixtures are REAL
- * disk bytes from musicConfig.js MOODS — drift throws.
+ * disk bytes from soundConfig.js MOODS — drift throws.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as ambiencePlayer from './ambiencePlayer.js';
-import { MOODS } from './musicConfig.js';
+import { MOODS } from './soundConfig.js';
 
 const DEAD_ROW = { kind: 'youtube', src: 'Me9VLOSaJkg', title: 'Me9VLOSaJkg' }; // the live-repro embedding-disabled id (error 150)
 const DEAD_LOCAL = { kind: 'local', src: 'audio/amb-1-broken.mp3', title: 'broken' };
@@ -102,8 +102,8 @@ beforeEach(() => {
   vi.stubGlobal('Audio', FakeAudio);
   exhaustedEvents = [];
   removeListener = ((listener) => {
-    window.addEventListener('music-queue-exhausted', listener);
-    return () => window.removeEventListener('music-queue-exhausted', listener);
+    window.addEventListener('sound-queue-exhausted', listener);
+    return () => window.removeEventListener('sound-queue-exhausted', listener);
   })((event) => exhaustedEvents.push(event.detail));
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });

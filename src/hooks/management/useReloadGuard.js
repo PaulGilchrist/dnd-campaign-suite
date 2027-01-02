@@ -88,7 +88,7 @@ export function useReloadGuard({ modalOpen, formData, confirmMessage }) {
   }, []);
 
   // The SAME deep-diff verdict confirmDiscardDraft gates on, exposed WITHOUT
-  // the toll (backlog 2026-11-08 EK): the music editor's Cancel/mood-switch
+  // the toll (backlog 2026-11-08 EK): the sound editor's Cancel/mood-switch
   // discard rides its own DeleteConfirmModal, so its host asks the modal
   // whenever this returns true and only proceeds silently otherwise.
   const isDraftDirty = useCallback(() => (

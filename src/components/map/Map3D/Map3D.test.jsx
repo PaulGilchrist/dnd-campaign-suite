@@ -171,7 +171,7 @@ describe('Map3D', () => {
         // the canvas where it could eat OrbitControls pointer events.
         expect(hint.closest('.map3d-viewport')).toBeNull();
 
-        // a11y parity (backlog 2026-11-01 AZ2, 8b8897db3 MusicPlayer pattern):
+        // a11y parity (backlog 2026-11-01 AZ2, 8b8897db3 SoundPlayer pattern):
         // the role+name queries ARE the contract — the buttons' accessible
         // names come from aria-label (visible "2D"/"Top-down" is a poor name),
         // and title is kept for the hover tooltip.

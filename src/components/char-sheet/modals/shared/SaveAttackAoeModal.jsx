@@ -1809,7 +1809,7 @@ function PickerExternalClearFace({ actionName, results, damage, damageType, slee
 // return` early-return semantics preserved as a child swap: React unmounts the
 // spent picker and mounts the face exactly as before). The branch counts
 // against THIS module-level component's own scope, keeping SaveAttackAoeModal
-// within the lint ceiling (#680's MusicUploadLane guard-ownership shape).
+// within the lint ceiling (#680's SoundUploadLane guard-ownership shape).
 function PickerLaneTerminal({ clearedExternally, externalClearFace, children }) {
     if (clearedExternally) return externalClearFace;
     return children;

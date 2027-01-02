@@ -14,7 +14,7 @@ import { useTvSoundPresence } from './useTvSoundPresence.js';
 // gm claim, no double-release after SPA unmount), silent (zero writes — the
 // historical pref law) for every other combination. No timers anywhere.
 // The pure store/predicate module lives in src/services/ui/soundOwner.test.js
-// and the control UI in src/components/music/SoundOwnerControl.test.jsx —
+// and the control UI in src/components/sound/SoundOwnerControl.test.jsx —
 // nothing here restates them.
 
 const posted = () =>

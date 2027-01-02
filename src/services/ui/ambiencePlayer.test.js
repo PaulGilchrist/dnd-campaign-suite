@@ -32,18 +32,18 @@
  *   T7  setVolume drives both arms; the 0-100 percent ledger and the `!= null`
  *       pending-volume gate survive.
  *
- * Catalog fixtures are REAL disk bytes from musicConfig.js MOODS — drift
+ * Catalog fixtures are REAL disk bytes from soundConfig.js MOODS — drift
  * throws. The YT-Player construction boundary in this file is the module's
- * only YT surface; MusicPlayer.jsx integration is mocked at this module
+ * only YT surface; SoundPlayer.jsx integration is mocked at this module
  * (ambiencePlayer.js parses no URLs and builds no iframe itself).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as ambiencePlayer from './ambiencePlayer.js';
-import { MOODS } from './musicConfig.js';
+import { MOODS } from './soundConfig.js';
 
 // ---- fixture integrity: REAL catalog bytes, drift-throw (#1509-form) ----
 if (MOODS[0].key !== 'town' || MOODS[1].key !== 'outdoors') {
-  throw new Error(`musicConfig drift: expected MOODS[0]='town', MOODS[1]='outdoors', got ${MOODS.map((m) => m.key).join(',')}`);
+  throw new Error(`soundConfig drift: expected MOODS[0]='town', MOODS[1]='outdoors', got ${MOODS.map((m) => m.key).join(',')}`);
 }
 const TOWN_YT = MOODS[0].tracks.filter((t) => t.kind === 'youtube');
 const OUT_YT = MOODS[1].tracks.filter((t) => t.kind === 'youtube');
@@ -51,11 +51,11 @@ const [TOWN_A, TOWN_B] = TOWN_YT;
 const [OUT_A, OUT_B] = OUT_YT;
 for (const row of [TOWN_A, TOWN_B, OUT_A, OUT_B]) {
   if (row.kind !== 'youtube' || !/^[a-zA-Z0-9_-]{11}$/.test(row.src)) {
-    throw new Error(`musicConfig drift: catalog row ${JSON.stringify(row)} is not a canonical {kind:'youtube', src:11-char}`);
+    throw new Error(`soundConfig drift: catalog row ${JSON.stringify(row)} is not a canonical {kind:'youtube', src:11-char}`);
   }
 }
 if (new Set([TOWN_A.src, TOWN_B.src, OUT_A.src, OUT_B.src]).size !== 4) {
-  throw new Error('musicConfig drift: fixture ids must be mutually distinguishable (#1348)');
+  throw new Error('soundConfig drift: fixture ids must be mutually distinguishable (#1348)');
 }
 const LOCAL_ROW = { kind: 'local', src: 'audio/amb-1700000000000-abcdef.mp3', title: 'Campfire' };
 // Item 3b: the bundled-bed home — root-absolute src, served off the app origin.
@@ -127,7 +127,7 @@ function ytScripts() {
 }
 const loads = () => (lastPlayer ? lastPlayer.calls.filter((c) => c[0] === 'loadVideoById') : []);
 
-// MusicPlayer's real arm order: click → playTracks, then the mount effect
+// SoundPlayer's real arm order: click → playTracks, then the mount effect
 // registers the frame via ensurePlayer.
 function armQueue(rows, campaign = 'test-campaign') {
   ambiencePlayer.playTracks(rows, campaign);
@@ -184,7 +184,7 @@ describe('T1 ensurePlayer — lazy boot law', () => {
 describe('ensurePlayer — script-injection chokepoint', () => {
   it('injects the official API URL exactly once, coalesces repeat calls while loading, and defers creation to the onYouTubeIframeAPIReady handshake', () => {
     delete window.YT;
-    ambiencePlayer.playTracks([TOWN_A]); // boot requested pre-frame (MusicPlayer click-before-effect order)
+    ambiencePlayer.playTracks([TOWN_A]); // boot requested pre-frame (SoundPlayer click-before-effect order)
     ambiencePlayer.ensurePlayer('yt-music-frame');
     ambiencePlayer.ensurePlayer('yt-music-frame'); // loading guard: no duplicate <script>
     const scripts = ytScripts();
@@ -462,7 +462,7 @@ describe('input guards', () => {
     expect(spy).toHaveBeenCalledTimes(3); // falsy triple each logged
     expect(spy).toHaveBeenCalledWith('playTracks called with no tracks');
     expect(loads()).toEqual([['loadVideoById', TOWN_A.src]]);
-    ambiencePlayer.playTracks([{ kind: 'youtube', src: '', title: '' }]); // quirk pin: guard is length===0 only — '' passes byte-verbatim to the documented-API arg slot (id validation lives upstream in extractVideoId/MusicPlayer lanes)
+    ambiencePlayer.playTracks([{ kind: 'youtube', src: '', title: '' }]); // quirk pin: guard is length===0 only — '' passes byte-verbatim to the documented-API arg slot (id validation lives upstream in extractVideoId/SoundPlayer lanes)
     expect(loads()).toEqual([['loadVideoById', TOWN_A.src], ['loadVideoById', '']]);
     expect(spy).toHaveBeenCalledTimes(3); // '' addendum logged nothing
   });

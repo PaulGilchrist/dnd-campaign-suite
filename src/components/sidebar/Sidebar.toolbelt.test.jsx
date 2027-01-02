@@ -29,7 +29,7 @@ function createProps(overrides = {}) {
     onGMScreenClick: vi.fn(),
     onInitiativeClick: vi.fn(),
     onMapsClick: vi.fn(),
-    onMusicClick: vi.fn(),
+    onSoundClick: vi.fn(),
     onNotesClick: vi.fn(),
     onQuestsClick: vi.fn(),
     onQuestBoardClick: vi.fn(),
@@ -53,11 +53,11 @@ const GM_ONLY_LABELS = ['Drafts', 'Encounters', 'Factions', 'GM Screen', 'Notes'
 
 describe('Sidebar toolbelt gating', () => {
   it('a hidden view drops its button for BOTH origins while its neighbours stand', () => {
-    const hidden = { hiddenViews: ['initiative', 'music', 'mapsManager'] };
+    const hidden = { hiddenViews: ['initiative', 'sound', 'mapsManager'] };
 
     const gm = render(<Sidebar {...createProps(hidden)} />);
     const gmNav = within(gm.container);
-    for (const gone of ['Initiative', 'Music', 'Maps']) {
+    for (const gone of ['Initiative', 'Sound', 'Maps']) {
       expect(gmNav.queryByRole('button', { name: gone })).toBeNull();
     }
     // The gate drops exactly the hidden set — neighbours stand.
@@ -95,7 +95,7 @@ describe('Sidebar toolbelt gating', () => {
     // The opener moved INTO Admin (P3-04); the footer is the single permanent
     // GM settings door. A legacy hidden set naming campaignRepair must not
     // remove it — the footer no longer consults hiddenViews at all.
-    const { container } = render(<Sidebar {...createProps({ hiddenViews: ['campaignRepair', 'music'] })} />);
+    const { container } = render(<Sidebar {...createProps({ hiddenViews: ['campaignRepair', 'sound'] })} />);
     const footerButtons = [...container.querySelectorAll('.sidebar-footer button')];
     expect(footerButtons.map((b) => b.textContent.trim())).toEqual(['Admin']);
     expect(container.querySelector('.sidebar-footer').textContent).not.toContain('Sidebar');

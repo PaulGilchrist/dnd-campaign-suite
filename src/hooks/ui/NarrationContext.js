@@ -2,7 +2,7 @@
 // narration state (mode / setNarrationMode / aiReady) between the app-level
 // provider (components/narration/NarrationProvider.jsx) and its consumers
 // (NarrationControl). The audio lane's lifetime is the CAMPAIGN SESSION —
-// sound outlives every view switch, like the persistent MusicPlayer
+// sound outlives every view switch, like the persistent SoundPlayer
 // (App.jsx: "the view outlet unmounts views on switch, which used to destroy
 // the player and cut audio"). The inert default keeps bare renders honest:
 // an OFF button that does nothing outside a provider (Initiative unit tests

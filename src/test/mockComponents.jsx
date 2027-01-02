@@ -53,13 +53,13 @@ const MOCK_VIEW_LABELS = {
   npcs: 'NPCs',
   settlements: 'Settlements',
   campaignLog: 'Log',
-  music: 'Music',
+  sound: 'Sound',
 };
 
 export const MockSidebar = vi.fn(({
   campaignName, characters, activeCharacter, onBackToCampaigns, onAddCharacter, onCharacterClick,
   onInitiativeClick, onEncounterClick, onFactionsClick, onMapsClick, onNotesClick, onQuestsClick,
-  onNPCsClick, onSettlementsClick, onLogClick, onMusicClick, onRepairClick, isLocalhost, activeView,
+  onNPCsClick, onSettlementsClick, onLogClick, onSoundClick, onRepairClick, isLocalhost, activeView,
 }) => {
   const activeLabel = activeView === 'charSheet' && activeCharacter
     ? activeCharacter.name
@@ -113,8 +113,8 @@ export const MockSidebar = vi.fn(({
       <button data-testid="log-btn" onClick={onLogClick}>
         Log
       </button>
-      <button data-testid="music-btn" onClick={onMusicClick}>
-        Music
+      <button data-testid="sound-btn" onClick={onSoundClick}>
+        Sound
       </button>
       {isLocalhost && (
         <button data-testid="admin-btn" onClick={onRepairClick}>
@@ -197,17 +197,17 @@ export const MockLog = vi.fn(({ campaignName, characters }) => (
 ));
 
 // Persistent-mounted player (App renders it outside the view outlet). The
-// visible flag mirrors activeView === 'music' — tests assert the component
+// visible flag mirrors activeView === 'sound' — tests assert the component
 // stays mounted (never unmounted) while visible flips across navigation.
-export const musicPlayerLifecycle = { mounts: 0, unmounts: 0 };
-export const MockMusicPlayer = vi.fn(({ campaignName, visible }) => {
+export const soundPlayerLifecycle = { mounts: 0, unmounts: 0 };
+export const MockSoundPlayer = vi.fn(({ campaignName, visible }) => {
   useEffect(() => {
-    musicPlayerLifecycle.mounts += 1;
-    return () => { musicPlayerLifecycle.unmounts += 1; };
+    soundPlayerLifecycle.mounts += 1;
+    return () => { soundPlayerLifecycle.unmounts += 1; };
   }, []);
   return (
-    <div data-testid="music-player" data-visible={String(visible)}>
-      <span data-testid="music-campaign">{campaignName}</span>
+    <div data-testid="sound-player" data-visible={String(visible)}>
+      <span data-testid="sound-campaign">{campaignName}</span>
     </div>
   );
 });

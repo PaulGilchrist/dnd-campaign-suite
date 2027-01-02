@@ -23,7 +23,7 @@
 // Covered ELSEWHERE, deliberately not restated: alreadyCued row idempotence
 // + decoder wiring (CombatCues.test.jsx, App.combat-cues.test.jsx), weather
 // condition → bed mapping (WeatherAmbience.test.jsx), the prefs widget UI
-// (MusicSfxControls.test.jsx), the isSoundOwnerHere predicate itself
+// (SoundSfxControls.test.jsx), the isSoundOwnerHere predicate itself
 // (soundOwner.test.js).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
@@ -33,10 +33,11 @@ import {
     isSfxEnabled, setSfxEnabled,
     getSfxVolume, setSfxVolume,
     getBedVolume, setBedVolume, isBedKey,
-    playCue, startLoop, stopLoop,
+    playCue, startLoop, stopLoop, resumeWantedBed,
     cueForLogEntry,
     resetAudioCues,
 } from './audioCues.js';
+import { setMasterMuted } from './soundMaster.js';
 
 const MockAudio = globalThis.Audio;
 
@@ -82,6 +83,15 @@ describe('asset census & cue map', () => {
             'monster-death': '/audio/monster-death.wav',
             'player-down': '/audio/player-down.wav',
             'player-death': '/audio/player-death.wav',
+            'combat-start': '/audio/combat-start.wav',
+            'damage-taken': '/audio/damage-taken.wav',
+            'spell-cast': '/audio/spell-cast.wav',
+            'concentration-break': '/audio/concentration-break.wav',
+            'victory': '/audio/victory.wav',
+            'summon': '/audio/summon.wav',
+            'condition': '/audio/condition.wav',
+            'rest': '/audio/rest.wav',
+            'quest-complete': '/audio/quest-complete.wav',
             'weather-birds': '/audio/weather-birds.wav',
             'weather-soft': '/audio/weather-soft.wav',
             'weather-rain': '/audio/weather-rain.wav',
@@ -108,7 +118,7 @@ describe('asset census & cue map', () => {
     });
 
     it('one-shots are ≤1 s (ceremonial cues ≤1.5 s) and the weather beds are 4–7 s loops (16-bit mono PCM header)', () => {
-        const ceremonial = new Set(['levelup', 'player-death']);
+        const ceremonial = new Set(['levelup', 'player-death', 'victory']);
         for (const [key, url] of Object.entries(CUE_URLS)) {
             const buf = readFileSync(join(process.cwd(), 'public', url.slice(1)));
             if (url.endsWith('.mp3')) {
@@ -176,6 +186,33 @@ describe('cueForLogEntry decoder', () => {
         expect(cueForLogEntry({ type: 'death_save', success: false, totalFailures: 2 })).toBeNull();
     });
 
+    it('G1–G9 (owner pick 2027-01-02): the encounter/cast/break/condition/rest moments voice their cues', () => {
+        // G1 — the board fills.
+        expect(cueForLogEntry({ type: 'encounter', action: 'started', encounterName: 'Orc Ambush' })).toBe('combat-start');
+        // G6 — a creature joins (EB join / quick-spawn / map-door / summons).
+        expect(cueForLogEntry({ type: 'encounter', action: 'joined', creatureName: 'Goblin' })).toBe('summon');
+        // Other encounter legs (completed/loot) stay silent — not a cue moment.
+        expect(cueForLogEntry({ type: 'encounter', action: 'completed' })).toBeNull();
+        expect(cueForLogEntry({ type: 'encounter', action: 'loot_awarded' })).toBeNull();
+        // G3 — any cast lane's spell row.
+        expect(cueForLogEntry({ type: 'spell', characterName: 'Gandalf', spellName: 'Fire Bolt' })).toBe('spell-cast');
+        // G4 — concentrationService's generic break-name emitter (SP-011 shape).
+        expect(cueForLogEntry({
+            type: 'ability_use', characterName: 'Elvenar', abilityName: 'Haste',
+            description: 'Concentration broken; Haste ends.',
+        })).toBe('concentration-break');
+        // An unrelated ability_use stays silent.
+        expect(cueForLogEntry({ type: 'ability_use', abilityName: 'Sneak Attack', description: 'adds 3d6' })).toBeNull();
+        // G7 — condition events voice; the concentration lane's own removals
+        // are skipped so the break is never double-voiced.
+        expect(cueForLogEntry({ type: 'condition', action: 'applied', condition: 'Frightened' })).toBe('condition');
+        expect(cueForLogEntry({ type: 'condition', action: 'removed', condition: 'Prone' })).toBe('condition');
+        expect(cueForLogEntry({ type: 'condition', action: 'removed', condition: 'Incapacitated', dc: 'Concentration lost by Elvenar' })).toBeNull();
+        // G8 — short OR long rest completion rows.
+        expect(cueForLogEntry({ type: 'short_rest', message: 'Hit Dice spent' })).toBe('rest');
+        expect(cueForLogEntry({ type: 'long_rest', message: 'Full rest' })).toBe('rest');
+    });
+
     it('anything that is not a voiced moment stays silent (no double-voice)', () => {
         expect(cueForLogEntry(attack({ hit: undefined }))).toBeNull();
         expect(cueForLogEntry({ type: 'roll', rollType: 'damage', hit: true, isCrit: true })).toBeNull();
@@ -207,6 +244,22 @@ describe('playback gate', () => {
         expect(() => playCue('nope')).not.toThrow();
         expect(error).toHaveBeenCalledWith('[audioCues] unknown cue "nope"');
         expect(elements()).toHaveLength(0);
+    });
+
+    it('master mute (owner ask 2027-01-02) silences one-shots AND beds; unmute resumes the wanted bed', () => {
+        unlock();
+        setMasterMuted(true);
+        playCue('hit');
+        startLoop('surface-dungeon');
+        // The gate refuses BOTH lanes: zero pooled elements while muted.
+        expect(elements()).toHaveLength(0);
+        setMasterMuted(false);
+        // The wanted-bed record survived the mute (stamped before the gates),
+        // so the resume lane re-enters startLoop and the bed plays.
+        resumeWantedBed();
+        playCue('hit');
+        expect(elements().length).toBe(2);
+        expect(elements()[0].play).toHaveBeenCalledTimes(1);
     });
 
     it('a rejected play() (browser refusal) is swallowed, never thrown', async () => {
