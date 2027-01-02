@@ -1910,6 +1910,41 @@
     color: #ddd;
 }
 
+/* GM encounter tuning steppers (owner request 2027-01-02): the roster's
+   pre-accept quantity levers. The .event-monster-item i rule above tints the
+   skull red — the stepper icons take the row's text tone instead (this rule
+   sits LATER at equal specificity, so it wins without !important). */
+.event-qty-btn {
+    background: #1f2733;
+    border: 1px solid #34445a;
+    border-radius: 4px;
+    color: #bbb;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.event-qty-btn:hover:not(:disabled) {
+    border-color: #5b7a9d;
+    color: #e0e0e0;
+}
+
+.event-qty-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.event-qty-btn i {
+    color: inherit;
+    font-size: 10px;
+    width: auto;
+}
+
 .event-dialog-actions {
     display: flex;
     gap: 8px;

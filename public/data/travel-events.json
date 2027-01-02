@@ -21,7 +21,7 @@
     "type": "discovery",
     "weight": 15,
     "title": "Abandoned Cart",
-    "description": "The party finds a broken-down cart half-sunk in the earth. Scavenged long ago, but perhaps something useful remains."
+    "description": "The party finds a broken-down cart half-sunk in the earth. The scavengers came through, but a DC 12 search turns up what they missed: a coil of good hemp rope, a waterskin still half full, and three silver pieces sewn into the wheel's lining."
   },
   {
     "id": "plains-discovery-ancient-waystone",
@@ -45,7 +45,7 @@
     "type": "npc",
     "weight": 15,
     "title": "Travelling Merchant",
-    "description": "A merchant caravan crests a nearby hill, banners fluttering. They wave in greeting and approach."
+    "description": "A merchant caravan crests a nearby hill, banners fluttering — three wagons under a halfling caravan-mistress who sells rope, rations, torches and a healer's kit, and haggles cheerfully for every one of them. Over a shared meal she'll sell the party one piece of honest news: bandits have been taxing the east road, and a well two days north has gone dry."
   },
   {
     "id": "plains-npc-patrol-riders",
@@ -53,7 +53,7 @@
     "type": "npc",
     "weight": 10,
     "title": "Patrol Riders",
-    "description": "Armed riders appear on the horizon, moving with purpose. They've spotted the party and are heading this way."
+    "description": "Armed riders appear on the horizon, moving with purpose — a posted patrol of the road's liege, six riders under a one-armed sergeant. They've spotted the party and are heading this way to ask their questions: which way they came, what they carry, and whether they've seen any strangers pass. The sergeant is courteous, keeps a hand on his reins, and would very much like an answer he can write down."
   },
   {
     "id": "plains-weatherChange-sudden-storm",
@@ -69,7 +69,7 @@
     "type": "navigation",
     "weight": 2,
     "title": "Lost Bearings",
-    "description": "The featureless plains stretch in every direction. The party struggles to hold their course."
+    "description": "The featureless plains stretch in every direction, and the party struggles to hold their course. A Wisdom (Survival) check decides whether the line holds — failure costs the party an hour of marching in a slow circle before the horizon gives them a landmark to trust."
   },
   {
     "id": "forest-combat-ambush-from-the-brush",
@@ -101,7 +101,7 @@
     "type": "discovery",
     "weight": 10,
     "title": "Fungal Grove",
-    "description": "A cluster of luminous mushrooms pulses with faint blue light. They may have alchemical value."
+    "description": "A cluster of luminous mushrooms pulses with faint blue light. A DC 12 Intelligence (Nature) check identifies them as glowcaps — an alchemist would pay 5 silver a handful, though the cluster must be picked whole and kept damp to be worth anything at all."
   },
   {
     "id": "forest-hazard-poison-ivy-patch",
@@ -125,7 +125,7 @@
     "type": "npc",
     "weight": 10,
     "title": "Lost Hunter",
-    "description": "A half-starved hunter stumbles out of the brush, relief flooding his face. He's been lost for days."
+    "description": "A half-starved hunter stumbles out of the brush, relief flooding his face — he has been three days tracking a wounded elk and cannot find his way back to his camp, a woodcutter's village two days east. He is hungry but proud, and he offers what he has: the game trails here run true to water, and the elk's sign points to a cave in a dead-end valley where something else has been denning — and feeding."
   },
   {
     "id": "forest-npc-wood-elf-patrol",
@@ -133,7 +133,7 @@
     "type": "npc",
     "weight": 5,
     "title": "Wood Elf Patrol",
-    "description": "Silent figures emerge from the shadows, bows trained on the party. The wood elf patrol speaks in hushed tones."
+    "description": "Silent figures emerge from the shadows, bows trained on the party — a wood elf patrol, and the one who speaks does so in hushed tones because the forest is listening. Two of their number have gone missing scouting the northern ridge, and they will carry a message to the wardens at the quickset crossroads for anyone who passes that way: the north marker-tree has fallen, and they mean to know who felled it."
   },
   {
     "id": "forest-weatherChange-canopy-storm",
@@ -149,7 +149,7 @@
     "type": "navigation",
     "weight": 5,
     "title": "Twisted Trails",
-    "description": "The forest plays tricks on the eyes. The party realises they've been walking in a slow curve, off course."
+    "description": "The forest plays tricks on the eyes, and the party realises they have been walking a slow curve, off course. A Wisdom (Survival) check picks the true line back — failure costs the party the hour it takes to unwind the curve and find the trail again."
   },
   {
     "id": "hills-combat-hill-giant",
@@ -181,7 +181,7 @@
     "type": "discovery",
     "weight": 10,
     "title": "Fossil Bed",
-    "description": "Erosion has exposed a layer of ancient fossils embedded in the rock. A scholar would pay well for these."
+    "description": "Erosion has exposed a layer of ancient fossils embedded in the rock — ammonites by the score and one perfect crinoid bed. A DC 12 Intelligence (Nature) check turns a good slab out intact; a naturalist in any town would pay 10 gold for one, and the bed is rich enough to try for two."
   },
   {
     "id": "hills-hazard-rockfall",
@@ -197,7 +197,7 @@
     "type": "npc",
     "weight": 10,
     "title": "Dwarven Prospectors",
-    "description": "A group of dwarven prospectors calls out from a nearby outcropping, picks and hammers in hand."
+    "description": "A group of dwarven prospectors calls out from a nearby outcropping, picks and hammers in hand — a week on a copper seam and short of food and fresh water. They'll trade what they have left: dried meat, a skin of water, and a few copper bits, for news of the road and an hour of willing hands to haul ore samples down the slope."
   },
   {
     "id": "hills-npc-hermit",
@@ -205,7 +205,7 @@
     "type": "npc",
     "weight": 5,
     "title": "Hermit",
-    "description": "A wizened figure emerges from a nearly invisible shelter built into the hillside, curious about the visitors."
+    "description": "A wizened figure emerges from a nearly invisible shelter built into the hillside — a hermit twenty years off anyone's maps, living off roots and rain. He'll share his fire and a thin stew for news of the world, and offers one warning in exchange: the stone giant's ground reaches further than any chart admits, and travellers keep their fires low west of the ridge."
   },
   {
     "id": "hills-weatherChange-flash-flood",
@@ -221,7 +221,7 @@
     "type": "navigation",
     "weight": 5,
     "title": "Ridge Confusion",
-    "description": "One ridge looks much like another. The party is no longer certain which valley they need to follow."
+    "description": "One ridge looks much like another, and the party is no longer certain which valley they need to follow. A Wisdom (Survival) check reads the ground true — failure costs the party an hour climbing back to the saddle for a view that settles it."
   },
   {
     "id": "mountains-combat-peryton-attack",
@@ -245,7 +245,7 @@
     "type": "discovery",
     "weight": 15,
     "title": "Crystal Vein",
-    "description": "A seam of raw crystal glitters in the rock face, catching the thin mountain light."
+    "description": "A seam of raw crystal glitters in the rock face, catching the thin mountain light. The crystals are flawed and raw, but a DC 13 Intelligence (Nature) check finds the clean pocket worth 20 gold to a dealer — prying it free takes an hour's work and a set of tools the party may not carry."
   },
   {
     "id": "mountains-discovery-ancient-temple",
@@ -277,7 +277,7 @@
     "type": "npc",
     "weight": 10,
     "title": "Goliath Clan",
-    "description": "A band of goliaths observes the party from a high ridge. One raises a hand in a cautious greeting."
+    "description": "A band of goliaths observes the party from a high ridge. One raises a hand in a cautious greeting — they are moving their herds down off the high passes early, and their elder gives the reason: an unseasonal snow is coming that will close the passes for a moon, and anyone still above the treeline when it falls had better be climbing down, not up."
   },
   {
     "id": "mountains-weatherChange-whiteout",
@@ -293,7 +293,7 @@
     "type": "navigation",
     "weight": 5,
     "title": "False Pass",
-    "description": "The trail the party has been following dead-ends at a sheer cliff. They must backtrack and find another route."
+    "description": "The trail the party has been following dead-ends at a sheer cliff. They must backtrack and find another route — the backtrack alone costs half a day, and a Wisdom (Survival) check on the new line decides whether they find a good pass or merely a less bad one."
   },
   {
     "id": "desert-combat-sand-wyrm",
@@ -349,7 +349,7 @@
     "type": "npc",
     "weight": 10,
     "title": "Nomad Caravan",
-    "description": "A line of robed figures leads camels over a dune. The desert nomads regard the party with wary curiosity."
+    "description": "A line of robed figures leads camels over a dune — nomads carrying salt to the next well, regarding the party with wary curiosity. Their leader will parley if the party offers food or news rather than steel: they trade salt for water-skins, and they speak of a well on the southern route gone brackish — poisoned, or touched by something that lives under the water."
   },
   {
     "id": "desert-weatherChange-heat-lightning",
@@ -365,7 +365,7 @@
     "type": "navigation",
     "weight": 5,
     "title": "Dune Shifts",
-    "description": "The shifting sands have erased familiar landmarks. The party must reorient themselves."
+    "description": "The shifting sands have erased every familiar landmark, and the party must reorient themselves. A Wisdom (Survival) check reads sun and shadow true — failure costs the party an hour of circling the same dune before the country makes sense again."
   },
   {
     "id": "swamp-combat-lizardfolk-ambush",
@@ -397,7 +397,7 @@
     "type": "discovery",
     "weight": 10,
     "title": "Herb Grove",
-    "description": "A small island of dry ground hosts rare medicinal herbs that only grow in fetid conditions."
+    "description": "A small island of dry ground hosts rare medicinal herbs that only grow in fetid conditions — silverleaf and fen-myrtle, enough of both for three full harvests. An apothecary in any settled town would barter a fortnight's lodging, or a healing potion, for the lot — if it survives the trip intact."
   },
   {
     "id": "swamp-hazard-toxic-gas",
@@ -421,7 +421,7 @@
     "type": "npc",
     "weight": 10,
     "title": "Half-Elf Witch",
-    "description": "A lone figure stands on a raised platform of roots, watching the party approach. She knows these swamps intimately."
+    "description": "A lone figure stands on a raised platform of roots, watching the party approach — a half-elf witch who trades in what the swamp gives: a bundle of silverleaf, a bark-ink chart of the safe crossings, a ward of red rowan for a doorpost. Her prices are never coin: a favour, a rare component, or a secret the party already carries. She asks why they have come this deep before she names any price."
   },
   {
     "id": "swamp-weatherChange-thickening-mist",
@@ -437,7 +437,7 @@
     "type": "navigation",
     "weight": 5,
     "title": "Twisted Waterways",
-    "description": "The channels through the swamp twist and loop back on themselves. The party has been going in circles."
+    "description": "The channels through the swamp twist and loop back on themselves — the party has been going in circles. A Wisdom (Survival) check reads the water's true run — failure costs the party two hours paddling a loop they have already paddled."
   },
   {
     "id": "tundra-combat-winter-wolf-pack",
@@ -493,7 +493,7 @@
     "type": "npc",
     "weight": 10,
     "title": "Tribal Hunters",
-    "description": "Fur-clad hunters emerge from the white landscape, pulling sledges loaded with game."
+    "description": "Fur-clad hunters emerge from the white landscape, pulling sledges loaded with game — they'll trade smoked meat for news or a hot meal, and they warn of the great lake's ice: thinner than last winter's, and they lost a sledge and two dogs through it two days past."
   },
   {
     "id": "tundra-weatherChange-blizzard",
@@ -509,7 +509,7 @@
     "type": "navigation",
     "weight": 5,
     "title": "Whiteout",
-    "description": "Between the snow and the flat light, the party has lost all sense of direction."
+    "description": "Between the snow and the flat light, the party has lost all sense of direction. A Wisdom (Survival) check holds their line by wind and snow-crust — failure costs the party an hour of marching blind before the ground stops repeating itself."
   },
   {
     "id": "beach-combat-coastal-predators",
@@ -533,7 +533,7 @@
     "type": "discovery",
     "weight": 20,
     "title": "Shipwreck",
-    "description": "The remains of a ship lie half-buried in the sand. Salt-caked cargo may still be salvageable."
+    "description": "The remains of a ship lie half-buried in the sand. A DC 12 search of the wreckage turns up what the sea left behind: a sealed strongbox worth 15 gold if the lock yields, a barrel of hardtack still sound, and the ship's bell — worth a copper to a foundry, but any town will know it if the party rings it."
   },
   {
     "id": "beach-discovery-sea-cave",
@@ -565,7 +565,7 @@
     "type": "npc",
     "weight": 15,
     "title": "Fisherfolk",
-    "description": "A small fishing boat approaches the shore. The grizzled fisherfolk wave and offer news from coastal settlements."
+    "description": "A small fishing boat approaches the shore. The grizzled fisherfolk wave and offer news from coastal settlements for a meal's worth of the party's own: a salvage-keeper has blockaded the north coastal road, staking everything the sea throws up as 'salvage' — and last storm a ship foundered off the point, whose bell has been heard ringing under the water ever since."
   },
   {
     "id": "beach-weatherChange-coastal-storm",
@@ -581,7 +581,7 @@
     "type": "navigation",
     "weight": 5,
     "title": "Tide Cut-off",
-    "description": "The rising tide has cut off the coastal path ahead. The party must find an inland route or wait for low tide."
+    "description": "The rising tide has cut off the coastal path ahead. The party must find an inland route or wait for low tide: the inland route costs two hours of climbing off the strand, and the tide will not give the path back for six."
   },
   {
     "id": "plains-challenge-broken-wagon",
@@ -1597,7 +1597,7 @@
     "type": "discovery",
     "weight": 12,
     "title": "Half-Buried Wreck",
-    "description": "A splintered hull rides the swell, half-swallowed by sand. Its hold is dark, and something glints inside."
+    "description": "A splintered hull rides the swell, half-swallowed by sand. Its hold is dark and half-flooded, and something glints inside — a jewelled collar worth 25 gold, lying in eight inches of churning water. The swell works the wreck harder with every hour; a DC 13 Dexterity check brings the collar free before the hull gives way and takes the hold, and the collar, with it."
   },
   {
     "id": "water-discovery-coral-garden",
@@ -1621,7 +1621,7 @@
     "type": "discovery",
     "weight": 10,
     "title": "Flotsam Field",
-    "description": "Spars, crates and a shattered oar ride the current past the party — the cargo of something that did not survive."
+    "description": "Spars, crates and a shattered oar ride the current past the party — the cargo of something that did not survive. Most of it is soaked junk, but one sealed ironwood box rides low and dry: a captain's chest holding letters of marque and 40 gold in coin of a foreign realm — worth its weight to the right fence, and a danger to the wrong one."
   },
   {
     "id": "water-discovery-kelp-cathedral",
@@ -1685,7 +1685,7 @@
     "type": "npc",
     "weight": 12,
     "title": "The Lost Sailor",
-    "description": "A sailor clings to a spar, half-drowned. They speak of a ship that struck the reef ahead."
+    "description": "A sailor clings to a spar, half-drowned — he speaks of the grain ship Marrow's Luck, which struck the reef ahead at dusk and is breaking up in the swell. Her master put to sea in the longboat with the chest he should not have had; the rest went down with the bell. The sailor wants shore, and he'll say anything for it."
   },
   {
     "id": "water-npc-triton-scout",
@@ -1693,7 +1693,7 @@
     "type": "npc",
     "weight": 10,
     "title": "Triton Scout",
-    "description": "A triton scouts the shallows, wary of the party but willing to trade news of the depths."
+    "description": "A triton scouts the shallows, wary of the party but willing to trade news of the depths — two rumours for one true answer of the party's own, or safe escort past a netter's ground. He speaks: the northern spawning beds have gone quiet because something with too many arms is driving the fish off, and a netter fleet is working the shallows where the reef-guard's writ says no net may fall."
   },
   {
     "id": "water-npc-merfolk-healer",
@@ -1709,7 +1709,7 @@
     "type": "npc",
     "weight": 8,
     "title": "The Night Fisher",
-    "description": "A fisher works the shoal alone, lantern swinging. They warn of what follows their catch."
+    "description": "A fisher works the shoal alone, lantern swinging. They warn of what follows the catch: a pale, too-long shape that trails the fishing fleets and takes the slowest boat every season — nets left shredded, crews left silent. This season it has been seen running south, across the party's heading."
   },
   {
     "id": "water-npc-deserted-sahagin",
@@ -1717,7 +1717,7 @@
     "type": "npc",
     "weight": 6,
     "title": "The Deserted",
-    "description": "A sahuagin, cast out by its school, offers secrets of the hunting grounds for safe passage."
+    "description": "A sahuagin, cast out by its school for refusing a kill it called wasteful, surfaces before the party and offers two secrets of the hunting grounds: the eelgrass shallows where its old school drives fish into a killing net, and the wreck where the school caches its stolen treasure. It wants safe passage to the drowned ruins south of here, where no school will hunt an exile. It speaks Aquan and broken Common, and it lies only when pressed about why it really left."
   },
   {
     "id": "water-weather-sudden-squall",
@@ -1741,7 +1741,7 @@
     "type": "navigation",
     "weight": 10,
     "title": "Missing Marker",
-    "description": "The channel marker the advisor promised is not where it should be. The route must be re-read."
+    "description": "A channel marker that should pilot the party through the strait is gone — snapped off, or stolen for its bronze. The route must be re-read by lantern-light and leading marks: a Wisdom (Survival) check picks the safe water — failure costs the party an hour feeling along a shoal they should have cleared by a mile."
   },
   {
     "id": "water-navigation-current-drift",
@@ -1758,5 +1758,385 @@
     "weight": 8,
     "title": "Shoal Routing",
     "description": "The direct line crosses a shoal too shallow to pass; a longer, safer route must be chosen."
+  },
+  {
+    "id": "water-challenge-chartless-sound",
+    "terrain": "water",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "water-puzzle-chartless-sound"
+  },
+  {
+    "id": "water-challenge-stolen-wake",
+    "terrain": "water",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "water-chase-stolen-wake"
+  },
+  {
+    "id": "water-challenge-netters-parley",
+    "terrain": "water",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "water-social-netters-parley"
+  },
+  {
+    "id": "water-challenge-maelstrom-edge",
+    "terrain": "water",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "water-hazard-maelstrom-edge"
+  },
+  {
+    "id": "plains-hazard-thundering-herd",
+    "terrain": "plains",
+    "type": "hazard",
+    "weight": 10,
+    "title": "The Thundering Herd",
+    "description": "The ground trembles before the herd appears — a wall of hoofbeats thundering across the plain, and the party's line sits right in its path. A DC 13 Dexterity check scatters the party clear of the running ground; failure costs anyone caught in the wake 2d6 bludgeoning damage, and the trail behind them is churned into mud that halves their pace for an hour."
+  },
+  {
+    "id": "plains-npc-fair-ground",
+    "terrain": "plains",
+    "type": "npc",
+    "weight": 6,
+    "title": "The Fair Ground",
+    "description": "A travelling fair has pitched its striped tents on the open plain — a portraitist, a fortune-teller, a pie stand, and a strongman offering a silver piece to any patron who can lift his anvil. The fair-folk are friendly but worried: bandits are camped two days west, and the fair's keeper will pay 10 gold for word of where they camp, or a warning to turn back."
+  },
+  {
+    "id": "plains-weatherChange-hail-storm",
+    "terrain": "plains",
+    "type": "weatherChange",
+    "weight": 8,
+    "title": "The Hail Storm",
+    "description": "The sky turns the colour of an old bruise, and the first hailstone the size of a walnut strikes the ground. The hail comes in sheets for the next hour: anyone in the open takes 1d6 bludgeoning damage per hour of exposure, and the plains turn to a mirror of slush that halves the party's pace."
+  },
+  {
+    "id": "forest-hazard-spore-storm",
+    "terrain": "forest",
+    "type": "hazard",
+    "weight": 10,
+    "title": "The Spore Storm",
+    "description": "A yellow fog rolls through the canopy with no wind at its back — a spore storm, and it dulls the senses as it goes. Each hour in it calls for a DC 12 Constitution saving throw or the party's senses go soft: smells fade, sounds soften, and the trail gives up every clue a Survival check would read, until the fog clears."
+  },
+  {
+    "id": "forest-npc-antlered-herdsman",
+    "terrain": "forest",
+    "type": "npc",
+    "weight": 5,
+    "title": "The Antlered Herdsman",
+    "description": "A herdsman with a crown of antlers tends a band of oxen along the forest margin — a wood-warden of the old kind, who trades forest-lore for camp-tales: where the fey paths open this season, and which stump not to cut. He asks no coin and gives no name, and the oxen part around him like water around a stone."
+  },
+  {
+    "id": "hills-discovery-sheep-fold",
+    "terrain": "hills",
+    "type": "discovery",
+    "weight": 8,
+    "title": "The Sheep Fold",
+    "description": "A dry-stone sheep fold sits in a hollow, its gate open and its wool-comb still on the stump — the fold-keeper is at market and will be back by dark. The party may shelter in the fold's wind-break and help themselves to the keeper's stores, leaving coin or a promise of return: the ledger on the fold wall names the keeper's kin in the next valley, and kin will honour the debt."
+  },
+  {
+    "id": "hills-weatherChange-fire-storm",
+    "terrain": "hills",
+    "type": "weatherChange",
+    "weight": 8,
+    "title": "The Fire-Storm",
+    "description": "The storm that comes over the ridge is all lightning and no rain — a dry fire-storm, and the dry grass on every south slope takes at the first strike. Three fires are already burning by the time the party reaches the saddle, the smoke turns the daylight the colour of old brass, and the only clear air is up-wind, if the party is willing to climb for it."
+  },
+  {
+    "id": "mountains-discovery-sky-burial",
+    "terrain": "mountains",
+    "type": "discovery",
+    "weight": 8,
+    "title": "The Sky Burial",
+    "description": "A platform of weathered wood juts from a cliff face, holding a cairn of bones and a single rusted blade — a sky-burial platform of the old high clan. The bones still wear good silver rings, and the dead of this cliff were given to the wind: a DC 12 Wisdom (Religion) check reads the old rite that lets the living take from the dead in peace — without it, the taking is a debt the cliff remembers."
+  },
+  {
+    "id": "mountains-hazard-stone-slip",
+    "terrain": "mountains",
+    "type": "hazard",
+    "weight": 10,
+    "title": "The Stone Slip",
+    "description": "The scree slope under the party's feet is not solid rock but a vast body of loose stone balanced on wet clay, and it moves under their weight with a sound like a rock slide in miniature. A DC 13 Dexterity check carries the party across before the slip starts; failure costs twenty feet of scree and 1d6 bludgeoning damage each, and the slide buries the trail they came by."
+  },
+  {
+    "id": "desert-discovery-caravan-cemetery",
+    "terrain": "desert",
+    "type": "discovery",
+    "weight": 8,
+    "title": "The Caravan Cemetery",
+    "description": "A line of bleached camel skeletons leads to a hollow where a storm buried a whole caravan, and the sand has kept it: water-skins still heavy, a strongbox with its lock rusted open, and a prayer-post marked with the names of the lost. The party may take what the sand kept — but a DC 12 Wisdom (Religion) check says the dead are owed a prayer before anything is carried off, and the desert remembers both the prayer and the theft."
+  },
+  {
+    "id": "desert-weatherChange-dust-devils",
+    "terrain": "desert",
+    "type": "weatherChange",
+    "weight": 8,
+    "title": "The Dust Devils",
+    "description": "Dust devils the size of windmills walk the dune field, each one a small screaming column that crosses the party's path without warning — and where one passes, the sand is left stripped to wet clay that takes a foot at every step. The party must time the crossings between the devils, or march the clay and lose the day to it."
+  },
+  {
+    "id": "swamp-discovery-drowned-village",
+    "terrain": "swamp",
+    "type": "discovery",
+    "weight": 8,
+    "title": "The Drowned Village",
+    "description": "The tops of cottages still show above the water where a village drowned a generation ago — and the village did not drown quietly. The wells are bricked over with stone still green, the elder-house has a door that bars from the inside, and the fen-light that follows lanterns across the drowned streets is not the fen-light that guides."
+  },
+  {
+    "id": "swamp-npc-leech-gatherer",
+    "terrain": "swamp",
+    "type": "npc",
+    "weight": 6,
+    "title": "The Leech Gatherer",
+    "description": "A gatherer works the reed shallows with a box of leeches — pond-trained, sold to apothecaries up and down the coast. She trades two ways: a healthy leech for coin or a kindness, and a warning for a meal — the black flies come at dusk, and the party should be between the stilt-houses by full dark, not out on the open water."
+  },
+  {
+    "id": "tundra-discovery-whale-bone",
+    "terrain": "tundra",
+    "type": "discovery",
+    "weight": 8,
+    "title": "The Whale Bone",
+    "description": "A whale's ribs arch thirty feet above the snow — a sea-whale stranded inland by a storm a generation past, or carried here by something with worse intentions. The bone is already claimed: cache-marks name the expedition that stripped the marrow last winter, and their abandoned camp sits between the party and the ribs, its last fire still holding a blackened pot. The marrow under the ribs is still sweet, but the cache-marks say the expedition will be back before the thaw — and they are armed for the returning."
+  },
+  {
+    "id": "tundra-weatherChange-sun-dogs",
+    "terrain": "tundra",
+    "type": "weatherChange",
+    "weight": 8,
+    "title": "The Sun Dogs",
+    "description": "Three suns hang over the ice — the real one and two false ones riding the ice-crystals — and the old ice-readers say sun-dogs mean the weather has turned to hunt. Within the hour the wind comes up hard from the north and the cold falls fast enough to ache in every exposed skin, and the flat gives no landmark but the wind's own direction."
+  },
+  {
+    "id": "beach-discovery-storm-drag",
+    "terrain": "beach",
+    "type": "discovery",
+    "weight": 8,
+    "title": "The Storm Drag",
+    "description": "The spring storm has dragged a ship's worth of cargo up the strand and dropped it like a gift — salvageable crates, a chapel door, a fisherman's byre floating where no byre should float — and the tide is coming back to take it all again. What the party carries off the strand before the water returns is theirs; what they leave, the sea keeps."
+  },
+  {
+    "id": "beach-npc-fog-signals",
+    "terrain": "beach",
+    "type": "npc",
+    "weight": 6,
+    "title": "The Fog Signals",
+    "description": "An old keeper tends a signal station on the point — a bell, a lamp, and a board that names every vessel lost on this coast in the keeper's own hand. The keeper will trade the board's last entry for a meal: a ship went down on the reef two nights past with a paying-master aboard, and whoever recovers the chest the master carried will find the keeper's board already blank where the name was."
+  },
+  {
+    "id": "water-weather-waterspout",
+    "terrain": "water",
+    "type": "weatherChange",
+    "weight": 8,
+    "title": "The Waterspout",
+    "description": "A waterspout lowers from a cloud the colour of iron — a visible rope of sea walking the water on a bearing straight for the party. The party must run from its track or ride it out with lines doubled: the spout drinks the sea up its column, and anything it touches is lifted, shaken, and set down wet and bruised somewhere else."
+  },
+  {
+    "id": "water-hazard-kelp-strangle",
+    "terrain": "water",
+    "type": "hazard",
+    "weight": 10,
+    "title": "The Kelp Strangle",
+    "description": "A raft of kelp closes around the hull — not current-drift but growth, the great kelp of the cathedral belts, and it holds a boat the way a hand holds a throat. A DC 13 Strength (Athletics) check holds the boat's line while the kelp is cut free; failure lets the raft close around the helm — the boat spends the afternoon cutting free in open water, and the kelp keeps the oars it takes."
+  },
+  {
+    "id": "plains-challenge-prairie-fire",
+    "terrain": "plains",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "plains-chase-prairie-fire"
+  },
+  {
+    "id": "forest-challenge-drowned-bridge",
+    "terrain": "forest",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "forest-puzzle-drowned-bridge"
+  },
+  {
+    "id": "hills-challenge-coulis-flood",
+    "terrain": "hills",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "hills-hazard-coulis-flood"
+  },
+  {
+    "id": "mountains-challenge-thundergate",
+    "terrain": "mountains",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "mountains-puzzle-thundergate"
+  },
+  {
+    "id": "desert-challenge-scarab-tide",
+    "terrain": "desert",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "desert-chase-scarab-tide"
+  },
+  {
+    "id": "swamp-challenge-floating-meadow",
+    "terrain": "swamp",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "swamp-puzzle-floating-meadow"
+  },
+  {
+    "id": "tundra-challenge-ice-breakup",
+    "terrain": "tundra",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "tundra-chase-ice-breakup"
+  },
+  {
+    "id": "beach-challenge-jelly-bloom",
+    "terrain": "beach",
+    "type": "challenge",
+    "weight": 8,
+    "challengeId": "beach-hazard-jelly-bloom"
+  },
+  {
+    "id": "plains-combat-gnoll-war-band",
+    "terrain": "plains",
+    "type": "combat",
+    "weight": 10,
+    "title": "The Gnoll War Band",
+    "description": "A war band of gnolls crashes out of the gullies, hyena heads snapping and rusted blades up — Yeenoghu's hungry dead follow at their back, and they have already marked the party as the night's hunt."
+  },
+  {
+    "id": "plains-combat-hobgoblin-legion",
+    "terrain": "plains",
+    "type": "combat",
+    "weight": 10,
+    "title": "The Iron Legion",
+    "description": "A disciplined column of hobgoblins marches onto the plain in formation — drum-line, shield-line, spear-line. This is no raiding party: it is an army on the move, and the party is standing in its road."
+  },
+  {
+    "id": "forest-combat-hanging-vines",
+    "terrain": "forest",
+    "type": "combat",
+    "weight": 10,
+    "title": "The Hanging Vines",
+    "description": "The vines hanging across the trail move against the wind. They are not vines — a swarm of venomous snakes drops on the party from the canopy, fangs first."
+  },
+  {
+    "id": "forest-combat-black-boar",
+    "terrain": "forest",
+    "type": "combat",
+    "weight": 8,
+    "title": "The Black Boar",
+    "description": "An enormous black boar bursts from the fern, tusks caked with old blood, and charges the nearest living thing — which, at this moment, is the party."
+  },
+  {
+    "id": "hills-combat-high-road-bandits",
+    "terrain": "hills",
+    "type": "combat",
+    "weight": 10,
+    "title": "Bandits of the High Road",
+    "description": "Voices from the crags — then five more. A bandit band owns the high road, and the toll is everything the party carries. Their captain fights from the ridge, out of easy reach."
+  },
+  {
+    "id": "hills-combat-ogres-share",
+    "terrain": "hills",
+    "type": "combat",
+    "weight": 8,
+    "title": "The Ogre's Share",
+    "description": "A hilltop cairn marks the ogres' territory — and the ogres have claimed the party's load as their share of the road. Two of them are already carrying off the heaviest pack."
+  },
+  {
+    "id": "mountains-combat-ogres-high-pass",
+    "terrain": "mountains",
+    "type": "combat",
+    "weight": 10,
+    "title": "Ogres of the High Pass",
+    "description": "A boulder the size of a cart wheels across the pass — thrown, not rolled. Ogres guard the high route, and they have decided the party is the toll."
+  },
+  {
+    "id": "mountains-combat-cliff-defenders",
+    "terrain": "mountains",
+    "type": "combat",
+    "weight": 8,
+    "title": "The Cliff's Defenders",
+    "description": "Shapes on the ledge above — aerie guardians with feathered wings and bone-tipped spears. The aarakocra do not warn the party twice."
+  },
+  {
+    "id": "desert-combat-mummies-guard",
+    "terrain": "desert",
+    "type": "combat",
+    "weight": 10,
+    "title": "The Mummy's Guard",
+    "description": "The dune parting reveals a buried tomb's mouth — and the tomb is not empty. Wrapped guardians step out of the sand around the stairs, bandages dry as old parchment, and they do not let the living pass."
+  },
+  {
+    "id": "desert-combat-sphinx-ransom",
+    "terrain": "desert",
+    "type": "combat",
+    "weight": 8,
+    "title": "The Sphinx's Ransom",
+    "description": "A sphinx blocks the only well for a day's march, wings furled against the sun. It will let the party pass — for a ransom it names: a drop of blood from the strongest among them in the well, or one question answered truly."
+  },
+  {
+    "id": "swamp-combat-green-hags-pool",
+    "terrain": "swamp",
+    "type": "combat",
+    "weight": 10,
+    "title": "The Green Hag's Pool",
+    "description": "The bog parting reveals a pool the colour of tea — and a hag sitting on a stump beside it, knitting. She has seen the party before they saw her, and she has already agreed with something in the water about what it gets for supper."
+  },
+  {
+    "id": "swamp-combat-rivers-teeth",
+    "terrain": "swamp",
+    "type": "combat",
+    "weight": 8,
+    "title": "The River's Teeth",
+    "description": "The water bulges, then breaks — a pod of hippopotamuses, jaws like a trap and tusks like scythes, has the channel between it and the party."
+  },
+  {
+    "id": "tundra-combat-ice-war-party",
+    "terrain": "tundra",
+    "type": "combat",
+    "weight": 10,
+    "title": "The Ice War Party",
+    "description": "War-drums across the ice — a war band in furs and iron, an orc war chief at its head, marching a straight line toward the party's fire. They mean to take it, and the warm bodies that carry it."
+  },
+  {
+    "id": "tundra-combat-orogs-hunt",
+    "terrain": "tundra",
+    "type": "combat",
+    "weight": 8,
+    "title": "The Orog's Hunt",
+    "description": "Tracks in the snow, one set of prints as wide as a shield — an orog has been hunting these flats for two days, and it has decided the party is bigger luck than the musk ox."
+  },
+  {
+    "id": "beach-combat-pirates-tithe",
+    "terrain": "beach",
+    "type": "combat",
+    "weight": 10,
+    "title": "The Pirate's Tithe",
+    "description": "A sanded-in ship's boat cuts off the beach path — pirates, cutlasses already out, demanding the party's cargo as the coast's tithe. Their captain counts the party's numbers and smiles like a man who has already done the arithmetic."
+  },
+  {
+    "id": "beach-combat-tides-claw",
+    "terrain": "beach",
+    "type": "combat",
+    "weight": 8,
+    "title": "The Tide's Claw",
+    "description": "The strand goes busy with clicking — a tide of giant crabs boiling out of the wrack, pincers up, heading for anything soft that stands above the waterline."
+  },
+  {
+    "id": "water-combat-squids-embrace",
+    "terrain": "water",
+    "type": "combat",
+    "weight": 10,
+    "title": "The Squid's Embrace",
+    "description": "The water darkens, then moves — a giant squid rises beside the hull, beak and tentacles, and decides the boat is the day's large prey."
+  },
+  {
+    "id": "water-combat-merrows-trap",
+    "terrain": "water",
+    "type": "combat",
+    "weight": 8,
+    "title": "The Merrow's Trap",
+    "description": "Bodies below the surface — merrows, the water's own hungry cousins, circling the boat in silence, harpoon-fish spears ready. They have decided the boat is theirs."
   }
 ]

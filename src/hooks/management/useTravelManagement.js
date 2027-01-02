@@ -13,6 +13,7 @@ import {
 } from '../../services/campaign/travelService.js';
 import { generateEncounterSuggestions } from '../../services/encounters/encounterGenerator.js';
 import { buildCombatEventProse } from '../../services/campaign/travelEventProse.js';
+import { tuneEncounterRoster } from '../../services/campaign/travelEventTuning.js';
 import { getRuntimeValue, setRuntimeValue, hasRuntimeValue, setRuntimeObject, getStore } from '../runtime/useRuntimeState.js';
 import { offsetNeighbors } from '../../services/maps/hexMapUtils.js';
 import { hasSelfRestoration } from '../../services/combat/automation/automationService.js';
@@ -44,10 +45,17 @@ const MODES = {
   PAUSED: 'paused',
 };
 
+// The environment values are the bestiary's OWN vocabulary (monsters.json's
+// `environments` tags) — 'hill' not 'hills': the old 'hills' value matched no
+// monster at all, so hills encounters silently drew from grassland only and
+// the 45 hill-tagged monsters (Bandit Captain, Gnoll, Green Hag, Ogrillon…)
+// never surfaced. Owner ruling 2027-01-02: the environment tags are
+// app-authored best guesses (the manual specifies none); under-populated
+// environments get enriched in the DATA, never patched over in code.
 const TERRAIN_TO_ENVIRONMENT = {
   plains: ['grassland', 'desert'],
   forest: ['forest'],
-  hills: ['hills', 'grassland'],
+  hills: ['hill', 'grassland'],
   mountains: ['mountain'],
   desert: ['desert'],
   swamp: ['swamp'],
@@ -1485,6 +1493,22 @@ export default function useTravelManagement({
     return fired;
   }, [rerollsRemaining, currentPosition, partyPosition, terrain, challengeLanes, setPendingEvent]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // GM encounter tuning (owner request 2027-01-02): the dialog's roster
+  // steppers nudge one species' count before Accepting. The recompute lives in
+  // tuneEncounterRoster (the ONE canonical math — qty clamp, totalXP, the
+  // Medium-band difficulty label, prose-follows-roster); this lane is the
+  // store seam: a refused tune changes NOTHING (the hook returns false and the
+  // pending event is untouched), an accepted tune rides the SAME synced key
+  // every device reads — the shared travel-pendingEvent — so the adjusted
+  // roster is what Accept spawns on every tab (and what visitor tabs SEE,
+  // read-only: their combat Accept stays GM-gated).
+  const adjustPendingEventMonster = useCallback((rowIndex, delta) => {
+    const tuned = tuneEncounterRoster(pendingEvent, rowIndex, delta, playerLevels);
+    if (!tuned) return false;
+    setPendingEvent(tuned);
+    return true;
+  }, [pendingEvent, playerLevels, setPendingEvent]);
+
   return {
     travelMode,
     travelPace,
@@ -1551,6 +1575,7 @@ export default function useTravelManagement({
     acceptEvent,
     skipEvent,
     rerollEvent,
+    adjustPendingEventMonster,
     setEventFrequency,
     setLastMessage,
   };

@@ -185,4 +185,75 @@ describe('EventDialog', () => {
         expect(screen.getByText('Goblin Ambush')).toBeInTheDocument();
         expect(screen.queryByText(absent)).not.toBeInTheDocument();
     });
+
+    // GM encounter tuning (owner request 2027-01-02): the roster steppers are
+    // the GM's pre-accept quantity lever. Gate faces: GM combat ONLY (the same
+    // GM law as the combat-accept consequence); every origin still SEES the
+    // tuned roster because the shared travel-pendingEvent key carries it.
+    describe('roster tuning steppers', () => {
+        const tunableEvent = {
+            ...baseEvent,
+            encounter: {
+                difficultyLabel: 'Hard',
+                totalXP: 400,
+                monsters: [
+                    { qty: 3, name: 'Goblin' },
+                    { qty: 1, name: 'Goblin Boss' },
+                ],
+            },
+        };
+
+        it('renders a +/- stepper per roster row on the GM combat face and wires the row index', () => {
+            const onAdjustMonster = vi.fn();
+            renderDialog(tunableEvent, 2, { isLocalhost: true, onAdjustMonster });
+            const minus = screen.getAllByRole('button', { name: /remove one/i });
+            const plus = screen.getAllByRole('button', { name: /add one/i });
+            expect(minus).toHaveLength(2);
+            expect(plus).toHaveLength(2);
+            // Both plus buttons are enabled (both rows sit under the ceiling) —
+            // each carries its OWN row index; minus[0] too (the Goblin Boss
+            // minus is disabled at qty 1, pinned in the test below).
+            fireEvent.click(plus[0]);
+            expect(onAdjustMonster).toHaveBeenLastCalledWith(0, 1);
+            fireEvent.click(plus[1]);
+            expect(onAdjustMonster).toHaveBeenLastCalledWith(1, 1);
+            fireEvent.click(minus[0]);
+            expect(onAdjustMonster).toHaveBeenLastCalledWith(0, -1);
+        });
+
+        it('disables the minus at qty 1 and the plus at the stepper ceiling', () => {
+            const first = renderDialog(tunableEvent, 2, { isLocalhost: true, onAdjustMonster: vi.fn() });
+            // Row 2 (Goblin Boss) sits at qty 1 — its minus is inert.
+            expect(screen.getByRole('button', { name: 'Remove one Goblin Boss' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Add one Goblin Boss' })).toBeEnabled();
+            first.unmount();
+            // A row AT the ceiling disables its plus (MAX_TUNED_QTY = 20).
+            renderDialog({
+                ...baseEvent,
+                encounter: { difficultyLabel: 'Hard', totalXP: 1000, monsters: [{ qty: 20, name: 'Goblin' }] },
+            }, 2, { isLocalhost: true, onAdjustMonster: vi.fn() });
+            expect(screen.getByRole('button', { name: 'Add one Goblin' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Remove one Goblin' })).toBeEnabled();
+        });
+
+        it.each`
+            face                        | event                               | isLocalhost | props                          | rosterRenders
+            ${'a visitor tab'}           | ${{}}                               | ${false}    | ${{ onAdjustMonster: vi.fn() }} | ${true}
+            ${'a non-combat event'}      | ${{ type: 'discovery' }}            | ${true}     | ${{ onAdjustMonster: vi.fn() }} | ${true}
+            ${'combat without a roster'} | ${{ encounter: undefined }}          | ${true}     | ${{ onAdjustMonster: vi.fn() }} | ${false}
+            ${'a null monster list'}     | ${{ encounter: { monsters: null } }} | ${true}     | ${{ onAdjustMonster: vi.fn() }} | ${false}
+            ${'no adjust handler wired'} | ${{}}                               | ${true}     | ${{}}                           | ${true}
+        `('renders no steppers on $face', ({ event, isLocalhost, props, rosterRenders }) => {
+            renderDialog({ ...tunableEvent, ...event }, 2, { isLocalhost, ...props });
+            expect(screen.queryByRole('button', { name: /remove one/i })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /add one/i })).not.toBeInTheDocument();
+            // Vacuity guard: the dialog itself rendered; where the roster
+            // exists it still does (tuning is an overlay on the list, never a
+            // replacement); where it does not (the no-roster faces) the list
+            // is legitimately empty.
+            expect(screen.getByText('Goblin Ambush')).toBeInTheDocument();
+            if (rosterRenders) expect(screen.getByText('Goblin')).toBeInTheDocument();
+            else expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+        });
+    });
 });

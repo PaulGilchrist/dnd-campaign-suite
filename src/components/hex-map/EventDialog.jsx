@@ -1,4 +1,5 @@
 import { VISITOR_COMBAT_ACCEPT_HINT } from '../../services/maps/travelSession.js';
+import { MAX_TUNED_QTY } from '../../services/campaign/travelEventTuning.js';
 
 const EVENT_ICONS = {
   combat: 'fa-solid fa-crosshairs',
@@ -27,16 +28,86 @@ const EVENT_TYPE_NAMES = {
   navigation: 'Navigation',
 };
 
+// One roster row: skull + qty + name, with the GM tuning steppers when the
+// dialog's gate allows them (owner request 2027-01-02). The row's branches
+// live HERE so the dialog's own complexity stays under the ceiling.
+function MonsterRosterRow({ monster, index, canTune, onAdjustMonster }) {
+  return (
+    <li className="event-monster-item">
+      <i className="fa-solid fa-skull"></i>
+      {canTune && (
+        <button
+          type="button"
+          className="event-qty-btn"
+          onClick={() => onAdjustMonster(index, -1)}
+          disabled={monster.qty <= 1}
+          aria-label={`Remove one ${monster.name}`}
+          title={`Remove one ${monster.name}`}
+        >
+          <i className="fa-solid fa-minus"></i>
+        </button>
+      )}
+      <span className="event-monster-qty">{monster.qty}x</span>
+      <span className="event-monster-name">{monster.name}</span>
+      {canTune && (
+        <button
+          type="button"
+          className="event-qty-btn"
+          onClick={() => onAdjustMonster(index, 1)}
+          disabled={monster.qty >= MAX_TUNED_QTY}
+          aria-label={`Add one ${monster.name}`}
+          title={`Add one ${monster.name}`}
+        >
+          <i className="fa-solid fa-plus"></i>
+        </button>
+      )}
+    </li>
+  );
+}
+
+// The encounter block: difficulty chip + total XP + the roster rows. Extracted
+// from EventDialog (together with MonsterRosterRow's gate) so the dialog's own
+// complexity stays under the ceiling — the block's branches ride HERE.
+function EncounterBlock({ encounter, canTune, onAdjustMonster }) {
+  return (
+    <div className="event-encounter-info">
+      <div className="event-encounter-header">
+        <span className="event-encounter-difficulty" data-difficulty={encounter.difficultyLabel}>
+          <i className="fa-solid fa-shield-halved"></i> {encounter.difficultyLabel}
+        </span>
+        <span className="event-encounter-xp">{encounter.totalXP} XP</span>
+      </div>
+      <ul className="event-monster-list">
+        {encounter.monsters?.map((m, i) => (
+          <MonsterRosterRow key={i} monster={m} index={i} canTune={canTune} onAdjustMonster={onAdjustMonster} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// GM encounter tuning gate (owner request 2027-01-02): the roster steppers
+// are the GM's pre-accept lever on the generated quantity — same GM gate as
+// the combat-accept consequence (a visitor tuning the roster the GM is about
+// to spawn would be authoring the encounter, not seeing it). Every origin
+// still SEES the tuned roster (the shared travel-pendingEvent key carries it).
+function canTuneRoster(event, onAdjustMonster, isLocalhost) {
+  return isLocalhost && event.type === 'combat'
+    && typeof onAdjustMonster === 'function'
+    && Array.isArray(event.encounter?.monsters);
+}
+
 // isLocalhost mirrors the app's per-origin GM law (isLocalhostBrowser/
 // gmHost): fail-closed — a mount that does not pass it renders the visitor
 // face. Only the combat-accept advisory branches on it; Skip/Reroll stay
 // shared adjudication on every origin (run BG proved visitor Re-roll lands).
-function EventDialog({ event, rerollsRemaining, onAccept, onSkip, onReroll, isLocalhost = false }) {
+function EventDialog({ event, rerollsRemaining, onAccept, onSkip, onReroll, onAdjustMonster, isLocalhost = false }) {
   if (!event) return null;
 
   const icon = EVENT_ICONS[event.type] || 'fa-solid fa-circle';
   const color = EVENT_COLORS[event.type] || '#888';
   const typeName = EVENT_TYPE_NAMES[event.type] || 'Event';
+  const tuneRoster = canTuneRoster(event, onAdjustMonster, isLocalhost);
 
   return (
     <div className="event-dialog-overlay">
@@ -54,23 +125,7 @@ function EventDialog({ event, rerollsRemaining, onAccept, onSkip, onReroll, isLo
         <div className="event-dialog-body">
           <p className="event-dialog-description">{event.description}</p>
           {event.encounter && (
-            <div className="event-encounter-info">
-              <div className="event-encounter-header">
-                <span className="event-encounter-difficulty" data-difficulty={event.encounter.difficultyLabel}>
-                  <i className="fa-solid fa-shield-halved"></i> {event.encounter.difficultyLabel}
-                </span>
-                <span className="event-encounter-xp">{event.encounter.totalXP} XP</span>
-              </div>
-              <ul className="event-monster-list">
-                {event.encounter.monsters?.map((m, i) => (
-                  <li key={i} className="event-monster-item">
-                    <i className="fa-solid fa-skull"></i>
-                    <span className="event-monster-qty">{m.qty}x</span>
-                    <span className="event-monster-name">{m.name}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <EncounterBlock encounter={event.encounter} canTune={tuneRoster} onAdjustMonster={onAdjustMonster} />
           )}
           {/* Backlog 2026-10-25 (eve): accepting a non-combat npc event only logs
               travel/event_accept — no popup/state/spawn (HexMap.jsx handleEventAccept

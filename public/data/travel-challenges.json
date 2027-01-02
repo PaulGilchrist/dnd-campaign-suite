@@ -3971,5 +3971,307 @@
         }
       ]
     }
+  },
+  {
+    "id": "water-puzzle-chartless-sound",
+    "title": "The Chartless Sound",
+    "description": "A sound with no chart on it cuts the shortest line to the party's destination, and no one living has piloted it. The channel threads a reef by marks alone — current, bird, and the bottom's own fingerprint.",
+    "kind": "puzzle",
+    "terrains": [
+      "water"
+    ],
+    "approaches": [
+      {
+        "label": "Lead the sounding line",
+        "ability": "Intelligence",
+        "dc": 13,
+        "successText": "The line reads the bottom's fingerprint — the channel's true depth is found and followed.",
+        "failureText": "The line reads sand where the channel runs; the party steers by a false bottom."
+      },
+      {
+        "label": "Follow the birds' line",
+        "ability": "Wisdom",
+        "dc": 12,
+        "successText": "The birds feed and return on the channel's true line — the party follows their road.",
+        "failureText": "The birds are crossing, not commuting; their line leads to open reef."
+      },
+      {
+        "label": "Read the current's seam",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The seam is read — calm water inside a seething sound is the channel, and the party holds it.",
+        "failureText": "The seam is read in the wrong place; the party fights a current they should have ridden."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        }
+      ]
+    }
+  },
+  {
+    "id": "water-chase-stolen-wake",
+    "title": "The Stolen Wake",
+    "description": "A fast sail ran down the party's barge at dawn and made off with the cargo and the tide both. It is running for the shoal channel — a channel the party does not know, and the thief is learning it by the buoy marks.",
+    "kind": "chase",
+    "terrains": [
+      "water"
+    ],
+    "approaches": [
+      {
+        "label": "Overrun it with the tide",
+        "ability": "Strength",
+        "dc": 14,
+        "successText": "The tide's own push is used — the sail is overhauled before it can beat into the channel.",
+        "failureText": "The sail outsails the push; the gap holds, and the channel opens."
+      },
+      {
+        "label": "Cut the shoal shortcut",
+        "ability": "Dexterity",
+        "dc": 15,
+        "successText": "The shortcut is threaded clean — the party is abeam of the sail before it reaches the first buoy.",
+        "failureText": "The shortcut grounds the party on a sandbar the charts never named; the sail rounds it unopposed."
+      },
+      {
+        "label": "Hail the fishing fleet to windward",
+        "ability": "Charisma",
+        "dc": 13,
+        "successText": "The fleet answers the hail and closes its own line — the sail is boxed in between nets.",
+        "failureText": "The fleet is slow to answer, or the sail is quicker than the box; the channel opens."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "water-social-netters-parley",
+    "title": "The Netters' Parley",
+    "description": "A netter fleet works the shallows the reef-guard's writ says no net may fall — and the fleet does not answer to the reef-guard. It answers to its own harbour moot, and the party's passage through their water is a question the moot will ask in full.",
+    "kind": "social",
+    "terrains": [
+      "water"
+    ],
+    "approaches": [
+      {
+        "label": "Cite the reef-guard's writ",
+        "ability": "Intelligence",
+        "dc": 14,
+        "successText": "The writ is quoted true — the moot stands aside, grudging, and the party's passage is noted.",
+        "failureText": "The writ is quoted from a coast that does not answer to it here."
+      },
+      {
+        "label": "Work the nets as passage",
+        "ability": "Wisdom",
+        "dc": 13,
+        "successText": "An hour of mending for every fathom crossed — the party buys passage with blisters.",
+        "failureText": "The work is offered, poorly done; the moot wants better hands than the party's."
+      },
+      {
+        "label": "Pay the fleet's own toll",
+        "ability": "Charisma",
+        "dc": 13,
+        "successText": "The toll is named and paid in kind — the fleet parts like a curtain and leaves the channel clear.",
+        "failureText": "The toll is offered in the fleet's wrong coin; the parley closes early."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        }
+      ]
+    }
+  },
+  {
+    "id": "water-hazard-maelstrom-edge",
+    "title": "The Maelstrom's Edge",
+    "description": "The water ahead turns in a slow wheel — a maelstrom's edge, where the sea runs in a ring around a hole that breathes. The chart says nothing of it. The chart is wrong about this.",
+    "kind": "hazard",
+    "terrains": [
+      "water"
+    ],
+    "approaches": [
+      {
+        "label": "Row with the set, not against",
+        "ability": "Dexterity",
+        "dc": 14,
+        "successText": "The ring is read and ridden — the party circles out with the water's own turning.",
+        "failureText": "The boat is taken beam-on by the ring; the party fights for every oar's length."
+      },
+      {
+        "label": "Cut and float the spare spar as a drogue",
+        "ability": "Intelligence",
+        "dc": 13,
+        "successText": "The drogue holds the boat's angle — the edge is crossed at a sane hour.",
+        "failureText": "The drogue fouls the rudder; the boat spins where the spar meant to steady it."
+      },
+      {
+        "label": "Sound the hole's true centre",
+        "ability": "Wisdom",
+        "dc": 14,
+        "successText": "The centre is sounded and avoided by a bowshot — the ring is crossed where it runs weakest.",
+        "failureText": "The soundings lie; the party crosses where the ring runs deepest."
+      }
+    ],
+    "successesNeeded": 2,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": []
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 2
+        },
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 4
+        }
+      ]
+    }
+  },
+  {
+    "id": "water-setpiece-drowned-lights",
+    "title": "The Fleet of Drowned Lights",
+    "description": "The wrecks of a whole fleet lie in a night-field, and among them lights move — lanterns at masthead height, bells ringing under water, a flagship's lamps that drowned a generation ago. The lights are a lure. The field is the teeth.",
+    "kind": "setpiece",
+    "terrains": [
+      "water"
+    ],
+    "approaches": [
+      {
+        "label": "Read the lights for what they are",
+        "ability": "Insight",
+        "dc": 14,
+        "successText": "The lights are read as lure — the party answers none of them, and the field lets them pass.",
+        "failureText": "The lights are answered with a lantern of the party's own; the field takes the reply as an invitation."
+      },
+      {
+        "label": "Darken ship and bells alike",
+        "ability": "Dexterity",
+        "dc": 13,
+        "successText": "Every lamp shuttered, every bell muffled — the party crosses as dark as the drowned.",
+        "failureText": "A shutter cracks or a bell rings once; the nearest light turns to listen."
+      },
+      {
+        "label": "Steer by dead reckoning alone",
+        "ability": "Intelligence",
+        "dc": 15,
+        "successText": "The reckoning is held to the letter — no light, no bell, only the log-line and the stars.",
+        "failureText": "The reckoning drifts a point; the party's line runs among the wrecks, not between them."
+      },
+      {
+        "label": "Hold the deep's own courtesy",
+        "ability": "Religion",
+        "dc": 14,
+        "successText": "The old courtesy is offered — a coin returned to the water, a name spoken to no one — and the lights dim as the party passes.",
+        "failureText": "The courtesy is offered wrong; the bells take up a peal the party must outrun."
+      }
+    ],
+    "successesNeeded": 3,
+    "failuresAllowed": 2,
+    "onSuccess": {
+      "effects": [
+        {
+          "kind": "eventMod",
+          "shift": -0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onPartial": {
+      "effects": [
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        },
+        {
+          "kind": "eventMod",
+          "shift": 0.03,
+          "hexes": 2
+        }
+      ]
+    },
+    "onFail": {
+      "effects": [
+        {
+          "kind": "hp",
+          "mode": "damage",
+          "amount": 5
+        },
+        {
+          "kind": "exhaustion",
+          "delta": 1
+        },
+        {
+          "kind": "timeLoss",
+          "cost": 1
+        }
+      ]
+    }
   }
 ]

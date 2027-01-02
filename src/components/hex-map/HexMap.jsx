@@ -1873,6 +1873,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                     onAccept={handleEventAccept}
                     onSkip={handleEventSkip}
                     onReroll={handleEventReroll}
+                    onAdjustMonster={travelMgmt.adjustPendingEventMonster}
                 />
 
                 {/* The shared challenge modal (travel-events-expansion plan §1):
