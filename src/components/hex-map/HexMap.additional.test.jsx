@@ -40,7 +40,7 @@
 //     HexMap.poi-enter-stale-link.test.jsx; this file keeps the mount-probe de-dup + never-validated
 //     and no-link early returns. The empty validLinkedMaps prop on link-free POIs is pinned by
 //     HexMap.test.jsx's POILayer props (validLinkedMaps: new Set()), and the de-dup test's
-//     loadMapData exactly-twice count already proves link-free POIs probe nothing.
+//     mapExists exactly-twice count already proves link-free POIs probe nothing.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -134,11 +134,11 @@ vi.mock('../../hooks/runtime/useLog.js', () => ({ default: vi.fn() }));
 vi.mock('../../hooks/runtime/useSSEEqualityGuard.js', () => ({ default: vi.fn((setter) => setter) }));
 vi.mock('../../services/maps/mapsService.js', () => ({
     // Only the surface this file's render graph actually calls: loadMaps (the
-    // mount-time list effect + the click-seam re-check) and loadMapData (the
+    // mount-time list effect + the click-seam re-check) and mapExists (the
     // linked-map probe). saveMapData/createMap belong to useMapLoader's save
     // lane, which is mocked away here — pinning them would be dead API surface.
     loadMaps: vi.fn(() => Promise.resolve({ maps: [] })),
-    loadMapData: vi.fn(() => Promise.resolve({})),
+    mapExists: vi.fn(() => Promise.resolve(true)),
     formatMapName: vi.fn((name) => name || ''),
     // Real kebab rules (mirrors the service) — the click-seam existence check
     // resolves displayName → slug.
@@ -268,7 +268,7 @@ function setupDefaultMocks() {
     mapsService.formatMapName.mockImplementation((name) => name || '');
     // Linked maps are "valid" by default; tests opt into the failure path with
     // mockImplementation so the Promise.allSettled filter is exercised honestly.
-    mapsService.loadMapData.mockImplementation(() => Promise.resolve({}));
+    mapsService.mapExists.mockImplementation(() => Promise.resolve(true));
     // Re-establish the empty-list default EVERY test: clearAllMocks() keeps
     // implementations, so the POI test's mockResolvedValue(dungeon-1) would
     // otherwise leak into every later test in the file (order-dependent state).
@@ -408,8 +408,8 @@ describe('HexMap event & command wiring', () => {
 
     describe('POI linked-map validation and entry gating', () => {
         it('validates each unique linked map once and fires onPoiEntered only for validated links', async () => {
-            mapsService.loadMapData.mockImplementation((campaign, name) =>
-                name === 'missing' ? Promise.reject(new Error('Map not found')) : Promise.resolve({}));
+            mapsService.mapExists.mockImplementation((campaign, name) =>
+                Promise.resolve(name !== 'missing'));
             // Click-seam re-check (fresh maps list) still shows dungeon-1 alive.
             mapsService.loadMaps.mockResolvedValue({ maps: [{ name: 'dungeon-1', slug: 'dungeon-1', type: 'indoor' }] });
             const onPoiEntered = vi.fn();
@@ -426,9 +426,9 @@ describe('HexMap event & command wiring', () => {
             await vi.waitFor(() => {
                 expect([...poiLayerProps.current.validLinkedMaps]).toEqual(['dungeon-1']);
             });
-            expect(mapsService.loadMapData).toHaveBeenCalledTimes(2);
-            expect(mapsService.loadMapData).toHaveBeenCalledWith('test', 'dungeon-1');
-            expect(mapsService.loadMapData).toHaveBeenCalledWith('test', 'missing');
+            expect(mapsService.mapExists).toHaveBeenCalledTimes(2);
+            expect(mapsService.mapExists).toHaveBeenCalledWith('test', 'dungeon-1');
+            expect(mapsService.mapExists).toHaveBeenCalledWith('test', 'missing');
             poiLayerProps.current.onPoiEnter(pois[0]);
             await vi.waitFor(() => expect(onPoiEntered).toHaveBeenCalledWith('dungeon-1'));
             // The enter gates in handlePoiEnter are SYNCHRONOUS (linkedMap
@@ -444,7 +444,7 @@ describe('HexMap event & command wiring', () => {
             expect(handleUnlinkMap).not.toHaveBeenCalled();
         });
         // Link-free POIs: the empty-Set prop is pinned by HexMap.test.jsx's POILayer props and the
-        // exactly-two loadMapData calls above already prove poi-4's missing link triggers no probe —
+        // exactly-two mapExists calls above already prove poi-4's missing link triggers no probe —
         // a dedicated "no links, no loads" render restated both and was dropped 2026-11-28.
     });
 

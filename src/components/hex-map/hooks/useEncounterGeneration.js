@@ -77,8 +77,10 @@ async function mintScene({ campaignName, mapName, parentDisplayName, terrainType
         // existing arena instead of colliding (owner 2026-12-31: water
         // Start Encounter 400'd on Frostfall's already-minted hex). Opening the
         // old arena is the honest answer — deleting/renaming it is GM work.
-        const existing = await mapsService.loadMapData(campaignName, encounterName).catch(() => null);
-        if (existing) {
+        // The probe is the QUIET mapExists lane (a 404 here is the normal
+        // "no arena yet" answer — bug-mint-probe-expected-404-logs-console-error).
+        const exists = await mapsService.mapExists(campaignName, encounterName);
+        if (exists) {
             if (onEncounterCreated) {
                 onEncounterCreated(encounterName);
             }

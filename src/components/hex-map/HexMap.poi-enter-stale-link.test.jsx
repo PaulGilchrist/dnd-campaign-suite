@@ -86,7 +86,7 @@ vi.mock('../../hooks/runtime/useLog.js', () => ({ default: vi.fn() }));
 vi.mock('../../hooks/runtime/useSSEEqualityGuard.js', () => ({ default: vi.fn((setter) => setter) }));
 vi.mock('../../services/maps/mapsService.js', () => ({
     loadMaps: vi.fn(() => Promise.resolve({ maps: [] })),
-    loadMapData: vi.fn(() => Promise.resolve({})),
+    mapExists: vi.fn(() => Promise.resolve(true)),
     saveMapData: vi.fn(() => Promise.resolve({})),
     createMap: vi.fn(() => Promise.resolve({ name: 'test', alreadyExists: false })),
     formatMapName: vi.fn((name) => name || ''),
@@ -229,7 +229,7 @@ describe('HexMap POI enter — stale linked-map gate', () => {
         subscriberProps.current = null;
         // Mount probe: the linked map exists (this is what put the name into
         // validLinkedMaps before the deletion happened out from under us).
-        mapsService.loadMapData.mockResolvedValue({});
+        mapsService.mapExists.mockResolvedValue(true);
         mapsService.loadMaps.mockResolvedValue({ maps: [LINKED_ROW] });
     });
 
@@ -296,13 +296,13 @@ describe('HexMap POI enter — stale linked-map gate', () => {
         // External DELETE: probe now 404s the target; the SSE event must
         // re-run the probe so the chip drops without waiting for a click.
         await renderWithStaleGate({ recheckList: { maps: [LINKED_ROW] } });
-        mapsService.loadMapData.mockRejectedValue(new Error('Map not found'));
+        mapsService.mapExists.mockResolvedValue(false);
 
         subscriberProps.current.handleEvent({ key: 'maps-list-test', data: { action: 'deleted', map: 'qa-room' } });
 
         await vi.waitFor(() => {
             expect([...poiLayerProps.current.validLinkedMaps]).not.toContain('QA Room');
         });
-        expect(mapsService.loadMapData).toHaveBeenLastCalledWith('test', 'QA Room');
+        expect(mapsService.mapExists).toHaveBeenLastCalledWith('test', 'QA Room');
     });
 });

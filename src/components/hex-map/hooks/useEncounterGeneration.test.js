@@ -3,16 +3,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useEncounterGeneration from './useEncounterGeneration.js';
-import { createMap, saveMapData, loadMapData } from '../../../services/maps/mapsService.js';
+import { createMap, saveMapData, mapExists } from '../../../services/maps/mapsService.js';
 import { generateOutdoorEncounter, generateShipDeckEncounter } from '../../../services/encounters/outdoorEncounterGenerator.js';
 import { stageEventEncounterMap } from '../../../services/encounters/encounterStagingService.js';
 import { placeShipDeckMonsters } from '../../../services/encounters/monsterTokenPlacement.js';
 
 // Use the REAL pure helpers (toKebabCase / formatMapName) so the display-name
 // and slug assertions match production bytes; only the fetch transport is mocked.
+// The re-mint probe rides mapExists (the quiet existence lane —
+// bug-mint-probe-expected-404-logs-console-error), NOT loadMapData.
 vi.mock('../../../services/maps/mapsService.js', async () => {
     const actual = await vi.importActual('../../../services/maps/mapsService.js');
-    return { ...actual, createMap: vi.fn(), saveMapData: vi.fn(), loadMapData: vi.fn().mockResolvedValue(null) };
+    return { ...actual, createMap: vi.fn(), saveMapData: vi.fn(), mapExists: vi.fn().mockResolvedValue(false) };
 });
 
 vi.mock('../../../services/encounters/outdoorEncounterGenerator.js', () => ({
@@ -88,9 +90,9 @@ describe('useEncounterGeneration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         // clearAllMocks keeps implementations: the reuse-lane test overrides
-        // loadMapData mid-file, so every test re-arms the "no arena yet"
+        // mapExists mid-file, so every test re-arms the "no arena yet"
         // default (clearAllMocks alone would leak the override forward).
-        loadMapData.mockResolvedValue(null);
+        mapExists.mockResolvedValue(false);
     });
 
     afterEach(() => {
@@ -218,7 +220,7 @@ describe('useEncounterGeneration', () => {
             // Start Encounter 400'd on Frostfall's already-minted hex).
             const { result, onEncounterCreated } = setup({ mapName: 'qa-hex-2.json', parentDisplayName: 'QA Hex 2' });
             generateOutdoorEncounter.mockReturnValue({ placedItems: [], players: [], bgFill: '#2D5E37' });
-            loadMapData.mockResolvedValue({ type: 'indoor' });
+            mapExists.mockResolvedValue(true);
 
             const label = await result.current.handleStartEncounter(1, 0);
 

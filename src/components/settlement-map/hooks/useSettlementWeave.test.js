@@ -23,7 +23,7 @@ vi.mock('../../hex-map/hooks/usePoiStoryData.js', () => ({
 
 vi.mock('../../../services/maps/mapsService.js', () => ({
     loadMaps: vi.fn(),
-    loadMapData: vi.fn(),
+    mapExists: vi.fn(),
     toKebabCase: (name) => name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
 }));
 
@@ -81,7 +81,7 @@ const armMissingTarget = () => mapsService.loadMaps
 beforeEach(() => {
     vi.clearAllMocks();
     mapsService.loadMaps.mockResolvedValue({ maps: [DUNGEON_ROW] });
-    mapsService.loadMapData.mockResolvedValue({ type: 'indoor' });
+    mapsService.mapExists.mockResolvedValue(true);
 });
 
 describe('useSettlementWeave — picker list + validity probe', () => {
@@ -110,7 +110,7 @@ describe('useSettlementWeave — picker list + validity probe', () => {
 
         // The interior dies and the maps-list SSE frame re-probes: the ghost
         // Enter retires — the affordance AND the click.
-        mapsService.loadMapData.mockRejectedValue(new Error('gone'));
+        mapsService.mapExists.mockResolvedValue(false);
         act(() => { result.current.handleWeaveEvent({ key: 'maps-list-test-campaign', data: [] }); });
         await waitFor(() => expect(result.current.validLinkedBuildings.size).toBe(0));
         expect(result.current.popoverEnterable).toBe(false);

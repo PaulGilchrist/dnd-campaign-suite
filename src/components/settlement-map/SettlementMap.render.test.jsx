@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({ handleEvent: null }));
 vi.mock('../../services/maps/mapsService.js', () => ({
     loadMapData: vi.fn(),
     loadMaps: vi.fn(),
+    mapExists: vi.fn(),
     saveMapData: vi.fn(),
     saveMapDataKeepalive: vi.fn(),
     toKebabCase: (name) => name.toLowerCase().replace(/\.json$/i, '').replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
@@ -136,6 +137,10 @@ const HIDDEN_TOWN = {
 
 const renderMap = async (props = {}, doc = TOWN, loadMapsImpl) => {
     mapsService.loadMapData.mockResolvedValue(doc);
+    // The weave's linked-map probe rides mapExists (the quiet existence lane —
+    // bug-mint-probe-expected-404-logs-console-error); resolve true mirrors
+    // the old loadMapData(doc) probe's truthy answer for any linked name.
+    mapsService.mapExists.mockResolvedValue(true);
     if (loadMapsImpl) mapsService.loadMaps.mockImplementation(loadMapsImpl);
     else mapsService.loadMaps.mockResolvedValue({ maps: [] });
     const onBack = vi.fn();

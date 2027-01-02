@@ -94,7 +94,7 @@ vi.mock('../../hooks/ui/useMonstersData.js', () => ({ useMonstersData: vi.fn() }
 vi.mock('../../hooks/runtime/useLog.js', () => ({ default: vi.fn() }));
 vi.mock('../../services/maps/mapsService.js', () => ({
     loadMaps: vi.fn(() => Promise.resolve({ maps: [] })),
-    loadMapData: vi.fn(() => Promise.resolve({})),
+    mapExists: vi.fn(() => Promise.resolve(true)),
     formatMapName: vi.fn((name) => name || ''),
     // Real kebab rules (mirrors the service) — the click-seam existence check
     // resolves displayName → slug (the stale-link file's fixture).
@@ -226,7 +226,7 @@ describe('HexMap Phase-4 3D POI pick routing', () => {
         vi.clearAllMocks();
         hex3dProps.current = null;
         poiLayerProps.current = null;
-        mapsService.loadMapData.mockResolvedValue({});
+        mapsService.mapExists.mockResolvedValue(true);
         mapsService.loadMaps.mockResolvedValue({ maps: [LINKED_ROW] });
     });
 
@@ -283,7 +283,7 @@ describe('HexMap Phase-4 3D board pick — the travel step seam', () => {
         vi.clearAllMocks();
         hex3dProps.current = null;
         poiLayerProps.current = null;
-        mapsService.loadMapData.mockResolvedValue({});
+        mapsService.mapExists.mockResolvedValue(true);
         mapsService.loadMaps.mockResolvedValue({ maps: [] });
     });
 

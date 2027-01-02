@@ -342,6 +342,38 @@ export const loadMapData = async (campaignName, mapName) => {
   }
 };
 
+// Existence probe — the honest answer to "is a map with this name already
+// there?" (bug-mint-probe-expected-404-logs-console-error). The arena
+// re-mint door, the hex POI linked-map probe, and the settlement building-
+// link probe all ask THIS question: a 404 is the normal "not there (yet)
+// anymore" answer and stays QUIET — routing it through loadMapData stamped
+// a false `Error loading map data` on every fresh mint. Genuine failures
+// (5xx / network) still log loudly and answer false: existence is
+// unconfirmed, and the callers' "assume absent" handling is unchanged.
+export const mapExists = async (campaignName, mapName) => {
+  try {
+    const encodedCampaign = encodeURIComponent(campaignName);
+    const encodedMapName = mapSegment(mapName);
+    const response = await fetch(`/api/campaigns/${encodedCampaign}/maps/${encodedMapName}`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      // Same freshness leg as loadMapData: a just-deleted map must probe as
+      // absent, never as a browser-cached 200 (the server mirrors with
+      // Cache-Control: no-store).
+      cache: 'reload',
+    });
+    if (response.status === 404) return false; // expected absence — no log
+    if (!response.ok) {
+      console.error(`Error probing map existence (HTTP ${response.status}):`, mapName);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error('Error probing map existence:', error);
+    return false;
+  }
+};
+
 export const updateMapDescription = async (campaignName, mapName, description) => {
   try {
     const encodedCampaign = encodeURIComponent(campaignName);

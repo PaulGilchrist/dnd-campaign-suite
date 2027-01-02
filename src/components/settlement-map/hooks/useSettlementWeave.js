@@ -103,7 +103,7 @@ export default function useSettlementWeave({
         let cancelled = false;
         Promise.allSettled(
             linked.map((name) =>
-                mapsService.loadMapData(campaignName, name).then(() => name).catch(() => null))
+                mapsService.mapExists(campaignName, name).then((exists) => (exists ? name : null)))
         ).then((results) => {
             if (cancelled) return;
             const valid = new Set(
@@ -137,7 +137,7 @@ export default function useSettlementWeave({
         enterCheckingRef.current = true;
         mapsService.loadMaps(campaignName)
             .then((result) => {
-                // Existence mirrors the load URL: mapsService.loadMapData
+                // Existence mirrors the probe URL: mapsService.mapExists
                 // resolves by toKebabCase(displayName) → the row's slug.
                 const slug = mapsService.toKebabCase(linkedMap);
                 const exists = (result.maps || []).some(

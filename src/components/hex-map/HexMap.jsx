@@ -892,7 +892,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         let cancelled = false;
         Promise.allSettled(
             unique.map(name =>
-                mapsService.loadMapData(campaignName, name).then(() => name).catch(() => null)
+                mapsService.mapExists(campaignName, name).then(exists => (exists ? name : null))
             )
         ).then(results => {
             if (cancelled) return;
@@ -1028,7 +1028,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         poiEnterCheckingRef.current = true;
         mapsService.loadMaps(campaignName)
             .then(result => {
-                // Existence mirrors the load URL: mapsService.loadMapData
+                // Existence mirrors the probe URL: mapsService.mapExists
                 // resolves by toKebabCase(displayName) → the row's slug.
                 const slug = mapsService.toKebabCase(linkedMap);
                 const exists = (result.maps || []).some(
