@@ -14,6 +14,7 @@ import {
     ROAD_SURFACES,
 } from '../../config/settlementConfig.js';
 import ResizeControl from '../common/ResizeControl.jsx';
+import MapAudioChip from '../common/MapAudioChip.jsx';
 
 const surfaceLabel = { dirt: 'Dirt', cobble: 'Cobble' };
 
@@ -183,6 +184,11 @@ function SettlementMapToolbar({
                     <i className="fa-solid fa-cube" aria-hidden="true"></i> <span className="tb-label">3D</span>
                 </button>
             )}
+            {/* On-board audio settings (owner feedback 2027-01-01): the
+                per-client SFX + ambience-bed prefs, reachable from the board
+                itself. NOT GM-gated — sound is per-seat (the 3D button's
+                "every origin" law), GM and LAN visitors alike. */}
+            <MapAudioChip />
             <div className="settlement-tool-group settlement-zoom-group">
                 <button type="button" onClick={zoomIn} title="Zoom in" aria-label="Zoom in" data-testid="zoom-in">
                     <i className="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i>

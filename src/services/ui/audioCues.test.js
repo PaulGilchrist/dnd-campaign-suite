@@ -6,8 +6,10 @@
 // table, the playback gate (gesture-unlock: locked → SILENT no-throw with
 // nothing queued; the navigator.userActivation lazy-load path; unknown key
 // loud but never throwing; rejected play() swallowed; Sound Owner non-owner
-// silence), the per-client localStorage prefs (enabled default ON, volume
-// clamped + live-applied), the single-element pool (same-cue restart = the
+// silence), the per-client localStorage prefs (enabled default ON; the TWO
+// volume channels — sfx-volume one-shots vs bed-volume looping beds, the
+// isBedKey predicate as the single source of truth — each clamped +
+// live-applied to its own elements), the single-element pool (same-cue restart = the
 // only machine-gun dedupe; distinct cues layer), the weather loop
 // lifecycle incl. the pending-want laws while locked, and the surface-bed
 // lifecycle (owner ruling 2027-01-01: the same loop/gate/pending-want laws
@@ -27,6 +29,7 @@ import {
     CUE_URLS, DEFAULT_SFX_VOLUME,
     isSfxEnabled, setSfxEnabled,
     getSfxVolume, setSfxVolume,
+    getBedVolume, setBedVolume, isBedKey,
     playCue, startLoop, stopLoop,
     cueForLogEntry,
     resetAudioCues,
@@ -267,14 +270,83 @@ describe('per-client prefs (localStorage UI lanes)', () => {
         playCue('crit');
         expect(elements()).toHaveLength(0);
     });
+});
 
-    it('a live loop hears a volume change immediately', () => {
+// The TWO volume channels (owner feedback 2027-01-01 — the mixing ask):
+// sfx-volume governs the one-shot cue lane, bed-volume the looping ambience
+// beds (surface-* + weather-*), so the bed mixes against music/narration on
+// its own slider. isBedKey is the ONE predicate; both setters re-apply to
+// their own LIVE pooled elements immediately (the pre-split live-law, split
+// per channel), and obtain() stamps a new element on its own channel.
+describe('bed-volume channel (the loop/one-shot split)', () => {
+    it('isBedKey is the single source of truth: surface-* + weather-* are beds, everything else is a one-shot', () => {
+        for (const key of ['surface-dungeon', 'surface-tavern', 'surface-overland',
+            'weather-birds', 'weather-soft', 'weather-rain', 'weather-storm', 'weather-snow', 'weather-wind', 'weather-extreme']) {
+            expect(isBedKey(key), key).toBe(true);
+        }
+        for (const key of ['hit', 'crit', 'miss', 'fumble', 'heal', 'levelup', 'save-success', 'save-failure',
+            'monster-death', 'player-down', 'player-death',
+            'dice-throw', 'dice-clack-1', 'dice-clack-2', 'dice-clack-3', 'dice-thud', 'dice-settle']) {
+            expect(isBedKey(key), key).toBe(false);
+        }
+    });
+
+    it('bed-volume defaults honestly and persists clamped: 0–1, absent = the authored default', () => {
+        expect(getBedVolume()).toBe(DEFAULT_SFX_VOLUME); // absent means the default
+        setBedVolume(0.25);
+        expect(localStorage.getItem('bed-volume')).toBe('0.25');
+        expect(getBedVolume()).toBe(0.25);
+        setBedVolume(5);
+        expect(getBedVolume()).toBe(1); // clamped high
+        setBedVolume(-2);
+        expect(getBedVolume()).toBe(0); // clamped low
+    });
+
+    it('a live bed hears a bed-volume change immediately — and NEVER the sfx slider', () => {
         unlock();
         startLoop('weather-wind');
-        const el = elements()[0];
-        expect(el.volume).toBe(DEFAULT_SFX_VOLUME);
-        setSfxVolume(0.2);
-        expect(el.volume).toBe(0.2);
+        const bed = elements()[0];
+        expect(bed.volume).toBe(DEFAULT_SFX_VOLUME);
+        setBedVolume(0.2);
+        expect(bed.volume).toBe(0.2); // immediate re-apply to the live loop
+        setSfxVolume(0.9);
+        expect(bed.volume).toBe(0.2); // the sfx lane never touches a bed
+    });
+
+    it('a live one-shot hears a sfx-volume change immediately — and NEVER the bed slider', () => {
+        unlock();
+        setBedVolume(0.15);
+        playCue('hit');
+        const oneShot = elements()[0];
+        expect(oneShot.volume).toBe(DEFAULT_SFX_VOLUME); // born on the sfx default, not the bed's
+        setSfxVolume(0.7);
+        expect(oneShot.volume).toBe(0.7); // immediate re-apply
+        setBedVolume(0.05);
+        expect(oneShot.volume).toBe(0.7); // the bed lane never touches a one-shot
+    });
+
+    it('the channels mix: a bed and a one-shot carry independent volumes at once', () => {
+        unlock();
+        setSfxVolume(0.8);
+        setBedVolume(0.3);
+        startLoop('surface-dungeon');
+        playCue('crit');
+        const bed = elements().find(el => el.loop);
+        const oneShot = elements().find(el => !el.loop);
+        expect(bed.volume).toBe(0.3);
+        expect(oneShot.volume).toBe(0.8);
+    });
+
+    it('obtain() stamps a NEW element on its own channel (bed volume, not sfx)', () => {
+        unlock();
+        setSfxVolume(0.9);
+        setBedVolume(0.1);
+        startLoop('surface-tavern'); // the bed element is born HERE
+        const bed = elements()[0];
+        expect(bed.volume).toBe(0.1); // bed-volume at creation, not sfx-volume
+        playCue('heal'); // a one-shot born after the split
+        const oneShot = elements()[1];
+        expect(oneShot.volume).toBe(0.9);
     });
 });
 

@@ -230,6 +230,68 @@ describe('NarrationControl — Phase 2 engine face + gear popover (AI mode only)
     });
 });
 
+// Narration volume knob (owner feedback 2027-01-01 — the mixing ask): a
+// second compact button in BOTH narration-on modes opens the settings-popover
+// chrome with the per-client volume slider. The pref (localStorage
+// `narration-volume`, default 1.0) is written IMMEDIATELY on slider change
+// (no Save tier) and rides both voice lanes at the next spoken line (the
+// hook/engine application is pinned in useNarration.test.js /
+// ttsEngine.test.js — here the control contract only).
+describe('NarrationControl — volume knob (both on-modes)', () => {
+    const volumeBtn = () => screen.getByRole('button', { name: 'Narration volume' });
+    const volumeSlider = () => screen.getByRole('slider', { name: 'Narration volume' });
+
+    it('renders in OS and AI modes but NOT in off (a silent narrator has nothing to mix)', () => {
+        const os = renderWith('os');
+        expect(volumeBtn()).toBeTruthy();
+        os.unmount();
+        const ai = renderWith('ai');
+        expect(volumeBtn()).toBeTruthy();
+        ai.unmount();
+        const off = renderWith('off');
+        expect(off.gear).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Narration volume' })).toBeNull();
+        off.unmount();
+    });
+
+    it('the knob is icon-only with aria-expanded tracking — no aria-pressed steal from the mode button', () => {
+        const { button } = renderWith('os');
+        expect(volumeBtn().querySelector('i')).toHaveClass('fa-volume-low');
+        expect(volumeBtn().textContent).toBe(''); // icon-only — the wrap's mode text stays untouched
+        expect(volumeBtn()).not.toHaveAttribute('aria-pressed');
+        expect(volumeBtn()).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(volumeBtn());
+        expect(volumeBtn()).toHaveAttribute('aria-expanded', 'true');
+        fireEvent.click(volumeBtn());
+        expect(volumeBtn()).toHaveAttribute('aria-expanded', 'false');
+        expect(button).toBeTruthy();
+    });
+
+    it('opening prefills the stored pref; the slider writes it immediately (no Save tier)', () => {
+        localStorage.setItem('narration-volume', '0.4');
+        renderWith('os');
+        fireEvent.click(volumeBtn());
+        expect(volumeSlider()).toHaveValue('40');
+        fireEvent.change(volumeSlider(), { target: { value: '75' } });
+        expect(localStorage.getItem('narration-volume')).toBe('0.75');
+        expect(volumeSlider()).toHaveValue('75');
+        expect(screen.queryByRole('button', { name: 'Save' })).toBeNull(); // volume never pays a Save/Cancel tier
+    });
+
+    it('the slider defaults to full volume with no stored pref (today\'s behavior)', () => {
+        renderWith('ai');
+        fireEvent.click(volumeBtn());
+        expect(volumeSlider()).toHaveValue('100');
+    });
+
+    it('the knob rides the travel scope too — the wrap/mode testids stay byte-identical', () => {
+        renderWith('os', {}, 'travel');
+        expect(screen.getByTestId('travel-narration-control')).toBeTruthy();
+        expect(screen.getByTestId('travel-narration-mode-os')).toBeTruthy();
+        expect(volumeBtn()).toBeTruthy(); // the knob is reachable from the travel panel face as well
+    });
+});
+
 describe('NarrationControl — travel scope (shared component, plan §Discoverability)', () => {
     // The wrap testid is pinned in TravelPanel.test.jsx (the real panel);
     // here the per-mode button testids — including the honest down-face swap.

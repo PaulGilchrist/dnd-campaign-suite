@@ -25,6 +25,9 @@ const TOOL_NAMES = { ...TOOL_TITLES, [TOOL_ERASE]: 'Erase terrain' };
 // grid-size block, after the zoom controls. The encounters-panel toggle
 // (encounter-map-bindings) rides the editor-tools GM gate, right after the
 // road tool — placement is a GM act, so it never appears in the visitor set.
+// The Audio chip (owner feedback 2027-01-01) sits after the weather-sound
+// toggle it complements — per-seat pref, ungated, present in BOTH sets.
+const AUDIO_CHIP_TITLE = 'Audio settings — sound effects and ambience volume';
 const BUTTON_TITLE_ORDER = [
     'Back to maps',
     TOOL_TITLES[TOOL_PAINT],
@@ -35,6 +38,7 @@ const BUTTON_TITLE_ORDER = [
     TOOL_TITLES[TOOL_TRAVEL],
     'Open POI panel',
     'Manage marching order',
+    AUDIO_CHIP_TITLE,
     'Print map',
     'Zoom in',
     'Zoom out',
@@ -45,12 +49,14 @@ const BUTTON_TITLE_ORDER = [
 
 // bug-lan-player-terrain-paint-persists: the GM-only editor cluster (paint/
 // erase/rivers/roads + grid input) never renders for a network client; the
-// shared lanes (travel, POI, marching, 3D, print, zoom) stay, in order.
+// shared lanes (travel, POI, marching, 3D, print, zoom) stay, in order —
+// including the Audio chip (per-seat, every origin).
 const VISITOR_TITLE_ORDER = [
     'Back to maps',
     TOOL_TITLES[TOOL_TRAVEL],
     'Open POI panel',
     'Manage marching order',
+    AUDIO_CHIP_TITLE,
     'View map in 3D',
     'Print map',
     'Zoom in',

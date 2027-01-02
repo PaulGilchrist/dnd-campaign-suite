@@ -156,3 +156,19 @@
     background-color: #333333;
     border-color: #444444;
 }
+
+/* Narration volume knob (owner feedback 2027-01-01): the slider field inside
+   the settings popover. The generic `.narration-settings-field input` rule
+   above (and the travel-panel mirror) were authored for TEXT inputs — a
+   range input with a bordered padded box reads as a broken slider — so this
+   rule (last in the file, equal-or-higher specificity) strips the text-input
+   coat off type=range in both hosts and gives it the app's green-primary
+   thumb (the .music-volume F14 treatment). */
+.narration-control-wrap .narration-settings-field input[type='range'] {
+    padding: 0;
+    border: none;
+    background: transparent;
+    width: 100%;
+    cursor: pointer;
+    accent-color: var(--color-primary);
+}

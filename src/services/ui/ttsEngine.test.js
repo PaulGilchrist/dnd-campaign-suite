@@ -1,16 +1,21 @@
 // The maintenance marker below is owned exclusively by test-maintain — never edit, add, or remove it.
 // @maintained-by-ai 2026-12-10
 // Combat narration (Phase 2) — the Kokoro voice lane: per-client prefs
-// (defaults, persistence, garbage tolerance), the proxy synthesis call with
-// its two-sided timeout law, the Web Audio playback leg with honest
-// degradation (every failure resolves a signal — never a throw), and the
-// cancel seam. setup.js's inert fetch is overridden per test.
+// (defaults, persistence, garbage tolerance — endpoint/voice AND the
+// narration-volume mixing pref), the proxy synthesis call with its
+// two-sided timeout law, the Web Audio playback leg with honest degradation
+// (every failure resolves a signal — never a throw) incl. the per-client
+// volume GainNode, and the cancel seam. setup.js's inert fetch is overridden
+// per test.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
     DEFAULT_TTS_ENDPOINT,
     DEFAULT_TTS_VOICE,
+    DEFAULT_NARRATION_VOLUME,
     readTtsPrefs,
     writeTtsPrefs,
+    getNarrationVolume,
+    setNarrationVolume,
     synthesizeSpeech,
     playWav,
     stopCurrentSpeech,
@@ -45,6 +50,17 @@ class FakeSource {
 FakeSource.instances = [];
 FakeSource.autoEnd = true;
 
+// The per-client narration volume rides the buffer through a GainNode —
+// recorded so the playWav tests can assert the stamped gain value.
+class FakeGain {
+    constructor() {
+        this.gain = { value: 1 };
+        FakeGain.instances.push(this);
+    }
+    connect() {}
+}
+FakeGain.instances = [];
+
 class FakeContext {
     constructor() {
         this.state = 'running';
@@ -57,6 +73,9 @@ class FakeContext {
     createBufferSource() {
         return new FakeSource();
     }
+    createGain() {
+        return new FakeGain();
+    }
 }
 FakeContext.decodeImpl = null;
 
@@ -68,6 +87,7 @@ beforeEach(() => {
     resetAudioEngine();
     FakeSource.instances = [];
     FakeSource.autoEnd = true;
+    FakeGain.instances = [];
     FakeContext.decodeImpl = null;
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -94,6 +114,20 @@ describe('ttsEngine — per-client prefs', () => {
         localStorage.setItem('tts-endpoint', '   ');
         localStorage.setItem('tts-voice', '');
         expect(readTtsPrefs()).toEqual({ endpoint: DEFAULT_TTS_ENDPOINT, voice: DEFAULT_TTS_VOICE });
+    });
+
+    it('the narration volume pref defaults to full (today\'s behavior) and persists clamped 0–1', () => {
+        expect(getNarrationVolume()).toBe(DEFAULT_NARRATION_VOLUME);
+        expect(DEFAULT_NARRATION_VOLUME).toBe(1);
+        setNarrationVolume(0.4);
+        expect(localStorage.getItem('narration-volume')).toBe('0.4');
+        expect(getNarrationVolume()).toBe(0.4);
+        setNarrationVolume(5);
+        expect(getNarrationVolume()).toBe(1); // clamped high
+        setNarrationVolume(-2);
+        expect(getNarrationVolume()).toBe(0); // clamped low
+        localStorage.setItem('narration-volume', 'garbage');
+        expect(getNarrationVolume()).toBe(DEFAULT_NARRATION_VOLUME); // garbage → default
     });
 });
 
@@ -161,6 +195,20 @@ describe('ttsEngine — playWav (the Web Audio leg)', () => {
         expect(FakeSource.instances).toHaveLength(1);
         expect(FakeSource.instances[0].started).toBe(true);
         expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it('stamps the per-client narration volume on a GainNode (default 1, stored pref honored)', async () => {
+        vi.stubGlobal('AudioContext', FakeContext);
+        // Default (no pref): full volume — the pre-knob behavior.
+        expect(await playWav(new ArrayBuffer(16))).toBe(true);
+        expect(FakeGain.instances).toHaveLength(1);
+        expect(FakeGain.instances[0].gain.value).toBe(DEFAULT_NARRATION_VOLUME);
+        // The knob takes effect on the NEXT spoken line: a stored pref stamps
+        // the following playback (read at play time, never scheduled).
+        setNarrationVolume(0.4);
+        expect(await playWav(new ArrayBuffer(16))).toBe(true);
+        expect(FakeGain.instances).toHaveLength(2);
+        expect(FakeGain.instances[1].gain.value).toBe(0.4);
     });
 
     it('a decode failure ⇒ resolves false + a console.error (never silent)', async () => {

@@ -7,6 +7,7 @@ import { TOOL_MARKER, TOOL_NONE } from '../../config/mapConfig.js';
 import SpellOverlayControls from './SpellOverlayControls.jsx';
 import { OverlayShape } from '../../models/SpellOverlay.js';
 import ResizeControl from '../common/ResizeControl.jsx';
+import MapAudioChip from '../common/MapAudioChip.jsx';
 
 const TOGGLE_TOOLS = [
     { tool: 'paint', icon: 'fa-paint-brush', label: 'Paint' },
@@ -526,6 +527,11 @@ const MapToolbar = ({
                         <i className="fa-solid fa-rotate-left"></i> <span className="tb-label">Reset View</span>
                     </button>
                 )}
+                {/* On-board audio settings (owner feedback 2027-01-01): the
+                    per-client SFX + ambience-bed prefs, reachable from the
+                    board itself. NOT localhost-gated — sound is per-seat
+                    (the Coords toggle precedent), GM and LAN visitors alike. */}
+                <MapAudioChip />
             </div>
             {/* Truthy gate unifies the falsy arms: '' and null render identically
                 (no controls, inactive button) — spellMode is only ever null or a

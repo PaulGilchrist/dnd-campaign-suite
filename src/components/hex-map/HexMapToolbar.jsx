@@ -1,6 +1,7 @@
 import { TOOL_NONE, TOOL_PAINT, TOOL_ERASE, TOOL_RIVER, TOOL_TRAVEL, TOOL_ROAD } from '../../config/outdoorConfig';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
 import ResizeControl from '../common/ResizeControl.jsx';
+import MapAudioChip from '../common/MapAudioChip.jsx';
 import WeatherPicker from './WeatherPicker.jsx';
 
 // One open/closed copy pair feeds title AND aria-label (a0211afcb pattern:
@@ -288,6 +289,13 @@ function HexMapToolbar({
             {onToggleWeatherSound && (
                 <WeatherSoundToggle enabled={weatherSoundOn} onToggle={onToggleWeatherSound} />
             )}
+
+            {/* On-board audio settings (owner feedback 2027-01-01) — the
+                per-client SFX + ambience-bed prefs beside the weather-sound
+                toggle it complements (that one mutes the weather bed, this
+                one mixes EVERY bed + the cue lane). NOT GM-gated: sound is
+                per-seat, every origin (the weather-sound toggle precedent). */}
+            <MapAudioChip />
 
             {/* AI Dress mount (backlog ai-dress-belongs-in-map-view): the host
                 HexMap supplies the localhost-gated AiDressButton (hex maps dress

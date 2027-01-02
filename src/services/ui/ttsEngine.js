@@ -16,6 +16,33 @@ export const DEFAULT_TTS_VOICE = 'af_heart';
 
 const ENDPOINT_KEY = 'tts-endpoint';
 const VOICE_KEY = 'tts-voice';
+const NARRATION_VOLUME_KEY = 'narration-volume';
+
+// The per-client narration volume (owner feedback 2027-01-01 — the mixing
+// ask: "narration louder than the background"). Same localStorage UI-pref
+// category as the endpoint/voice pair (they describe the SPEAKING DEVICE,
+// not the game) and the audioCues sfx-volume/bed-volume shape: clamped
+// 0–1, garbage-tolerant. Default 1.0 PRESERVES the pre-knob behavior — the
+// OS voice's default utterance volume and unattenuated Kokoro playback.
+// It rides BOTH voice lanes at the next spoken line: the OS lane sets
+// SpeechSynthesisUtterance.volume (useNarration.js speakWithOsVoice), the
+// Kokoro lane stamps a GainNode here in playWav. Never a wall-clock apply —
+// an in-flight line keeps the volume it was spoken with.
+export const DEFAULT_NARRATION_VOLUME = 1;
+
+export function getNarrationVolume() {
+    try {
+        const raw = localStorage.getItem(NARRATION_VOLUME_KEY);
+        if (raw === null) return DEFAULT_NARRATION_VOLUME; // Number(null) is 0 — absent means default
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : DEFAULT_NARRATION_VOLUME;
+    } catch { return DEFAULT_NARRATION_VOLUME; }
+}
+
+export function setNarrationVolume(volume) {
+    const clamped = Math.min(1, Math.max(0, Number(volume) || 0));
+    try { localStorage.setItem(NARRATION_VOLUME_KEY, String(clamped)); } catch { /* ignore */ }
+}
 
 // Cold engine (model load into memory) measured ~1.6s, warm ~0.9s on the
 // owner's Mac; 8s is an honest bound with headroom for a slow machine. The
@@ -141,7 +168,13 @@ export function playWav(arrayBuffer) {
         ctx.decodeAudioData(arrayBuffer).then((decoded) => {
             const source = ctx.createBufferSource();
             source.buffer = decoded;
-            source.connect(ctx.destination);
+            // The per-client narration volume rides the buffer through a
+            // GainNode (BufferSourceNode has no volume property) — read at
+            // PLAY time, so the knob takes effect on the next spoken line.
+            const gain = ctx.createGain();
+            gain.gain.value = getNarrationVolume();
+            source.connect(gain);
+            gain.connect(ctx.destination);
             activeSource = source;
             source.onended = () => {
                 if (activeSource === source) activeSource = null;

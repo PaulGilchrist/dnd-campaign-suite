@@ -7,11 +7,17 @@
 //
 // Per-client UI settings law (AGENTS "stays local"): ON/OFF + volume are
 // display preferences exactly like `theme`/`initiative-tv` — localStorage,
-// NEVER the runtime store. Cue playback itself is triggered only at
-// presentation seams that already exist (HpFeedback floater, the shared SSE
-// log lane, the level-up banner, mounted hex weather); nothing here runs a
-// timer — Audio.loop and element .play()/.pause() are browser media APIs,
-// not scheduled game logic.
+// NEVER the runtime store. TWO volume channels (owner feedback 2027-01-01,
+// the on-board audio-mixing ask): `sfx-volume` governs the ONE-SHOT cue lane
+// (hit/crit/miss/…/dice-*), `bed-volume` governs the LOOPING ambience beds
+// (the `surface-*` + `weather-*` keys) so the bed can be mixed against the
+// shared music slider and the narration volume independently. `isBedKey` is
+// the ONE predicate deciding the channel per key — no scattered string
+// checks. `sfx-enabled` still gates everything. Cue playback itself is
+// triggered only at presentation seams that already exist (HpFeedback
+// floater, the shared SSE log lane, the level-up banner, mounted hex
+// weather); nothing here runs a timer — Audio.loop and element
+// .play()/.pause() are browser media APIs, not scheduled game logic.
 //
 // Unlock model: browsers refuse media playback until the user has interacted
 // with the page. The service settles `unlocked` two ways: a one-time `pointerdown` listener armed EAGERLY at module load, and — because SPA
@@ -95,9 +101,25 @@ export const CUE_URLS = {
 // localStorage pref slots (per-client UI settings, theme-toggle idiom).
 // Default ON: nothing can sound before the user's own first pointerdown
 // anyway (unlock model above), and cues are short and quiet by design.
+// TWO volume channels (owner feedback 2027-01-01): sfx-volume = the one-shot
+// cue lane, bed-volume = the looping ambience beds — the bed mixes against
+// music/narration on its own slider. Both default to DEFAULT_SFX_VOLUME
+// (one authored default; the split is a MIXING capability, not a new default
+// sound level), and sfx-enabled still gates both.
 const ENABLED_KEY = 'sfx-enabled';
 const VOLUME_KEY = 'sfx-volume';
+const BED_VOLUME_KEY = 'bed-volume';
 export const DEFAULT_SFX_VOLUME = 0.6;
+
+// The ONE source of truth for "is this cue key a bed": the looping ambience
+// beds are the `surface-*` (Map/SettlementMap/HexMap hosts) and `weather-*`
+// (WeatherAmbience) namespaces in CUE_URLS above. Everything else is a
+// one-shot. Every channel decision (obtain-time stamping + both setters'
+// live re-application) routes through this predicate — no scattered key
+// string checks anywhere else.
+export function isBedKey(key) {
+    return key.startsWith('surface-') || key.startsWith('weather-');
+}
 
 export function isSfxEnabled() {
     try { return localStorage.getItem(ENABLED_KEY) !== '0'; } catch { return true; }
@@ -116,12 +138,35 @@ export function getSfxVolume() {
     } catch { return DEFAULT_SFX_VOLUME; }
 }
 
-/** Persist the per-client volume AND re-apply it to every live element, so a
- *  looping bed (weather) responds immediately, not on its next start. */
+/** Persist the per-client ONE-SHOT volume AND re-apply it to every live
+ *  one-shot element (beds are bed-volume's lane — never touched here). */
 export function setSfxVolume(volume) {
     const clamped = Math.min(1, Math.max(0, Number(volume) || 0));
     try { localStorage.setItem(VOLUME_KEY, String(clamped)); } catch { /* ignore */ }
-    for (const el of pool.values()) el.volume = clamped;
+    for (const [key, el] of pool.entries()) {
+        if (!isBedKey(key)) el.volume = clamped;
+    }
+}
+
+export function getBedVolume() {
+    try {
+        const raw = localStorage.getItem(BED_VOLUME_KEY);
+        if (raw === null) return DEFAULT_SFX_VOLUME; // Number(null) is 0 — absent means default
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : DEFAULT_SFX_VOLUME;
+    } catch { return DEFAULT_SFX_VOLUME; }
+}
+
+/** Persist the per-client AMBIENCE-BED volume AND re-apply it to every live
+ *  bed element, so a running bed (surface or weather) responds immediately,
+ *  not on its next start — the mirror of setSfxVolume's live law, split per
+ *  channel by isBedKey. */
+export function setBedVolume(volume) {
+    const clamped = Math.min(1, Math.max(0, Number(volume) || 0));
+    try { localStorage.setItem(BED_VOLUME_KEY, String(clamped)); } catch { /* ignore */ }
+    for (const [key, el] of pool.entries()) {
+        if (isBedKey(key)) el.volume = clamped;
+    }
 }
 
 // ── One-time gesture unlock ──
@@ -184,7 +229,10 @@ const pool = new Map();
 function obtain(key) {
     if (!pool.has(key)) {
         const el = new Audio(CUE_URLS[key]);
-        el.volume = getSfxVolume();
+        // The element is born on ITS channel's volume (bed vs one-shot —
+        // isBedKey is the single predicate), so a first-start element never
+        // plays at the wrong channel's level.
+        el.volume = isBedKey(key) ? getBedVolume() : getSfxVolume();
         pool.set(key, el);
     }
     return pool.get(key);

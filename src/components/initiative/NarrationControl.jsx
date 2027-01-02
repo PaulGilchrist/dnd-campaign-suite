@@ -36,10 +36,22 @@
 // announcement (the aria-label/title keep speaking the FULL mode + engine
 // face as before). Shared by both hosts — the initiative tracker and the
 // travel panel render this one button.
+//
+// Narration volume knob (owner feedback 2027-01-01 — the mixing ask:
+// "narration louder than the background"): a second compact button renders
+// in BOTH narration-on modes (OS + AI — the knob is mode-blind; only OFF
+// hides it, a silent narrator has nothing to mix) and opens the SAME
+// settings-popover chrome with the per-client volume slider. The pref
+// (ttsEngine getNarrationVolume/setNarrationVolume, localStorage
+// `narration-volume`, default 1.0 = today's behavior) applies to BOTH voice
+// lanes at the NEXT spoken line: the OS utterance volume (useNarration.js)
+// and the Kokoro playback GainNode (ttsEngine.playWav). Slider writes are
+// IMMEDIATE (MusicSfxControls slider idiom — no Save tier: a volume pref
+// needs no engine validation round-trip, unlike the endpoint/voice pair).
 
 import { useState } from 'react';
 import { useNarrationControl } from '../../hooks/ui/NarrationContext.js';
-import { readTtsPrefs, writeTtsPrefs } from '../../services/ui/ttsEngine.js';
+import { readTtsPrefs, writeTtsPrefs, getNarrationVolume, setNarrationVolume } from '../../services/ui/ttsEngine.js';
 import './NarrationControl.css';
 
 const MODE_META = {
@@ -90,6 +102,23 @@ export default function NarrationControl({ scope = 'combat' }) {
         probeTtsEngine()
     }
 
+    // Narration volume knob (BOTH on-modes) — same open-prefills-from-storage
+    // idiom as the gear; slider changes write the pref IMMEDIATELY (no Save
+    // tier — a volume needs no engine probe), and the hook/engine lanes pick
+    // it up on the next spoken line.
+    const [showVolume, setShowVolume] = useState(false)
+    const [volumePct, setVolumePct] = useState(() => Math.round(getNarrationVolume() * 100))
+
+    const openVolume = () => {
+        setVolumePct(Math.round(getNarrationVolume() * 100))
+        setShowVolume(true)
+    }
+    const handleVolumeChange = (event) => {
+        const percent = Number(event.target.value)
+        setVolumePct(percent)
+        setNarrationVolume(percent / 100)
+    }
+
     return (
         <span className='narration-control-wrap' data-testid={isTravel ? 'travel-narration-control' : undefined}>
             <button
@@ -104,6 +133,20 @@ export default function NarrationControl({ scope = 'combat' }) {
                 <i className={`fa-solid ${meta.icon}`}></i>
                 <span className='narration-mode-text' aria-live='polite'>{meta.shortLabel}</span>
             </button>
+            {/* Volume knob — BOTH narration-on modes (a silent narrator has
+                nothing to mix; OFF hides it). Icon-only, the gear's chrome. */}
+            {mode !== 'off' && (
+                <button
+                    type='button'
+                    className='no-print narration-control narration-volume-gear'
+                    onClick={() => (showVolume ? setShowVolume(false) : openVolume())}
+                    title='Narration volume — applies to the next spoken line'
+                    aria-label='Narration volume'
+                    aria-expanded={showVolume}
+                >
+                    <i className='fa-solid fa-volume-low'></i>
+                </button>
+            )}
             {mode === 'ai' && (
                 <button
                     type='button'
@@ -140,6 +183,24 @@ export default function NarrationControl({ scope = 'combat' }) {
                         <button type='button' className='narration-settings-save' onClick={saveSettings}>Save</button>
                         <button type='button' className='narration-settings-cancel' onClick={() => setShowSettings(false)}>Cancel</button>
                     </div>
+                </div>
+            )}
+            {/* Volume knob popover — the SAME settings-popover chrome as the
+                engine settings, one slider field (immediate-write lane). */}
+            {mode !== 'off' && showVolume && (
+                <div className='narration-settings-popover' role='group' aria-label='Narration volume'>
+                    <label className='narration-settings-field'>
+                        <span>Narration volume</span>
+                        <input
+                            type='range'
+                            min='0'
+                            max='100'
+                            value={volumePct}
+                            onChange={handleVolumeChange}
+                            title='Narration volume'
+                            aria-label='Narration volume'
+                        />
+                    </label>
                 </div>
             )}
         </span>

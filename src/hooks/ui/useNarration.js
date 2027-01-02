@@ -36,6 +36,7 @@ import {
     playWav,
     stopCurrentSpeech,
     primeAudioContext,
+    getNarrationVolume,
 } from '../../services/ui/ttsEngine.js';
 import {
     NARRATION_MODES,
@@ -73,6 +74,10 @@ function speakWithOsVoice(text) {
             return;
         }
         const utterance = new Utterance(text);
+        // The per-client narration volume (owner feedback 2027-01-01 mixing
+        // ask) — read at speak time, so the knob takes effect on the NEXT
+        // line; the Kokoro lane stamps the same pref in ttsEngine.playWav.
+        utterance.volume = getNarrationVolume();
         utterance.onend = () => resolve();
         utterance.onerror = () => resolve();
         synth.speak(utterance);

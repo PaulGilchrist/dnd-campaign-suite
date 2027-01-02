@@ -139,6 +139,27 @@ describe('useNarration', () => {
         expect(askAiNarrate).not.toHaveBeenCalled();
     });
 
+    it('the OS-voice utterance carries the per-client narration volume pref (mixing ask, 2027-01-01)', async () => {
+        localStorage.setItem('narration-volume', '0.4');
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
+            'Thorin takes 8 damage.',
+        ]));
+        expect(window.speechSynthesis.speak.mock.calls[0][0].volume).toBe(0.4);
+    });
+
+    it('with no narration-volume pref the OS utterance rides full volume (today\'s behavior)', async () => {
+        const { result } = renderHook(() => useNarration(CAMPAIGN));
+        act(() => result.current.setNarrationMode('os'));
+        act(() => handler()({ key: `log-${CAMPAIGN}-1`, data: { type: 'hp_change', targetName: 'Thorin', delta: -8 } }));
+        await vi.waitFor(() => expect(window.speechSynthesis.speak.mock.calls.map(([u]) => u.text)).toEqual([
+            'Thorin takes 8 damage.',
+        ]));
+        expect(window.speechSynthesis.speak.mock.calls[0][0].volume).toBe(1);
+    });
+
     it('the first combatSummary frame seeds silently; later seams speak; a deleted-key frame re-arms seeding (LIVE-FRAMES-ONLY)', async () => {
         const { result } = renderHook(() => useNarration(CAMPAIGN));
         act(() => result.current.setNarrationMode('os'));

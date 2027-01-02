@@ -120,8 +120,10 @@ describe('MapToolbar', () => {
         it('renders the full GM toolbar in exact order with pinned icons', () => {
             const { container } = renderMapToolbar({ onEnter3D: vi.fn() });
             const buttons = [...container.querySelectorAll('.toolbar button')];
+            // The trailing Audio chip (owner feedback 2027-01-01) is the
+            // per-client on-board audio-settings door — ungated (per-seat).
             expect(buttons.map(b => b.textContent.trim())).toEqual([
-                'Paint', 'Erase', 'Select', 'Spell', 'Ruler', 'Coords', '3D', 'Items', 'Marker', '', '', 'Reset Fog',
+                'Paint', 'Erase', 'Select', 'Spell', 'Ruler', 'Coords', '3D', 'Items', 'Marker', '', '', 'Reset Fog', 'Audio',
             ]);
             expect(buttons.map(b => b.querySelector('i')?.className)).toEqual([
                 'fa-solid fa-paint-brush',
@@ -136,6 +138,7 @@ describe('MapToolbar', () => {
                 'fa-solid fa-magnifying-glass-plus',
                 'fa-solid fa-magnifying-glass-minus',
                 'fa-solid fa-rotate-left',
+                'fa-solid fa-volume-high',
             ]);
         });
 
@@ -144,9 +147,11 @@ describe('MapToolbar', () => {
             const resetFog = vi.fn();
             const { container } = renderMapToolbar({ isLocalhost: false, resetView, resetFog });
             const buttons = [...container.querySelectorAll('.toolbar button')];
-            // Exact census subsumes "Paint/Erase/Select/Items absent".
+            // Exact census subsumes "Paint/Erase/Select/Items absent". The
+            // Audio chip rides along — per-seat pref, NOT a GM lane (the
+            // Coords parity law below).
             expect(buttons.map(b => b.textContent.trim())).toEqual([
-                'Spell', 'Ruler', 'Coords', '', '', 'Reset View',
+                'Spell', 'Ruler', 'Coords', '', '', 'Reset View', 'Audio',
             ]);
             // Coords is NOT a GM lane: the legend is per-client view state
             // (local useState in Map.jsx, zero server traffic), so visitors
