@@ -1,8 +1,9 @@
 # Bundled ambience pack (offline-ambience backlog Item 3b, 2026-11-25)
 
-Nine **CC0 1.0 (Public Domain Dedication)** ambience beds committed into the
+Eleven **CC0 1.0 (Public Domain Dedication)** ambience beds committed into the
 repo so an offline table has sound on first boot with zero uploads. Every
-file was downloaded on **2026-11-25** from OpenGameArt.org and its license was
+file was downloaded from OpenGameArt.org (the nine-bed pack on **2026-11-25**,
+the two scene-aware surface beds on **2027-01-01**) and its license was
 verified on the FILE's own page — each page carries the license badge
 `CC0` linking to <http://creativecommons.org/publicdomain/zero/1.0/>. CC0
 requires no attribution; this file is the provenance trail for future audits,
@@ -87,9 +88,23 @@ at the head of each starter mood in `src/services/ui/musicConfig.js`.
 - Upstream file: `The_Old_Tower_Inn.mp3` (192 kbps, 105.5 s) — loudnorm re-encode (same bitrate)
 - Size: **2,533,292 bytes** · md5 `38516b47dd48ad838331369b43a7e676`
 
+### `ocean-rumble.mp3` — Sea bed (scene-aware: indoor `sceneKind: 'shipDeck'`, added 2027-01-01)
+- Source page: <https://opengameart.org/content/underwater-or-space-engine-rumble> ("underwater or space engine rumble")
+- Author: OpenGameArt user **gmason**
+- CC0 proof: page license badge `CC0` → `creativecommons.org/publicdomain/zero/1.0/`; description: "Underwater or space engine rumble. This was a recording of the ocean on a wild windy day with a low pass filter at 200Hz and 100Hz"
+- Upstream file: `deep_rumble.mp3` (44 kbps mp3, 84.6 s) — loudnorm re-encode to 192 kbps (format law); bed-length (the page's sibling `underwater_engine.mp3` was the alternate variant, not needed — the deep rumble is the "ocean on a wild windy day" leg)
+- Size: **2,031,620 bytes** · md5 `9a54127470a15816c2e778cb119dc21d`
+
+### `underwater-ambient.mp3` — Underwater bed (scene-aware: indoor `sceneKind: 'underwater'`, added 2027-01-01)
+- Source page: <https://opengameart.org/content/aquaria> ("Aquaria")
+- Author: OpenGameArt user **cynicmusic** — same author as `town-theme.mp3` above (established-provenance precedent)
+- CC0 proof: page license badge `CC0` → `creativecommons.org/publicdomain/zero/1.0/`; description: "Perfect looping underwater ambience. Has a sample accurate loop point in the .wav file."
+- Upstream file: `TylerSong3_Normal.wav` (16-bit PCM 44.1 kHz, 44.0 s) — transcoded wav→mp3 192 kbps + loudnorm
+- Size: **1,056,429 bytes** · md5 `d365a77af0c9dce39d2f33fa976d2b5c`
+
 ## Total
 
-34,132,524 bytes (~32.6 MiB) across 9 beds — inside the 30–50 MB budget.
+37,220,573 bytes (~35.5 MiB) across 11 beds — inside the 30–50 MB budget.
 
 ## Candidates evaluated and rejected
 
@@ -103,3 +118,4 @@ at the head of each starter mood in `src/services/ui/musicConfig.js`.
 | `tavern-background` (OGA) | CC-BY-SA 3.0 — refused |
 | Freesound CC0-filter sources | Download requires an account — skipped per dispatch rules (no accounts created) |
 | Pixabay / "royalty-free" aggregators | License is not CC0 1.0 — refused |
+| `beach-ocean-waves` wave_01–04 (jasinski/qubodup, OGA) | CC0 badge verified 2027-01-01 (the scene-bed pass), but all four flac variants probed at 4.0 / 2.5 / 2.25 / 3.5 s — freesound-extract one-shot wave clips, not bed-length loops (the bundled beds are minutes-long; a sub-30 s wave bed is a one-shot). The dispatch's fallback `deep_rumble.mp3` (gmason, above) was used for the sea bed instead |

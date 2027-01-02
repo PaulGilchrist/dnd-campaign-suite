@@ -8,6 +8,13 @@
 //     bed; the three keys are pairwise distinct — the structural floor of
 //     "exactly ONE surface bed at a time", the Map dispatcher mounting one
 //     board at a time being the runtime half);
+//   - the SCENE-AWARE INDOOR overlay (owner feedback 2027-01-01, cycle 18):
+//     the INDOOR_SCENE_BED_KEYS census (shipDeck→sea, underwater→
+//     underwater; both REAL beds, pairwise distinct), the selection truth
+//     table (null/'biome'/unknown sceneKind keep the plain-dungeon floor;
+//     settlement/hex never read sceneKind), the weather-floor law unchanged
+//     under a sceneKind, and the host lifecycle: a sceneKind board starts
+//     its scene's bed and a sceneKind change swaps beds live;
 //   - the FLOOR mixing law with the weather beds: on hex, an ACTIVE weather
 //     bed (weather-sound ON + a condition that resolves to a bed key)
 //     suppresses the overland bed — no double-bed stacking; every other
@@ -25,7 +32,7 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SurfaceAmbience from './SurfaceAmbience.jsx';
-import { SURFACE_BED_KEYS, surfaceBedKey, surfaceBedWant } from '../../services/ui/surfaceAmbience.js';
+import { SURFACE_BED_KEYS, INDOOR_SCENE_BED_KEYS, surfaceBedKey, surfaceBedWant } from '../../services/ui/surfaceAmbience.js';
 import { startLoop, stopLoop, CUE_URLS } from '../../services/ui/audioCues.js';
 
 vi.mock('../../services/ui/audioCues.js', async (importOriginal) => {
@@ -56,6 +63,48 @@ describe('surface bed table (audio lane)', () => {
         expect(new Set(beds).size).toBe(beds.length);
         expect(surfaceBedKey(undefined)).toBeNull();
         expect(surfaceBedKey('dungeon-campaign')).toBeNull();
+    });
+});
+
+// Scene-aware indoor beds (owner feedback 2027-01-01, cycle 18): an indoor
+// board is not always a dungeon — the doc's sceneKind (the ONE canonical
+// detection signal the encounter generators stamp) redirects the indoor bed
+// to the sea/underwater scene beds.
+describe('indoor scene-kind overlay (scene-aware beds)', () => {
+    it('the scene table is exactly shipDeck→sea + underwater→underwater, both real beds', () => {
+        expect(INDOOR_SCENE_BED_KEYS).toEqual({
+            shipDeck: 'surface-sea',
+            underwater: 'surface-underwater',
+        });
+        for (const [sceneKind, bed] of Object.entries(INDOOR_SCENE_BED_KEYS)) {
+            expect(CUE_URLS[bed], sceneKind).toBeTruthy();
+        }
+        // Distinct from each other AND from the plain-dungeon floor — the
+        // scene beds are their own pooled elements, never the cave bed.
+        const sceneBeds = Object.values(INDOOR_SCENE_BED_KEYS);
+        expect(new Set(sceneBeds).size).toBe(sceneBeds.length);
+        expect(sceneBeds).not.toContain(SURFACE_BED_KEYS.indoor);
+    });
+
+    it('shipDeck indoor boards want the sea bed, underwater boards the underwater bed', () => {
+        expect(surfaceBedKey('indoor', 'shipDeck')).toBe('surface-sea');
+        expect(surfaceBedKey('indoor', 'underwater')).toBe('surface-underwater');
+        expect(surfaceBedWant({ surface: 'indoor', sceneKind: 'shipDeck' })).toBe('surface-sea');
+        expect(surfaceBedWant({ surface: 'indoor', sceneKind: 'underwater' })).toBe('surface-underwater');
+    });
+
+    it('null / biome / unknown sceneKind keep the plain-dungeon floor (behavior preserved)', () => {
+        for (const sceneKind of [null, undefined, 'biome', 'dungeon-campaign']) {
+            expect(surfaceBedKey('indoor', sceneKind), String(sceneKind)).toBe('surface-dungeon');
+            expect(surfaceBedWant({ surface: 'indoor', sceneKind }), String(sceneKind)).toBe('surface-dungeon');
+        }
+    });
+
+    it('settlement + hex never read sceneKind — their surface-only beds stand', () => {
+        expect(surfaceBedKey('settlement', 'shipDeck')).toBe('surface-tavern');
+        expect(surfaceBedKey('hex', 'underwater')).toBe('surface-overland');
+        expect(surfaceBedWant({ surface: 'settlement', sceneKind: 'underwater' })).toBe('surface-tavern');
+        expect(surfaceBedWant({ surface: 'hex', sceneKind: 'shipDeck' })).toBe('surface-overland');
     });
 });
 
@@ -93,6 +142,15 @@ describe('surfaceBedWant — the FLOOR mixing law with the weather beds', () => 
 
     it('unknown surfaces want nothing', () => {
         expect(surfaceBedWant({ surface: undefined })).toBeNull();
+    });
+
+    it('an indoor sceneKind never changes the FLOOR law (indoor carries no weather lane)', () => {
+        // Even fed weather props, the scene-aware indoor bed ignores them —
+        // the hex yield stays hex-only.
+        expect(surfaceBedWant({
+            surface: 'indoor', sceneKind: 'shipDeck',
+            weather: { condition: 'storm' }, weatherSoundEnabled: true,
+        })).toBe('surface-sea');
     });
 });
 
@@ -155,5 +213,42 @@ describe('SurfaceAmbience lifecycle', () => {
         expect(stopLoop).toHaveBeenCalledTimes(1);
         expect(stopLoop).toHaveBeenCalledWith('surface-dungeon');
         expect(stopLoop).not.toHaveBeenCalledWith('surface-tavern');
+    });
+
+    it('a sceneKind board starts its scene bed; unmount stops it', () => {
+        const ship = render(<SurfaceAmbience surface="indoor" sceneKind="shipDeck" />);
+        expect(startLoop).toHaveBeenCalledTimes(1);
+        expect(startLoop).toHaveBeenCalledWith('surface-sea');
+        ship.unmount();
+        expect(stopLoop).toHaveBeenCalledTimes(1);
+        expect(stopLoop).toHaveBeenCalledWith('surface-sea');
+
+        const under = render(<SurfaceAmbience surface="indoor" sceneKind="underwater" />);
+        expect(startLoop).toHaveBeenCalledTimes(2);
+        expect(startLoop).toHaveBeenLastCalledWith('surface-underwater');
+        under.unmount();
+        expect(stopLoop).toHaveBeenCalledTimes(2);
+        expect(stopLoop).toHaveBeenLastCalledWith('surface-underwater');
+    });
+
+    it('a sceneKind change on a live indoor board swaps the bed (the wanted-key-change law)', () => {
+        // The same doc-swap lane a board reload rides: dungeon → shipDeck
+        // → underwater — each leg stops the old bed and starts the new one.
+        const view = render(<SurfaceAmbience surface="indoor" />);
+        expect(startLoop).toHaveBeenLastCalledWith('surface-dungeon');
+        view.rerender(<SurfaceAmbience surface="indoor" sceneKind="shipDeck" />);
+        expect(stopLoop).toHaveBeenCalledTimes(1);
+        expect(stopLoop).toHaveBeenCalledWith('surface-dungeon');
+        expect(startLoop).toHaveBeenCalledTimes(2);
+        expect(startLoop).toHaveBeenLastCalledWith('surface-sea');
+        view.rerender(<SurfaceAmbience surface="indoor" sceneKind="underwater" />);
+        expect(stopLoop).toHaveBeenCalledTimes(2);
+        expect(stopLoop).toHaveBeenLastCalledWith('surface-sea');
+        expect(startLoop).toHaveBeenCalledTimes(3);
+        expect(startLoop).toHaveBeenLastCalledWith('surface-underwater');
+        // Back to a plain doc: the dungeon floor returns.
+        view.rerender(<SurfaceAmbience surface="indoor" sceneKind={null} />);
+        expect(startLoop).toHaveBeenCalledTimes(4);
+        expect(startLoop).toHaveBeenLastCalledWith('surface-dungeon');
     });
 });

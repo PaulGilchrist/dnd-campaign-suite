@@ -17,6 +17,15 @@
 // re-entry restarts it (gates permitting), and a same-surface doc swap keeps
 // the bed running (the wanted key never changes).
 //
+// SCENE-AWARE INDOOR BEDS (owner feedback 2027-01-01, cycle 18): the indoor
+// surface is not always a dungeon. An indoor board whose doc carries
+// sceneKind 'shipDeck' or 'underwater' (the canonical signal the encounter
+// generators stamp — useEncounterGeneration.js / outdoorEncounterGenerator.js)
+// plays INDOOR_SCENE_BED_KEYS' sea/underwater bed instead; every other
+// sceneKind value (null / 'biome' / unknown) keeps the plain-dungeon floor.
+// sceneKind redirects the INDOOR bed only — settlement + hex keep their
+// surface-only beds and never read the field.
+//
 // MIXING LAW with the weather beds (owner ruling): surface ambience is the
 // FLOOR. An ACTIVE weather bed takes precedence on its surface — no
 // double-bed stacking. On the hex surface, a weather bed WeatherAmbience
@@ -32,9 +41,26 @@ export const SURFACE_BED_KEYS = {
     hex: 'surface-overland',
 };
 
+// Indoor scene-kind → bed overlay (owner feedback 2027-01-01, cycle 18).
+// sceneKind is the ONE canonical detection signal (stamped by the encounter
+// generators: 'biome' | 'underwater' | 'shipDeck') — never a bgFill color
+// heuristic, no second reader. A value absent from this table (null,
+// 'biome', any unknown string) leaves the indoor surface on its plain-
+// dungeon floor. Settlement + hex never consult sceneKind.
+export const INDOOR_SCENE_BED_KEYS = {
+    shipDeck: 'surface-sea',
+    underwater: 'surface-underwater',
+};
+
 /** Which bed (audioCues key) this surface owns, or null for an unknown
- *  surface (silent, honest — the weatherSoundKey shape). */
-export function surfaceBedKey(surface) {
+ *  surface (silent, honest — the weatherSoundKey shape). `sceneKind` is the
+ *  indoor board's doc field (undefined = the doc carries no scene): it
+ *  redirects the INDOOR bed only (see INDOOR_SCENE_BED_KEYS); every other
+ *  surface ignores it. */
+export function surfaceBedKey(surface, sceneKind = null) {
+    if (surface === 'indoor' && INDOOR_SCENE_BED_KEYS[sceneKind]) {
+        return INDOOR_SCENE_BED_KEYS[sceneKind];
+    }
     return SURFACE_BED_KEYS[surface] || null;
 }
 
@@ -42,9 +68,9 @@ export function surfaceBedKey(surface) {
  *  `weatherSoundEnabled` are the hex surface's live weather-lane inputs —
  *  the same two values WeatherAmbience consumes — and feed the FLOOR mixing
  *  law above; every other surface ignores them (it passes no weather). */
-export function surfaceBedWant({ surface, weather = null, weatherSoundEnabled = false }) {
+export function surfaceBedWant({ surface, sceneKind = null, weather = null, weatherSoundEnabled = false }) {
     const weatherBedActive = surface === 'hex'
         && weatherSoundEnabled
         && weatherSoundKey(weather?.condition) !== null;
-    return weatherBedActive ? null : surfaceBedKey(surface);
+    return weatherBedActive ? null : surfaceBedKey(surface, sceneKind);
 }

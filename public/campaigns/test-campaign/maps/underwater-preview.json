@@ -147,6 +147,7 @@
     "col": 10,
     "row": 12
   },
+  "sceneKind": "underwater",
   "bgFill": "#1E4A6E",
   "displayName": "Underwater Encounter Map",
   "name": "underwater-preview",

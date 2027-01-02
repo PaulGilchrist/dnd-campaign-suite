@@ -89,6 +89,8 @@ describe('asset census & cue map', () => {
             'surface-dungeon': '/audio/dungeon-ambient.mp3',
             'surface-tavern': '/audio/old-tower-inn.mp3',
             'surface-overland': '/audio/birds-wind.mp3',
+            'surface-sea': '/audio/ocean-rumble.mp3',
+            'surface-underwater': '/audio/underwater-ambient.mp3',
             'dice-throw': '/audio/dice/throw.mp3',
             'dice-clack-1': '/audio/dice/clack-1.mp3',
             'dice-clack-2': '/audio/dice/clack-2.mp3',
@@ -281,6 +283,7 @@ describe('per-client prefs (localStorage UI lanes)', () => {
 describe('bed-volume channel (the loop/one-shot split)', () => {
     it('isBedKey is the single source of truth: surface-* + weather-* are beds, everything else is a one-shot', () => {
         for (const key of ['surface-dungeon', 'surface-tavern', 'surface-overland',
+            'surface-sea', 'surface-underwater',
             'weather-birds', 'weather-soft', 'weather-rain', 'weather-storm', 'weather-snow', 'weather-wind', 'weather-extreme']) {
             expect(isBedKey(key), key).toBe(true);
         }
@@ -455,6 +458,24 @@ describe('surface bed lifecycle (owner ruling 2027-01-01)', () => {
         startLoop('surface-dungeon');
         expect(elements()).toHaveLength(1);
         expect(el.play).toHaveBeenCalledTimes(2);
+    });
+
+    it('the scene-aware indoor beds (sea + underwater) ride the same loop lifecycle', () => {
+        unlock();
+        startLoop('surface-sea');
+        const sea = elements()[0];
+        expect(sea.src).toContain('/audio/ocean-rumble.mp3');
+        expect(sea.loop).toBe(true);
+        expect(sea.play).toHaveBeenCalledTimes(1);
+
+        startLoop('surface-underwater');
+        const under = elements()[1];
+        expect(under.src).toContain('/audio/underwater-ambient.mp3');
+        expect(under.loop).toBe(true);
+
+        stopLoop('surface-sea');
+        expect(sea.pause).toHaveBeenCalledTimes(1);
+        expect(sea.loop).toBe(false);
     });
 
     it('locked: the CURRENT surface bed is the remembered want and starts at unlock', () => {

@@ -17,14 +17,20 @@
 // the host unmounts / the surface is left. Instant start/stop — no
 // clock-based fades (AGENTS No Game Timers; Audio.loop itself is a browser
 // media API, not a scheduled callback).
+//
+// `sceneKind` (owner feedback 2027-01-01, cycle 18) is the indoor board's
+// doc field — Map.jsx passes mapData.sceneKind, the settlement/hex hosts
+// pass nothing: it redirects the INDOOR bed to the sea/underwater bed for
+// the generator-stamped shipDeck/underwater scenes (surfaceBedWant owns
+// that law); a plain dungeon doc keeps the dungeon floor.
 import { useEffect } from 'react';
 import { startLoop, stopLoop } from '../../services/ui/audioCues.js';
 import { surfaceBedWant } from '../../services/ui/surfaceAmbience.js';
 
-export default function SurfaceAmbience({ surface, weather = null, weatherSoundEnabled = false }) {
+export default function SurfaceAmbience({ surface, sceneKind = null, weather = null, weatherSoundEnabled = false }) {
     // One source of truth: the bed key this render wants. null = silence
     // (unknown surface, or the hex floor yielding to an active weather bed).
-    const bedKey = surfaceBedWant({ surface, weather, weatherSoundEnabled });
+    const bedKey = surfaceBedWant({ surface, sceneKind, weather, weatherSoundEnabled });
 
     useEffect(() => {
         if (!bedKey) return undefined;

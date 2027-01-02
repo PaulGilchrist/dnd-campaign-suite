@@ -960,11 +960,14 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         <div className="map" data-testid="map-editor">
             <Subscriber campaignName={campaignName} handleEvent={handleSSEEvent} />
             {/* Surface ambience (owner ruling 2027-01-01): the indoor board's
-                dungeon bed. Mounted at the board root OUTSIDE the 2D↔3D swap
-                (the surface is unchanged by the view toggle) and inside the
-                indoor branch only — a delegated outdoor/settlement board
-                mounts its own host, so exactly ONE surface bed ever plays. */}
-            <SurfaceAmbience surface="indoor" />
+                bed — dungeon floor, or the sea/underwater bed for a
+                generator-stamped sceneKind scene (owner feedback 2027-01-01
+                cycle 18; surfaceAmbience.js owns the table). Mounted at the
+                board root OUTSIDE the 2D↔3D swap (the surface is unchanged
+                by the view toggle) and inside the indoor branch only — a
+                delegated outdoor/settlement board mounts its own host, so
+                exactly ONE surface bed ever plays. */}
+            <SurfaceAmbience surface="indoor" sceneKind={mapData.sceneKind} />
             {viewMode === '3d' ? (
                 <Map3D
                     campaignName={campaignName}

@@ -84,6 +84,20 @@ export const CUE_URLS = {
     'surface-dungeon': '/audio/dungeon-ambient.mp3',
     'surface-tavern': '/audio/old-tower-inn.mp3',
     'surface-overland': '/audio/birds-wind.mp3',
+    // Scene-aware indoor beds (owner feedback 2027-01-01, cycle 18): the
+    // indoor surface is not always a dungeon — an indoor board whose
+    // sceneKind is 'shipDeck' or 'underwater' (stamped by the encounter
+    // generators, the ONE canonical detection signal) gets its own bed
+    // instead of the cave/dungeon floor. INDOOR_SCENE_BED_KEYS in
+    // services/ui/surfaceAmbience.js owns that table; both keys keep the
+    // surface-* prefix so isBedKey needs NO predicate change. New CC0
+    // bundled assets (public/audio/CREDITS.md provenance): sea →
+    // ocean-rumble (gmason, "ocean on a wild windy day with a low pass
+    // filter", 84.6 s); underwater → underwater-ambient (cynicmusic
+    // "Aquaria", "perfect looping underwater ambience … sample accurate
+    // loop point", 44.0 s).
+    'surface-sea': '/audio/ocean-rumble.mp3',
+    'surface-underwater': '/audio/underwater-ambient.mp3',
     // Dice-tray cues (3D dice stage, ported from dnd-tools — Kenney "Casino
     // Audio" pack, CC0): the throw when the die leaves the tray, three clack
     // variants so the tumble never sounds machine-gunned, the landing thud and
