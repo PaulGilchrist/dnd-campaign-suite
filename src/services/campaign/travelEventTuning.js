@@ -10,6 +10,12 @@
 // one. Pure: no React, no store, no side effects beyond loud console.error
 // refusals; a refused tune returns null and changes NOTHING (validate-first,
 // the no-fallback law — a corrupt row is refused, never arithmetic-poisoned).
+// The stale-base law (bug-travel-event-tune-multi-apply) rides the same
+// discipline: the caller supplies the LIVE stored event alongside the press's
+// closure base, and a tune whose base diverges from the stored truth is
+// refused (loud, zero writes) — a re-entry path can never re-increment stale
+// bytes into the spawn authority.
+import isEqual from 'lodash/isEqual.js';
 import { calculateXPThreshold, getDifficultyLabel } from '../encounters/encounterGenerator.js';
 import { buildCombatEventProse } from './travelEventProse.js';
 
@@ -61,11 +67,31 @@ function hasXpHole(monsters) {
  * @param {number} delta +1 or -1 (any other integer is refused)
  * @param {Array<number>} playerLevels the party's levels (the difficulty
  *   budget's source — the same array the fire lane passed to the generator)
+ * @param {object|null|undefined} storedEvent the LIVE stored travel-pendingEvent
+ *   the caller read at press time (the shared truth). The event being tuned is
+ *   the press's render-time closure base; the two must deep-equal or the base
+ *   is stale and the tune is refused — see the stale-base law in the header.
  * @returns {object|null} a NEW event (the input is never mutated) with the
  *   tuned roster, the recomputed encounter block (totalXP + difficultyLabel),
  *   and rebuilt prose — or null with a loud console.error on every refusal.
  */
-export function tuneEncounterRoster(event, rowIndex, delta, playerLevels) {
+export function tuneEncounterRoster(event, rowIndex, delta, playerLevels, storedEvent) {
+  // Stale-base refusal (bug-travel-event-tune-multi-apply): the tune must apply
+  // to the LIVE shared truth. If the stored event diverges from the press's
+  // closure base — a re-entry path re-applied the tune against bytes the
+  // closure doesn't hold, or a newer write landed between render and press —
+  // tuning the closure would fabricate a roster the GM never authored into
+  // the spawn authority (the observed multi-apply: one press wrote qty
+  // 4→5→6). Refuse loudly, zero writes; the next press re-reads the adopted
+  // truth. Deep equality (not reference): an SSE echo adopts identical bytes
+  // under a new object identity, and that base is still the truth — a
+  // reference compare would false-refuse a legitimate press in the
+  // echo-adopt window. A missing stored read refuses too (the guard is
+  // unconditional — no-fallback law, never a silent skip).
+  if (!isEqual(storedEvent, event)) {
+    console.error('[travelEventTuning] tune refused — stale base: the event this press arrived through does not match the stored travel-pendingEvent (the shared key moved on; re-applying the tune would write a roster the GM never authored). Stored:', storedEvent, 'press base:', event);
+    return null;
+  }
   const read = readTunableRow(event, rowIndex);
   if (!read) return null;
   const { monsters, row } = read;

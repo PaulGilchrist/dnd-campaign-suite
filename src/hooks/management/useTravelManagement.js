@@ -1502,8 +1502,14 @@ export default function useTravelManagement({
   // every device reads — the shared travel-pendingEvent — so the adjusted
   // roster is what Accept spawns on every tab (and what visitor tabs SEE,
   // read-only: their combat Accept stays GM-gated).
+  // Stale-base law (bug-travel-event-tune-multi-apply): the tune's base is
+  // re-read from the LIVE store at press time — the render-time closure alone
+  // is never trusted. A re-entry path that re-applies the tune against stale
+  // closure bytes is refused inside the canonical recompute (loud, zero
+  // writes) instead of re-incrementing whatever the closure happens to hold.
   const adjustPendingEventMonster = useCallback((rowIndex, delta) => {
-    const tuned = tuneEncounterRoster(pendingEvent, rowIndex, delta, playerLevels);
+    const stored = getRuntimeValue('campaign', 'travel-pendingEvent');
+    const tuned = tuneEncounterRoster(pendingEvent, rowIndex, delta, playerLevels, stored);
     if (!tuned) return false;
     setPendingEvent(tuned);
     return true;
